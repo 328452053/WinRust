@@ -167,11 +167,12 @@ pub fn context_menu(x: i32) {
     let mut ids: Vec<usize> = (0..items.len()).collect();
     // Oxid's own settings (a program next to the bar), above the bar's
     let glass = if crate::mac() { std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists()) } else { None };
+    const OPACITY: usize = 7; // the last fixed item (6) closes the bar
     let op = i18n::style::bar_opacity();
     if !crate::mac() {
         // one click steps the bar through 100 / 85 / 70 / 55 / 40 %, no need to open the settings (the glass has its own)
         items.insert(items.len() - 1, MItem::new(tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", op)));
-        ids.insert(ids.len() - 1, 6);
+        ids.insert(ids.len() - 1, OPACITY);
     }
     if glass.is_some() {
         items.insert(5, MItem::new(t!("Настройки Oxid", "Oxid settings", ja: "Oxid の設定", pt: "Configurações do Oxid", zh: "Oxid 设置")));
@@ -184,7 +185,7 @@ pub fn context_menu(x: i32) {
     menu(x, None, items, move |i| unsafe {
         let i = ids.get(i).copied().unwrap_or(usize::MAX);
         match i {
-            6 => {
+            OPACITY => {
                 let steps = [100u8, 85, 70, 55, 40];
                 let next = steps.iter().position(|&v| v == op).map_or(0, |k| (k + 1) % steps.len());
                 i18n::style::set_bar_opacity(steps[next]);
@@ -204,7 +205,8 @@ pub fn context_menu(x: i32) {
             // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
             4 => _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn(),
             5 => crate::bar_settings(),
-            _ => crate::close_bar(), // quits the bar, brings the Windows taskbar back
+            6 => crate::close_bar(), // quits the bar, brings the Windows taskbar back
+            _ => {}
         }
     });
 }
