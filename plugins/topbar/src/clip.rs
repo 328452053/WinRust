@@ -1,6 +1,7 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
 //! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, and Copy.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
+mod text;
 mod ui;
 use self::ui::{DragKind, Handle, Mode, Rect, RectF, SelAction, SelBarLayout, Stroke, Tool, TopAction, TopBarLayout};
 use std::{
@@ -122,6 +123,7 @@ fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin")),
         SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit")),
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save")),
+        SelAction::Text => ("\u{E8D2}", t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字")),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy")),
         SelAction::Clear => ("\u{E8BB}", ""),
     }
@@ -681,6 +683,31 @@ unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)>
     })
 }
 
+/// The selected part of the untouched capture (no pen or blur marks), as top-down BGRA rows for the OCR engine.
+unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
+    let r = s.sel?;
+    let (w, h) = (r.w(), r.h());
+    if w < 3 || h < 3 {
+        return None;
+    }
+    let scr = GetDC(null_mut());
+    let (src, dst) = (CreateCompatibleDC(scr), CreateCompatibleDC(scr));
+    let piece = CreateCompatibleBitmap(scr, w, h);
+    let (o1, o2) = (SelectObject(src, s.orig), SelectObject(dst, piece));
+    BitBlt(dst, 0, 0, w, h, src, r.left, r.top, SRCCOPY);
+    SelectObject(dst, o2); // GetDIBits wants the bitmap out of every DC
+    let mut bi: BITMAPINFO = zeroed();
+    bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..zeroed() };
+    let mut px = vec![0u8; w as usize * h as usize * 4];
+    let lines = GetDIBits(dst, piece, 0, h as u32, px.as_mut_ptr().cast(), &mut bi, DIB_RGB_COLORS);
+    SelectObject(src, o1);
+    DeleteObject(piece);
+    DeleteDC(src);
+    DeleteDC(dst);
+    ReleaseDC(null_mut(), scr);
+    (lines == h).then_some((px, w, h))
+}
+
 enum CompleteKind {
     Copy,
     Save,
@@ -947,7 +974,19 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         SelAction::Save => complete(hw, CompleteKind::Save),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
         SelAction::Pin => complete(hw, CompleteKind::Pin),
+        SelAction::Text => {
+            let pixels = ST.with_borrow(|slot| slot.as_ref().and_then(|s| unsafe { selection_pixels(s) }));
+            DestroyWindow(hw);
+            if let Some((px, w, h)) = pixels {
+                text::start(super::BAR.load(Relaxed) as HWND, w, h, px);
+            }
+        }
     }
+}
+
+/// OCR of the selection is done: the bar says above the taskbar how it went (the text is already on the clipboard).
+pub(crate) unsafe fn text_notice(bar: HWND) {
+    text::notice(bar);
 }
 
 unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

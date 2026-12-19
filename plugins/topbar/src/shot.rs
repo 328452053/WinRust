@@ -270,7 +270,7 @@ pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
     }
 }
 
-unsafe fn say(bar: HWND, msg: String) {
+pub(crate) unsafe fn say(bar: HWND, msg: String) {
     KillTimer(bar, 2);
     if show_tip(msg, GetSystemMetrics(SM_CXSCREEN) / 2) {
         SetTimer(bar, 6, 2500, None); // timer 6 hides the tip

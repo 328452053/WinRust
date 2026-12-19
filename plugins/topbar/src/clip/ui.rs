@@ -32,6 +32,7 @@ pub(crate) enum SelAction {
     Pin,
     Edit,
     Save,
+    Text,
     Copy,
     Clear,
 }
@@ -278,6 +279,7 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, has_undo: b
     specs.push((SelAction::Pin, px(62, scale), false));
     specs.push((SelAction::Edit, px(64, scale), false));
     specs.push((SelAction::Save, px(70, scale), false));
+    specs.push((SelAction::Text, px(64, scale), false));
     specs.push((SelAction::Copy, px(76, scale), true));
     specs.push((SelAction::Clear, px(32, scale), false));
 
@@ -496,11 +498,14 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), 9);
+        assert_eq!(sb_no_undo.items.len(), 10);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), 10);
+        assert_eq!(sb_with_undo.items.len(), 11);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
+        // Text sits in the actions group, between Save and Copy
+        let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
+        assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, true, 1.0);
