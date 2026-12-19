@@ -25,6 +25,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). Explorer shows one there, so our desktop shows its own: |
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar. shortcut: a |
 | `recycle.rs` | rust-explorer --bin: the Recycle Bin window. It reads the bin itself ($Recycle.Bin\<user SID>\$I* on every loc |
+| `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by a background thread. |
 | `shellwin.rs` | Makes the file manager findable as a shell window, so `SHOpenFolderAndSelectItems` ("Show in folder" in browse |
 | `startup.rs` | the command line and handing a folder to an open window. |
 | `ui.rs` | the look of the window: tabs, toolbar, address pill, status line, the themed file list |

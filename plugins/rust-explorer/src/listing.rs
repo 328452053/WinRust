@@ -461,6 +461,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
     if grouped && !grouped_icons { hidden = insert_headers(&mut rows, collapsed); }
     SEEN_CHANGE.set(seen);
+    if !desk() { before_load(same); }
     if !desk() { unsafe { SetWindowTextW(h, w(&address_text(&dir)).as_ptr()) }; }
     // before the rows change: anything below may repaint the list, and a picture asked for then under the old
     // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh

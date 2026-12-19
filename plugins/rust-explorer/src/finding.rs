@@ -227,9 +227,10 @@ pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
     if out.is_empty() && !other.is_empty() { (other, cut, true) } else { (out, cut, false) }
 }
 
-/// Drops all thumbnails and invalidates in-flight ones; call whenever the rows are replaced.
+/// Drops all thumbnails and invalidates in-flight ones (and icons being read); call whenever the rows are replaced.
 pub(super) fn reset_thumbs() {
     GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    forget_asked();
     let (himl, ghiml) = ST.with_borrow(|st| (st.himl, st.ghiml));
     unsafe {
         ImageList_Remove(himl as _, -1);

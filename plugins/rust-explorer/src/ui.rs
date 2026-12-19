@@ -528,8 +528,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             });
             let Some((name, is_dir, time, size, mut icon, hdr, grp, fetch)) = row else { return CDRF_DODEFAULT as isize };
             if let Some((dir, fname, fdir)) = fetch {
-                icon = icon_of(&dir.join(&fname), fdir);
-                store_row_icon(&dir, i, &fname, fdir, icon);
+                icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
             }
             let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| st.dir.join(&name))) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };

@@ -52,6 +52,7 @@ mod appchooser; // the "Choose an app" window of "Open with…": every app that 
 mod drop_effect;
 mod startup;
 mod navigate;
+mod rowicons; // the icons of the file list, read in the background
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
@@ -63,6 +64,7 @@ use undo::*;
 use menus::*;
 use startup::*;
 pub(crate) use navigate::*;
+use rowicons::*;
 use finding::*;
 use edits::*;
 
@@ -2436,6 +2438,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_ICON => { on_found(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = *Box::from_raw(wp as *mut (u32, usize, isize));
                 let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));

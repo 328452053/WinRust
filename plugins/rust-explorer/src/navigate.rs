@@ -45,7 +45,19 @@ pub(super) fn wstr(p: *const u16) -> String {
 
 pub fn cur_dir() -> PathBuf { ST.with_borrow(|st| st.dir.clone()) }
 
+/// Files of these types carry their own icon.
+pub(super) fn own_icon_type(ext: &str) -> bool { matches!(ext, "exe" | "lnk" | "ico" | "url" | "scr") }
+
+/// The icon of a type of file, or of a plain folder: only the name is looked at.
+pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
+    let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let attr = if dir { 0x10 } else { 0x80 }; // DIRECTORY / NORMAL
+    unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) };
+    fi.iIcon
+}
+
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
+/// Can take long on a slow disk: the file list asks through rowicons.rs.
 pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
     if is_bin(p) {
         use windows_sys::Win32::UI::Shell::{SHGSI_SYSICONINDEX, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL, SHGetStockIconInfo};
@@ -62,12 +74,13 @@ pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
         let a = unsafe { windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(w(&p.to_string_lossy()).as_ptr()) };
         a != u32::MAX && a & 0x5 != 0 // READONLY | SYSTEM
     };
-    let own = custom || (!dir && matches!(ext.as_str(), "exe" | "lnk" | "ico" | "url" | "scr"));
-    let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
-    let attr = if dir { 0x10 } else { 0x80 }; // DIRECTORY / NORMAL
-    let flags = SHGFI_SYSICONINDEX | SHGFI_SMALLICON | if own { 0 } else { SHGFI_USEFILEATTRIBUTES };
-    unsafe { SHGetFileInfoW(w(&p.to_string_lossy()).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, flags) };
-    fi.iIcon
+    let path = p.to_string_lossy();
+    if custom || (!dir && own_icon_type(&ext)) {
+        let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+        // it fails for what is not on the disk as a file (an entry of a ZIP): the general icon then
+        if unsafe { SHGetFileInfoW(w(&path).as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) } != 0 { return fi.iIcon; }
+    }
+    general_icon(&path, dir)
 }
 
 fn apply_row_icon(st: &mut State, dir: &std::path::Path, i: usize, name: &str, is_dir: bool, icon: i32) {
@@ -274,17 +287,18 @@ pub(super) fn zoom(h: HWND, delta: i32) {
 }
 
 #[cfg(test)]
+pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
+    RefCell::new(State {
+        list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, collapsed: 0, hidden: Default::default(), ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
+        dir: PathBuf::from(dir), labels: vec![],
+        rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
+        thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
+    })
+}
+
+#[cfg(test)]
 mod icon_reentrancy_tests {
     use super::*;
-
-    fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
-        RefCell::new(State {
-            list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, collapsed: 0, hidden: Default::default(), ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
-            dir: PathBuf::from(dir), labels: vec![],
-            rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
-            thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
-        })
-    }
 
     #[test]
     fn row_icon_drops_borrow_before_resolving() {
