@@ -153,6 +153,7 @@ const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once t
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
 const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>: show the new name where the row stands
+const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
@@ -2478,6 +2479,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         if SORT_COL.load(Relaxed) == 3 { SetTimer(h, 12, 120, None); }
                     }
                 }
+                0
+            }
+            WM_SEARCH => {
+                on_search_step(h, *Box::from_raw(wp as *mut SearchStep));
                 0
             }
             WM_THUMB => {

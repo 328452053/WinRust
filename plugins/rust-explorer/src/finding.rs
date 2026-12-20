@@ -144,14 +144,96 @@ pub(super) fn ask(d: char, q: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Fills the list with search hits from every drive's service. Rows hold absolute paths, so joining them
-/// onto the current dir still yields the right file. Blocks the UI for the duration of the query (fast).
-/// Never call with ST borrowed.
-pub(super) fn search(h: HWND, q: &str) {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SearchScope {
+    Folder,
+    Drive,
+    All,
+}
+
+/// Drive letter (`'C'`, `'D'`, ...) of a local disk path, if it has one.
+pub(crate) fn drive_of(dir: &Path) -> Option<char> {
+    use std::path::{Component, Prefix};
+    match dir.components().next()? {
+        Component::Prefix(p) => match p.kind() {
+            Prefix::Disk(b) | Prefix::VerbatimDisk(b) => Some((b as char).to_ascii_uppercase()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub(crate) fn is_drive_root(dir: &Path) -> bool {
+    drive_of(dir).is_some() && dir.parent().is_none()
+}
+
+/// Resolves the active scope for `dir`: This PC can only search all drives, a drive root promotes
+/// `Folder` to `Drive`, and paths without a drive letter fall back from `Drive` to `Folder`.
+pub(crate) fn effective_scope(preferred: SearchScope, dir: &Path) -> SearchScope {
+    if this_pc(dir) { return SearchScope::All; }
+    match preferred {
+        SearchScope::Folder if is_drive_root(dir) => SearchScope::Drive,
+        SearchScope::Drive if drive_of(dir).is_none() => SearchScope::Folder,
+        other => other,
+    }
+}
+
+/// Cycles to the next usable scope for `dir`.
+pub(crate) fn next_scope(current: SearchScope, dir: &Path) -> SearchScope {
+    if this_pc(dir) { return SearchScope::All; }
+    if is_drive_root(dir) {
+        return match current {
+            SearchScope::Drive => SearchScope::All,
+            _ => SearchScope::Drive,
+        };
+    }
+    if drive_of(dir).is_none() {
+        return match current {
+            SearchScope::Folder => SearchScope::All,
+            _ => SearchScope::Folder,
+        };
+    }
+    match current {
+        SearchScope::Folder => SearchScope::Drive,
+        SearchScope::Drive => SearchScope::All,
+        SearchScope::All => SearchScope::Folder,
+    }
+}
+
+pub(crate) fn search_hint(scope: SearchScope, dir: &Path) -> String {
+    match effective_scope(scope, dir) {
+        SearchScope::Folder => {
+            let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if name.is_empty() {
+                t!("Поиск в этой папке", "Search in this folder", ja: "このフォルダー内を検索", pt: "Pesquisar nesta pasta", zh: "在此文件夹中搜索", es: "Buscar en esta carpeta", de: "In diesem Ordner suchen", fr: "Rechercher dans ce dossier", tr: "Bu klasörde ara", tw: "在此資料夾中搜尋", ko: "이 폴더에서 검색").into()
+            } else {
+                tf!("Поиск в «{}»", "Search in {}", ja: "{} 内を検索", pt: "Pesquisar em {}", zh: "在 {} 中搜索", es: "Buscar en {}", de: "In {} suchen", fr: "Rechercher dans {}", tr: "{} içinde ara", tw: "在 {} 中搜尋", ko: "{}에서 검색", name)
+            }
+        }
+        SearchScope::Drive => match drive_of(dir) {
+            Some(d) => tf!("Поиск на диске {}:", "Search on {}:", ja: "{}: を検索", pt: "Pesquisar em {}:", zh: "在 {}: 中搜索", es: "Buscar en {}:", de: "Auf {}: suchen", fr: "Rechercher sur {} :", tr: "{}: üzerinde ara", tw: "在 {}: 中搜尋", ko: "{}:에서 검색", d),
+            None => t!("Поиск на этом диске", "Search on this drive", ja: "このドライブを検索", pt: "Pesquisar nesta unidade", zh: "在此驱动器中搜索", es: "Buscar en esta unidad", de: "Auf diesem Laufwerk suchen", fr: "Rechercher sur ce lecteur", tr: "Bu sürücüde ara", tw: "在此磁碟機中搜尋", ko: "이 드라이브에서 검색").into(),
+        },
+        SearchScope::All => t!("Поиск файлов на всех дисках", "Search files on every drive", ja: "すべてのドライブのファイルを検索", pt: "Pesquisar arquivos em todas as unidades", zh: "在所有驱动器中搜索文件", es: "Buscar archivos en todas las unidades", de: "Dateien auf allen Laufwerken suchen", fr: "Rechercher des fichiers sur tous les lecteurs", tr: "Tüm sürücülerde dosya ara", tw: "在所有磁碟機中搜尋檔案", ko: "모든 드라이브에서 파일 검색").into(),
+    }
+}
+
+pub(crate) fn scope_chip_label(scope: SearchScope, dir: &Path) -> String {
+    match effective_scope(scope, dir) {
+        SearchScope::Folder => t!("Эта папка", "This folder", ja: "このフォルダー", pt: "Esta pasta", zh: "当前文件夹", es: "Esta carpeta", de: "Dieser Ordner", fr: "Ce dossier", tr: "Bu klasör", tw: "目前資料夾", ko: "이 폴더").into(),
+        SearchScope::Drive => match drive_of(dir) {
+            Some(d) => tf!("Диск {}:", "{}: drive", ja: "{}: ドライブ", pt: "Unidade {}:", zh: "{}: 驱动器", es: "Unidad {}:", de: "Laufwerk {}:", fr: "Lecteur {} :", tr: "{}: sürücüsü", tw: "{}: 磁碟機", ko: "{}: 드라이브", d),
+            None => t!("Этот диск", "This drive", ja: "このドライブ", pt: "Esta unidade", zh: "当前驱动器", es: "Esta unidad", de: "Dieses Laufwerk", fr: "Ce lecteur", tr: "Bu sürücü", tw: "目前磁碟機", ko: "이 드라이브").into(),
+        },
+        SearchScope::All => t!("Все диски", "All drives", ja: "全ドライブ", pt: "Todas as unidades", zh: "所有驱动器", es: "Todas las unidades", de: "Alle Laufwerke", fr: "Tous les lecteurs", tr: "Tüm sürücüler", tw: "所有磁碟機", ko: "모든 드라이브").into(),
+    }
+}
+
+fn query_pipes(drives: impl IntoIterator<Item = char>, q: &str) -> (Vec<Row>, String, bool) {
     let mut rows = vec![];
     let mut more = String::new();
-    let mut indexed = false; // some drive had a rust-search service
-    for d in 'A'..='Z' {
+    let mut indexed = false;
+    for d in drives {
         let Some(reply) = ask(d, q) else { continue };
         indexed = true;
         for line in reply.lines() {
@@ -160,22 +242,67 @@ pub(super) fn search(h: HWND, q: &str) {
             rows.push(row(line.to_string(), m.as_ref()));
         }
     }
-    if !indexed {
-        // no rust-search installed: look through the current folder and below instead
-        let (local, cut, flipped) = local_search(&cur_dir(), q);
-        if flipped { more = tf!(" для «{}»", " for \u{201C}{}\u{201D}", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", flip_layout(q)); } // typed in the wrong layout: shown what was meant
-        rows = local;
-        if cut { more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt"); }
-    }
-    let n = rows.len();
-    let where_ = if indexed { "" } else { t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde") };
-    let title = if n == 0 {
-        tf!("поиск: {} - ничего не найдено{}{}", "search: {} - nothing{}{}", ja: "検索: {} - 見つかりません{}{}", pt: "pesquisa: {} - nada encontrado{}{}", zh: "搜索：{} - 无结果{}{}", es: "búsqueda: {} - nada{}{}", de: "Suche: {} - nichts gefunden{}{}", fr: "recherche : {} — aucun résultat{}{}", tr: "arama: {} - sonuç yok{}{}", q, where_, "")
+    (rows, more, indexed)
+}
+
+static SEARCH_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn search_live() -> bool {
+    SEARCH_LIVE.load(Relaxed)
+}
+
+pub(crate) fn clear_search_live() {
+    SEARCH_LIVE.store(false, Relaxed);
+}
+
+pub(super) struct SearchStep {
+    pub era: u32,
+    pub q: String,
+    pub where_: String,
+    pub rows: Vec<Row>,
+    pub done: bool,
+    pub cut: bool,
+    pub flipped: bool,
+}
+
+/// Builds a null-terminated UTF-16 `\*` search pattern for `FindFirstFileExW`, adding `\\?\` or `\\?\UNC\`
+/// so deep folders and SMB network shares work without MAX_PATH limits while displayed paths remain plain.
+pub(crate) fn find_pattern_wide(dir: &Path) -> Vec<u16> {
+    let raw = dir.to_string_lossy().replace('/', "\\");
+    let trimmed = raw.trim_end_matches('\\');
+    let base = if trimmed.starts_with(r"\\?\") || trimmed.starts_with(r"\\.\") {
+        trimmed.to_string()
+    } else if let Some(rest) = trimmed.strip_prefix(r"\\") {
+        format!(r"\\?\UNC\{rest}")
+    } else if drive_of(dir).is_some() {
+        format!(r"\\?\{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    w(&format!(r"{base}\*"))
+}
+
+fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> String {
+    if live {
+        if n == 0 {
+            tf!("поиск: {} - выполняется…{}", "search: {} - searching…{}", ja: "検索: {} - 検索中…{}", pt: "pesquisa: {} - procurando…{}", zh: "搜索：{} - 正在搜索…{}", es: "búsqueda: {} - buscando…{}", de: "Suche: {} - wird gesucht…{}", fr: "recherche : {} — recherche en cours…{}", tr: "arama: {} - aranıyor…{}", tw: "搜尋：{} - 搜尋中…{}", ko: "검색: {} - 검색 중…{}", q, where_)
+        } else {
+            tf!("поиск: {} - выполняется… ({}){}", "search: {} - searching… ({} hits){}", ja: "検索: {} - 検索中… ({} 件){}", pt: "pesquisa: {} - procurando… ({} resultados){}", zh: "搜索：{} - 正在搜索… ({} 个结果){}", es: "búsqueda: {} - buscando… ({} resultados){}", de: "Suche: {} - wird gesucht… ({} Treffer){}", fr: "recherche : {} — recherche en cours… ({} résultats){}", tr: "arama: {} - aranıyor… ({} sonuç){}", tw: "搜尋：{} - 搜尋中… ({} 個結果){}", ko: "검색: {} - 검색 중… ({}개){}", q, n, where_)
+        }
+    } else if n == 0 {
+        tf!("поиск: {} - ничего не найдено{}{}", "search: {} - nothing{}{}", ja: "検索: {} - 見つかりません{}{}", pt: "pesquisa: {} - nada encontrado{}{}", zh: "搜索：{} - 无结果{}{}", es: "búsqueda: {} - nada{}{}", de: "Suche: {} - nichts gefunden{}{}", fr: "recherche : {} — aucun résultat{}{}", tr: "arama: {} - sonuç yok{}{}", q, where_, more)
     } else {
         tf!("поиск: {} - совпадений: {}{}{}", "search: {} - {} hits{}{}", ja: "検索: {} - {} 件{}{}", pt: "pesquisa: {} - {} resultados{}{}", zh: "搜索：{} - {} 个结果{}{}", es: "búsqueda: {} - {} resultados{}{}", de: "Suche: {} - {} Treffer{}{}", fr: "recherche : {} — {} résultats{}{}", tr: "arama: {} - {} sonuç{}{}", q, n, where_, more)
-    };
+    }
+}
+
+fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, title: &str, live: bool) {
+    SEARCH_LIVE.store(live, Relaxed);
     ui::set_search(Some(q.to_string()));
-    unsafe { SetWindowTextW(h, w(&title).as_ptr()) };
+    unsafe {
+        SetWindowTextW(h, w(title).as_ptr());
+        InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0);
+    }
     // search hits are a flat list on the virtual list, also when the folder behind them is grouped in the icon view
     if ST.with_borrow(|st| st.grouped_icons) {
         sync_group_state();
@@ -187,15 +314,117 @@ pub(super) fn search(h: HWND, q: &str) {
         }
     }
     reset_thumbs(); // before the rows change, as in load()
+    let n = rows.len();
     let list = ST.with_borrow_mut(|st| {
         if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; st.hidden = std::array::from_fn(|_| Vec::new()); }
-        st.rows = rows; st.list
+        st.rows = rows;
+        st.list
     });
     list_view(list, false);
     unsafe { ui::measure_columns(list, false) };
 
     put(list, LVM_DELETEALLITEMS, 0, 0);
     put(list, LVM_SETITEMCOUNT, n, 0);
+    unsafe { InvalidateRect(list, ptr::null(), 1) };
+}
+
+fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
+    let title = search_title(&q, 0, &where_, "", true);
+    prepare_search_list(h, &q, Vec::new(), &title, true);
+    let era = GEN.load(Relaxed);
+    let hw = h as usize;
+    std::thread::spawn(move || {
+        let send = |step: SearchStep| {
+            let b = Box::into_raw(Box::new(step));
+            if unsafe { PostMessageW(hw as HWND, WM_SEARCH, b as usize, 0) } == 0 {
+                unsafe { drop(Box::from_raw(b)) };
+            }
+        };
+        let (fallback, cut, flipped) = walk_local_search(
+            &root,
+            &q,
+            2000,
+            None,
+            || GEN.load(Relaxed) != era,
+            |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false }),
+        );
+        if GEN.load(Relaxed) == era {
+            send(SearchStep { era, q, where_, rows: fallback, done: true, cut, flipped });
+        }
+    });
+}
+
+pub(super) fn on_search_step(h: HWND, step: SearchStep) {
+    if step.era != GEN.load(Relaxed) {
+        return;
+    }
+    let (list, n) = ST.with_borrow_mut(|st| {
+        if !step.rows.is_empty() {
+            st.rows.extend(step.rows);
+        }
+        (st.list, st.rows.len())
+    });
+    const LVSICF_NOSCROLL: isize = 0x0002;
+    put(list, LVM_SETITEMCOUNT, n, LVSICF_NOSCROLL);
+    if step.done {
+        SEARCH_LIVE.store(false, Relaxed);
+        let more = local_search_note(&step.q, step.cut, step.flipped);
+        let title = search_title(&step.q, n, &step.where_, &more, false);
+        unsafe {
+            SetWindowTextW(h, w(&title).as_ptr());
+            InvalidateRect(list, ptr::null(), 1);
+        }
+    } else {
+        let title = search_title(&step.q, n, &step.where_, "", true);
+        unsafe { SetWindowTextW(h, w(&title).as_ptr()) };
+    }
+}
+
+/// Fills the list with search hits scoped to the current folder, current drive, or every drive.
+/// Indexed `rust-search` results appear immediately; folder and network-drive searches stream in
+/// the background using `FindFirstFileExW` without blocking the UI or cutting off slow shares.
+/// Never call with ST borrowed.
+pub(super) fn search(h: HWND, q: &str) {
+    let dir = cur_dir();
+    let scope = effective_scope(ui::search_scope(), &dir);
+    let folder_where = || t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde", tw: "（僅此資料夾）", ko: " (이 폴더)").to_string();
+    match scope {
+        SearchScope::All => {
+            let (rows, more, indexed) = query_pipes('A'..='Z', q);
+            if indexed {
+                let title = search_title(q, rows.len(), "", &more, false);
+                prepare_search_list(h, q, rows, &title, false);
+            } else {
+                start_local_search(h, dir, q.to_string(), folder_where());
+            }
+        }
+        SearchScope::Drive => match drive_of(&dir) {
+            Some(d) => {
+                let where_ = tf!(" на диске {}:", " on {}:", ja: "（{}: 内）", pt: " em {}:", zh: "（{}: 中）", es: " en {}:", de: " auf {}:", fr: " sur {} :", tr: " ({}:)", tw: "（{}: 中）", ko: " ({}:)", d);
+                let (rows, more, indexed) = query_pipes([d], q);
+                if indexed {
+                    let title = search_title(q, rows.len(), &where_, &more, false);
+                    prepare_search_list(h, q, rows, &title, false);
+                } else {
+                    start_local_search(h, PathBuf::from(format!("{d}:\\")), q.to_string(), where_);
+                }
+            }
+            None => start_local_search(h, dir, q.to_string(), folder_where()),
+        },
+        SearchScope::Folder => start_local_search(h, dir, q.to_string(), folder_where()),
+    }
+}
+
+fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
+    let mut more = if flipped {
+        tf!(" для «{}»", " for \u{201C}{}\u{201D}", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", flip_layout(q))
+    } else {
+        String::new()
+    };
+    if cut {
+        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt");
+    }
+    more
 }
 
 /// The same keys typed in the other layout (QWERTY <-> ЙЦУКЕН): "сфкпщ" -> "cargo", "ljrevtyns" -> "документы".
@@ -205,29 +434,94 @@ pub(super) fn flip_layout(q: &str) -> String {
     q.chars().map(|c| en.iter().position(|&x| x == c).map(|i| ru[i]).or_else(|| ru.iter().position(|&x| x == c).map(|i| en[i])).unwrap_or(c)).collect()
 }
 
-/// Files and folders under `dir` whose name contains `q` (any case), as rows with absolute names. Walks breadth-first and
-/// stops after LOCAL_MAX hits or LOCAL_MS so a search from C:\ cannot hang the window. The same walk also matches `q` typed
-/// in the other keyboard layout; those hits are used only when `q` itself found nothing.
-/// Returns (rows, stopped early, rows are for the other layout).
-/// shortcut: blocks the UI while it walks (up to LOCAL_MS); move to a thread if deeper searches are wanted.
-pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
-    const LOCAL_MAX: usize = 500;
-    const LOCAL_MS: u128 = 1500;
-    let (q, t0) = (q.to_lowercase(), std::time::Instant::now());
-    let alt = flip_layout(&q);
-    let (mut out, mut other, mut queue) = (vec![], vec![], std::collections::VecDeque::from([dir.to_path_buf()]));
+/// Breadth-first search using `FindFirstFileExW` (`FindExInfoBasic`, `FIND_FIRST_EX_LARGE_FETCH` with fallback to `0`)
+/// so deep trees and SMB network shares need zero extra `fs::metadata` round-trips per hit.
+/// Streams primary hits through `on_batch` and returns `(layout_flipped_fallback_if_primary_empty, cut, used_flipped)`.
+fn walk_local_search(
+    dir: &Path,
+    q: &str,
+    max_hits: usize,
+    max_ms: Option<u128>,
+    cancelled: impl Fn() -> bool,
+    mut on_batch: impl FnMut(Vec<Row>),
+) -> (Vec<Row>, bool, bool) {
+    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
+    struct Search(HANDLE);
+    impl Drop for Search {
+        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
+    }
+    const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
+    let q_low = q.to_lowercase();
+    let alt = flip_layout(&q_low);
+    let t0 = std::time::Instant::now();
+    let mut last_flush = t0;
+    let mut batch = Vec::new();
+    let mut other = Vec::new();
+    let mut hits = 0usize;
     let mut cut = false;
+    let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     'walk: while let Some(d) = queue.pop_front() {
-        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
-            if out.len() >= LOCAL_MAX || t0.elapsed().as_millis() > LOCAL_MS { cut = true; break 'walk; }
-            let Ok(ft) = e.file_type() else { continue };
-            if ft.is_dir() && !ft.is_symlink() { queue.push_back(e.path()); } // no junction loops
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            let hit = |v: &mut Vec<Row>| v.push(row(e.path().to_string_lossy().into_owned(), e.metadata().ok().as_ref()));
-            if name.contains(&q) { hit(&mut out); } else if alt != q && other.len() < LOCAL_MAX && name.contains(&alt) { hit(&mut other); }
+        if cancelled() { break; }
+        if max_ms.is_some_and(|ms| t0.elapsed().as_millis() > ms) { cut = true; break; }
+        let pat = find_pattern_wide(&d);
+        let mut h = unsafe { FindFirstFileExW(pat.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, ptr::null(), FIND_FIRST_EX_LARGE_FETCH) };
+        if h == INVALID_HANDLE_VALUE {
+            h = unsafe { FindFirstFileExW(pat.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, ptr::null(), 0) };
+        }
+        if h == INVALID_HANDLE_VALUE { continue; }
+        let search = Search(h);
+        loop {
+            if cancelled() { break 'walk; }
+            if hits >= max_hits || max_ms.is_some_and(|ms| t0.elapsed().as_millis() > ms) {
+                cut = true;
+                break 'walk;
+            }
+            let raw_name = data.cFileName.split(|&c| c == 0).next().unwrap_or(&[]);
+            if raw_name != [b'.' as u16] && raw_name != [b'.' as u16, b'.' as u16] && !raw_name.is_empty() {
+                let name = String::from_utf16_lossy(raw_name);
+                let full = d.join(&name);
+                let is_dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                if is_dir && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+                    queue.push_back(full.clone());
+                }
+                let lower = name.to_lowercase();
+                let make_row = || {
+                    let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
+                    let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
+                    Row { name: full.to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                };
+                if lower.contains(&q_low) {
+                    batch.push(make_row());
+                    hits += 1;
+                    if batch.len() >= 16 || last_flush.elapsed().as_millis() >= 150 {
+                        on_batch(std::mem::take(&mut batch));
+                        last_flush = std::time::Instant::now();
+                    }
+                } else if hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt) {
+                    other.push(make_row());
+                }
+            }
+            if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
         }
     }
-    if out.is_empty() && !other.is_empty() { (other, cut, true) } else { (out, cut, false) }
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    if hits == 0 && !other.is_empty() {
+        (other, cut, true)
+    } else {
+        (Vec::new(), cut, false)
+    }
+}
+
+/// Files and folders under `dir` whose name contains `q` (any case), as rows with absolute names.
+/// Synchronous wrapper kept for unit tests; interactive searches stream in the background via `start_local_search`.
+#[cfg(test)]
+pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
+    let mut out = Vec::new();
+    let (fallback, cut, flipped) = walk_local_search(dir, q, 500, Some(1500), || false, |batch| out.extend(batch));
+    if flipped { (fallback, cut, true) } else { (out, cut, false) }
 }
 
 /// Drops all thumbnails and invalidates in-flight ones; call whenever the rows are replaced.
@@ -486,5 +780,82 @@ mod unc_tests {
         for other in [r"\\nas", r"\\nas\media\films", r"C:\Users", r"\\?\UNC\nas\media", ""] {
             assert_eq!(unc_root_server(Path::new(other)), None, "{other}");
         }
+    }
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::{SearchScope, drive_of, effective_scope, is_drive_root, next_scope, scope_chip_label, search_hint};
+    use crate::THIS_PC;
+    use std::path::Path;
+
+    #[test]
+    fn resolves_and_cycles_search_scope_by_location() {
+        let folder = Path::new(r"d:\Work\10月份");
+        let root = Path::new(r"C:\");
+        let share = Path::new(r"\\nas\media\films");
+        let pc = Path::new(THIS_PC);
+
+        assert_eq!(drive_of(folder), Some('D'));
+        assert_eq!(drive_of(root), Some('C'));
+        assert_eq!(drive_of(share), None);
+        assert!(!is_drive_root(folder));
+        assert!(is_drive_root(root));
+
+        assert_eq!(effective_scope(SearchScope::Folder, folder), SearchScope::Folder);
+        assert_eq!(effective_scope(SearchScope::Drive, folder), SearchScope::Drive);
+        assert_eq!(effective_scope(SearchScope::Folder, root), SearchScope::Drive);
+        assert_eq!(effective_scope(SearchScope::Drive, share), SearchScope::Folder);
+        assert_eq!(effective_scope(SearchScope::Folder, pc), SearchScope::All);
+
+        assert_eq!(next_scope(SearchScope::Folder, folder), SearchScope::Drive);
+        assert_eq!(next_scope(SearchScope::Drive, folder), SearchScope::All);
+        assert_eq!(next_scope(SearchScope::All, folder), SearchScope::Folder);
+
+        assert_eq!(next_scope(SearchScope::Drive, root), SearchScope::All);
+        assert_eq!(next_scope(SearchScope::All, root), SearchScope::Drive);
+
+        assert_eq!(next_scope(SearchScope::Folder, share), SearchScope::All);
+        assert_eq!(next_scope(SearchScope::All, share), SearchScope::Folder);
+
+        assert_eq!(next_scope(SearchScope::All, pc), SearchScope::All);
+    }
+
+    #[test]
+    fn formats_scope_hints_and_labels() {
+        let folder = Path::new(r"D:\Work\10月份");
+        assert_eq!(scope_chip_label(SearchScope::Folder, folder), "Эта папка");
+        assert_eq!(scope_chip_label(SearchScope::Drive, folder), "Диск D:");
+        assert_eq!(scope_chip_label(SearchScope::All, folder), "Все диски");
+        assert_eq!(search_hint(SearchScope::Folder, folder), "Поиск в «10月份»");
+        assert_eq!(search_hint(SearchScope::Drive, folder), "Поиск на диске D:");
+        assert_eq!(search_hint(SearchScope::All, folder), "Поиск файлов на всех дисках");
+    }
+
+    #[test]
+    fn builds_extended_find_patterns_for_local_and_unc_paths() {
+        let pat = |s: &str| {
+            let v = super::find_pattern_wide(Path::new(s));
+            String::from_utf16_lossy(&v[..v.len() - 1])
+        };
+        assert_eq!(pat(r"C:\Users\me"), r"\\?\C:\Users\me\*");
+        assert_eq!(pat(r"C:\"), r"\\?\C:\*");
+        assert_eq!(pat(r"\\10.10.47.254\03. 仓库\【10】外协对账"), r"\\?\UNC\10.10.47.254\03. 仓库\【10】外协对账\*");
+        assert_eq!(pat(r"\\?\C:\deep"), r"\\?\C:\deep\*");
+        assert_eq!(pat(r"\\?\UNC\srv\sh\dir"), r"\\?\UNC\srv\sh\dir\*");
+    }
+
+    #[test]
+    fn walks_nested_subfolders_and_matches_folder_names() {
+        let root = std::env::temp_dir().join(format!("rx-scope-walk-{}", std::process::id()));
+        let nested = root.join("2019年").join("10月份").join("CRBC");
+        std::fs::create_dir_all(&nested).unwrap();
+        let mut got = Vec::new();
+        let (_, cut, flipped) = super::walk_local_search(&root, "crbc", 100, None, || false, |b| got.extend(b));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(!cut && !flipped);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].dir);
+        assert!(got[0].name.ends_with(r"2019年\10月份\CRBC"), "{}", got[0].name);
     }
 }

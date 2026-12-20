@@ -498,7 +498,11 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 pub(super) fn load(h: HWND, dir: PathBuf) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
-    if !desk() { ui::set_search(None); } // a folder again: the pill shows its path, and rows group again
+    if !desk() {
+        clear_search_live();
+        ui::set_search(None); // a folder again: the pill shows its path, and rows group again
+        ui::place_edit(ST.with_borrow(|st| st.tab));
+    }
     let Some(mut rows) = rows_of(&dir) else { return };
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
