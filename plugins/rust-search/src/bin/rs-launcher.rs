@@ -122,6 +122,7 @@ struct St {
     round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
     fonts: [isize; 5],
     text: Vec<u16>,
+    pending_input: Option<u16>,
     results: Vec<String>,
     recent: bool, // `results` is the search history (empty query), not an answer to a query
     top: usize, // first visible result
@@ -271,6 +272,7 @@ unsafe fn show(h: HWND, run: bool) {
     }
     st(|s| {
         s.text.clear();
+        s.pending_input = None;
         s.pins = pins;
         s.all = false;
         s.run = run;
@@ -880,16 +882,35 @@ fn row_at(y: i32) -> Option<usize> {
     })
 }
 
+/// Win32 delivers a supplementary character as two WM_CHAR UTF-16 units. Insert both or neither.
+fn append_input(s: &mut St, c: u16) -> bool {
+    const MAX_UNITS: usize = 200;
+    if (0xd800..0xdc00).contains(&c) {
+        s.pending_input = Some(c);
+        return false;
+    }
+    let prior = s.pending_input.take();
+    let mut units = [c, 0];
+    let len = if (0xdc00..0xe000).contains(&c) {
+        let Some(high) = prior else { return false };
+        units = [high, c];
+        2
+    } else {
+        1
+    };
+    let used = if s.all { 0 } else { s.text.len() };
+    if used + len > MAX_UNITS {
+        return false;
+    }
+    if std::mem::take(&mut s.all) {
+        s.text.clear();
+    }
+    s.text.extend_from_slice(&units[..len]);
+    true
+}
+
 unsafe fn on_char(h: HWND, c: u16) {
-    if c >= 0x20 && c != 0x7f && st(|s| s.menu.is_none() && s.purge.is_none()) {
-        st(|s| {
-            if std::mem::take(&mut s.all) {
-                s.text.clear(); // typing replaces the selection
-            }
-            if s.text.len() < 200 {
-                s.text.push(c);
-            }
-        });
+    if c >= 0x20 && c != 0x7f && st(|s| s.menu.is_none() && s.purge.is_none() && append_input(s, c)) {
         text_changed(h);
     }
 }
@@ -919,7 +940,7 @@ unsafe fn backspace(h: HWND, word: bool) {
 }
 
 unsafe fn text_changed(h: HWND) {
-    st(|s| s.all = false);
+    st(|s| { s.all = false; s.pending_input = None; });
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // any answer still in flight is for older text
     if st(|s| s.rename.is_some()) {
         // editing a file name: the results must stay put
@@ -1104,7 +1125,10 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
                     set_clip(&st(|s| String::from_utf16_lossy(&std::mem::take(&mut s.text))));
                     text_changed(h);
                 }
-                0x56 if ctrl => get_clip().lines().next().unwrap_or("").encode_utf16().for_each(|c| on_char(h, c)),
+                0x56 if ctrl => {
+                    st(|s| s.pending_input = None);
+                    get_clip().lines().next().unwrap_or("").encode_utf16().for_each(|c| on_char(h, c));
+                }
                 VK_TAB if st(|s| s.run) => {
                     // completes the input with the selected row (a folder row ends in \, so its entries show next)
                     if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
@@ -1421,6 +1445,7 @@ unsafe fn begin_rename(h: HWND, p: &str) {
         let name = p.rsplit('\\').next().unwrap_or(p);
         s.saved = std::mem::replace(&mut s.text, name.encode_utf16().collect());
         s.rename = Some(p.to_string());
+        s.pending_input = None;
         s.all = false;
         s.caret = true;
     });
@@ -1435,6 +1460,7 @@ unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
             }
         }
         s.text = std::mem::take(&mut s.saved);
+        s.pending_input = None;
         s.all = false;
     });
     InvalidateRect(h, null(), 0);
@@ -2470,5 +2496,38 @@ mod tests {
         search_changed[Action::SearchOpen as usize] = Shortcut::new(MOD_CONTROL, 0x20);
         assert_ne!(launcher_hotkey_sig(&t, false), launcher_hotkey_sig(&search_changed, false));
         assert_ne!(launcher_hotkey_sig(&t, false), launcher_hotkey_sig(&t, true));
+    }
+}
+
+#[cfg(test)]
+mod query_utf16_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_split_han_pair_at_limit_but_accepts_it_when_room_exists() {
+        let c = '\u{20000}';
+        let mut pair = [0u16; 2];
+        c.encode_utf16(&mut pair);
+        let mut state = St { text: vec![0x4e2d; 199], ..St::default() };
+        assert!(!append_input(&mut state, pair[0]));
+        assert_eq!(state.text.len(), 199);
+        assert!(!append_input(&mut state, pair[1]));
+        assert_eq!(String::from_utf16(&state.text).unwrap(), "\u{4e2d}".repeat(199));
+        state.text.pop();
+        assert!(!append_input(&mut state, pair[0]));
+        assert!(append_input(&mut state, pair[1]));
+        assert_eq!(String::from_utf16(&state.text).unwrap(), "\u{4e2d}".repeat(198) + "\u{20000}");
+    }
+
+    #[test]
+    fn waits_for_valid_input_before_replacing_selection() {
+        let mut state = St { text: vec![65, 66], all: true, ..St::default() };
+        assert!(!append_input(&mut state, 0xdc00));
+        assert!(!append_input(&mut state, 0xd840));
+        assert!(state.all);
+        assert_eq!(state.text, [65, 66]);
+        assert!(append_input(&mut state, 0xdc00));
+        assert!(!state.all);
+        assert_eq!(String::from_utf16(&state.text).unwrap(), "\u{20000}");
     }
 }
