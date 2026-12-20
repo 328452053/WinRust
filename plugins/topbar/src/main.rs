@@ -146,16 +146,27 @@ mod floating_bar_tests {
 
     #[test]
     fn floating_bar_is_gated_by_autohide_and_bottom_edge() {
-        assert!(super::floats(Style::Dock, Side::Bottom, false, false));
-        assert!(super::floats(Style::Mac, Side::Bottom, false, false));
-        assert!(!super::floats(Style::Dock, Side::Top, true, true));
-        assert!(!super::floats(Style::Normal, Side::Bottom, false, true));
-        assert!(!super::floats(Style::Normal, Side::Bottom, true, false));
-        assert!(super::floats(Style::Normal, Side::Bottom, true, true));
-        assert!(super::floats(Style::Tiling, Side::Bottom, true, true));
-        assert!(!super::floats(Style::Normal, Side::Top, true, true));
-        assert!(!super::floats(Style::Normal, Side::Left, true, true));
-        assert!(!super::floats(Style::Normal, Side::Right, true, true));
+        assert!(super::floats(Style::Dock, Side::Bottom, false, false, false));
+        assert!(super::floats(Style::Mac, Side::Bottom, false, false, false));
+        assert!(!super::floats(Style::Dock, Side::Top, true, true, false));
+        assert!(!super::floats(Style::Normal, Side::Bottom, false, true, false));
+        assert!(!super::floats(Style::Normal, Side::Bottom, true, false, false));
+        assert!(super::floats(Style::Normal, Side::Bottom, true, true, false));
+        assert!(super::floats(Style::Tiling, Side::Bottom, true, true, false));
+        assert!(!super::floats(Style::Normal, Side::Top, true, true, false));
+        assert!(!super::floats(Style::Normal, Side::Left, true, true, false));
+        assert!(!super::floats(Style::Normal, Side::Right, true, true, false));
+    }
+
+    #[test]
+    fn the_floating_dock_option_floats_over_full_screen_windows() {
+        // the separate option floats the bar without auto-hide: windows keep the whole screen, the bar lies over them
+        assert!(super::floats(Style::Normal, Side::Bottom, false, false, true));
+        assert!(super::floats(Style::Tiling, Side::Bottom, true, false, true));
+        // sides other than the bottom edge never float, with or without the option
+        assert!(!super::floats(Style::Normal, Side::Top, false, false, true));
+        assert!(!super::floats(Style::Normal, Side::Left, false, false, true));
+        assert!(!super::floats(Style::Normal, Side::Right, false, false, true));
     }
 }
 
@@ -274,8 +285,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen }
-pub(crate) const OPTS: [(Opt, &str); 57] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock }
+pub(crate) const OPTS: [(Opt, &str); 58] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -333,6 +344,7 @@ pub(crate) const OPTS: [(Opt, &str); 57] = [
     (Opt::IslandSpeed, "topbar-island-speed.txt"), // how fast it opens and closes: 0 normal, 1 fast, 2 slow
     (Opt::IslandDelay, "topbar-island-delay.txt"), // how long the pointer rests on the edge first: 0 normal, 1 short, 2 long
     (Opt::IslandFullscreen, "topbar-island-fullscreen.txt"), // 1: it stays over full-screen apps too
+    (Opt::FloatDock, "topbar-float-dock.txt"), // 1: the bar floats over full-screen windows; the option needs no auto-hide
 ];
 
 thread_local! {
