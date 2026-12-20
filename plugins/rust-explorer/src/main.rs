@@ -56,6 +56,7 @@ mod navigate;
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
+mod share;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -835,6 +836,10 @@ mod sh {
     /// Shell menus, clipboard and drag data all use the same item binding.
     fn ui<T: Interface>(h: HWND, paths: &[PathBuf]) -> Result<T> {
         selection_ui(h, paths, super::desk())
+    }
+
+    pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> {
+        ui(HWND(h), paths)
     }
 
     fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
