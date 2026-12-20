@@ -27,6 +27,7 @@ enum Kind {
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
     Action,
     Danger,
+    Field, // an inline text box (rename a look, paste a look code); its text and hint come from FIELD
 }
 
 struct Row {
@@ -76,6 +77,7 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
+
 /// A setting answers the search when the typed text is part of its label or its hint (case does not matter).
 fn row_matches(label: &str, hint: &str, q: &str) -> bool {
     let q = q.trim().to_lowercase();
@@ -115,6 +117,224 @@ unsafe fn current_rows() -> Vec<Row> {
         v.push(head(t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何设置", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何設定", ko: "결과가 없습니다")));
     }
     v
+}
+
+
+#[derive(Clone, PartialEq)]
+enum FieldMode {
+    Import,
+    Rename(usize),
+}
+
+/// The one text box open in the settings window, drawn in its row (no pop-up window).
+#[derive(Clone)]
+struct Field {
+    mode: FieldMode,
+    text: String,
+    caret: usize, // byte offset
+    all: bool,    // the whole text is selected: typing replaces it
+    error: String,
+}
+
+thread_local! {
+    static FIELD: RefCell<Option<Field>> = const { RefCell::new(None) };
+    static COPIED: Cell<Option<usize>> = const { Cell::new(None) }; // the look whose code was just copied
+    static ACTIVE_LOOK: RefCell<Option<String>> = const { RefCell::new(None) }; // the saved look clicked last
+}
+
+fn clean_name(s: &str) -> String {
+    let one: String = s.chars().map(|c| if matches!(c, '\t' | '\r' | '\n') { ' ' } else { c }).collect();
+    one.trim().chars().take(60).collect::<String>().trim_end().to_string()
+}
+
+/// True when saved look `th` is on screen: its colors and opacity match now. The base theme may differ
+/// (a look sits on top of any theme); a look that only changes the theme needs that theme.
+fn look_is_on(th: &i18n::style::Theme, now: &i18n::style::Theme) -> bool {
+    let overlay = th.colors.iter().any(|&c| c != u32::MAX) || th.opacity != 100;
+    th.colors == now.colors && th.opacity == now.opacity && (th.style == now.style || overlay)
+}
+
+/// The saved look that is lit in the list: the one clicked last while its colors are on, else one whose colors
+/// match and whose base theme is current, else the first one whose colors match.
+fn active_look(list: &[i18n::style::Theme], now: &i18n::style::Theme) -> Option<usize> {
+    let clicked = ACTIVE_LOOK.with(|a| a.borrow().clone());
+    list.iter()
+        .position(|t| clicked.as_deref() == Some(t.name.as_str()) && look_is_on(t, now))
+        .or_else(|| list.iter().position(|t| look_is_on(t, now) && t.style == now.style))
+        .or_else(|| list.iter().position(|t| look_is_on(t, now)))
+}
+
+fn unique_look_name(list: &[i18n::style::Theme], base: &str) -> String {
+    let taken = |n: &str| list.iter().any(|t| t.name.to_lowercase() == n.to_lowercase());
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..).map(|i| format!("{base} ({i})")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
+}
+
+fn open_field(mode: FieldMode, text: String) {
+    let caret = text.len();
+    FIELD.with(|f| *f.borrow_mut() = Some(Field { mode, text, caret, all: true, error: String::new() }));
+    COPIED.set(None);
+}
+
+fn rename_look(k: usize, s: &str) -> Result<(), String> {
+    let name = clean_name(s);
+    if name.is_empty() {
+        return Err(t!("Имя не может быть пустым", "The name cannot be empty", ja: "名前は空にできません", pt: "O nome não pode ficar vazio", zh: "名称不能为空").to_string());
+    }
+    let mut list = i18n::style::themes();
+    let Some(old) = list.get(k).map(|t| t.name.clone()) else {
+        return Err(t!("Этот вид больше не существует", "This look no longer exists", ja: "この外観はもうありません", pt: "Esta aparência não existe mais", zh: "此外观已不存在").to_string());
+    };
+    if list.iter().enumerate().any(|(i, t)| i != k && t.name.to_lowercase() == name.to_lowercase()) {
+        return Err(t!("Такое имя уже есть", "That name is already used", ja: "その名前はすでに使われています", pt: "Esse nome já está em uso", zh: "该名称已被使用").to_string());
+    }
+    if name == old {
+        return Ok(());
+    }
+    list[k].name = name.clone();
+    i18n::style::save_themes(&list);
+    let mut wn = i18n::style::windows_looks();
+    let mut changed = false;
+    if wn.light == old {
+        wn.light = name.clone();
+        changed = true;
+    }
+    if wn.dark == old {
+        wn.dark = name;
+        changed = true;
+    }
+    if changed {
+        let _ = i18n::style::set_windows_looks(&wn);
+    }
+    Ok(())
+}
+
+fn import_code(s: &str) -> Result<(), String> {
+    let Some(mut th) = i18n::style::Theme::from_share_code(s) else {
+        return Err(t!("Это не код вида WinRust", "This is not a WinRust look code", ja: "WinRust の外観コードではありません", pt: "Este não é um código de aparência do WinRust", zh: "这不是 WinRust 外观代码").to_string());
+    };
+    let mut list = i18n::style::themes();
+    let name = clean_name(&th.name);
+    let base = if name.is_empty() { t!("Импортированный вид", "Imported look", ja: "インポートした外観", pt: "Aparência importada", zh: "导入的外观").to_string() } else { name };
+    th.name = unique_look_name(&list, &base);
+    list.push(th);
+    i18n::style::save_themes(&list);
+    Ok(())
+}
+
+fn prev_boundary(s: &str, i: usize) -> usize {
+    s[..i].char_indices().next_back().map_or(0, |(j, _)| j)
+}
+
+fn next_boundary(s: &str, i: usize) -> usize {
+    s[i..].chars().next().map_or(s.len(), |c| i + c.len_utf8())
+}
+
+fn field_insert(fl: &mut Field, s: &str) {
+    if fl.all {
+        fl.text.clear();
+        fl.caret = 0;
+        fl.all = false;
+    }
+    let limit = if fl.mode == FieldMode::Import { 1024 } else { 60 };
+    for c in s.chars() {
+        if fl.text.chars().count() >= limit {
+            break;
+        }
+        fl.text.insert(fl.caret, c);
+        fl.caret += c.len_utf8();
+    }
+    fl.error.clear();
+}
+
+unsafe fn field_edit(h: HWND, f: impl FnOnce(&mut Field)) {
+    FIELD.with(|cell| {
+        if let Some(fl) = cell.borrow_mut().as_mut() {
+            f(fl);
+            fl.error.clear();
+        }
+    });
+    InvalidateRect(h, null(), 0);
+}
+
+unsafe fn field_commit(h: HWND) {
+    let Some(fl) = FIELD.with(|f| f.borrow().clone()) else { return };
+    let res = match fl.mode {
+        FieldMode::Import => import_code(&fl.text),
+        FieldMode::Rename(k) => rename_look(k, &fl.text),
+    };
+    match res {
+        Ok(()) => FIELD.with(|f| *f.borrow_mut() = None),
+        Err(e) => FIELD.with(|f| {
+            if let Some(fl) = f.borrow_mut().as_mut() {
+                fl.error = e;
+                fl.all = false;
+            }
+        }),
+    }
+    InvalidateRect(h, null(), 0);
+}
+
+/// A key press while a text field is open: Enter saves, Esc cancels, Ctrl+V pastes.
+unsafe fn field_key(h: HWND, vk: u16) {
+    let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+    match vk {
+        VK_RETURN => field_commit(h),
+        VK_ESCAPE => {
+            FIELD.with(|f| *f.borrow_mut() = None);
+            InvalidateRect(h, null(), 0);
+        }
+        VK_BACK => field_edit(h, |fl| {
+            if fl.all {
+                fl.text.clear();
+                fl.caret = 0;
+                fl.all = false;
+            } else if fl.caret > 0 {
+                let to = prev_boundary(&fl.text, fl.caret);
+                fl.text.drain(to..fl.caret);
+                fl.caret = to;
+            }
+        }),
+        VK_DELETE => field_edit(h, |fl| {
+            if fl.all {
+                fl.text.clear();
+                fl.caret = 0;
+                fl.all = false;
+            } else if fl.caret < fl.text.len() {
+                let to = next_boundary(&fl.text, fl.caret);
+                fl.text.drain(fl.caret..to);
+            }
+        }),
+        VK_LEFT | VK_RIGHT | VK_HOME | VK_END => field_edit(h, |fl| {
+            fl.all = false;
+            fl.caret = match vk {
+                VK_LEFT => prev_boundary(&fl.text, fl.caret),
+                VK_RIGHT => next_boundary(&fl.text, fl.caret),
+                VK_HOME => 0,
+                _ => fl.text.len(),
+            };
+        }),
+        _ if ctrl && vk == b'A' as u16 => field_edit(h, |fl| fl.all = true),
+        _ if ctrl && vk == b'V' as u16 => {
+            if let Some(pasted) = super::hist::get_text_capped(h, 2048) {
+                let add = match FIELD.with(|f| f.borrow().as_ref().map(|fl| fl.mode.clone())) {
+                    Some(FieldMode::Rename(_)) => pasted.replace(['\t', '\r', '\n'], " "),
+                    _ => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
+                };
+                field_edit(h, |fl| field_insert(fl, &add));
+            }
+        }
+        _ => {}
+    }
+}
+
+unsafe fn field_char(h: HWND, ch: u32) {
+    let Some(c) = char::from_u32(ch).filter(|c| !c.is_control()) else { return };
+    let s = c.to_string();
+    field_edit(h, |fl| field_insert(fl, &s));
+
 }
 
 thread_local! {
@@ -393,6 +613,9 @@ unsafe fn rows(s: usize) -> Vec<Row> {
     match s {
         0 => {
             let mut v = vec![head(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", es: "Tema", de: "Design", fr: "Thème", tr: "Tema", tw: "佈景主題", ko: "테마"))];
+            if st::custom_colors().is_some() && !st::following_windows() {
+                v.push(Row::new(t!("Цвета вашего вида остаются при смене темы", "Your look's colors stay on when you switch the theme", ja: "テーマを切り替えても外観の色はそのままです", pt: "As cores da sua aparência continuam ao trocar o tema", zh: "切换主题时，外观的颜色保持不变"), Kind::Note, |_| {}));
+            }
             for (k, &s) in ALL.iter().enumerate() {
                 v.push(radio(style_name(s), s == style(), move || {
                     st::set_style(s);
@@ -433,15 +656,23 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let list = st::themes();
             let now = Theme::current("");
             let mut v = vec![head(if list.is_empty() { t!("Пока пусто: настройте вид и сохраните", "None yet: set up a look and save it", ja: "まだありません: 外観を設定して保存してください", pt: "Nenhum ainda: monte uma aparência e salve", zh: "暂无：设置好外观后保存", es: "Ninguna todavía: crea una apariencia y guárdala", de: "Noch keine: Gestalten Sie ein Design und speichern Sie es", fr: "Aucune pour le moment : configurez une apparence et enregistrez-la", tr: "Henüz yok: bir görünüm ayarla ve kaydet", tw: "尚無外觀：設定好外觀後即可儲存", ko: "저장된 모양이 없습니다. 모양을 설정한 뒤 저장하세요.") } else { t!("Мои виды", "My looks", ja: "マイ外観", pt: "Minhas aparências", zh: "我的外观", es: "Mis aspectos", de: "Meine Designs", fr: "Mes apparences", tr: "Görünümlerim", tw: "我的外觀", ko: "내 모양") })];
+            let active = active_look(&list, &now);
             for (k, th) in list.iter().enumerate() {
                 let accent = if th.colors[4] != u32::MAX { th.colors[4] } else { PALS[ALL.iter().position(|&s| s == th.style).unwrap_or(0)].accent };
-                let same = (th.style, th.colors, th.opacity) == (now.style, now.colors, now.opacity);
+                let same = active == Some(k);
+                let hint = if same && th.style != now.style {
+                    tf!("{} (сейчас {})", "{} (now {})", ja: "{} (現在 {})", pt: "{} (agora {})", zh: "{}（当前 {}）", style_name(th.style), style_name(now.style))
+                } else {
+                    style_name(th.style).to_string()
+                };
+                let name = th.name.clone();
                 v.push(radio(th.name.clone(), same, move || {
                     if let Some(t) = st::themes().get(k) {
                         t.apply();
+                        ACTIVE_LOOK.with(|a| *a.borrow_mut() = Some(name.clone()));
                         relook(false);
                     }
-                }).swatch(accent).hint(style_name(th.style)));
+                }).swatch(accent).hint(hint));
             }
             // Follow Windows: one saved look for the light app mode, one for the dark; a click takes the next one
             if !list.is_empty() {
@@ -486,17 +717,74 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             v.push(Row::new(t!("Добавить виды из файла…", "Import looks from a file…", ja: "外観をファイルから読み込む…", pt: "Importar aparências de um arquivo…", zh: "从文件导入外观…", es: "Importar aspectos de un archivo…", de: "Designs aus einer Datei importieren…", fr: "Importer des apparences depuis un fichier…", tr: "Görünümleri bir dosyadan al…", tw: "從檔案匯入外觀…", ko: "파일에서 모양 가져오기…"), Kind::Action, |_| {
                 import_looks();
             }));
+            // every saved look has its own Share, Rename and Delete chips; Import and Rename open a text box in the row itself
+            let field = FIELD.with(|f| f.borrow().clone());
+            let field_hint = |f: &Field| -> String {
+                if !f.error.is_empty() {
+                    f.error.clone()
+                } else if f.mode == FieldMode::Import {
+                    t!("Вставьте код (Ctrl+V), Enter: импорт, Esc: отмена", "Paste the code (Ctrl+V), Enter: import, Esc: cancel", ja: "コードを貼り付け (Ctrl+V)、Enter: インポート、Esc: キャンセル", pt: "Cole o código (Ctrl+V), Enter: importar, Esc: cancelar", zh: "粘贴代码（Ctrl+V），Enter 导入，Esc 取消").to_string()
+                } else {
+                    t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", ja: "Enter: 保存、Esc: キャンセル", pt: "Enter: salvar, Esc: cancelar", zh: "Enter 保存，Esc 取消").to_string()
+                }
+            };
+            match &field {
+                Some(f) if f.mode == FieldMode::Import => {
+                    v.push(Row::new(f.text.clone(), Kind::Field, |_| {}).hint(field_hint(f)));
+                }
+                _ => {
+                    v.push(Row::new(t!("Импортировать вид из кода", "Import a look from code", ja: "コードから外観をインポート", pt: "Importar aparência de um código", zh: "从代码导入外观"), Kind::Action, |_| open_field(FieldMode::Import, String::new())));
+                }
+            }
             if !list.is_empty() {
-                v.push(head(t!("Удалить шаблон", "Delete a template", ja: "テンプレートを削除", pt: "Excluir um modelo", zh: "删除模板", es: "Eliminar una plantilla", de: "Vorlage löschen", fr: "Supprimer un modèle", tr: "Şablonu sil", tw: "刪除範本", ko: "저장된 모양 삭제")));
+                v.push(head(t!("Мои виды: поделиться, переименовать, удалить", "My looks: share, rename, delete", ja: "マイ外観: 共有・名前の変更・削除", pt: "Minhas aparências: compartilhar, renomear, excluir", zh: "我的外观：分享、重命名、删除")));
+                let now = Theme::current("");
+                let active = active_look(&list, &now);
                 for (k, th) in list.iter().enumerate() {
-                    v.push(Row::new(th.name.clone(), Kind::Danger, move |_| {
-                        let mut list = st::themes();
-                        if k < list.len() {
-                            list.remove(k);
-                            st::save_themes(&list);
-                            relook(false);
+                    if let Some(f) = field.as_ref().filter(|f| f.mode == FieldMode::Rename(k)) {
+                        v.push(Row::new(f.text.clone(), Kind::Field, |_| {}).hint(field_hint(f)));
+                        continue;
+                    }
+                    let accent = if th.colors[4] != u32::MAX { th.colors[4] } else { PALS[ALL.iter().position(|&s| s == th.style).unwrap_or(0)].accent };
+                    let chips = vec![
+                        t!("Поделиться", "Share", ja: "共有", pt: "Compartilhar", zh: "分享").to_string(),
+                        t!("Переименовать", "Rename", ja: "名前を変更", pt: "Renomear", zh: "重命名").to_string(),
+                        t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除").to_string(),
+                    ];
+                    let (name, style) = (th.name.clone(), style_name(th.style));
+                    let on = active == Some(k);
+                    let hint = if COPIED.get() == Some(k) {
+                        t!("Скопировано", "Copied", ja: "コピーしました", pt: "Copiado", zh: "已复制").to_string()
+                    } else if on && th.style != now.style {
+                        tf!("{} (сейчас {})", "{} (now {})", ja: "{} (現在 {})", pt: "{} (agora {})", zh: "{}（当前 {}）", style, style_name(now.style))
+                    } else {
+                        style.to_string()
+                    };
+                    v.push(Row::new(th.name.clone(), Kind::Choice(chips, None), move |opt| match opt {
+                        0 => {
+                            if let Some(mut t) = st::themes().get(k).cloned() {
+                                // the code carries the base theme that is on screen now, so the receiver matches
+                                let cur = Theme::current("");
+                                if look_is_on(&t, &cur) {
+                                    t.style = cur.style;
+                                }
+                                if super::hist::set_text(WIN.get(), &t.share_code()) {
+                                    COPIED.set(Some(k));
+                                }
+                            }
                         }
-                    }).hint(style_name(th.style)));
+                        1 => open_field(FieldMode::Rename(k), name.clone()),
+                        2 => {
+                            let mut list = st::themes();
+                            if k < list.len() {
+                                list.remove(k);
+                                st::save_themes(&list);
+                                relook(false);
+                            }
+                            COPIED.set(None);
+                        }
+                        _ => {}
+                    }).swatch(accent).hint(hint));
                 }
             }
             v
@@ -1019,6 +1307,8 @@ unsafe fn content_h(h: HWND) -> i32 {
 unsafe fn goto(h: HWND, s: usize) {
     if s != SEC.get() {
         SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(false);
+        FIELD.with(|f| *f.borrow_mut() = None);
+        COPIED.set(None);
     }
     if Q.with_borrow(|q| !q.is_empty()) {
         Q.with_borrow_mut(|q| q.clear()); // a section picked while the search is on: its own rows come back
@@ -1076,7 +1366,7 @@ unsafe fn key(h: HWND, vk: u16) {
             FOCUS.set(to);
         }
         VK_LEFT | VK_RIGHT if !IN_SIDE.get() => match FOCUS.get().and_then(|i| rs.get(i).map(|r| (i, &r.kind))) {
-            Some((i, Kind::Choice(o, cur))) => {
+            Some((i, Kind::Choice(o, cur))) if cur.is_some() => {
                 let c = cur.unwrap_or(0);
                 let to = if vk == VK_LEFT { c.saturating_sub(1) } else { (c + 1).min(o.len() - 1) };
                 if Some(to) != *cur {
@@ -1250,6 +1540,44 @@ unsafe fn paint(h: HWND) {
         }
         // Reverse hit testing gives the choice chips priority over their enclosing row.
         hits.push((rc, Hit::Row(i)));
+        if let Kind::Field = r.kind {
+            // an inline text box: accent border, the text (or the selected text), a caret and a hint or the error
+            let inner = RECT { left: rc.left + sc(8), top: rc.top + sc(5), right: rc.right - sc(8), bottom: rc.bottom - sc(5) };
+            fill(dc, inner, p.accent, rr(10));
+            let b = RECT { left: inner.left + sc(1), top: inner.top + sc(1), right: inner.right - sc(1), bottom: inner.bottom - sc(1) };
+            fill(dc, b, mix(card, p.bg, 0.4), rr(9));
+            let fl = FIELD.with(|f| f.borrow().clone());
+            let (txt, caret, all) = fl.as_ref().map(|f| (f.text.clone(), f.caret, f.all)).unwrap_or((r.label.clone(), r.label.len(), false));
+            let mut hint_w = 0;
+            if !r.hint.is_empty() {
+                SelectObject(dc, f_small);
+                hint_w = text_size(dc, f_small, &r.hint).0.min((inner.right - inner.left) / 2) + sc(16);
+                let err = fl.as_ref().is_some_and(|f| !f.error.is_empty());
+                text(dc, &r.hint, RECT { left: inner.right - hint_w, right: inner.right - sc(10), ..inner }, if err { i18n::style::BAD } else { p.dim }, DT_RIGHT);
+            }
+            let tr = RECT { left: inner.left + sc(10), top: inner.top, right: (inner.right - hint_w - sc(4)).max(inner.left + sc(20)), bottom: inner.bottom };
+            SelectObject(dc, f_body);
+            let tw = text_size(dc, f_body, &txt).0;
+            if all && !txt.is_empty() {
+                let hl = RECT { left: tr.left - sc(2), top: tr.top + sc(6), right: (tr.left + tw + sc(2)).min(tr.right), bottom: tr.bottom - sc(6) };
+                fill(dc, hl, p.accent, rr(6));
+                text(dc, &txt, tr, on_accent(), DT_LEFT);
+            } else {
+                // long text (a pasted code) scrolls so its end, where the caret is, stays in view
+                let x = tr.left - (tw - (tr.right - tr.left)).max(0);
+                let saved2 = SaveDC(dc);
+                IntersectClipRect(dc, tr.left, tr.top, tr.right, tr.bottom);
+                text(dc, &txt, RECT { left: x, right: tr.right, ..tr }, p.text, DT_LEFT);
+                let cx = x + text_size(dc, f_body, &txt[..caret.min(txt.len())]).0;
+                if cx >= tr.left && cx <= tr.right - sc(2) {
+                    fill(dc, RECT { left: cx, top: tr.top + sc(9), right: cx + sc(2), bottom: tr.bottom - sc(9) }, p.text, 0);
+                }
+                RestoreDC(dc, saved2);
+            }
+            SelectObject(dc, f_body);
+            continue;
+        }
+        // Reverse hit testing gives the choice chips priority over their enclosing row.
         if i > 0 && rs[i - 1].live() {
             fill(dc, RECT { left: cl + sc(16), top: rc.top, right: crt - sc(16), bottom: rc.top + 1 }, line, 0);
         }
@@ -1258,7 +1586,7 @@ unsafe fn paint(h: HWND) {
         if focused {
             ring(inner, rr(12));
         }
-        if hov == Some(Hit::Row(i)) && !matches!(r.kind, Kind::Choice(..)) {
+        if hov == Some(Hit::Row(i)) && !matches!(r.kind, Kind::Choice(..) | Kind::Field) {
             fill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, rr(10));
         }
         let (mut lx, mut rx) = (rc.left + sc(16), rc.right - sc(16));
@@ -1320,7 +1648,7 @@ unsafe fn paint(h: HWND) {
                 rx -= sc(26);
             }
             Kind::Danger => label_c = i18n::style::BAD,
-            Kind::Head | Kind::Note => {}
+            Kind::Head | Kind::Note | Kind::Field => {}
         }
         let hint = if r.confirm && ARMED.get() { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıkla", tw: "再按一下以確認", ko: "한 번 더 눌러 확인") } else { r.hint.as_str() };
         let mut hint_w = 0;
@@ -1385,7 +1713,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_LBUTTONDOWN => {
             KEYS.set(false);
-            match hit(x, y) {
+            let clicked = hit(x, y);
+            if FIELD.with(|f| f.borrow().is_some()) {
+                let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(rows(SEC.get()).get(i).map(|r| &r.kind), Some(Kind::Field)));
+                if !on_field {
+                    FIELD.with(|f| *f.borrow_mut() = None); // a click elsewhere drops the open text box
+                } else {
+                    return 0;
+                }
+            }
+            match clicked {
                 Some(Hit::Search) => {
                     SEARCH_F.set(true); // the caret comes up: what is typed goes to the search
                     IN_SIDE.set(false);
@@ -1417,7 +1754,21 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOVER.set(None);
             InvalidateRect(h, null(), 0);
         }
+        WM_KEYDOWN => {
+            if FIELD.with(|f| f.borrow().is_some()) {
+                field_key(h, wp as u16);
+            } else {
+                key(h, wp as u16);
+            }
+        }
         WM_CHAR => {
+            if FIELD.with(|f| f.borrow().is_some()) {
+                if wp < 32 || wp == 127 {
+                    return 0; // keys that closed a field still send their character: never beep
+                }
+                field_char(h, wp as u32);
+                return 0;
+            }
             // the search takes what is typed wherever the keyboard sits: Backspace erases, Enter and Esc stay WM_KEYDOWN's
             let c = wp as u32;
             match c {
@@ -1435,12 +1786,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             SCROLL.set(0);
             InvalidateRect(h, null(), 0);
         }
-        WM_KEYDOWN => key(h, wp as u16),
         WM_DESTROY => {
             WIN.set(null_mut());
             HITS.set(Vec::new());
             Q.with_borrow_mut(|q| q.clear()); // the next window opens on a section, not on the last search
             SEARCH_F.set(false);
+            FIELD.with(|f| *f.borrow_mut() = None);
+            COPIED.set(None);
         }
         m if m == i18n::style::msg() => {
             i18n::style::reload(); // the bar's own window procedure may not have run yet
@@ -1461,6 +1813,30 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn look_names_are_clean_and_unique() {
+        let list = vec![i18n::style::Theme { name: "Night".into(), style: i18n::style::Style::Normal, colors: [u32::MAX; 7], opacity: 100 }];
+        assert_eq!(clean_name("  a\tb\n "), "a b");
+        assert_eq!(clean_name(""), "");
+        assert_eq!(unique_look_name(&list, "Day"), "Day");
+        assert_eq!(unique_look_name(&list, "night"), "night (2)");
+    }
+
+    #[test]
+    fn a_look_stays_on_over_another_base_theme() {
+        use i18n::style::{Style, Theme};
+        let mut colors = [u32::MAX; 7];
+        colors[0] = 0x112233;
+        let look = Theme { name: "Mine".into(), style: Style::Normal, colors, opacity: 100 };
+        let mut other = Theme { style: Style::Mac, ..look.clone() };
+        assert!(look_is_on(&look, &look));
+        assert!(look_is_on(&look, &other)); // same colors, Oxid base
+        other.colors[0] = 0x445566;
+        assert!(!look_is_on(&look, &other));
+        let theme_only = Theme { name: "Oxid".into(), style: Style::Mac, colors: [u32::MAX; 7], opacity: 100 };
+        assert!(!look_is_on(&theme_only, &look.clone()));
+        assert!(look_is_on(&theme_only, &Theme { style: Style::Mac, ..theme_only.clone() }));
+    }
 
     #[test]
     fn keys_skip_captions_and_stop_at_the_ends() {
