@@ -536,7 +536,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     // listing's number was dropped on arrival while its row stayed "asked", blank until Refresh
     reset_thumbs();
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
-        if let Some(t) = st.tabs.get_mut(st.active) { *t = dir.clone(); }
+        if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(dir.clone()); }
         st.dir = dir.clone(); st.rows = rows; st.hidden = hidden; st.collapsed = collapsed;
         st.grouped_icons = grouped_icons;
         st.list = if grouped_icons { st.glist } else { st.main_list };

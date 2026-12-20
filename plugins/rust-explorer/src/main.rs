@@ -140,7 +140,17 @@ impl Hist {
 
 // list: the active list (details / plain icon view, or glist when grouped icons are on); main_list: the virtual list;
 // glist: the grouped icon view (non-virtual, so the system list view can draw and fold its date groups)
-struct State { list: HWND, main_list: HWND, glist: HWND, grouped_icons: bool, collapsed: u8, hidden: [Vec<Row>; 8], tab: HWND, edit: HWND, dir: PathBuf, rows: Vec<Row>, labels: Vec<String>, thumbs: bool, himl: isize, ghiml: isize, tabs: Vec<PathBuf>, active: usize, hist: Hist }
+struct Tab { dir: PathBuf, details_top: Option<i32> }
+impl Tab {
+    fn new(dir: PathBuf) -> Self { Self { dir, details_top: None } }
+
+    fn set_dir(&mut self, dir: PathBuf) {
+        if self.dir != dir { self.details_top = None; }
+        self.dir = dir;
+    }
+}
+
+struct State { list: HWND, main_list: HWND, glist: HWND, grouped_icons: bool, collapsed: u8, hidden: [Vec<Row>; 8], tab: HWND, edit: HWND, dir: PathBuf, rows: Vec<Row>, labels: Vec<String>, thumbs: bool, himl: isize, ghiml: isize, tabs: Vec<Tab>, active: usize, hist: Hist }
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State { list: 0 as _, main_list: 0 as _, glist: 0 as _, grouped_icons: false, collapsed: 0, hidden: [const { Vec::new() }; 8], tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], labels: vec![], thumbs: false, himl: 0, ghiml: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } }) };
 }
@@ -1685,7 +1695,7 @@ mod sh {
                 windows_sys::Win32::Graphics::Gdi::ScreenToClient(self.chrome as _, &mut p);
                 super::ui::tab_at(self.chrome as _, p.x, p.y)?
             };
-            let dir = super::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).cloned()))?;
+            let dir = super::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).map(|t| t.dir.clone())))?;
             dir.is_dir().then_some((i, dir))
         }
 

@@ -209,21 +209,73 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
     put(list, LVM_INSERTCOLUMNW, i as usize, &c as *const _ as isize);
 }
 
+fn details_list() -> Option<HWND> {
+    if desk() || ui::searching() { return None; }
+    let list = ST.with_borrow(|st| st.list);
+    (!list.is_null() && put(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize).then_some(list)
+}
+
+fn details_top() -> Option<i32> {
+    details_list().map(|list| put(list, LVM_GETTOPINDEX, 0, 0) as i32)
+}
+
+fn save_details_top(st: &mut State, top: Option<i32>) {
+    if let (Some(tab), Some(top)) = (st.tabs.get_mut(st.active), top) { tab.details_top = Some(top); }
+}
+
+fn restore_details_top(list: HWND, target: i32) {
+    let count = put(list, LVM_GETITEMCOUNT, 0, 0) as i32;
+    if count <= 0 { return; }
+    let current = put(list, LVM_GETTOPINDEX, 0, 0) as i32;
+    let target = target.clamp(0, count - 1);
+    if current == target { return; }
+    // Make row zero visible first so Ensuring the last row of the target page
+    // moves by the same amount in either direction.
+    let per_page = (put(list, LVM_GETCOUNTPERPAGE, 0, 0) as i32).max(1);
+    put(list, LVM_ENSUREVISIBLE, 0, 0);
+    let last = target.saturating_add(per_page - 1).min(count - 1);
+    put(list, LVM_ENSUREVISIBLE, last as usize, 0);
+}
+
+fn load_tab(h: HWND, i: usize) -> bool {
+    let (dir, details_top) = ST.with_borrow(|st| (st.tabs[i].dir.clone(), st.tabs[i].details_top));
+    load(h, dir.clone());
+    if cur_dir() != dir { return false; }
+    if let (Some(list), Some(top)) = (details_list(), details_top) {
+        restore_details_top(list, top);
+    }
+    true
+}
+
 /// Opens a new tab on the current folder.
 pub(super) fn tab_new() {
-    let tab = ST.with_borrow_mut(|st| { st.tabs.push(st.dir.clone()); st.active = st.tabs.len() - 1; st.tab });
+    let details_top = details_top();
+    let tab = ST.with_borrow_mut(|st| {
+        save_details_top(st, details_top);
+        st.tabs.push(Tab { dir: st.dir.clone(), details_top });
+        st.active = st.tabs.len() - 1;
+        st.tab
+    });
     tab_text(tab, 0, "", true);
 }
 
 /// Opens `dir` in a new tab, staying on the current one (middle click on a folder row).
 pub(super) fn tab_open(dir: PathBuf) {
-    let tab = ST.with_borrow_mut(|st| { st.tabs.push(dir); st.tab });
+    let tab = ST.with_borrow_mut(|st| { st.tabs.push(Tab::new(dir)); st.tab });
     tab_text(tab, 0, "", true); // insert: the bar repaints with the new tab, the listing stays
 }
 
 pub(super) fn tab_select(h: HWND, i: usize) {
-    let dir = ST.with_borrow_mut(|st| { st.active = i; st.tabs[i].clone() });
-    load(h, dir);
+    let before = ST.with_borrow(|st| st.active);
+    if before == i { return; }
+    let top = details_top();
+    ST.with_borrow_mut(|st| {
+        save_details_top(st, top);
+        st.active = i;
+    });
+    if !load_tab(h, i) {
+        ST.with_borrow_mut(|st| st.active = before);
+    }
 }
 
 pub(super) fn tab_close(h: HWND) {
@@ -245,9 +297,32 @@ pub(super) fn tab_close_at(h: HWND, i: usize) {
         (st.tab, Some(i == before))
     });
     match was_active {
-        Some(true) => { let a = ST.with_borrow(|st| st.active); tab_select(h, a); }
+        Some(true) => { let a = ST.with_borrow(|st| st.active); load_tab(h, a); }
         Some(false) => tab_text(tab, 0, "", false),
         None => {}
+    }
+}
+
+#[test]
+fn details_view_restores_exact_top_row_in_both_directions() {
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 300, 220, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        assert!(!host.is_null());
+        struct Window(HWND);
+        impl Drop for Window {
+            fn drop(&mut self) { unsafe { DestroyWindow(self.0); } }
+        }
+        let _host = Window(host);
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 280, 200, host, ptr::null_mut(), inst, ptr::null());
+        assert!(!list.is_null());
+        col(list, 0, "Name", 250);
+        put(list, LVM_SETITEMCOUNT, 100, 0);
+        for row in [15, 27, 15, 0] {
+            restore_details_top(list, row);
+            assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
+        }
     }
 }
 
