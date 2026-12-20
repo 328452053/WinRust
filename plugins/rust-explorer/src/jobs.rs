@@ -386,11 +386,28 @@ fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result
         if !prog.wait() { 1 } else { 0 }
     }
     let w = |p: &Path| -> Vec<u16> { std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()).chain([0]).collect() };
+    let run = |flags: u32, state: &mut (&Progress, u64)| -> std::io::Result<()> {
+        let ok = unsafe { CopyFileExW(w(src).as_ptr(), w(dst).as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
+        if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    };
     let mut state: (&Progress, u64) = (p, 0);
-    let flags = COPY_FILE_FAIL_IF_EXISTS | if size >= BIG { COPY_FILE_NO_BUFFERING } else { 0 };
-    let ok = unsafe { CopyFileExW(w(src).as_ptr(), w(dst).as_ptr(), Some(cb), &mut state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
-    p.bytes.fetch_add(size.saturating_sub(state.1), Relaxed); // empty files and anything the callback did not report
-    if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if size >= BIG { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
+    // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
+    // error): retry the same file with the system cache (#1015). Never retry when the destination exists
+    // (ERROR_FILE_EXISTS 80 or ERROR_ALREADY_EXISTS 183): removing it would delete someone else's file.
+    if size >= BIG && result.as_ref().is_err_and(|e| !matches!(e.raw_os_error(), Some(80 | 183)) && !p.cancelled()) {
+        p.bytes.fetch_sub(state.1, Relaxed); // the first attempt's callback progress is counted again below
+        let _ = fs::remove_file(dst); // no half file from the failed unbuffered attempt
+        state = (p, 0);
+        result = run(COPY_FILE_FAIL_IF_EXISTS, &mut state);
+    }
+    match result {
+        Ok(()) => {
+            p.bytes.fetch_add(size.saturating_sub(state.1), Relaxed); // empty files and anything the callback did not report
+            Ok(())
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Copies `from` into `to` (names that exist there get " (2)"); `then_delete` = a move across drives: the sources go away
@@ -822,6 +839,18 @@ mod tests {
         copy_now(&[d.join("src")], &d.join("dst"), true, &Progress::new(String::new())).unwrap();
         assert!(d.join("dst/src (2)/a/two.bin").is_file() && !d.join("src").exists());
         assert!(!can_fast_copy(&[d.join("dst")], &d.join("dst/src")), "into itself");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_large_copy_does_not_delete_a_destination_that_appeared() {
+        let d = tmp("exists");
+        let (src, dst) = (d.join("src.bin"), d.join("dst.bin"));
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"old").unwrap();
+        let p = Progress::new(String::new());
+        assert!(copy_file(&src, &dst, BIG, &p).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"old", "the existing destination must stay untouched");
         let _ = fs::remove_dir_all(&d);
     }
 
