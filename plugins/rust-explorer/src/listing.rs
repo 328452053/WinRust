@@ -389,16 +389,20 @@ fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
         || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.grp != b.grp)
 }
 
+fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
+    ST.with_borrow(|st| {
+        if st.dir != *dir { return true; }
+        let shown: Vec<&Row> = st.rows.iter().filter(|r| !r.hdr).collect();
+        rows_differ(&shown, fresh)
+    })
+}
+
 /// True when the desktop listing differs from what is on screen. Folder notifications that change no visible item (for
 /// example synced temporary files under Parallels Desktop) must not redraw the desktop in a loop (#1064).
 pub(super) fn desk_rows_changed() -> bool {
     let dir = cur_dir();
     let Some(fresh) = rows_of(&dir) else { return true };
-    ST.with_borrow(|st| {
-        if st.dir != dir { return true; }
-        let shown: Vec<&Row> = st.rows.iter().filter(|r| !r.hdr).collect();
-        rows_differ(&shown, &fresh)
-    })
+    rows_changed_from(&dir, &fresh)
 }
 
 /// A local folder's write time moves when something in it appears, vanishes or is renamed; polled, so no handle is held
@@ -422,7 +426,14 @@ pub(super) unsafe fn refresh_if_changed(h: HWND) { unsafe {
         || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0;
     if busy { return; }
-    reload(h);
+    // A folder's write time can move without changing any visible row (hidden/temp files, metadata noise);
+    // skipping reload avoids wiping thumbnails and restarting folder-size walks every 1.5 s.
+    let Some(fresh) = rows_of(&dir) else { return };
+    if !rows_changed_from(&dir, &fresh) {
+        SEEN_CHANGE.set(now);
+        return;
+    }
+    load_rows(h, dir, now, fresh);
     let list = ST.with_borrow(|st| st.list);
     let again: Vec<usize> = ST.with_borrow(|st| st.rows.iter().enumerate().filter(|(_, r)| !r.hdr && paths.contains(&st.dir.join(&r.name))).map(|(i, _)| i).collect());
     for i in again {
@@ -516,14 +527,18 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 }
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
-    let from = cur_dir(); // going up from it selects the folder we were in (#879)
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() {
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));
     }
-    let Some(mut rows) = rows_of(&dir) else { return };
+    let Some(rows) = rows_of(&dir) else { return };
+    load_rows(h, dir, seen, rows);
+}
+
+fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>) {
+    let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
     let collapsed = if same { prev_collapsed } else { 0 };
@@ -612,6 +627,20 @@ fn identical_desktop_rows_do_not_need_a_reload() {
     assert!(rows_differ(&shown, &[row("one.txt", 5), row("two.txt", 7)]));
     assert!(rows_differ(&shown, &[row("one.txt", 5)]));
     assert!(rows_differ(&shown, &[row("one.txt", 5), row("three.txt", 6)]));
+}
+
+#[cfg(test)]
+#[test]
+fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
+    let dir = PathBuf::from(r"C:\__rx_test_dir__");
+    let row = |name: &str, size: u64, time: u64| Row { name: name.into(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    let old = ST.with_borrow_mut(|st| {
+        (std::mem::replace(&mut st.dir, dir.clone()), std::mem::replace(&mut st.rows, vec![row("a.txt", 10, 5)]))
+    });
+    assert!(!rows_changed_from(&dir, &[row("a.txt", 10, 5)]));
+    assert!(rows_changed_from(&dir, &[row("a.txt", 11, 5)]));
+    assert!(rows_changed_from(&PathBuf::from(r"C:\__other__"), &[row("a.txt", 10, 5)]));
+    ST.with_borrow_mut(|st| { st.dir = old.0; st.rows = old.1; });
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {
