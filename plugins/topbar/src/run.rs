@@ -200,6 +200,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             let vol = [(VK_VOLUME_UP, 0), (VK_VOLUME_DOWN, 1), (VK_VOLUME_MUTE, 2)].into_iter().find(|&(vk, _)| k.vkCode == vk as u32);
             if let Some((_, v)) = vol {
                 if down0 {
+                    crate::popups::request_vol_osd();
                     PostMessageW(BAR.load(Relaxed) as HWND, VOLKEY, v, 0);
                 }
                 return 1;
@@ -389,7 +390,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                         let mut pid = 0;
                         GetWindowThreadProcessId(h, &mut pid);
                         AllowSetForegroundWindow(pid);
-                        PostMessageW(h, WM_HOTKEY, 1, 0); // id 1: search mode, like its Alt+Space
+                        PostMessageW(h, WM_HOTKEY, 1, 0); // id 1: search mode, like Win+S
                     }
                     return 1;
                 }
