@@ -1,6 +1,7 @@
 //! Release update orchestration separated from curl.exe and system paths behind `ReleaseTransport`.
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 use winrust_common::tf;
@@ -25,15 +26,35 @@ pub(crate) struct ReleaseConfig<'a> {
 
 /// Whether an installed target should be replaced, or (for newly bundled companions) installed alongside its host plugin.
 /// Companion checks assume `resolve_targets` places each companion in the same directory as its host exe.
-pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> bool {
+/// Non-NotFound read errors are surfaced so a locked file is retried rather than silently skipped.
+pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, String> {
     match fs::read(t) {
-        Ok(b) => sha256_hex(&b) != sha,
+        Ok(b) => Ok(sha256_hex(&b) != sha),
         // a companion that a newer release added to an installed plugin (lives in the same folder as its host exe)
-        Err(_) => !t.exists() && match name {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(match name {
             "oxid-settings.exe" => t.parent().is_some_and(|d| d.join("topbar.exe").is_file()),
             "rs-wallpaper.exe" => t.parent().is_some_and(|d| d.join("rust-settings.exe").is_file()),
             _ => false,
-        },
+        }),
+        Err(e) => Err(format!("{}: {e}", t.display())),
+    }
+}
+
+/// Combines Stage 1 (`check_release`) and Stage 2 (`from_self`) results without dropping either message or error.
+pub(crate) fn combine_outcomes(first: Result<String, String>, second: Result<String, String>) -> Result<String, String> {
+    match (first, second) {
+        (Ok(a), Ok(b)) => {
+            if b.is_empty() {
+                Ok(a)
+            } else if a.is_empty() {
+                Ok(b)
+            } else {
+                Ok(format!("{a}; {b}"))
+            }
+        }
+        (Err(a), Ok(b)) => Err(if b.is_empty() { a } else { format!("{a}; {b}") }),
+        (Ok(a), Err(b)) => Err(if a.is_empty() { b } else { format!("{a}; {b}") }),
+        (Err(a), Err(b)) => Err(format!("{a}; {b}")),
     }
 }
 
@@ -79,31 +100,42 @@ pub(crate) fn check_release(
     let recorded = fs::read_to_string(&vfile).ok().and_then(|s| ver(s.trim()));
     match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
         VersionAction::Rollback => {
-            return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", m.version));
+            return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", m.version));
         }
         VersionAction::UpToDate => {
-            return Ok(tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version));
+            return Ok(tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version));
         }
         VersionAction::Proceed => {}
     }
     let (mut done, mut errs) = (vec![], vec![]);
     for (sha, name) in &m.files {
-        let stale: Vec<PathBuf> = resolve_targets(name).into_iter().filter(|t| needs_update(name, t, sha)).collect();
-        if stale.is_empty() {
-            continue; // not installed, or already this version
+        let mut stale = vec![];
+        let mut read_err = false;
+        for t in resolve_targets(name) {
+            match needs_update(name, &t, sha) {
+                Ok(true) => stale.push(t),
+                Ok(false) => {}
+                Err(e) => {
+                    errs.push(e);
+                    read_err = true;
+                }
+            }
+        }
+        if read_err || stale.is_empty() {
+            continue; // failed to read an installed target, not installed, or already this version
         }
         let tmp = cfg.work.join(name);
         // GitHub turns spaces in asset names into dots
         let got = transport.fetch(&format!("{}/download/{}/{}", cfg.base, m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
-            if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符")) }
+            if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符")) }
         });
         match got.and_then(|_| apply_targets(&tmp, &stale, place_missing)) {
             Ok(()) => done.push(name.as_str()),
             Err(e) => errs.push(e),
         }
     }
-    let msg = if done.is_empty() { tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", m.version, done.join(", ")) };
+    let msg = if done.is_empty() { tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", m.version, done.join(", ")) };
     if errs.is_empty() {
         fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
         Ok(msg)

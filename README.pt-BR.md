@@ -6,9 +6,9 @@
 
 <p align="center">
   <a href="https://winrust.dev"><img src="https://img.shields.io/badge/website-winrust.dev-B7410E?style=for-the-badge" alt="Site oficial: winrust.dev"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases"><img src="https://img.shields.io/github/downloads/Lemxy/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/Lemxy/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lemxy/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/The-Rustceeans/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/The-Rustceeans/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/The-Rustceeans/WinRust/releases"><img src="https://img.shields.io/github/downloads/The-Rustceeans/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/The-Rustceeans/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Rustceeans/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -16,12 +16,12 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/Lemxy/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Lemxy/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/The-Rustceeans/WinRust/stargazers"><img src="https://img.shields.io/github/stars/The-Rustceeans/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
   <a href="https://winrust.dev"><b>Site</b></a> ·
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><b>Baixar WinRust.exe</b></a> ·
+  <a href="https://github.com/The-Rustceeans/WinRust/releases/latest"><b>Baixar WinRust.exe</b></a> ·
   <a href="#instalação">Instalação</a> ·
   <a href="#o-que-é-instalado">O que é instalado</a> ·
   <a href="#benchmark">Benchmark</a> ·
@@ -36,7 +36,7 @@
 > [!WARNING]
 > **Leia isto primeiro.** O WinRust desativa a Pesquisa do Windows, oculta a barra de tarefas e pode desativar o Explorer como shell. O exe não tem assinatura de código, então o SmartScreen vai avisar. O instalador tenta criar antes um ponto de restauração (o Windows só o cria com a Proteção do Sistema ativada, no máximo um a cada 24 horas), então teste primeiro em uma máquina reserva ou em uma VM.
 >
-> **Site oficial: [winrust.dev](https://winrust.dev).** Baixe somente pelo [GitHub Releases](https://github.com/Lemxy/WinRust/releases); `winrust.com` não é nosso.
+> **Site oficial: [winrust.dev](https://winrust.dev).** Baixe somente pelo [GitHub Releases](https://github.com/The-Rustceeans/WinRust/releases); `winrust.com` não é nosso.
 
 > [!NOTE]
 > O [winrust.dev](https://winrust.dev) já está no ar e recebendo os últimos retoques.
@@ -93,7 +93,7 @@
 
 ## Instalação
 
-1. Baixe o `WinRust.exe` da [última versão](https://github.com/Lemxy/WinRust/releases/latest) (Windows 10/11, x64).
+1. Baixe o `WinRust.exe` da [última versão](https://github.com/The-Rustceeans/WinRust/releases/latest) (Windows 10/11, x64).
 2. Execute-o como administrador.
 3. Escolha **Recomendada** e clique em **Instalar**: análise de disco, visualizador de fotos e Configurações; nada no Windows é substituído ou removido. Ou escolha **Escolher você mesmo** para o resto. A lista tem quatro seções: **Shell** (a barra de tarefas e a substituição do Explorer), **Substitutos de programas do Windows** (pesquisa, Gerenciador de Tarefas, Bloco de Notas, Calculadora e mais), **Apps que não mudam nada no Windows** e **Limpeza do Windows**. Ela começa como o sistema está: marque o que quiser e desmarque um componente instalado para removê-lo. Eles são instalados na ordem certa; um que falhe ou seja ignorado não impede os outros, e a última página mostra o resultado de cada um.
 
@@ -258,11 +258,11 @@ O que mudou: a barra segue os eventos das janelas em vez de listar todas as jane
 ## Histórico de estrelas
 
 <p align="center">
-  <a href="https://star-history.com/#Lemxy/WinRust&amp;Date">
+  <a href="https://star-history.com/#The-Rustceeans/WinRust&amp;Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Lemxy/WinRust&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Lemxy/WinRust&amp;type=Date">
-      <img alt="Gráfico do histórico de estrelas de Lemxy/WinRust" src="https://api.star-history.com/svg?repos=Lemxy/WinRust&amp;type=Date" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date&amp;theme=dark">
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date">
+      <img alt="Gráfico do histórico de estrelas de The-Rustceeans/WinRust" src="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date" width="100%">
     </picture>
   </a>
 </p>
@@ -271,8 +271,8 @@ O que mudou: a barra segue os eventos das janelas em vez de listar todas as jane
 
 <p align="center">Obrigado a todos que ajudam a construir o WinRust.</p>
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=Lemxy/WinRust" alt="Contribuidores do WinRust">
+  <a href="https://github.com/The-Rustceeans/WinRust/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=The-Rustceeans/WinRust" alt="Contribuidores do WinRust">
   </a>
 </p>
 
@@ -393,5 +393,5 @@ Licenciado sob [MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE), à sua escolh
 
 <p align="center">
   <img src="assets/logo.svg" alt="" width="42"><br>
-  <sub>Feito com Rust · <a href="https://winrust.dev">winrust.dev</a> · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/Lemxy/WinRust/issues/new">Relatar um bug</a> · Dê uma estrela se o WinRust ajudar</sub>
+  <sub>Feito com Rust · <a href="https://winrust.dev">winrust.dev</a> · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/The-Rustceeans/WinRust/issues/new">Relatar um bug</a> · Dê uma estrela se o WinRust ajudar</sub>
 </p>

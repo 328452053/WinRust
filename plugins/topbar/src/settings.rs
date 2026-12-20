@@ -16,6 +16,7 @@ enum Hit {
     Side(usize),
     Row(usize),
     Chip(usize, usize),
+    Search,
 }
 
 enum Kind {
@@ -75,6 +76,47 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
+/// A setting answers the search when the typed text is part of its label or its hint (case does not matter).
+fn row_matches(label: &str, hint: &str, q: &str) -> bool {
+    let q = q.trim().to_lowercase();
+    !q.is_empty() && (label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q))
+}
+
+/// The rows the content shows: the chosen section's, or, while there is text in the search, every setting of every
+/// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
+/// with the focus ring on.
+unsafe fn current_rows() -> Vec<Row> {
+    let q = Q.with_borrow(|q| q.clone());
+    if q.trim().is_empty() {
+        return rows(SEC.get());
+    }
+    let secs = sections();
+    let mut v: Vec<Row> = Vec::new();
+    for s in 0..secs.len() {
+        for (i, r) in rows(s).into_iter().enumerate() {
+            if r.live() && row_matches(&r.label, &r.hint, &q) {
+                let name = secs[s].1;
+                v.push(Row::new(r.label, Kind::Action, move |_| {
+                    let h = WIN.get();
+                    Q.with_borrow_mut(|q| q.clear()); // the list is the row's own section's rows again
+                    SEARCH_F.set(false);
+                    goto(h, s); // a change of section clears the focus and the scroll
+                    IN_SIDE.set(false);
+                    KEYS.set(true);
+                    FOCUS.set(Some(i)); // the found row, in view at once
+                    SEEK.set(Some(i)); // its real tops are the next paint's: a note may be taller than a row
+                    InvalidateRect(h, null(), 0);
+                })
+                .hint(name));
+            }
+        }
+    }
+    if v.is_empty() {
+        v.push(head(t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何设置", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何設定", ko: "결과가 없습니다")));
+    }
+    v
+}
+
 thread_local! {
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static SEC: Cell<usize> = const { Cell::new(0) };
@@ -84,6 +126,9 @@ thread_local! {
     static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
+    static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
+    static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
+    static SEEK: Cell<Option<usize>> = const { Cell::new(None) }; // a search result to bring into view on the next paint (its real tops)
     static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) }; // what the last paint drew where
     static TOPS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the last paint's row tops (logical px from the first row), and the end
 }
@@ -139,6 +184,7 @@ pub(crate) fn side_name(s: i18n::style::Side) -> &'static str {
 
 pub(crate) fn size_name(n: u8) -> &'static str {
     match n {
+        3 => t!("Очень маленькая", "Very small", ja: "極小", pt: "Muito pequena", zh: "极小", es: "Muy pequeña", de: "Sehr klein", fr: "Très petit", tr: "Çok küçük", tw: "極小", ko: "아주 작게"),
         0 => t!("Маленькая", "Small", ja: "小", pt: "Pequena", zh: "小", es: "Pequeña", de: "Klein", fr: "Petit", tr: "Küçük", tw: "小", ko: "작게"),
         2 => t!("Большая", "Large", ja: "大", pt: "Grande", zh: "大", es: "Grande", de: "Groß", fr: "Grand", tr: "Büyük", tw: "大", ko: "크게"),
         _ => t!("Обычная", "Normal", ja: "通常", pt: "Normal", zh: "正常", tw: "標準", ko: "보통"),
@@ -434,6 +480,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 list.push(Theme::current(&name(n)));
                 st::save_themes(&list);
             }));
+            v.push(Row::new(t!("Сохранить виды в файл…", "Export the looks to a file…", ja: "外観をファイルに書き出す…", pt: "Exportar as aparências para um arquivo…", zh: "将外观导出到文件…", es: "Exportar los aspectos a un archivo…", de: "Designs in eine Datei exportieren…", fr: "Exporter les apparences vers un fichier…", tr: "Görünümleri bir dosyaya aktar…", tw: "將外觀匯出到檔案…", ko: "모양을 파일로 내보내기…"), Kind::Action, |_| {
+                export_looks();
+            }));
+            v.push(Row::new(t!("Добавить виды из файла…", "Import looks from a file…", ja: "外観をファイルから読み込む…", pt: "Importar aparências de um arquivo…", zh: "从文件导入外观…", es: "Importar aspectos de un archivo…", de: "Designs aus einer Datei importieren…", fr: "Importer des apparences depuis un fichier…", tr: "Görünümleri bir dosyadan al…", tw: "從檔案匯入外觀…", ko: "파일에서 모양 가져오기…"), Kind::Action, |_| {
+                import_looks();
+            }));
             if !list.is_empty() {
                 v.push(head(t!("Удалить шаблон", "Delete a template", ja: "テンプレートを削除", pt: "Excluir um modelo", zh: "删除模板", es: "Eliminar una plantilla", de: "Vorlage löschen", fr: "Supprimer un modèle", tr: "Şablonu sil", tw: "刪除範本", ko: "저장된 모양 삭제")));
                 for (k, th) in list.iter().enumerate() {
@@ -452,7 +504,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
         2 => {
             let sides: Vec<_> = [Side::Bottom, Side::Top, Side::Left, Side::Right].into_iter().map(|s| (s, side_name(s).to_string())).collect();
             let delays: Vec<_> = [500u32, 1000, 2000, 5000].into_iter().map(|ms| (ms, tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", tr: "{} sn", tw: "{} 秒", ko: "{}초", ms as f32 / 1000.0))).collect();
-            let sizes: Vec<_> = (0..3u8).map(|n| (n, size_name(n).to_string())).collect();
+            let sizes: Vec<_> = st::BAR_SIZES.iter().map(|&n| (n, size_name(n).to_string())).collect();
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
@@ -627,6 +679,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     flip(Opt::NetWidget);
                     crate::widgets::poll();
                 })),
+                // compact: the two readings share one pill, CPU over RAM, instead of two pills of the row
+                toggle(t!("CPU и RAM в одной кнопке", "Compact CPU and RAM", ja: "CPU と RAM を 1 枚に", pt: "CPU e RAM compactos", zh: "CPU 与 RAM 合并为一张卡片", es: "CPU y RAM compactos", de: "CPU und RAM kompakt", fr: "CPU et RAM compacts", tr: "Kompakt CPU ve RAM", tw: "CPU 與 RAM 合併為一張卡片", ko: "CPU·RAM 한 장으로"), crate::opt(Opt::CompactStats) != 0, tb(|| {
+                    flip(Opt::CompactStats);
+                    crate::widgets::poll();
+                    relook(true);
+                })).hint(t!("одна кнопка: процессор над памятью", "one pill: the processor over the memory", ja: "1 枚に: CPU の上にメモリ", pt: "um cartão: CPU sobre a memória", zh: "一张卡片：处理器在上，内存在下", es: "una tarjeta: CPU sobre la memoria", de: "eine Karte: Prozessor über dem Speicher", fr: "une carte : CPU au-dessus de la mémoire", tr: "tek kart: işlemci belleğin üstünde", tw: "一張卡片：處理器在上，記憶體在下", ko: "한 장: CPU 위, 메모리 아래")),
             ]
         }
         4 => {
@@ -635,6 +693,24 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 (1, t!("Свернуть", "Minimize", ja: "最小化", pt: "Minimizar", zh: "最小化", es: "Minimizar", de: "Minimieren", fr: "Réduire", tr: "Küçült", tw: "最小化", ko: "최소화").to_string()),
                 (2, t!("Цикл", "Cycle", ja: "切替", pt: "Alternar", zh: "切换", es: "Alternar", de: "Wechseln", fr: "Alterner", tr: "Döngü", tw: "切換", ko: "전환").to_string()),
             ];
+            // the monitor of the main bar: one chip per monitor; no choice stored = the primary one
+            let (mut devs, mut mons, mut primary) = (Vec::new(), Vec::new(), 0u32);
+            for (i, (dev, r, is_primary)) in unsafe { crate::barmon::all() }.into_iter().enumerate() {
+                if is_primary {
+                    primary = i as u32;
+                }
+                devs.push(dev);
+                mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
+            }
+            let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
+            let dev_row = devs.clone();
+            let bar_mon = choice(t!("Монитор панели", "Bar's monitor", ja: "バーのモニター", pt: "Monitor da barra", zh: "任务栏所在的显示器", es: "Monitor de la barra", de: "Monitor der Leiste", fr: "Écran de la barre", tr: "Çubuğun ekranı", tw: "工作列所在顯示器", ko: "작업 표시줄 모니터"), &mons, cur, move |v| {
+                let dev = dev_row.get(v as usize).cloned().unwrap_or_default();
+                crate::barmon::set_chosen(&dev);
+                crate::refresh_windows();
+                crate::island::update();
+                relook(true);
+            });
             vec![
             head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", es: "Ventanas", de: "Fenster", fr: "Fenêtres", tr: "Pencereler", tw: "視窗", ko: "창")),
             toggle(t!("Разворачивать и делить экран перетаскиванием к краю", "Drag a window to a screen edge to snap it", ja: "画面の端へドラッグしてスナップ", pt: "Arrastar até a borda da tela para encaixar", zh: "拖到屏幕边缘时贴靠窗口", es: "Arrastrar al borde de la pantalla para acoplar", de: "Fenster durch Ziehen an den Rand andocken", fr: "Ancrer en glissant au bord de l’écran", tr: "Ekran kenarına sürükleyince yasla", tw: "拖曳到螢幕邊緣時貼齊視窗", ko: "화면 가장자리로 끌어 창 맞춤"), crate::opt(Opt::NoDragSnap) == 0, || flip(Opt::NoDragSnap)),
@@ -649,6 +725,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             })
             .hint("›"),
             head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器", es: "Varios monitores", de: "Mehrere Monitore", fr: "Plusieurs écrans", tr: "Birden çok ekran", tw: "多顯示器", ko: "다중 모니터")),
+            bar_mon,
             toggle(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏", es: "Una barra en cada monitor", de: "Eine Leiste auf jedem Monitor", fr: "Une barre sur chaque écran", tr: "Her ekranda bir çubuk", tw: "每個顯示器都顯示工作列", ko: "모든 모니터에 작업 표시줄 표시"), second::enabled(), || {
                 second::set_enabled(!second::enabled());
                 relook(true);
@@ -708,10 +785,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 ..Row::new(t!("Сбросить всё по умолчанию", "Reset everything to defaults", ja: "すべて初期設定に戻す", pt: "Restaurar tudo ao padrão", zh: "将所有设置恢复默认", es: "Restablecer todo a los valores predeterminados", de: "Alles auf Standard zurücksetzen", fr: "Tout réinitialiser aux valeurs par défaut", tr: "Her şeyi varsayılana sıfırla", tw: "將所有設定重設為預設值", ko: "모든 설정을 기본값으로 초기화"), Kind::Danger, |_| {
                     i18n::style::reset_all();
                     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
+                    crate::barmon::set_chosen("");
                     crate::set_power_shown(true);
                     crate::set_stick(false);
                     second::set_enabled(true);
                     reset_shown();
+                    crate::refresh_windows();
                     relook(true);
                 })
             },
@@ -739,6 +818,92 @@ pub(crate) unsafe fn ask_color(owner: HWND, now: u32) -> Option<u32> {
     cc.lpCustColors = cust.as_mut_ptr();
     cc.Flags = CC_RGBINIT | CC_FULLOPEN;
     (ChooseColorW(&mut cc) != 0).then_some(cc.rgbResult)
+}
+
+/// A file to save the looks to (`save`) or to read them from, the usual save/open dialog; None when cancelled.
+unsafe fn ask_look_file(save: bool) -> Option<String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW, GetOpenFileNameW, GetSaveFileNameW};
+    let mut buf = [0u16; 260];
+    let name = wide(if save { "WinRust looks.txt" } else { "" });
+    buf[..name.len()].copy_from_slice(&name);
+    // the filter needs its second 0: `wide` appends one, the text itself carries the first
+    let filter = wide("Text (*.txt)\0*.txt\0All files (*.*)\0*.*\0");
+    let defext = wide("txt");
+    let mut ofn: OPENFILENAMEW = zeroed();
+    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = WIN.get();
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    if save {
+        ofn.lpstrDefExt = defext.as_ptr();
+        ofn.Flags = OFN_OVERWRITEPROMPT;
+    } else {
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    }
+    (if save { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) } != 0).then(|| {
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
+        String::from_utf16_lossy(&buf[..end])
+    })
+}
+
+/// A small message under the saved looks' own name (what the import and the export tell the user).
+unsafe fn look_msg(text: &str, flags: u32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
+    MessageBoxW(WIN.get(), wide(text).as_ptr(), wide(t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观", es: "Aspectos guardados", de: "Gespeicherte Designs", fr: "Apparences enregistrées", tr: "Kayıtlı görünümler", tw: "已儲存的外觀", ko: "저장된 모양")).as_ptr(), flags);
+}
+
+/// Writes every saved look to one text file (the same lines `themes.txt` carries), so the set travels between
+/// machines and stays readable in an editor.
+unsafe fn export_looks() {
+    let list = i18n::style::themes();
+    if list.is_empty() {
+        look_msg(t!("Пока нечего экспортировать — сохраните вид", "Nothing to export yet — save a look first", ja: "まだ書き出すものがありません — 外観を保存してください", pt: "Nada para exportar ainda — salve uma aparência primeiro", zh: "暂无可导出的内容——请先保存外观", es: "Nada que exportar todavía — guarda un aspecto primero", de: "Noch nichts zu exportieren — speichern Sie zuerst ein Design", fr: "Rien à exporter pour l'instant — enregistrez d'abord une apparence", tr: "Henüz aktarılacak bir şey yok — önce bir görünüm kaydet", tw: "尚無可匯出的內容——請先儲存外觀", ko: "아직 내보낼 것이 없습니다 — 먼저 모양을 저장하세요"), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION);
+        return;
+    }
+    let Some(path) = ask_look_file(true) else { return };
+    if std::fs::write(&path, i18n::style::themes_text(&list)).is_err() {
+        look_msg(t!("Не удалось записать файл", "Could not write the file", ja: "ファイルを書き込めませんでした", pt: "Não foi possível gravar o arquivo", zh: "无法写入文件", es: "No se pudo escribir el archivo", de: "Die Datei konnte nicht geschrieben werden", fr: "Impossible d'écrire le fichier", tr: "Dosya yazılamadı", tw: "無法寫入檔案", ko: "파일을 쓸 수 없습니다"), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONWARNING);
+    }
+}
+
+/// Adds the looks a text file carries to the saved set: every look that parses, in order, under its own name —
+/// a name the set already holds comes in as "Name 2", and a look the set has word for word stays out.
+unsafe fn import_looks() {
+    let Some(path) = ask_look_file(false) else { return };
+    let Ok(bytes) = std::fs::read(&path) else {
+        look_msg(t!("Не удалось прочитать файл", "Could not read the file", ja: "ファイルを読み込めませんでした", pt: "Não foi possível ler o arquivo", zh: "无法读取文件", es: "No se pudo leer el archivo", de: "Die Datei konnte nicht gelesen werden", fr: "Impossible de lire le fichier", tr: "Dosya okunamadı", tw: "無法讀取檔案", ko: "파일을 읽을 수 없습니다"), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONWARNING);
+        return;
+    };
+    // UTF-8, or the UTF-16 a Notepad "Unicode" save leaves (a byte order mark says which)
+    let text = if bytes.starts_with(&[0xFF, 0xFE]) {
+        String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<u16>>())
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let mut list = i18n::style::themes();
+    let mut added = 0usize;
+    for t in i18n::style::themes_from_text(&text) {
+        let mut name = t.name.clone();
+        let mut k = 2;
+        loop {
+            match list.iter().find(|x| x.name == name) {
+                None => break,
+                Some(x) if x.style == t.style && x.colors == t.colors && x.opacity == t.opacity => { name.clear(); break; } // the set has this look already
+                Some(_) => { name = format!("{} {}", t.name, k); k += 1; }
+            }
+        }
+        if !name.is_empty() {
+            list.push(i18n::style::Theme { name, ..t });
+            added += 1;
+        }
+    }
+    if added == 0 {
+        look_msg(t!("В файле нет новых видов", "No new looks in the file", ja: "ファイルに新しい外観はありません", pt: "Nenhuma aparência nova no arquivo", zh: "文件中没有新外观", es: "No hay aspectos nuevos en el archivo", de: "Keine neuen Designs in der Datei", fr: "Aucune nouvelle apparence dans le fichier", tr: "Dosyada yeni görünüm yok", tw: "檔案中沒有新外觀", ko: "파일에 새로운 모양이 없습니다"), windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION);
+    } else {
+        i18n::style::save_themes(&list);
+        relook(false);
+    }
 }
 
 /// The next row the keyboard can stand on after `from`, downwards or upwards; stays put at the ends.
@@ -843,12 +1008,17 @@ unsafe fn goto(h: HWND, s: usize) {
     if s != SEC.get() {
         SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(false);
     }
+    if Q.with_borrow(|q| !q.is_empty()) {
+        Q.with_borrow_mut(|q| q.clear()); // a section picked while the search is on: its own rows come back
+        SEARCH_F.set(false);
+        SCROLL.set(0);
+    }
     InvalidateRect(h, null(), 0);
 }
 
 /// Runs row `i` (chip `opt` of a row of choices; a click beside the chips only puts the focus there) and shows the result.
 unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
-    let Some(r) = rows(SEC.get()).into_iter().nth(i).filter(Row::live) else { return };
+    let Some(r) = current_rows().into_iter().nth(i).filter(Row::live) else { return };
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);
@@ -864,15 +1034,23 @@ unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
 }
 
 unsafe fn key(h: HWND, vk: u16) {
-    let rs = rows(SEC.get());
+    let rs = current_rows();
     let live: Vec<bool> = rs.iter().map(Row::live).collect();
     let n = sections().len();
     FOCUS.set(FOCUS.get().filter(|&i| i < live.len())); // a deleted template took its row away
     KEYS.set(true);
     match vk {
         VK_ESCAPE => {
-            DestroyWindow(h);
-            return;
+            if Q.with_borrow(|q| !q.is_empty()) {
+                // the search goes first: Esc clears it, the next Esc closes the window
+                Q.with_borrow_mut(|q| q.clear());
+                SEARCH_F.set(false);
+                SCROLL.set(0);
+                FOCUS.set(None);
+            } else {
+                DestroyWindow(h);
+                return;
+            }
         }
         VK_TAB => IN_SIDE.set(!IN_SIDE.get()),
         VK_UP | VK_DOWN if IN_SIDE.get() => goto(h, if vk == VK_UP { SEC.get().saturating_sub(1) } else { (SEC.get() + 1).min(n - 1) }),
@@ -896,7 +1074,13 @@ unsafe fn key(h: HWND, vk: u16) {
             _ if vk == VK_LEFT => IN_SIDE.set(true),
             _ => {}
         },
-        VK_RETURN | VK_SPACE if !IN_SIDE.get() => {
+        VK_RETURN if !IN_SIDE.get() => {
+            if let Some(i) = FOCUS.get() {
+                activate(h, i, None);
+            }
+        }
+        // Space switches too — unless it belongs to the search: typing there never runs a row
+        VK_SPACE if !IN_SIDE.get() && !SEARCH_F.get() && Q.with_borrow(|q| q.is_empty()) => {
             if let Some(i) = FOCUS.get() {
                 activate(h, i, None);
             }
@@ -979,14 +1163,38 @@ unsafe fn paint(h: HWND) {
         hits.push((r, Hit::Side(i)));
     }
 
-    // the chosen section
+    // the settings search, at the foot of the section list: what is typed finds a setting in every section at once
+    let q = Q.with_borrow(|q| q.clone());
+    let sb = RECT { left: sc(10), top: ch - sc(46), right: sc(SIDE_W - 10), bottom: ch - sc(10) };
+    fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if hov == Some(Hit::Search) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, rr(18));
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E721}", RECT { left: sb.left + sc(8), right: sb.left + sc(34), ..sb }, if SEARCH_F.get() { p.accent } else { p.dim }, DT_CENTER);
+    SelectObject(dc, f_body);
+    let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
+    if q.is_empty() {
+        text(dc, t!("Найти настройку", "Find a setting", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색"), tx, p.dim, DT_LEFT);
+    } else {
+        text(dc, &q, tx, p.text, DT_LEFT);
+        if SEARCH_F.get() {
+            let qw = text_size(dc, f_body, &q).0.min(tx.right - tx.left - sc(8));
+            fill(dc, RECT { left: tx.left + qw + sc(1), top: tx.top + sc(7), right: tx.left + qw + sc(2), bottom: tx.bottom - sc(7) }, p.accent, 0);
+        }
+    }
+    hits.push((sb, Hit::Search));
+
+    // the chosen section (or, while the search has text, what it found)
     let (cl, crt) = (sc(SIDE_W + 28), cw - sc(28));
-    let (_, name, sub) = secs[SEC.get().min(secs.len() - 1)];
+    let (name, sub) = if q.is_empty() {
+        let (_, n, s) = secs[SEC.get().min(secs.len() - 1)];
+        (n, s)
+    } else {
+        (t!("Найдено в настройках", "Search results", ja: "検索結果", pt: "Resultados da busca", zh: "搜索结果", es: "Resultados de la búsqueda", de: "Suchergebnisse", fr: "Résultats de la recherche", tr: "Arama sonuçları", tw: "搜尋結果", ko: "검색 결과"), t!("Клик по строке открывает настройку в её разделе", "A click opens the setting in its section", ja: "クリックでその設定のセクションを開きます", pt: "Um clique abre a configuração em sua seção", zh: "点击后在对应分区中打开该设置", es: "Un clic abre la configuración en su sección", de: "Ein Klick öffnet die Einstellung in ihrem Bereich", fr: "Un clic ouvre le réglage dans sa section", tr: "Tıklama, ayarı kendi bölümünde açar", tw: "點擊後在其分區中開啟該設定", ko: "클릭하면 해당 설정의 섹션에서 엽니다"))
+    };
     SelectObject(dc, f_title);
     text(dc, name, RECT { left: cl, top: sc(14), right: crt, bottom: sc(48) }, p.text, DT_LEFT);
     SelectObject(dc, f_small);
     text(dc, sub, RECT { left: cl, top: sc(46), right: crt, bottom: sc(66) }, p.dim, DT_LEFT);
-    let rs = rows(SEC.get());
+    let rs = current_rows();
     // a note wraps to the width of the content and its row grows to fit; every other row is ROW high
     SelectObject(dc, f_small);
     let note = |rc: RECT| RECT { left: cl + sc(4), top: rc.top + sc(10), right: crt - sc(4), bottom: rc.bottom };
@@ -1072,8 +1280,15 @@ unsafe fn paint(h: HWND) {
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {
+                let label_w = text_size(dc, f_body, &r.label).0;
                 SelectObject(dc, f_small);
-                let ws: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
+                let natural: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
+                let total: i32 = natural.iter().sum();
+                // a narrow window shrinks the chips (their text ends in "…") instead of pushing the row's label out;
+                // the reservation matches what the drawing below takes off `rx` (a gap after every chip, then 12 px)
+                let room = rx - lx - label_w - sc(4) * natural.len() as i32 - sc(12);
+                let avail = room.max(sc(48) * natural.len() as i32);
+                let ws: Vec<i32> = if total <= avail { natural } else { natural.iter().map(|&w| (w * avail / total.max(1)).max(sc(48))).collect() };
                 let mut x = rx - ws.iter().sum::<i32>() - sc(4) * (ws.len() as i32 - 1).max(0);
                 let pill = sc(28);
                 for (k, o) in opts.iter().enumerate() {
@@ -1108,9 +1323,18 @@ unsafe fn paint(h: HWND) {
     }
     RestoreDC(dc, saved);
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
-    hits.retain(|(r, h)| matches!(h, Hit::Side(_)) || r.bottom > top);
+    hits.retain(|(r, h)| matches!(h, Hit::Side(_) | Hit::Search) || r.bottom > top);
+    let seek = SEEK.replace(None).and_then(|i| match (tops.get(i), tops.get(i + 1)) {
+        (Some(&t), Some(&b)) => Some(keep_visible(SCROLL.get(), t, b, content_h(h))),
+        _ => None,
+    });
     HITS.set(hits);
     TOPS.set(tops);
+    if let Some(to) = seek {
+        if SCROLL.replace(to) != to {
+            InvalidateRect(h, null(), 0); // the seeked row comes into view on the next frame
+        }
+    }
     BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
     for f in [f_body, f_title, f_small, f_head, f_glyph] {
@@ -1132,7 +1356,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
-            mm.ptMinTrackSize = POINT { x: sc(620), y: sc(420) };
+            mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it
         }
         WM_MOUSEMOVE => {
             let mut te = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -1150,19 +1374,29 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_LBUTTONDOWN => {
             KEYS.set(false);
             match hit(x, y) {
+                Some(Hit::Search) => {
+                    SEARCH_F.set(true); // the caret comes up: what is typed goes to the search
+                    IN_SIDE.set(false);
+                    InvalidateRect(h, null(), 0);
+                }
                 Some(Hit::Side(s)) => {
                     IN_SIDE.set(true);
                     goto(h, s);
                 }
                 Some(Hit::Row(i)) => {
+                    SEARCH_F.set(false);
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, None);
                 }
                 Some(Hit::Chip(i, k)) => {
+                    SEARCH_F.set(false);
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, Some(k));
                 }
-                None => {}
+                None => {
+                    SEARCH_F.set(false); // a click outside the field blurs it
+                    InvalidateRect(h, null(), 0);
+                }
             }
         }
         WM_MOUSEWHEEL => {
@@ -1171,10 +1405,30 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOVER.set(None);
             InvalidateRect(h, null(), 0);
         }
+        WM_CHAR => {
+            // the search takes what is typed wherever the keyboard sits: Backspace erases, Enter and Esc stay WM_KEYDOWN's
+            let c = wp as u32;
+            match c {
+                8 => {
+                    Q.with_borrow_mut(|q| { q.pop(); });
+                }
+                13 | 27 => {}
+                _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
+                    Q.with_borrow_mut(|q| if q.chars().count() < 64 { q.push(ch) });
+                }
+            }
+            SEARCH_F.set(true);
+            IN_SIDE.set(false);
+            FOCUS.set(None);
+            SCROLL.set(0);
+            InvalidateRect(h, null(), 0);
+        }
         WM_KEYDOWN => key(h, wp as u16),
         WM_DESTROY => {
             WIN.set(null_mut());
             HITS.set(Vec::new());
+            Q.with_borrow_mut(|q| q.clear()); // the next window opens on a section, not on the last search
+            SEARCH_F.set(false);
         }
         m if m == i18n::style::msg() => {
             i18n::style::reload(); // the bar's own window procedure may not have run yet
@@ -1238,6 +1492,16 @@ mod tests {
         assert!(pick(&v, 200, 60) == Some(Hit::Row(3)));
         assert!(pick(&v, 50, 60) == Some(Hit::Side(0)));
         assert!(pick(&v, 500, 500).is_none());
+    }
+
+    #[test]
+    fn the_search_answers_a_part_of_the_label_or_hint_and_ignores_blank_text() {
+        assert!(row_matches("Restart and shut down buttons", "", "shut"));
+        assert!(row_matches("Restart and shut down buttons", "", "RESTART"));
+        assert!(row_matches("Tile the open windows", "Ctrl+Alt+T", "ctrl"));
+        assert!(!row_matches("Tile the open windows", "Ctrl+Alt+T", "restart"));
+        assert!(!row_matches("Anything at all", "hint", "   "));
+        assert!(!row_matches("Anything at all", "", ""));
     }
 
     #[test]

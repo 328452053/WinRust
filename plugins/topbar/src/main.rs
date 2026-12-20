@@ -47,6 +47,7 @@ mod shared; // the look files other programs may write
 mod second; // a bar on every other monitor
 mod dnd; // files dragged over the bars: held over a button they bring its window forward
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
+mod barmon; // which monitor hosts the main bar (topbar-bar-monitor.txt)
 mod pinmatch; // which pin a window belongs to: pure, testable on the host
 mod start_pins; // Start menu Pinned Start Apps and Pinned Groups: pure, testable on the host
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
@@ -80,6 +81,7 @@ mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod snap_group;
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
@@ -244,7 +246,7 @@ struct Btn {
     pin: Option<usize>,
     wins: Vec<HWND>,
     icon: HICON, // the window's icon for unpinned buttons, looked up on refresh, not every animation frame
-    mon: isize, // the other monitor whose bar alone shows it; 0 = primary
+    mon: isize, // the other monitor whose bar alone shows it; 0 = the main bar
     title: String,
 }
 
@@ -271,8 +273,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew }
-pub(crate) const OPTS: [(Opt, &str); 52] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats }
+pub(crate) const OPTS: [(Opt, &str); 53] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -325,6 +327,7 @@ pub(crate) const OPTS: [(Opt, &str); 52] = [
     (Opt::Spacing, "topbar-spacing.txt"), // room around the app icons: an index into SPACING_AIR
     (Opt::PowerOrder, "topbar-power-order.txt"), // the pill's power buttons, left to right: 0 Restart, Hibernate, Shut down; 1 Restart, Shut down, Hibernate; 2 Hibernate, Restart, Shut down; 3 Hibernate, Shut down, Restart; 4 Shut down, Hibernate, Restart; 5 Shut down, Restart, Hibernate
     (Opt::MidNew, "topbar-mid-click.txt"), // middle click on a button: 0 close the window (default), 1 open a new instance
+    (Opt::CompactStats, "topbar-compact-stats.txt"), // 1: the CPU and RAM pills share one pill, CPU over RAM, so the row keeps its air
 ];
 
 thread_local! {
@@ -758,6 +761,7 @@ unsafe fn min_rect(info: *mut ShellHookInfo, bar: HWND) {
     };
     if vert() {
         let left = bar_x() + sc(4);
+        let x = crate::barmon::top() + x;
         (*info).rc = RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw };
         return;
     }
@@ -783,7 +787,7 @@ fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 {
 /// Screen x of the middle of a bar element, for its tooltip and menus.
 unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
-    (if vert() { 0 } else { bar_x_w().0 }) + match h {
+    (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
@@ -797,7 +801,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) / 2,
         VOL_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) / 2,
         BAT_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
-        t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP) * sc(24) + sc(12),
+        t if (TAPP..TAPP + 100).contains(&t) => l.apps.0 + (t - TAPP - i32::from(!tray::chevron_shown())).max(0) * sc(24) + sc(12),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }
 }
@@ -1146,7 +1150,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 press(h);
             }
             if h == NONE && msg == WM_RBUTTONDOWN {
-                fly::context_menu(bar_click_axis(vert(), if vert() { 0 } else { bar_x_w().0 }, x, y)); // right click on an empty spot
+                fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar_x_w().0 }, x, y)); // right click on an empty spot
             } else if h >= 1 && msg == WM_RBUTTONDOWN {
                 app_menu(hwnd, h);
             } else {
@@ -1188,6 +1192,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             liquid::refresh(hwnd);
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
+            barmon::apply(); // the chosen monitor may have come, gone or moved
             place(hwnd);
         }
         // the wallpaper changed: the glass shows the new one (a moment later, once it is on screen)
@@ -1203,7 +1208,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             ab.cbSize = size_of::<APPBARDATA>() as u32;
             ab.hWnd = hwnd;
             SHAppBarMessage(ABM_REMOVE, &mut ab);
-            set_work_area(RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }); // ours: give the strip back
+            let [l, t, r, b] = barmon::rect();
+            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             second::release();
             release_host(hwnd);
             show_taskbar(OLD_STATE.get());
@@ -1227,7 +1233,9 @@ fn main() {
         if std::env::args().any(|a| a == "--restore") {
             show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));
             forget_taskbar_state();
-            set_work_area(RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }); // a killed bar's reserved strip
+            barmon::apply();
+            let [l, t, r, b] = barmon::rect();
+            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // a killed bar's reserved strip
             second::restore_work_areas();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
@@ -1259,6 +1267,7 @@ fn main() {
         }
         if let Some(p) = std::env::args().skip_while(|a| a != "--preview").nth(1) {
             SetProcessDPIAware();
+            barmon::apply();
             let dc = GetDC(null_mut());
             let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
             SCALE.set(s);
@@ -1305,10 +1314,10 @@ fn main() {
                     fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序")).danger(),
                 ];
                 let sub = tf!("Запущено · {}", "Running · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", windows_ru(3));
-                fly::menu(GetSystemMetrics(SM_CXSCREEN) / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
+                fly::menu(barmon::width() / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
                 fly::menu_closer(|_| {});
             } else if p == "month" {
-                fly::toggle_month(GetSystemMetrics(SM_CXSCREEN) / 2, sc(40));
+                fly::toggle_month(barmon::left() + barmon::width() / 2, barmon::top() + sc(40));
             } else if p == "start" {
                 fly::preview_start(catalog.and_then(|r| r.ok()));
                 if let Ok(q) = std::env::var("OXID_PREVIEW_TYPE") {
@@ -1348,6 +1357,7 @@ fn main() {
         TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
         SH_MSG.set(RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()));
         SetProcessDPIAware();
+        barmon::apply(); // the monitor chosen for the main bar (default: the primary one)
         let dc = GetDC(null_mut());
         let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
         SCALE.set(s);
@@ -1364,7 +1374,8 @@ fn main() {
         let class = wide("topbar");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
-        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, GetSystemMetrics(SM_CXSCREEN), bar_h(), null_mut(), null_mut(), hi, null());
+        let [bx, by, br, _] = barmon::rect();
+        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, class.as_ptr(), class.as_ptr(), WS_POPUP, bx, by, br - bx, bar_h(), null_mut(), null_mut(), hi, null());
         create_host();
         // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (appbar callbacks).
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());

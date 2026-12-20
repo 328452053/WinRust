@@ -170,9 +170,21 @@ pub(crate) unsafe fn tray() -> Vec<HWND> {
     }
 }
 
-/// Tells every app to re-register its tray icon with whichever Shell_TrayWnd is found first.
+/// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).
+unsafe extern "system" fn ask_missing(h: HWND, msg: LPARAM) -> i32 {
+    if !TAPPS.with_borrow(|t| t.iter().any(|x| x.hwnd == h && x.pid == window_pid(h))) {
+        PostMessageW(h, msg as u32, 0, 0);
+    }
+    1
+}
+
 pub(crate) unsafe fn announce() {
-    PostMessageW(HWND_BROADCAST, RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), 0, 0);
+    let msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+    if HOST.get().is_null() || TAPPS.with_borrow(|t| t.is_empty()) {
+        PostMessageW(HWND_BROADCAST, msg, 0, 0); // handing back to Explorer, or starting fresh
+    } else {
+        EnumWindows(Some(ask_missing), msg as LPARAM);
+    }
 }
 
 pub(crate) fn hide_onedrive() -> bool {
@@ -332,20 +344,21 @@ fn appbar_request(d: &[u8]) -> Option<(u32, usize, u32)> {
     }
 }
 
-/// The taskbar strip the bar itself occupies on the primary monitor, for ABM_GETTASKBARPOS.
+/// The taskbar strip the bar itself occupies on its monitor, for ABM_GETTASKBARPOS.
 unsafe fn taskbar_strip() -> (u32, RECT) {
-    let (cx, cy, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), bar_h());
+    let [l, t, r, b] = crate::barmon::rect();
+    let (cx, cy, h) = (r - l, b - t, bar_h());
     if vert() {
         if i18n::style::side() == i18n::style::Side::Left {
-            (ABE_LEFT, RECT { left: 0, top: 0, right: h, bottom: cy })
+            (ABE_LEFT, RECT { left: l, top: t, right: l + h, bottom: t + cy })
         } else {
-            (ABE_RIGHT, RECT { left: cx - h, top: 0, right: cx, bottom: cy })
+            (ABE_RIGHT, RECT { left: l + cx - h, top: t, right: l + cx, bottom: t + cy })
         }
     } else if at_top() {
-        (ABE_TOP, RECT { left: 0, top: 0, right: cx, bottom: h })
+        (ABE_TOP, RECT { left: l, top: t, right: l + cx, bottom: t + h })
     } else {
-        let bottom = cy - dock_gap();
-        (ABE_BOTTOM, RECT { left: 0, top: bottom - h, right: cx, bottom })
+        let bottom = t + cy - dock_gap();
+        (ABE_BOTTOM, RECT { left: l, top: bottom - h, right: l + cx, bottom })
     }
 }
 
@@ -686,6 +699,30 @@ mod tests {
     }
 
     #[test]
+    fn single_kept_icon_without_hidden_icons_stays_inside_its_one_slot() {
+        let prior_shown = SHOWN.replace(Some(vec!["deepseek.exe".into()]));
+        let prior_apps = TAPPS.replace(vec![TIcon {
+            hwnd: null_mut(),
+            uid: 1,
+            guid: [0; 16],
+            pid: 0,
+            icon: null_mut(),
+            cb: 0,
+            ver: 0,
+            hidden: false,
+            tip: "DeepSeek Harness".into(),
+            key: "deepseek.exe".into(),
+        }]);
+        assert!(!chevron_shown());
+        assert_eq!(tray_count(), 1);
+        assert_eq!(tray_slot(0, chevron_shown()), 0);
+        // Hit-testing maps slot 0 to TAPP + 1 when the chevron is absent; tip_cx must map it back to slot 0.
+        assert_eq!((1 - i32::from(!chevron_shown())).max(0), 0);
+        SHOWN.set(prior_shown);
+        TAPPS.set(prior_apps);
+    }
+
+    #[test]
     fn the_notify_window_spans_the_tray_to_the_clock_across_the_bar() {
         let bar = RECT { left: 0, top: 0, right: 1920, bottom: 48 };
         let n = notify_rect((1500, 1900), bar, false);
@@ -792,6 +829,13 @@ mod tests {
                 m
             };
             assert!(tray_msg(&add(a, 3)));
+            // Retry reaches a second window of the same app without asking the first for another icon.
+            let msg = WM_APP + 42;
+            let mut m = MSG::default();
+            ask_missing(a, msg as LPARAM);
+            ask_missing(b, msg as LPARAM);
+            assert_eq!(PeekMessageW(&mut m, a, msg, msg, PM_REMOVE), 0);
+            assert_ne!(PeekMessageW(&mut m, b, msg, msg, PM_REMOVE), 0);
             tray_msg(&add(b, 3)); // same process and uid from a new window: the same icon
             assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, b));
             tray_msg(&add(a, 4)); // another uid is another icon

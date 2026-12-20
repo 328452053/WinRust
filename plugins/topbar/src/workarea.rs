@@ -17,8 +17,8 @@ pub(crate) fn work_area_lost(monitor: [i32; 4], work_area: [i32; 4], strip: i32,
     work_area != work(monitor, strip, top)
 }
 
-/// True when the bar has to place itself again: the primary monitor's reserved area changed, or another monitor lost
-/// its strip. `primary` is (reserved, current) on the primary monitor, `None` when it could not be read.
+/// True when the bar has to place itself again: the main bar monitor's reserved area changed, or another monitor lost
+/// its strip. `primary` is (reserved, current) on the main bar's monitor, `None` when it could not be read.
 pub(crate) fn drifted(primary: Option<([i32; 4], [i32; 4])>, others: &[([i32; 4], [i32; 4])], strip: i32, top: bool) -> bool {
     primary.is_some_and(|(want, now)| want != now) || others.iter().any(|&(monitor, work_area)| work_area_lost(monitor, work_area, strip, top))
 }

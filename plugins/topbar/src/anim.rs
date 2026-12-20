@@ -116,10 +116,11 @@ pub(super) unsafe fn edge_watch(hwnd: HWND) {
     }
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
-    let (sw, sh, now) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), now_ms());
-    let on_primary = pt.x >= 0 && pt.x < sw && pt.y >= 0 && pt.y < sh;
+    let (ml, mt, mr, mb) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::left() + crate::barmon::width(), crate::barmon::top() + crate::barmon::height());
+    let now = now_ms();
+    let on_main = pt.x >= ml && pt.x < mr && pt.y >= mt && pt.y < mb;
     // hidden: the last rows of the screen; shown: anywhere over the dock's strip
-    let over = (on_primary && (pt.y >= sh - sc(2).max(1) || (pt.y >= sh - bar_h() - dock_gap() && BAR_P.get() > 0.0))) || shelf::under(pt);
+    let over = (on_main && (pt.y >= mb - sc(2).max(1) || (pt.y >= mb - bar_h() - dock_gap() && BAR_P.get() > 0.0))) || shelf::under(pt);
     if over || fly::any_open() || tray_in_use() || thumbs::preview_of() != NONE {
         DESK_T.set(now); // (previews close by themselves once the pointer has left them)
     }

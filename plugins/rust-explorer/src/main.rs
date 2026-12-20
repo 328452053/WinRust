@@ -37,9 +37,11 @@ mod preview; // the picture next to the pointer over pictures and videos
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
 mod ui; // the look: palette, painted tabs / toolbar / address pill / status line, dark theme
 mod pins;
+mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
+mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)
 mod places;
 mod desktop;
@@ -54,9 +56,11 @@ mod drop_effect;
 mod startup;
 mod navigate;
 mod rowicons; // the icons of the file list, read in the background
+mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
+mod share;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -165,10 +169,12 @@ const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once t
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
 const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>: show the new name where the row stands
+const WM_SEARCH: u32 = WM_APP + 14; // background local/network search worker -> UI: wp = Box<finding::SearchStep>
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
+const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
 
 fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());
@@ -848,6 +854,10 @@ mod sh {
         selection_ui(h, paths, super::desk())
     }
 
+    pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject> {
+        ui(HWND(h), paths)
+    }
+
     fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
         unsafe {
             let mut abs = Pidls(vec![]);
@@ -857,9 +867,18 @@ mod sh {
             if desktop && paths.windows(2).any(|p| p[0].parent() != p[1].parent()) {
                 // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
                 // child ID to the first item's folder can target another file with the same name.
-                // Full PIDLs remain relative to their common virtual Desktop parent.
-                let ids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|p| p.cast_const()).collect();
-                return SHGetDesktopFolder()?.GetUIObjectOf(h, &ids, None);
+                // Parse each path through the Desktop folder so its PIDL is a real Desktop child on every Windows
+                // build; full file-system PIDLs from another parent crashed the shell menu on Windows 11 26200 (#1042).
+                let desktop_folder: IShellFolder = SHGetDesktopFolder()?;
+                let mut ids: Vec<*const ITEMIDLIST> = Vec::with_capacity(paths.len());
+                for p in paths {
+                    let mut name = wide(p);
+                    let mut pidl = std::ptr::null_mut();
+                    desktop_folder.ParseDisplayName(h, None::<&IBindCtx>, PWSTR(name.as_mut_ptr()), None, &mut pidl, std::ptr::null_mut())?;
+                    abs.0.push(pidl);
+                    ids.push(pidl.cast_const());
+                }
+                return desktop_folder.GetUIObjectOf(h, &ids, None);
             }
             let parent: IShellFolder = SHBindToParent(abs.0[0], None)?;
             let kids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| ILFindLastID(p) as *const _).collect();
@@ -2687,10 +2706,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         // sorted by Size: sort again once the burst of sizes settles, with the same items selected
                         if SORT_COL.load(Relaxed) == 3 { SetTimer(h, 12, 120, None); }
                     }
+                    details::refresh();
                 }
                 0
             }
             WM_ICON => { on_found(wp); 0 }
+            WM_SEARCH => {
+                on_search_step(h, *Box::from_raw(wp as *mut SearchStep));
+                0
+            }
             WM_THUMB => {
                 let (era, row, bmp) = *Box::from_raw(wp as *mut (u32, usize, isize));
                 let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));
@@ -2711,6 +2735,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     if ok { put(list, LVM_REDRAWITEMS, row, row as isize); }
                 }
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
+                0
+            }
+            WM_DESTHUMB => {
+                let res = *Box::from_raw(wp as *mut desk_thumbs::ThumbResult);
+                let list = ST.with_borrow(|st| st.list);
+                desk_thumbs::on_result(list, res);
                 0
             }
             WM_GO => {
@@ -2885,6 +2915,7 @@ fn main() {
     let new_window = env::args().skip(1).any(|arg| arg == "--new-window");
     if !bin && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
+    if !bin { pins::import_explorer_once(&pins::known_folders()); }
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
@@ -2903,6 +2934,7 @@ fn main() {
         let bg = if desktop { windows_sys::Win32::Graphics::Gdi::GetSysColorBrush(1) as _ } else { windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(ui::pal().bg) };
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::proc), hInstance: inst, lpszClassName: w("RxChrome").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ui::nav_proc), hInstance: inst, lpszClassName: w("RxNav").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(details::proc), hInstance: inst, lpszClassName: w("RxDetails").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: cls.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);

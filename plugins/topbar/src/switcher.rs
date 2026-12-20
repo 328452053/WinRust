@@ -26,7 +26,8 @@ pub(super) unsafe fn alt_tab(back: bool) {
         let with_topmost: Vec<(HWND, bool)> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
         v = alt_order::switcher_order(&with_topmost, Some(GetForegroundWindow()));
         // per monitor: only the windows on the active window's monitor (when there is another one to switch to), shown on that monitor
-        let mut mon = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) };
+        let [ml, mt, mr, mb] = crate::barmon::rect();
+        let mut mon = RECT { left: ml, top: mt, right: mr, bottom: mb };
         if i18n::style::alttab_per_monitor() && !v.is_empty() {
             let of = |w: HWND| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
             let m0 = of(v[0]);

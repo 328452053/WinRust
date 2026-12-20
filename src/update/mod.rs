@@ -9,14 +9,45 @@ use crate::*;
 mod engine;
 mod manifest;
 mod swap;
-use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, latest_newer_version, needs_update};
+use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, combine_outcomes, latest_newer_version, needs_update};
 use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
 use manifest::{marker_outdated, sha256_hex, ver};
 
 /// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
 const KEY: &str = include_str!("../../update-key.pub");
-pub(crate) const BASE: &str = "https://github.com/Lemxy/WinRust/releases";
+pub(crate) const BASE: &str = "https://github.com/The-Rustceeans/WinRust/releases";
 const TASK: &str = "WinRust-update";
+
+/// Process-wide lock so overlapping manual and scheduled runs never race on staging files.
+struct UpdateLock(HANDLE);
+
+impl UpdateLock {
+    fn acquire() -> Option<Self> {
+        use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+        let name = wide(r"Global\WinRust-AutoUpdate");
+        let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+        if handle.is_null() {
+            return None;
+        }
+        match unsafe { WaitForSingleObject(handle, 0) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Some(Self(handle)),
+            _ => {
+                unsafe { CloseHandle(handle) };
+                None
+            }
+        }
+    }
+}
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Threading::ReleaseMutex;
+        unsafe {
+            ReleaseMutex(self.0);
+            CloseHandle(self.0);
+        }
+    }
+}
 
 /// Where a released file lives once installed (debloat.exe in two places). Names are the ones in payload.txt.
 fn targets(name: &str) -> Vec<PathBuf> {
@@ -61,6 +92,39 @@ fn sweep() {
             }
         }
     }
+    let _ = fs::remove_dir_all(home().join("update")); // legacy fixed staging dir
+}
+
+fn sync_arp_version(version: &str) {
+    let v = version.trim().trim_start_matches('v');
+    if !v.is_empty() {
+        let _ = run("reg", &["add", ARP, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", v, "/f"]);
+    }
+}
+
+fn run_self_apply() -> Result<String, String> {
+    let o = Command::new(self_exe()).args(["autoupdate", "apply"]).creation_flags(0x0800_0000).output().map_err(|e| format!("autoupdate apply: {e}"))?;
+    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+    if o.status.success() {
+        Ok(out)
+    } else if !out.is_empty() {
+        Err(out)
+    } else if !err.is_empty() {
+        Err(err)
+    } else {
+        Err(format!("autoupdate apply: exit {}", o.status))
+    }
+}
+
+/// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
+pub(crate) fn autoupdate_apply() -> Result<String, String> {
+    let work = home().join(format!("update-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let r = from_self(&work);
+    let _ = fs::remove_dir_all(&work);
+    r
 }
 
 /// `autoupdate`: one check. Each file is on its own: a failed download leaves the others updated and itself as it was.
@@ -69,6 +133,9 @@ pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
     if !now && !autoupdate_enabled() {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用").into());
     }
+    let Some(_lock) = UpdateLock::acquire() else {
+        return Ok(t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行").into());
+    };
     sweep();
     // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
     if wz_old_install() {
@@ -77,24 +144,27 @@ pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
             Err(e) => log(&format!("autoupdate: WinRust Disk: {e}")),
         }
     }
-    let work = home().join("update"); // under Program Files: a normal user cannot swap a file between check and copy
+    let work = home().join(format!("update-{}", std::process::id())); // under Program Files: a normal user cannot swap a file between check and copy
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let r = check(&work);
-    let own = from_self(&work);
+    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    if swapped_self {
+        if let Ok(v) = fs::read_to_string(version_file()) {
+            sync_arp_version(&v);
+        }
+    }
+    // a new WinRust.exe was swapped in: run it synchronously to apply its bundled plugins right now, even when AutoUpdate is off
+    let own = if swapped_self { run_self_apply() } else { from_self(&work) };
     let _ = fs::remove_dir_all(&work);
     for r in [&r, &own] {
         match r {
             Ok(m) if m.is_empty() => {}
             Ok(m) => log(&format!("autoupdate: {m}")),
-            Err(e) => log(&tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}")),
+            Err(e) => log(&tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}")),
         }
     }
-    // a new WinRust.exe was swapped in: it brings its plugins now (from_self), not at the next daily run
-    if r.as_ref().is_ok_and(|m| m.contains("WinRust.exe")) {
-        let _ = std::process::Command::new(self_exe()).arg("autoupdate").spawn();
-    }
-    r.and(own)
+    combine_outcomes(r, own)
 }
 
 /// A release may ship WinRust.exe alone (the plugins ride inside it). Once the auto-updater has put such a release in
@@ -110,8 +180,19 @@ fn from_self(work: &Path) -> Result<String, String> {
     let (mut done, mut errs) = (vec![], vec![]);
     for (name, bytes) in PAYLOAD.iter() {
         let sha = sha256_hex(bytes);
-        let stale: Vec<PathBuf> = targets(name).into_iter().filter(|t| needs_update(name, t, &sha)).collect();
-        if stale.is_empty() {
+        let mut stale = vec![];
+        let mut read_err = false;
+        for t in targets(name) {
+            match needs_update(name, &t, &sha) {
+                Ok(true) => stale.push(t),
+                Ok(false) => {}
+                Err(e) => {
+                    errs.push(e);
+                    read_err = true;
+                }
+            }
+        }
+        if read_err || stale.is_empty() {
             continue;
         }
         let tmp = work.join(name);
@@ -120,9 +201,10 @@ fn from_self(work: &Path) -> Result<String, String> {
             Err(e) => errs.push(e),
         }
     }
-    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", done.join(", ")) };
+    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", done.join(", ")) };
     if errs.is_empty() {
         let _ = fs::write(home().join("plugins.txt"), &own); // failed files are retried on the next run
+        sync_arp_version(&own);
         Ok(msg)
     } else { Err(format!("{msg}; {}", errs.join("; "))) }
 }
@@ -168,12 +250,14 @@ pub(crate) fn updater_sync() {
 pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
-        let _ = enable();
+        enable()?;
         let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     } else {
-        let _ = crate::task::set_enabled(TASK, false);
+        if let Err(e) = crate::task::set_enabled(TASK, false) {
+            log(&format!("autoupdate: disable task: {e}"));
+        }
         let msg = t!("автообновление отключено", "automatic updates disabled", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
@@ -186,9 +270,10 @@ fn enable() -> Result<(), String> {
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
     if !same {
         put(&me, &self_exe())?;
-        // installed by hand over an older release: the old marker kept About on it (#836); from_self now brings the other plugins
+        // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
         let marker = version_file();
-        if fs::read_to_string(&marker).is_ok_and(|s| marker_outdated(&s, current())) {
+        let existing = fs::read_to_string(&marker).ok();
+        if existing.as_deref().is_none_or(|s| s.trim().is_empty() || marker_outdated(s, current())) {
             soft("version.txt", fs::write(&marker, current()).map_err(|e| e.to_string()));
         }
     }

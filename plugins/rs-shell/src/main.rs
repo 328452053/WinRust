@@ -46,6 +46,22 @@ fn parse_disabled(vals: &Values) -> std::collections::HashSet<String> {
 
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
+/// The command of the rust-settings colour filter's Run entry ("WinRustNightLight"), when the filter is on and the entry is
+/// not turned off in Task Manager.
+fn night_light_cmd(run: &Values, approved: &Values) -> Option<String> {
+    let off = parse_disabled(approved);
+    parse_run_named(run).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("WinRustNightLight") && !off.contains(&n.to_lowercase())).map(|(_, c)| c)
+}
+
+/// The colour filter came up some 30 s after sign-in, with the rest of the Run keys once the bar and the desktop are up (or
+/// never, when Explorer crashes before it gets to them): the screen was bright until then. The overlay starts it itself, at
+/// once; the helper allows one copy per session (a mutex), so the start from the Run key later quits at once.
+fn start_night_light() {
+    let Some(c) = night_light_cmd(&reg::values(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"), &reg::values(&format!(r"HKCU\{APPROVED}\Run"))) else { return };
+    let Some((exe, args)) = split_exe_command(&c) else { return };
+    log(&format!("night light spawn -> {:?}", quiet(exe).raw_arg(&args).creation_flags(NO_WINDOW).spawn().map(|p| p.id())));
+}
+
 /// Expands `%VAR%` references present in the environment; unknown names are left untouched.
 fn expand_env(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -523,13 +539,13 @@ fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now: Instant) 
 }
 
 /// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
-/// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell. Once, after Explorer is gone.
+/// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
 fn start_app_runtime() {
     if unsafe { !GetShellWindow().is_null() } { return; }
-    mark_autostart_done(); // whoever calls this has run the autostart
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
+    mark_autostart_done(); // whoever calls this has run the autostart
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
 
@@ -563,6 +579,7 @@ fn overlay() {
     }
     if replace { watch_stray_windows(); } // Explorer is ended below: keep its dialogs on screen (#191)
     let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
+    start_night_light();
     if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session).
@@ -586,7 +603,8 @@ fn overlay() {
 fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
-    let (mut starts, mut misses, mut dmiss, mut stable, mut killed, mut runtime) = (0, 0, 0, 0, false, false);
+    let (mut starts, mut misses, mut dmiss, mut stable, mut killed) = (0, 0, 0, 0, false);
+    let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     // newer builds write no markers: watch for the autostart programs themselves instead of always waiting the full grace
     let (expected, untracked) = if replace { expected_autostart(&autostart()) } else { (vec![], 0) };
@@ -622,10 +640,10 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 }
             }
         }
-        // once Explorer's shell window is really gone (TerminateProcess is asynchronous), also when an earlier rs-shell ended it
-        if replace && !runtime && unsafe { GetShellWindow().is_null() } {
+        // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30)) && unsafe { GetShellWindow().is_null() } {
             start_app_runtime();
-            runtime = true;
+            runtime_check = Some(Instant::now());
         }
         // after we ended Explorer, a shell Explorer is back only because Settings needs it (common/src/settings.rs ends our
         // desktop for that and brings it back when Settings closes): a desktop raised under it leaves Store apps cloaked
@@ -685,6 +703,8 @@ fn main() {
             println!("desktop policy: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1)));
             println!("wallpaper: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper"));
             autostart().iter().for_each(|c| println!("autostart: {c}"));
+            let night = night_light_cmd(&reg::values(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"), &reg::values(&format!(r"HKCU\{APPROVED}\Run")));
+            println!("night light (started by the overlay): {:?}", night.as_deref().and_then(split_exe_command));
             println!("topbar: {} ({})", find_exe("topbar.exe").display(), if find_exe("topbar.exe").exists() { "found" } else { "MISSING" });
             println!("explorer ran this session's autostart: {}", startup_run());
             0
@@ -810,6 +830,18 @@ mod tests {
         assert_eq!(named.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["foo.exe --x", "%APPDATA%\\bar.exe"]);
         assert_eq!(super::parse_run_named(&[sz("Steam Client", 1, "\"C:\\s\\steam.exe\" -silent")]), [("Steam Client".to_string(), "\"C:\\s\\steam.exe\" -silent".to_string())]);
     }
+    #[test]
+    fn night_light_entry_only_when_on() {
+        let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect::<Vec<u8>>();
+        let run = vec![("Steam".to_string(), 1, utf16("x")), ("WinRustNightLight".to_string(), 1, utf16("\"C:\\Program Files\\rust-settings\\rust-settings.exe\" --nightlight"))];
+        let c = super::night_light_cmd(&run, &[]).expect("entry found");
+        assert_eq!(super::split_exe_command(&c), Some((r"C:\Program Files\rust-settings\rust-settings.exe".to_string(), "--nightlight".to_string())));
+        let off = vec![("WinRustNightLight".to_string(), 3, vec![3, 0, 0, 0])];
+        assert_eq!(super::night_light_cmd(&run, &off), None, "turned off in Task Manager");
+        let empty = vec![("WinRustNightLight".to_string(), 1, vec![0, 0])];
+        assert_eq!(super::night_light_cmd(&empty, &[]), None, "filter off: the value is empty");
+    }
+
     #[test]
     fn reads_task_managers_disabled_entries() {
         let b = |n: &str, d: &[u8]| (n.to_string(), 3u32, d.to_vec());

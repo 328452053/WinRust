@@ -916,6 +916,17 @@ pub fn save_themes(t: &[Theme]) {
     }
 }
 
+/// The saved looks as text: one look per line, the same lines `themes.txt` carries — what an export writes and
+/// an import reads, so a file of looks travels between machines and stays openable in an editor.
+pub fn themes_text(t: &[Theme]) -> String {
+    t.iter().map(|t| t.line() + "\n").collect()
+}
+
+/// The looks a text carries: every line that parses as one, in order (comments and anything else are left out).
+pub fn themes_from_text(text: &str) -> Vec<Theme> {
+    text.trim_start_matches('\u{FEFF}').lines().filter_map(Theme::parse).collect()
+}
+
 /// Everything the bar settings window sets, back to how a fresh install looks (the saved templates stay).
 pub fn reset_all() {
     set_side(Side::Bottom);
@@ -1241,13 +1252,17 @@ pub fn icon_face() -> &'static str {
 
 static SIZE: CachedU8 = CachedU8::new("bar-size.txt", 1);
 
-/// Height class of the topbar: 0 small, 1 normal (default), 2 large. Re-read once a second.
+/// Height class of the topbar: 0 small, 1 normal (default), 2 large, 3 very small (added last, so a saved size keeps its
+/// meaning). Re-read once a second.
 pub fn bar_size() -> u8 {
-    SIZE.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).filter(|v| *v <= 2).unwrap_or(1))
+    SIZE.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).filter(|v| *v <= 3).unwrap_or(1))
 }
 
+/// The bar sizes in the order the settings list them, smallest first.
+pub const BAR_SIZES: [u8; 4] = [3, 0, 1, 2];
+
 pub fn try_set_bar_size(v: u8) -> io::Result<()> {
-    let v = v.min(2);
+    let v = v.min(3);
     SIZE.set(v, &v.to_string())
 }
 
@@ -1367,6 +1382,22 @@ mod tests {
         let mut one = [u32::MAX; 7];
         one[0] = rgb(1, 2, 3);
         assert_eq!(parse_colors("bg=010203\nzz=1;text=GG"), one);
+    }
+
+    #[test]
+    fn a_file_of_looks_round_trips_through_text() {
+        let mut c = [u32::MAX; 7];
+        c[4] = rgb(250, 128, 0);
+        let looks = vec![
+            Theme { name: "Ночь".into(), style: Style::Ruby, colors: c, opacity: 70 },
+            Theme { name: "Day".into(), style: Style::Win11Light, colors: [u32::MAX; 7], opacity: 100 },
+        ];
+        let text = themes_text(&looks);
+        assert_eq!(themes_from_text(&text), looks);
+        // a byte order mark, comments and junk lines change nothing; order is kept
+        let marked = format!("\u{FEFF}# my looks\n{text}junk line\n");
+        assert_eq!(themes_from_text(&marked), looks);
+        assert!(themes_from_text("nothing here").is_empty() && themes_from_text("").is_empty());
     }
 
     #[test]

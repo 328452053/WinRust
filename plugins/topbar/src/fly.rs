@@ -945,7 +945,7 @@ pub(crate) fn typed() -> Option<String> {
 
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
-    let x = x.min(unsafe { GetSystemMetrics(SM_CXSCREEN) } - sc(size(Kind::Start).0) - sc(8)).max(sc(8));
+    let x = x.min(crate::barmon::left() + crate::barmon::width() - sc(size(Kind::Start).0) - sc(8)).max(crate::barmon::left() + sc(8));
     let y = FIN.get().1;
     FIN.set((x, y));
     let rise = if crate::mac() { 0 } else { sc(14) };
@@ -1098,7 +1098,8 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
         return;
     }
     let w = sc(size(Kind::Cal).0);
-    let x = (cx - w / 2).min(unsafe { GetSystemMetrics(SM_CXSCREEN) } - w - sc(8)).max(sc(8));
+    let ml = crate::barmon::left();
+    let x = (cx - w / 2).min(ml + crate::barmon::width() - w - sc(8)).max(ml + sc(8));
     FIN.set((x, top));
     FIN_TOP.set(true);
     let rise = if crate::mac() { 0 } else { sc(14) };
@@ -1209,18 +1210,19 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         crate::liquid::note("open: state read");
         let (w, h) = size(k);
         let (w, h) = (sc(w), sc(h));
-        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let (ml, sw) = (crate::barmon::left(), crate::barmon::width());
         let x = if vert() {
             side_x(w)
         } else {
             let (bx, bw) = crate::bar_x_w();
-            flyout_x(k, w, sw, bx, bw, i18n::style::start_left() || i18n::style::align_left(), MENU_X.get(), sc(8))
+            ml + flyout_x(k, w, sw, bx - ml, bw, i18n::style::start_left() || i18n::style::align_left(), MENU_X.get() - ml, sc(8))
         };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
         // showed on a side bar (#271)
-        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(8)).max(sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
+        let (mt, mh) = (crate::barmon::top(), crate::barmon::height());
+        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(mt + mh - h - sc(8)).max(mt + sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = crate::mac();
         // per-monitor aware (the thread's mode when it is made decides): on a monitor with another scale than the primary one
@@ -1291,18 +1293,24 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
 
 // ---------- actions ----------
 
-unsafe fn slide(a: Act, x: i32, rect: RECT) {
+unsafe fn slide(a: Act, x: i32, rect: RECT) -> bool {
     let (left, len) = (rect.left + sc(8), rect.right - rect.left - sc(16 + SL_PCT_W));
-    let f = ((x - left) as f32 / len as f32).clamp(0.0, 1.0);
     if a == Act::VolSlide {
-        set_volume((f * 100.0).round() as i32);
+        let (_, write) = crate::slider::volume_at(VOL.get().0, x, left, len);
+        if let Some(v) = write {
+            set_volume(v);
+            return true;
+        }
+        false
     } else {
         // the screen follows the drag, not only the release: write each level the pointer passes (#558)
         let (v, write) = crate::slider::brightness_at(BRIGHT.get(), x, left, len);
         BRIGHT.set(v);
         if let Some(v) = write {
             set_brightness(v);
+            return true;
         }
+        false
     }
 }
 
@@ -1365,6 +1373,8 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::VolSlide | Act::BrightSlide => {
             if a == Act::BrightSlide {
                 BRIGHT_READ.with_borrow_mut(ReadSlot::invalidate);
+            } else {
+                read_volume();
             }
             DRAG.set(if a == Act::VolSlide { 1 } else { 2 });
             SetCapture(FH.get());
@@ -2381,12 +2391,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             if DRAG.get() != 0 {
                 let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
-                if let Some((rc, a)) = rects(k).into_iter().find(|(_, a)| *a == want) {
-                    slide(a, x, rc);
+                let changed = rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(a, x, rc));
+                if changed {
+                    InvalidateRect(hw, null(), 0);
                 }
-            }
-            if DRAG.get() != 0 {
-                InvalidateRect(hw, null(), 0);
             } else if !PIN_DRAG.get().is_some_and(|d| d.active) && now_ms().saturating_sub(T0.get()) >= 220 {
                 let o = act_at(k, x, y).map(|a| a.1);
                 if OVER.replace(o) != o {
@@ -2505,6 +2513,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 ReleaseCapture();
                 if d == 2 {
                     set_brightness(BRIGHT.get());
+                } else if d == 1 {
+                    read_volume();
                 }
                 // the volume slider let go: a short sound at the new level, so it can be heard (the Default Beep of the
                 // sound scheme, at the system sounds level; none when muted or at 0, or with the "No Sounds" scheme)

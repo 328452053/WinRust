@@ -817,17 +817,6 @@ unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::start_pins::S
     draw_pin_tile(dc, ghost, &item, apps, card, f_small, f_txt, px);
 }
 
-/// What the question's red button does.
-fn power_verb(p: u8) -> &'static str {
-    match p {
-        0 => t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定"),
-        1 => t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠"),
-        2 => t!("Перезагрузить", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動"),
-        3 => t!("Выключить", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機"),
-        _ => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Veille prolongée", tr: "Hazırda beklet", tw: "休眠"),
-    }
-}
-
 unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HFONT, over: Option<Act>) {
     let n = power_order().len() as i32;
     for (rc, a) in power_rects(w, h) {
@@ -844,14 +833,14 @@ unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HF
                 fill(dc, rc, rest, sc(8));
                 glow(dc, key, over == Some(a), rc, rest, BAD, sc(8));
                 SelectObject(dc, f_small);
-                text(dc, power_verb(p), rc, pal().text, DT_CENTER);
+                text(dc, crate::power_verb(p), rc, pal().text, DT_CENTER);
             }
             Act::PowerNo => {
                 let rest = mix(pal().bg, pal().hover, 0.6);
                 fill(dc, rc, rest, sc(8));
                 glow(dc, key, over == Some(a), rc, rest, pal().hover, sc(8));
                 SelectObject(dc, f_small);
-                text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消"), rc, pal().text, DT_CENTER);
+                text(dc, crate::power_cancel(), rc, pal().text, DT_CENTER);
             }
             _ => {}
         }

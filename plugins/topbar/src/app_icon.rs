@@ -1,6 +1,6 @@
 //! The app-icon size rule, kept free of Windows calls so it can be tested on any host.
 //!
-//! Two settings decide it: the bar size (small / normal / large) and the app-icon size
+//! Two settings decide it: the bar size (small / normal / large / very small) and the app-icon size
 //! (Auto, or 16 / 20 / 24 / 28 / 32 px). Auto follows Explorer: 16 / 24 / 32 px with the
 //! bar size. The general "Icons" percentage scales the bar's other symbols (Start, tray,
 //! clock and so on), not the app icons: applying it on top of Auto made the default 48 px
@@ -9,8 +9,8 @@
 /// The app-icon sizes the settings offer, logical px; anything else in the file reads as the nearest one.
 pub const APP_ICON_SIZES: [u32; 5] = [16, 20, 24, 28, 32];
 
-/// What Auto draws: Explorer's icon for each bar size (small / normal / large).
-const AUTO: [i32; 3] = [16, 24, 32];
+/// What Auto draws: Explorer's icon for each bar size (small / normal / large / very small).
+const AUTO: [i32; 4] = [16, 24, 32, 16];
 
 /// The nearest offered size to `v` (a tie keeps the smaller one: 30 -> 28).
 pub fn nearest(v: u32) -> i32 {
@@ -43,6 +43,7 @@ mod tests {
         assert_eq!(logical(1, 100, 0), 24);
         assert_eq!(logical(0, 60, 0), 16);
         assert_eq!(logical(2, 60, 0), 32);
+        assert_eq!(logical(3, 60, 0), 16); // very small: the small bar's icon
     }
 
     #[test]

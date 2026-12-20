@@ -23,6 +23,7 @@ pub(crate) fn refresh_buttons() {
         false
     }));
     BTNS.set(build_buttons(wins));
+    unsafe { snap_group::refresh(); }
 }
 
 thread_local! {
@@ -164,7 +165,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)
         // can end up at the other monitor's edge, which made the secondary bar think it had no windows (pins only).
-        let main = unsafe { mon_id(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)) };
+        let main = unsafe { mon_id(crate::barmon::hmon()) };
         // a display without a taskbar has no bar to show its windows: they go on the primary one
         let of = |w: HWND| match unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) } {
             m if m == main || second::has_bar(m) => m,
@@ -177,15 +178,16 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
 }
 
 /// A monitor's identity that survives display changes and bar moves: the origin of its rectangle in virtual-screen
-/// coordinates (unlike HMONITOR, which Windows may re-create). The primary monitor is (0, 0) = 0, the same value `Btn.mon`
-/// uses for the primary entries of `by_monitor`.
+/// coordinates (unlike HMONITOR, which Windows may re-create). 0 marks the main bar's entries in `by_monitor`, so a
+/// monitor sitting at the origin (the primary one, when the bar is elsewhere) gets a value of its own.
 pub(crate) unsafe fn mon_id(mon: HMONITOR) -> isize {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(mon, &mut mi) == 0 {
         return 0;
     }
-    ((mi.rcMonitor.left as i64) << 32 | (mi.rcMonitor.top as i64 & 0xffff_ffff)) as isize
+    let id = ((mi.rcMonitor.left as i64) << 32 | (mi.rcMonitor.top as i64 & 0xffff_ffff)) as isize;
+    if id == 0 { isize::MIN + 1 } else { id }
 }
 
 /// One entry per button and monitor, so every index-based click, menu and preview sees only that bar's windows (#350).
@@ -250,8 +252,7 @@ pub(super) unsafe fn hide_stub(w: HWND) {
 /// has some icons is not complete: at logon the system's own icons arrive at once while the apps started before the bar
 /// kept theirs in Explorer's hidden tray, so the ask must not stop at the first icon (#552).
 pub(super) fn announce_due(tick: u32, icons: usize) -> bool {
-    let ask = if tick < 60 { tick % 4 == 2 } else { tick % 60 == 2 };
-    ask && (icons == 0 || tick < 60)
+    matches!(tick, 2 | 6 | 14 | 26 | 42 | 58) || (tick >= 60 && icons == 0 && tick % 60 == 2)
 }
 
 pub(super) fn refresh() {
@@ -294,9 +295,7 @@ pub(super) fn refresh_status() {
         if !up && n % 4 == 1 && opt(Opt::NoToasts) == 0 {
             notif::poll(); // Explorer shows the pop-ups itself when it is there (#223)
         }
-        // icons may still be missing (apps started before us, or explorer restarted): ask them to register again. Every
-        // 4 s for the first minute, then once a minute: a PC with no tray apps at all should not wake every window in the
-        // session forever
+        // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();
         }
@@ -467,10 +466,10 @@ pub(super) fn layout(w: i32) -> Layout {
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
-    let sz_idx = i18n::style::bar_size() as usize % 3;
+    let sz_idx = i18n::style::bar_size() as usize % 4;
     if show_labels() {
         let labeled: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(primary_n()).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect());
-        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8][sz_idx] + spacing_delta()), sc(160 + [-12, 0, 20][sz_idx]));
+        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8, -12][sz_idx] + spacing_delta()), sc(160 + [-12, 0, 20, -24][sz_idx]));
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;

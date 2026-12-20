@@ -83,7 +83,7 @@ pub(crate) fn short_lang(label: &str) -> String {
 
 /// Where the notch's top edge is, while it is on screen.
 pub(crate) unsafe fn top() -> Option<i32> {
-    ST.with_borrow(|s| s.shown.then(|| GetSystemMetrics(SM_CYSCREEN) - s.h))
+    ST.with_borrow(|s| s.shown.then(|| crate::barmon::top() + crate::barmon::height() - s.h))
 }
 
 /// The pointer is on the notch: pointing at it stands the dock up, like the screen's edge under it.
@@ -92,8 +92,7 @@ pub(crate) unsafe fn under(pt: POINT) -> bool {
         if !s.shown || s.v < 1.0 {
             return false;
         }
-        let left = (GetSystemMetrics(SM_CXSCREEN) - s.w) / 2;
-        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let (left, sh) = (crate::barmon::left() + (crate::barmon::width() - s.w) / 2, crate::barmon::top() + crate::barmon::height());
         pt.x >= left && pt.x < left + s.w && pt.y >= sh - s.h && pt.y < sh
     })
 }
@@ -216,10 +215,10 @@ pub(crate) unsafe fn update() {
             return;
         }
         let e = 1.0 - (1.0 - v) * (1.0 - v) * (1.0 - v);
-        let y = GetSystemMetrics(SM_CYSCREEN) - s.h + ((1.0 - e) * s.h as f32 * 0.8) as i32;
+        let y = crate::barmon::top() + crate::barmon::height() - s.h + ((1.0 - e) * s.h as f32 * 0.8) as i32;
         let a = (v * 255.0) as u8;
         if fresh || look || s.drawn != (a, y) || !s.shown {
-            let dst = POINT { x: (GetSystemMetrics(SM_CXSCREEN) - s.w) / 2, y };
+            let dst = POINT { x: crate::barmon::left() + (crate::barmon::width() - s.w) / 2, y };
             let (size, src) = (SIZE { cx: s.w, cy: s.h }, POINT { x: 0, y: 0 });
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: a, AlphaFormat: AC_SRC_ALPHA as u8 };
             UpdateLayeredWindow(s.hwnd, null_mut(), &dst, &size, s.dc, &src, 0, &blend, ULW_ALPHA);
@@ -318,7 +317,7 @@ unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String, u32)], ac
     let old = SelectObject(dc, bmp);
 
     // 1. the dock's glass, made for where the notch rests
-    liquid::home(Some(((GetSystemMetrics(SM_CXSCREEN) - wi) / 2, GetSystemMetrics(SM_CYSCREEN) - vis)));
+    liquid::home(Some((crate::barmon::left() + (crate::barmon::width() - wi) / 2, crate::barmon::top() + crate::barmon::height() - vis)));
     liquid::base(hwnd, bits, wi, hi, rad, liquid::Mat::Bar, true);
     liquid::home(None);
 

@@ -30,6 +30,18 @@ pub(super) fn properties(path: &PathBuf) {
     unsafe { ShellExecuteExW(&mut sei) };
 }
 
+pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
+    match paths {
+        [] => {}
+        [one] => properties(one),
+        many => {
+            if let Ok(data) = sh::data_object_for(h, many) {
+                let _ = unsafe { windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0) };
+            }
+        }
+    }
+}
+
 /// "New" as the menus show it.
 pub(super) fn new_label() -> &'static str { t!("Создать", "New", ja: "新規作成", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", ko: "새로 만들기") }
 

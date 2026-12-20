@@ -40,7 +40,7 @@ thread_local! {
 }
 
 fn size_step() -> i32 {
-    [-4, 0, 6][i18n::style::bar_size() as usize % 3]
+    [-4, 0, 6, -8][i18n::style::bar_size() as usize % 4]
 }
 
 /// The app icon and the dock's height in logical px: each has its own setting (Oxid settings, Dock); unset, the icon
@@ -220,7 +220,7 @@ pub(crate) unsafe fn target_w() -> i32 {
     let big = 100_000;
     let l = layout(big);
     let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
-    w.min(GetSystemMetrics(SM_CXSCREEN) - sc(16))
+    w.min(crate::barmon::width() - sc(16))
 }
 
 pub(crate) unsafe fn width() -> i32 {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn corner_place(bar: HWND) {
         SetLayeredWindowAttributes(c, 0, 1, LWA_ALPHA);
         CORNER.store(c as isize, Relaxed);
     }
-    let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    let (ml, mt, sw, sh) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::width(), crate::barmon::height());
     // the bar's own test (it is out of the way then too), and a look of its own: the bar's settles for a moment
     // first, and a click in that moment would be the film's
     let full = crate::FULLSCREEN.load(Relaxed) || crate::fullscreen_now(bar);
@@ -310,12 +310,12 @@ pub(crate) unsafe fn corner_place(bar: HWND) {
         ShowWindow(c, SW_HIDE);
         return;
     }
-    let w = sc(72).min(sw - b.right - sc(2)).max(sc(5));
-    let h = (sh - b.top + sc(2)).clamp(sc(20), sc(90));
+    let w = sc(72).min(ml + sw - b.right - sc(2)).max(sc(5));
+    let h = (mt + sh - b.top + sc(2)).clamp(sc(20), sc(90));
     // it is topmost from its creation on: once shown it keeps its place in the order, as the bar does, instead of
     // climbing over whatever came up since (a screen capture's overlay, a menu)
     let keep = if IsWindowVisible(c) != 0 { SWP_NOZORDER } else { 0 };
-    SetWindowPos(c, HWND_TOPMOST, sw - w, sh - h, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | keep);
+    SetWindowPos(c, HWND_TOPMOST, ml + sw - w, mt + sh - h, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | keep);
 }
 
 /// Apps may reach under the dock: "fill the screen" is chosen, or some apps are set to. The dock keeps no strip of
@@ -339,8 +339,9 @@ unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
-    let frame = -r.left;
-    ((0..=sc(16)).contains(&frame) && r.right == GetSystemMetrics(SM_CXSCREEN) + frame && r.top == -frame).then_some((r, frame))
+    let (ml, mt) = (crate::barmon::left(), crate::barmon::top());
+    let frame = ml - r.left;
+    ((0..=sc(16)).contains(&frame) && r.right == ml + crate::barmon::width() + frame && r.top == mt - frame).then_some((r, frame))
 }
 
 /// A maximized window gets the height its app is set to: the whole screen, or down to the dock. Only the size
@@ -353,10 +354,11 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     if crate::bare(GetWindowLongW(w, GWL_STYLE) as u32) {
         return; // in full screen (a video): never cut down to the dock
     }
-    let sh = GetSystemMetrics(SM_CYSCREEN);
+    let sh = crate::barmon::height();
     let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
-    if (r.bottom - want).abs() > 1 {
-        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, want - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    let bottom = crate::barmon::top() + want;
+    if (r.bottom - bottom).abs() > 1 {
+        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -373,8 +375,9 @@ pub(crate) unsafe fn covered(bar: HWND) -> bool {
 /// to a side): what shows around the dock is the app, not the desktop.
 pub(crate) unsafe fn app_under(bar: HWND) -> bool {
     use windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute;
-    let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    let top = sh - bar_h() - dock_gap();
+    let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
+    let (sw, sh) = (ml + mw, mt + mh);
+    let top = mt + mh - bar_h() - dock_gap();
     let (x, bw) = bar_x_w();
     let mut w = GetTopWindow(null_mut());
     let mut left = 400; // never the whole list: the answer is near the top
@@ -526,6 +529,23 @@ unsafe fn hop(key: isize, running: bool, attention: bool) -> f32 {
     (std::f32::consts::PI * p).sin() * if att { 0.7 } else { 1.0 }
 }
 
+/// For legacy icons whose colour bitmap has no alpha channel, derive alpha from `mask`.
+/// Never turn an all-zero bitmap paired with an all-zero mask (e.g. an all-transparent 32-bit
+/// icon wrapped by `apps::item_icon`) into a solid opaque black square (#1033).
+fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
+    if px.chunks_exact(4).any(|p| p[3] != 0) {
+        return;
+    }
+    let has_rgb = px.chunks_exact(4).any(|p| (p[0] | p[1] | p[2]) != 0);
+    let has_mask = mask.chunks_exact(4).any(|q| q[0] != 0);
+    if !has_rgb && !has_mask {
+        return;
+    }
+    for (p, q) in px.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+        p[3] = if q[0] == 0 { 255 } else { 0 };
+    }
+}
+
 /// GDI+ bitmap of an icon with its alpha (GdipCreateBitmapFromHICON drops it), cached by handle.
 unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
     if ic.is_null() {
@@ -553,9 +573,7 @@ unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
             // an old icon without alpha: the mask says what is transparent
             let mut m = vec![0u8; (w * h * 4) as usize];
             GetDIBits(dc, ii.hbmMask, 0, h as u32, m.as_mut_ptr() as _, &mut bi, DIB_RGB_COLORS);
-            for (p, q) in px.chunks_mut(4).zip(m.chunks(4)) {
-                p[3] = if q[0] == 0 { 255 } else { 0 };
-            }
+            apply_legacy_mask(&mut px, &m);
         }
         ReleaseDC(null_mut(), dc);
         let mut b: *mut GpBitmap = null_mut();
@@ -967,16 +985,19 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     // the right group: the same pieces as the other styles, soft washes for hover
     let (top, bot) = (sc(6), h - sc(6));
     let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
-    let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-    wash(dc, cell(l.apps.0, sc(24)), lit(TAPP, hot == TAPP || open_tf), sc(8));
-    let turn = ease(hv(TF_KEY, open_tf));
-    let cc = cell(l.apps.0, sc(24));
-    chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), 180.0 + 180.0 * turn, mix(ink, pal().accent, turn));
+    let has_chevron = tray::chevron_shown();
+    if has_chevron {
+        let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
+        wash(dc, cell(l.apps.0, sc(24)), lit(TAPP, hot == TAPP || open_tf), sc(8));
+        let turn = ease(hv(TF_KEY, open_tf));
+        let cc = cell(l.apps.0, sc(24));
+        chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), 180.0 + 180.0 * turn, mix(ink, pal().accent, turn));
+    }
     let bar = bar_idx();
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (i, ti) = (k + 1, &t[ix]);
-            let x = l.apps.0 + i as i32 * sc(24);
+            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             wash(dc, cell(x, sc(24)), lit(TAPP + i as i32, hot == TAPP + i as i32), sc(8));
             if !ti.icon.is_null() {
                 let size = icon_sc(16);
@@ -1213,4 +1234,36 @@ pub(crate) unsafe fn power_with_update(restart: bool) -> bool {
     let how = if restart { SHUTDOWN_RESTART } else { SHUTDOWN_POWEROFF | if winrust_common::power::fast_startup() { SHUTDOWN_HYBRID } else { 0 } };
     // nobody is logged off by force: with someone else signed in Windows refuses, and the plain restart is used
     InitiateShutdownW(null_mut(), null_mut(), 0, how | SHUTDOWN_INSTALL_UPDATES, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_MINOR_UPGRADE | SHTDN_REASON_FLAG_PLANNED) == 0
+}
+
+#[cfg(test)]
+mod icon_mask_tests {
+    use super::apply_legacy_mask;
+
+    #[test]
+    fn transparent_icon_with_zero_mask_does_not_become_black_square() {
+        let mut px = [0u8; 8];
+        let mask = [0u8; 8];
+        apply_legacy_mask(&mut px, &mask);
+        assert_eq!(px, [0u8; 8]);
+    }
+
+    #[test]
+    fn legacy_mask_applies_when_rgb_or_mask_is_present() {
+        // Black glyph with a real transparency mask: pixel 0 opaque, pixel 1 transparent.
+        let mut glyph = [0u8; 8];
+        let mask = [0, 0, 0, 0, 255, 255, 255, 0];
+        apply_legacy_mask(&mut glyph, &mask);
+        assert_eq!([glyph[3], glyph[7]], [255, 0]);
+
+        // Opaque coloured RGB bitmap without alpha and all-zero mask becomes opaque.
+        let mut color = [10, 20, 30, 0, 40, 50, 60, 0];
+        apply_legacy_mask(&mut color, &[0u8; 8]);
+        assert_eq!([color[3], color[7]], [255, 255]);
+
+        // 32-bit ARGB icon with existing alpha is left untouched.
+        let mut argb = [10, 20, 30, 128, 0, 0, 0, 0];
+        apply_legacy_mask(&mut argb, &[0u8; 8]);
+        assert_eq!([argb[3], argb[7]], [128, 0]);
+    }
 }

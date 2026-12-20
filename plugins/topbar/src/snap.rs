@@ -33,6 +33,7 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
         if DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top) {
             magnet_window(w, r);
         }
+        snap_group::refresh();
         return;
     }
     // resizable, pointer on an edge; physical pixels (topbar itself is only system aware)
@@ -41,6 +42,7 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
         Some((_, r)) => snapview::put(w, r),
         None => {}
     }
+    snap_group::refresh();
 }
 
 pub(super) fn stick_file() -> PathBuf {
@@ -133,8 +135,10 @@ pub(super) unsafe fn tile_windows() {
     if wins.is_empty() {
         return;
     }
-    let mut wa: RECT = zeroed();
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut _ as *mut _, 0);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(crate::barmon::hmon(), &mut mi);
+    let wa = mi.rcWork;
     for &w in &wins {
         ShowWindow(w, SW_RESTORE); // a maximized window ignores tiling
     }
@@ -228,6 +232,7 @@ pub(super) unsafe fn win_arrow(key: usize, shift: bool) {
     let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
     arrow(key, shift);
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
+    snap_group::refresh();
 }
 
 unsafe fn arrow(key: usize, shift: bool) {

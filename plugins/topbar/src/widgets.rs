@@ -159,6 +159,7 @@ fn own() -> (Vec<String>, bool) {
     let mut changed = false;
     use windows_sys::Win32::System::{SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX}, Threading::GetSystemTimes};
     let mut v = Vec::new();
+    let mut cpu: Option<String> = None;
     if crate::opt(Opt::CpuWidget) != 0 {
         let mut t: [FILETIME; 3] = unsafe { zeroed() };
         let [idle, kernel, user] = &mut t;
@@ -170,14 +171,23 @@ fn own() -> (Vec<String>, bool) {
         if crate::opt(Opt::CpuWidget) == 2 {
             changed = record(&mut LOAD.lock().unwrap(), pct);
         } else {
-            v.push(format!("CPU {pct}%"));
+            cpu = Some(format!("CPU {pct}%"));
         }
     }
+    let mut ram: Option<String> = None;
     if crate::opt(Opt::MemWidget) != 0 {
         let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
         m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
         unsafe { GlobalMemoryStatusEx(&mut m) };
-        v.push(format!("RAM {}%", m.dwMemoryLoad));
+        ram = Some(format!("RAM {}%", m.dwMemoryLoad));
+    }
+    // compact (the default off): CPU and RAM share one pill, CPU over RAM, instead of two pills of the row
+    match (cpu, ram) {
+        (Some(c), Some(r)) if crate::opt(Opt::CompactStats) != 0 => v.push(format!("{c}\n{r}")),
+        (c, r) => {
+            v.extend(c);
+            v.extend(r);
+        }
     }
     if crate::opt(Opt::GpuWidget) != 0 {
         v.push(format!("GPU {}%", gpu_load()));
@@ -226,7 +236,9 @@ const GAP: i32 = 4;
 
 /// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
 fn sample(s: &str) -> &str {
-    if s.starts_with("CPU ") {
+    if s.contains('\n') {
+        "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
+    } else if s.starts_with("CPU ") {
         "CPU 100%"
     } else if s.starts_with("RAM ") {
         "RAM 100%"
@@ -251,7 +263,12 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
         *g = (cell, vec![0; t.len()]); // another scale or face, or another set of widgets: measure afresh
     }
     for (i, s) in t.iter().enumerate() {
-        let want = unsafe { text_size(dc, f, sample(s)).0 } + 2 * sc(PAD);
+        let sam = sample(s);
+        let want = if sam.contains('\n') {
+            sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
+        } else {
+            (unsafe { text_size(dc, f, sam).0 }) + 2 * sc(PAD)
+        };
         let want = (want + cell - 1) / cell * cell; // a digit more is a whole cell, never half of one
         if want > g.1[i] {
             g.1[i] = want;
@@ -292,7 +309,16 @@ pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
         let w = ws.get(i).copied().unwrap_or(0);
         fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));
         SelectObject(dc, f_small);
-        text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
+        if s.contains('\n') {
+            // the compact pill: one line per reading, each centred in its own half, never overlapping
+            let slot = (pb - pt) / s.lines().count() as i32;
+            for (k, l) in s.lines().enumerate() {
+                let lt = pt + k as i32 * slot;
+                text(dc, l, RECT { left: x, top: lt, right: x + w, bottom: lt + slot }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            }
+        } else {
+            text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
+        }
         x += w + sc(GAP);
     }
 }
@@ -342,5 +368,11 @@ mod tests {
         assert_eq!(super::sample("RAM 7%"), "RAM 100%");
         assert_eq!(super::sample("CPU 100%"), "CPU 100%");
         assert_eq!(super::sample("12:30"), "12:30"); // a mod's own text is taken as it is
+    }
+
+    #[test]
+    fn the_compact_pill_is_measured_at_both_lines_widest() {
+        assert_eq!(super::sample("CPU 9%\nRAM 7%"), "CPU 100%\nRAM 100%");
+        assert!(super::sample("CPU 9%\nRAM 7%").lines().all(|l| super::sample(l) == l)); // each line already stands at its widest
     }
 }

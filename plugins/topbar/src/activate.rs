@@ -65,6 +65,23 @@ pub(crate) unsafe fn bring(w: HWND) {
     }
 }
 
+/// Restores and raises every window in a snap group together, bringing `focus` (if live) to the front last.
+pub(crate) unsafe fn bring_group(members: &[HWND], focus: Option<HWND>) {
+    let live: Vec<HWND> = members.iter().copied().filter(|&w| IsWindow(w) != 0).collect();
+    if live.is_empty() {
+        return;
+    }
+    let last = focus.filter(|w| live.contains(w)).or_else(|| live.last().copied());
+    for &w in &live {
+        if Some(w) != last {
+            bring(w);
+        }
+    }
+    if let Some(w) = last {
+        bring(w);
+    }
+}
+
 /// Most recently active window in `wins`, using a Z-order snapshot with normal windows tiered before topmost overlays.
 unsafe fn last_active_in(wins: &[HWND], fg: Option<HWND>) -> Option<HWND> {
     let mut v: Vec<HWND> = Vec::new();

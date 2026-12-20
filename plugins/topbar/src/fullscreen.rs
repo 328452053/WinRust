@@ -36,10 +36,10 @@ unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
     (!fg.is_null() && IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 && theirs != mine).then(|| now.saturating_sub(since))
 }
 
-/// True when the foreground window covers the whole primary monitor (game, F11 video, presentation).
+/// True when the foreground window covers whole the monitor of the bar (game, F11 video, presentation).
 /// A maximized window does not: the bar's reserved strip keeps it below the bar.
 pub(super) unsafe fn fullscreen_now(bar: HWND) -> bool {
-    fullscreen_monitors(bar).iter().any(|m| (m[0], m[1]) == (0, 0))
+    fullscreen_monitors(bar).iter().any(|&m| m == crate::barmon::rect())
 }
 
 fn quns_is_fullscreen(state: i32) -> bool {
@@ -232,7 +232,7 @@ pub(super) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
     if fg.is_null() || fg == bar_wnd || IsIconic(fg) != 0 || IsWindowVisible(fg) == 0
-        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST) {
+        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != crate::barmon::hmon() {
         return false;
     }
     let mut cls = [0u16; 64];
@@ -242,11 +242,12 @@ pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     in_the_way(&String::from_utf16_lossy(&cls[..n]), IsZoomed(fg) != 0, [r.left, r.top, r.right, r.bottom], bar)
 }
 
-/// Where the shown primary bar is.
+/// Where the shown main bar is.
 pub(super) unsafe fn bar_area() -> [i32; 4] {
     if vert() {
-        let x = if i18n::style::side() == i18n::style::Side::Left { 0 } else { GetSystemMetrics(SM_CXSCREEN) - bar_h() };
-        [x, 0, x + bar_h(), GetSystemMetrics(SM_CYSCREEN)]
+        let left = crate::barmon::left();
+        let x = if i18n::style::side() == i18n::style::Side::Left { left } else { left + crate::barmon::width() - bar_h() };
+        [x, crate::barmon::top(), x + bar_h(), crate::barmon::top() + crate::barmon::height()]
     } else {
         let (x, w) = bar_x_w();
         [x, bar_top(), x + w, bar_top() + bar_h()]
@@ -283,12 +284,13 @@ pub(super) unsafe fn fs_update(hwnd: HWND) {
     GetCursorPos(&mut pt);
     // auto-hide: the bar leaves 2 s after the pointer does and comes back at the bottom edge (an open flyout keeps it)
     let now = now_ms();
-    let sh = GetSystemMetrics(SM_CYSCREEN);
-    let sw = GetSystemMetrics(SM_CXSCREEN);
-    let on_primary = on_primary(pt.x, pt.y, sw, sh);
-    let over = (on_primary && if vert() {
-        if i18n::style::side() == i18n::style::Side::Left { pt.x <= 0 || (pt.x < bar_h() && BAR_P.get() > 0.0) } else { pt.x >= sw - 1 || (pt.x >= sw - bar_h() && BAR_P.get() > 0.0) }
-    } else if at_top() { pt.y <= 0 || (pt.y < bar_h() && BAR_P.get() > 0.0) } else { pt.y >= sh - 1 || (pt.y >= sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt);
+    let [ml, mt, mr, mb] = crate::barmon::rect();
+    let (sw, sh) = (mr - ml, mb - mt);
+    let (left, top) = (ml, mt);
+    let on_main = on_primary(pt.x - ml, pt.y - mt, sw, sh);
+    let over = (on_main && if vert() {
+        if i18n::style::side() == i18n::style::Side::Left { pt.x <= left || (pt.x < left + bar_h() && BAR_P.get() > 0.0) } else { pt.x >= left + sw - 1 || (pt.x >= left + sw - bar_h() && BAR_P.get() > 0.0) }
+    } else if at_top() { pt.y <= top || (pt.y < top + bar_h() && BAR_P.get() > 0.0) } else { pt.y >= top + sh - 1 || (pt.y >= top + sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt);
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }
@@ -350,7 +352,7 @@ pub(super) unsafe fn dock_covered() -> bool {
     let mut r: RECT = zeroed();
     GetWindowRect(fg, &mut r);
     let (x, w) = bar_x_w();
-    let top = GetSystemMetrics(SM_CYSCREEN) - bar_h() - dock_gap();
+    let top = crate::barmon::top() + crate::barmon::height() - bar_h() - dock_gap();
     r.bottom > top && r.right > x && r.left < x + w
 }
 
@@ -361,7 +363,7 @@ pub(super) unsafe fn keep_in_place(hwnd: HWND) {
     // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off
     // screen most of the time and no window event would re-place it, so it kept the width of an earlier content and
     // the row ran over the tray and the widget pills (#540). Never touch it over a fullscreen game.
-    let wrong_height = vert() && r.bottom - r.top != GetSystemMetrics(SM_CYSCREEN);
+    let wrong_height = vert() && r.bottom - r.top != crate::barmon::height();
     let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
     if !FULLSCREEN.load(Relaxed) && (wrong_height || wrong_width) {
         place(hwnd);

@@ -62,14 +62,8 @@ pub(super) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     1
 }
 
-/// Extended styles of a window that gets a button: not a tool window unless it asks for one (WS_EX_APPWINDOW), and never a
-/// tool window that cannot be activated: that is an overlay (a full-screen layer of a tray app), even with WS_EX_APPWINDOW.
-/// Such apps also call ITaskbarList::DeleteTab (SKIP), but one that did it before the bar started and does not repeat it on
-/// TaskbarCreated is only caught here.
-pub(super) fn app_style(ex: u32) -> bool {
-    let overlay = ex & WS_EX_TOOLWINDOW != 0 && ex & 0x0800_0000 != 0; // WS_EX_NOACTIVATE
-    (ex & WS_EX_TOOLWINDOW == 0 || ex & WS_EX_APPWINDOW != 0) && !overlay
-}
+/// Shared with `winrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
+pub(super) use winrust_common::window_list::app_style;
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).
 /// A Run-box command ("cmd", "%appdata%", "control") as a real path the shell can draw an icon for: environment
@@ -251,6 +245,25 @@ pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     } else {
         (px, px)
     };
+    // An all-transparent/empty bitmap paired with an all-zero mask renders as a solid black square in
+    // GDI+ (`mac::bitmap_of`); return null so callers fall back to the target or system icon (#1033).
+    if let Some(byte_len) = (mw as usize).checked_mul(mh as usize).and_then(|n| n.checked_mul(4)) {
+        let mut bi: BITMAPINFO = zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: mw, biHeight: -mh, biPlanes: 1, biBitCount: 32, biCompression: 0, ..zeroed() };
+        let mut argb = vec![0u8; byte_len];
+        let dc = GetDC(null_mut());
+        let got = if !dc.is_null() {
+            let n = GetDIBits(dc, color, 0, mh as u32, argb.as_mut_ptr() as *mut _, &mut bi, DIB_RGB_COLORS);
+            ReleaseDC(null_mut(), dc);
+            n
+        } else {
+            0
+        };
+        if got > 0 && argb.iter().all(|&b| b == 0) {
+            DeleteObject(color);
+            return null_mut();
+        }
+    }
     let Some(len) = (mw as usize).div_ceil(16).checked_mul(2).and_then(|s| s.checked_mul(mh as usize)) else {
         DeleteObject(color);
         return null_mut();

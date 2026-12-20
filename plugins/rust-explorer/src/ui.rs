@@ -34,6 +34,8 @@ const VIEW: i32 = 6;
 const PLUS: i32 = 7;
 const MORE: i32 = 8; // the folder menu
 const NEW: i32 = 9; // the New button with its drop-down
+const SCOPE: i32 = 20; // search scope chip inside the address pill
+const SIDE: i32 = 16; // the details pane on / off
 const CMD: i32 = 10; // + 0..5: cut, copy, paste, rename, delete (Windows 11 command buttons)
 const CMD_GLYPHS: [&str; 5] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "\u{E74D}"];
 const TAB: i32 = 100; // + index
@@ -49,10 +51,32 @@ thread_local! {
 pub fn set_search(q: Option<String>) { SEARCHING.set(q); }
 pub fn searching() -> bool { SEARCHING.with_borrow(|query| query.is_some()) }
 
-thread_local! { static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+thread_local! {
+    static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SEARCH_SCOPE: std::cell::Cell<crate::finding::SearchScope> = const { std::cell::Cell::new(crate::finding::SearchScope::Folder) };
+    static SCOPE_RECT: std::cell::Cell<RECT> = const { std::cell::Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
+}
 /// The address box is taking a search (Ctrl+F, the magnifier button): what is typed is a query, not a path.
 pub fn set_asking(on: bool) { ASKING.set(on); }
 pub fn asking() -> bool { ASKING.get() }
+pub fn search_query() -> Option<String> { SEARCHING.with_borrow(|q| q.clone()) }
+pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get() }
+pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
+
+unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
+    if !(asking() || searching()) { return None; }
+    let label = crate::finding::scope_chip_label(search_scope(), dir);
+    let dc = GetDC(chrome);
+    if dc.is_null() { return None; }
+    let f = font(12, 400, ui_face()) as HFONT;
+    let of = SelectObject(dc, f);
+    let mut tr = rc(0, 0, 0, 0);
+    DrawTextW(dc, w(&label).as_ptr(), -1, &mut tr, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    SelectObject(dc, of);
+    DeleteObject(f);
+    ReleaseDC(chrome, dc);
+    Some((label, (tr.right + sc(18)).min(sc(150))))
+}
 
 /// Folder of the path part `i` of the address pill.
 pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
@@ -99,12 +123,16 @@ pub fn set_dpi(dpi: u32) {
 }
 
 pub fn sc(v: i32) -> i32 { (v as f32 * SCALE.get()).round() as i32 }
+/// The gap between the navigation pane and the file list (and after the last column), in pixels.
+pub(super) fn list_margin() -> i32 { sc(LIST_MARGIN) }
+/// The window's DPI scale factor (1.0 at 96 DPI).
+pub(crate) fn scale() -> f32 { SCALE.get() }
 
 fn now() -> u64 { unsafe { GetTickCount64() } }
 
 fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
 
-fn mix(a: u32, b: u32, t: f32) -> u32 {
+pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
     let ch = |s: u32| {
         let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
         (x + (y - x) * t) as u32
@@ -135,6 +163,17 @@ fn press_t(key: i32) -> f32 {
     BUSY.set(true);
     (1.0 - t) * (1.0 - t)
 }
+
+/// Starts a paint pass of another child window that shares the hover / press easing (details pane).
+pub(crate) fn frame_begin() { BUSY.set(false); }
+/// Ends such a pass: another frame while something still eases.
+pub(crate) fn frame_end(h: HWND) { unsafe { if BUSY.get() { SetTimer(h, 4, 16, None); } else { KillTimer(h, 4); } } }
+/// Flashes `key` like a toolbar button click (the press easing).
+pub(crate) fn press(key: i32) { PRESS.set((key, now())); }
+/// Eased hover (0..1) of an element of another child window sharing this easing.
+pub(crate) fn hover_amt(key: i32, on: bool) -> f32 { hv(key, on) }
+/// Press flash (1..0) of such an element.
+pub(crate) fn press_amt(key: i32) -> f32 { press_t(key) }
 
 pub fn font(px: i32, weight: i32, face: &str) -> isize {
     unsafe { CreateFontW(-sc(px), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, w(face).as_ptr()) as isize }
@@ -284,32 +323,6 @@ const GRID_GAP_Y: i32 = 6; // extra margin between thumbnail grid rows
 const GRID_CARD_X: i32 = 6; // margin between a grid item card and its cell side
 const GRID_CARD_TOP: i32 = 2; // margin above a grid item card
 const GRID_CARD_BOTTOM: i32 = 2; // margin below a grid item card
-
-/// A fresh empty 32-bit image list for pictures `cx` by `cy` pixels.
-unsafe fn new_picture_list(cx: i32, cy: i32) -> isize {
-    ImageList_Create(cx.max(1), cy.max(1), ILC_COLOR32, 64, 64) as isize
-}
-
-/// Gives both browser lists fresh, empty thumbnail image lists at `px` pixels. A list view takes its cell size from
-/// the image list it is given; resizing the attached list in place left the old cell size, so after Ctrl+wheel no
-/// picture could be added and only labels stayed. Returns false when a list cannot be made.
-pub unsafe fn resize_thumbnail_lists(px: i32) -> bool {
-    let (list, glist, ghiml) = ST.with_borrow(|st| (st.main_list, st.glist, st.ghiml));
-    let himl = new_picture_list(px, px);
-    if himl == 0 || list.is_null() { return false; }
-    let old = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);
-    if old != 0 && old != himl { ImageList_Destroy(old as _); }
-    ST.with_borrow_mut(|st| st.himl = himl);
-    if ghiml != 0 && !glist.is_null() {
-        let g = new_picture_list(px, px + sc(GROUP_HEAD_PAD));
-        if g != 0 {
-            SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, g);
-            ImageList_Destroy(ghiml as _);
-            ST.with_borrow_mut(|st| st.ghiml = g);
-        }
-    }
-    true
-}
 
 /// Details rows get DETAILS_ROW_H tall through an empty 1 px wide state image list (a row is as tall as its tallest image).
 /// The thumbnail view instead gets icon cells sized by `thumb_spacing`, which always leaves room for two lines.
@@ -627,7 +640,15 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let of = SelectObject(dc, f_big);
                 text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
                 SelectObject(dc, f_txt);
-                let msg = if SEARCHING.with_borrow(|s| s.is_some()) { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다") } else { t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다") };
+                let msg = if SEARCHING.with_borrow(|s| s.is_some()) {
+                    if crate::finding::search_live() {
+                        t!("Поиск…", "Searching…", ja: "検索中…", pt: "Procurando…", zh: "正在搜索…", es: "Buscando…", de: "Suche…", fr: "Recherche en cours…", tr: "Aranıyor…", tw: "搜尋中…", ko: "검색 중…")
+                    } else {
+                        t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다")
+                    }
+                } else {
+                    t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다")
+                };
                 text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);
                 DeleteObject(f_big);
@@ -723,16 +744,16 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
 /// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. A new list
 /// replaces the old one: the rows are marked to be asked for again.
 unsafe fn resize_group_images() {
-    let (list, ghiml) = ST.with_borrow(|s| (s.glist, s.ghiml));
+    let (himl, glist) = ST.with_borrow(|s| (s.ghiml, s.glist));
     let (mut cx, mut cy) = (0, 0);
-    if ghiml == 0 || ImageList_GetIconSize(ghiml as _, &mut cx, &mut cy) == 0 || (cx, cy) == (thumb(), thumb() + sc(GROUP_HEAD_PAD)) { return; }
-    let g = new_picture_list(thumb(), thumb() + sc(GROUP_HEAD_PAD));
-    if g == 0 || list.is_null() { return; }
-    SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, g);
-    ImageList_Destroy(ghiml as _);
-    ST.with_borrow_mut(|s| s.ghiml = g);
+    let (w, h) = (thumb(), thumb() + sc(GROUP_HEAD_PAD));
+    if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (w, h) { return; }
+    let new = crate::replace_normal_imagelist(glist, himl, w, h);
+    ST.with_borrow_mut(|s| {
+        s.ghiml = new;
+        s.rows.iter_mut().for_each(|r| r.thumb = -2);
+    });
     reset_thumbs();
-    ST.with_borrow_mut(|s| s.rows.iter_mut().for_each(|r| r.thumb = -2));
 }
 
 /// Sizes the native group boxes so a heading row is one ROW_H tall in every state, folded or not, like the details
@@ -1305,7 +1326,7 @@ unsafe fn move_margin_drag(h: HWND, pt: POINT) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
     let (n, hdrs) = ST.with(|c| c.try_borrow().map_or((0, vec![]), |s| (s.rows.len(), s.rows.iter().map(|r| r.hdr).collect::<Vec<_>>())));
-    let mut changed: Vec<(usize, bool)> = vec![];
+    let mut wanted = vec![false; n];
     if n > 0 && grid_view(h) {
         let sp = SendMessageW(h, LVM_GETITEMSPACING, 0, 0) as u32;
         let (cx, cy) = ((sp & 0xFFFF) as i32, ((sp >> 16) & 0xFFFF) as i32);
@@ -1321,12 +1342,7 @@ unsafe fn move_margin_drag(h: HWND, pt: POINT) {
                 let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
                 if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { continue; }
                 let card = grid_card_rect(r);
-                let want = (card.right > new_r.left && card.left < new_r.right && card.bottom > new_r.top && card.top < new_r.bottom) || base.contains(&i);
-                let was = MARQUEE.with_borrow(|m| m.as_ref().and_then(|m| m.applied.get(i).copied()).unwrap_or(false));
-                if want != was {
-                    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() { if let Some(a) = m.applied.get_mut(i) { *a = want; } });
-                    changed.push((i, want));
-                }
+                wanted[i] = card.right > new_r.left && card.left < new_r.right && card.bottom > new_r.top && card.top < new_r.bottom;
             }
         }
     } else if n > 0 {
@@ -1347,16 +1363,20 @@ unsafe fn move_margin_drag(h: HWND, pt: POINT) {
                 if hdrs.get(i).copied().unwrap_or(false) { continue; }
                 let y = top_top + (i as i32 - top_idx) * row_h;
                 let (ctop, cbot) = (y + sc(CARD_TOP), y + row_h - sc(CARD_BOTTOM));
-                let want = (cbot > new_r.top && ctop < new_r.bottom) || base.contains(&i);
-                let was = MARQUEE.with_borrow(|m| m.as_ref().and_then(|m| m.applied.get(i).copied()).unwrap_or(false));
-                if want != was {
-                    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() { if let Some(a) = m.applied.get_mut(i) { *a = want; } });
-                    changed.push((i, want));
-                }
+                wanted[i] = cbot > new_r.top && ctop < new_r.bottom;
             }
         }
     }
-    for &(i, want) in &changed {
+    for i in base { if let Some(want) = wanted.get_mut(i) { *want = true; } }
+    // Rows outside today's box can have been selected by an earlier, larger box.
+    let changed = MARQUEE.with_borrow_mut(|m| {
+        let Some(m) = m.as_mut().filter(|m| m.hwnd == h) else { return Vec::new(); };
+        m.applied.resize(n, false);
+        m.applied.iter_mut().zip(wanted).enumerate().filter_map(|(i, (was, want))| {
+            (std::mem::replace(was, want) != want).then_some((i, want))
+        }).collect::<Vec<_>>()
+    });
+    for (i, want) in changed {
         let mut it: LVITEMW = std::mem::zeroed();
         it.stateMask = LVIS_SELECTED;
         it.state = if want { LVIS_SELECTED } else { 0 };
@@ -1371,6 +1391,44 @@ unsafe fn move_margin_drag(h: HWND, pt: POINT) {
         }
     }
     invalidate_marquee(h, dirty);
+}
+
+
+#[test]
+fn shrinking_a_details_marquee_deselects_rows_outside_the_box() {
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 360, 400, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        assert!(!host.is_null());
+        struct Window(HWND);
+        impl Drop for Window { fn drop(&mut self) { unsafe { DestroyWindow(self.0); } } }
+        let _host = Window(host);
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 340, 380, host, ptr::null_mut(), inst, ptr::null());
+        assert!(!list.is_null());
+        col(list, 0, "Name", 250);
+        put(list, LVM_SETITEMCOUNT, 8, 0);
+        ST.with_borrow_mut(|s| {
+            s.main_list = list;
+            s.rows = (0..8).map(|i| row(i.to_string(), None)).collect();
+        });
+        let base = LVITEMW { state: LVIS_SELECTED, stateMask: LVIS_SELECTED, ..std::mem::zeroed() };
+        put(list, LVM_SETITEMSTATE, 7, &base as *const _ as isize);
+        let mut top: RECT = std::mem::zeroed();
+        assert_ne!(put(list, LVM_GETITEMRECT, 0, &mut top as *mut _ as isize), 0);
+        let start = POINT { x: 0, y: top.top + 1 };
+        let mut applied = vec![false; 8];
+        applied[7] = true;
+        MARQUEE.with_borrow_mut(|m| *m = Some(Marquee { hwnd: list, start, cur: start, base: vec![7], applied }));
+        let selected = || (0..8).filter(|&i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0).collect::<Vec<_>>();
+        move_margin_drag(list, POINT { x: 200, y: top.top + sc(DETAILS_ROW_H) * 3 + sc(CARD_TOP) + 3 });
+        assert_eq!(selected(), [0, 1, 2, 3, 7]);
+        move_margin_drag(list, POINT { x: 200, y: top.top + sc(CARD_TOP) + 3 });
+        assert_eq!(selected(), [0, 7]);
+        move_margin_drag(list, POINT { x: 0, y: top.top + sc(DETAILS_ROW_H) });
+        assert_eq!(selected(), [7]);
+        MARQUEE.with_borrow_mut(|m| *m = None);
+    }
 }
 
 /// Ends the margin drag: applies the last point, removes the box and releases the mouse capture.
@@ -1559,7 +1617,7 @@ unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id:
 
 // ---------- layout and hit testing ----------
 
-struct Layout { tabs: Vec<RECT>, close: Vec<RECT>, plus: RECT, back: RECT, fwd: RECT, up: RECT, reload: RECT, new: RECT, pill: RECT, search: RECT, view: RECT, more: RECT, cmds: Vec<RECT> }
+struct Layout { tabs: Vec<RECT>, close: Vec<RECT>, plus: RECT, back: RECT, fwd: RECT, up: RECT, reload: RECT, new: RECT, pill: RECT, search: RECT, view: RECT, side: RECT, more: RECT, cmds: Vec<RECT> }
 
 fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
 
@@ -1594,8 +1652,11 @@ fn layout(cw: i32, n: usize) -> Layout {
     let plus = rc(px, ty0 + sc(2), px + sc(26), ty1 - sc(2));
     let (by0, by1, bs) = (sc(44), sc(80), sc(36));
     let btn = |i: i32| rc(sc(12) + i * (bs + sc(4)), by0, sc(12) + i * (bs + sc(4)) + bs, by1);
+    // the right-hand buttons: the details pane toggle sits between View and the folder menu, so the address pill
+    // (which ends where Search begins) gets shorter by its width
     let more = rc(cw - sc(12) - bs, by0, cw - sc(12), by1);
-    let view = rc(more.left - sc(4) - bs, by0, more.left - sc(4), by1);
+    let side = rc(more.left - sc(4) - bs, by0, more.left - sc(4), by1);
+    let view = rc(side.left - sc(4) - bs, by0, side.left - sc(4), by1);
     let search = rc(view.left - sc(4) - bs, by0, view.left - sc(4), by1);
     let reload = btn(3);
     let (can_new, drives) = ST.with(|s| s.try_borrow().map_or((false, false), |s| (can_create(&s.dir), this_pc(&s.dir))));
@@ -1606,7 +1667,7 @@ fn layout(cw: i32, n: usize) -> Layout {
         (0..5).map(|i| { let l = start + i * (bs + sc(4)); rc(l, by0, l + bs, by1) }).collect()
     } else { vec![] };
     let pill = rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1);
-    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, more, cmds }
+    Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, more, cmds }
 }
 
 fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
@@ -1622,10 +1683,12 @@ pub unsafe fn tab_at(chrome: HWND, x: i32, y: i32) -> Option<usize> {
 fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && l.tabs.len() > 1 { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
-    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (MORE, &l.more), (PLUS, &l.plus)] {
+    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }
+    let sr = SCOPE_RECT.get();
+    if (asking() || searching()) && sr.right > sr.left && inside(&sr, x, y) { return SCOPE; }
     NONE
 }
 
@@ -1646,13 +1709,18 @@ pub fn new_menu_anchor() -> Option<POINT> {
 /// Puts the address box inside the pill.
 pub fn place_edit(chrome: HWND) {
     unsafe {
-        let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
+        let Some((edit, dir)) = ST.with(|c| c.try_borrow().ok().map(|s| (s.edit, s.dir.clone()))) else { return };
         if edit.is_null() { return; }
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(chrome, &mut r);
         let p = layout(r.right, 1).pill;
         let eh = sc(20);
-        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - sc(16)).max(0), eh, 1);
+        let right_pad = if asking() || searching() {
+            scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))
+        } else {
+            sc(16)
+        };
+        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
         if GetFocus() != edit { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
     }
 }
@@ -1713,7 +1781,7 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
 }
 
 /// A rounded highlight that eases in on hover and flashes in the accent colour on click; `base` is what it sits on.
-unsafe fn glow(dc: HDC, key: i32, r: RECT, base: u32, to: u32, rad: i32, on: bool) {
+pub(crate) unsafe fn glow(dc: HDC, key: i32, r: RECT, base: u32, to: u32, rad: i32, on: bool) {
     let (t, p) = (hv(key, on), press_t(key));
     if t > 0.01 || p > 0.0 { fill(dc, r, mix(mix(base, to, t), pal().accent, 0.45 * p), rad); }
 }
@@ -1736,7 +1804,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
     let hot = HOT.get();
-    let (f_txt, f_glyph, f_small) = (font(13, 400, ui_face()) as HFONT, font(16, 400, winrust_common::style::icon_face()) as HFONT, font(12, 400, winrust_common::style::icon_face()) as HFONT);
+    let (f_txt, f_glyph, f_small, f_chip) = (font(13, 400, ui_face()) as HFONT, font(16, 400, winrust_common::style::icon_face()) as HFONT, font(12, 400, winrust_common::style::icon_face()) as HFONT, font(12, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
 
     // tabs
@@ -1765,6 +1833,12 @@ unsafe fn paint_chrome(hwnd: HWND) {
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
+    // the details pane toggle: lit while the pane is shown
+    let side_on = crate::details::enabled();
+    let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
+    if side_on { fill(dc, l.side, side_base, sc(8)); }
+    glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
+    text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
 
     // New button with its drop-down chevron
     if l.new.right > l.new.left {
@@ -1791,14 +1865,28 @@ unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
     text(dc, if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
+        let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
+        SCOPE_RECT.set(sr);
+        let chip_base = mix(pill(), pal().text, 0.08);
+        fill(dc, sr, chip_base, sc(8));
+        glow(dc, SCOPE, sr, chip_base, pal().hover, sc(8), hot == SCOPE);
+        SelectObject(dc, f_chip);
+        text(dc, &chip_label, sr, if hot == SCOPE { pal().text } else { pal().accent }, DT_CENTER);
+        sr
+    } else {
+        let empty = rc(0, 0, 0, 0);
+        SCOPE_RECT.set(empty);
+        empty
+    };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     let mut crumbs = vec![];
     if !focused {
-        let (x0, x1) = (l.pill.left + sc(40), l.pill.right - sc(12));
+        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
             SelectObject(dc, f_txt);
-            text(dc, &format!("Results for \u{201C}{q}\u{201D}"), rc(x0 + sc(6), l.pill.top, x1, l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &format!("Results for \u{201C}{q}\u{201D}"), rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             let parts = crumbs_of(&dir);
             let width = |s: &str| { let mut r = rc(0, 0, 0, 0); DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX); r.right + sc(16) };
@@ -1833,7 +1921,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
-    for f in [f_txt, f_glyph, f_small] { DeleteObject(f); }
+    for f in [f_txt, f_glyph, f_small, f_chip] { DeleteObject(f); }
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
@@ -1955,6 +2043,8 @@ fn tip_text(k: i32) -> &'static str {
             t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示")
         },
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表"),
+        SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıkla)", tw: "搜尋範圍（點擊切換）", ko: "검색 범위 (클릭하여 전환)"),
+        SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창"),
         PLUS => t!("Новая вкладка", "New tab", ja: "新しいタブ", pt: "Nova guia", zh: "新建标签页", es: "Nueva pestaña", de: "Neuer Tab", fr: "Nouvel onglet", tr: "Yeni sekme", tw: "新增分頁"),
         k if (CMD..CMD + 5).contains(&k) => [
             t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper"),
@@ -1971,7 +2061,8 @@ fn tip_text(k: i32) -> &'static str {
 fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
         BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
-        SEARCH => Some(l.search), VIEW => Some(l.view), MORE => Some(l.more), PLUS => Some(l.plus),
+        SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
+        SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD + 5).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         _ => None,
     }
@@ -2103,7 +2194,11 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
-                    // the rest of the pill: type a path
+                    // the rest of the pill: type a path (or refine the active search)
+                    if searching() {
+                        set_asking(true);
+                        crate::edits::update_search_hint();
+                    }
                     let edit = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.edit));
                     SetFocus(edit);
                     SendMessageW(edit, EM_SETSEL, 0, -1);
@@ -2114,7 +2209,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             PRESS.set((k, now()));
             InvalidateRect(h, ptr::null(), 0);
             let (act, idx) = match k {
-                k if (CMD..CMD + 5).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), PLUS => (3, 0),
+                k if (CMD..CMD + 5).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if k >= CLOSE => (2, (k - CLOSE) as isize),
                 k => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
             };
@@ -2189,6 +2284,7 @@ thread_local! {
     static NAV_ANIM_ON: Cell<bool> = const { Cell::new(false) };
     static NAV_ANIM_T: Cell<u64> = const { Cell::new(0) };
     static NAV_LAST_NW: Cell<i32> = const { Cell::new(-1) };
+    static NAV_LAST_DW: Cell<i32> = const { Cell::new(-1) };
     static NAV_DRAG: Cell<Option<(i32, i32)>> = const { Cell::new(None) }; // (screen x at drag start, nav width px at drag start)
     static NAV_GRIP_HOT: Cell<bool> = const { Cell::new(false) };
 }
@@ -2197,6 +2293,11 @@ thread_local! {
 unsafe extern "system" {
     fn timeBeginPeriod(uPeriod: u32) -> u32;
     fn timeEndPeriod(uPeriod: u32) -> u32;
+}
+
+/// Raises the timer resolution while a drag runs, so its 8 ms layout timer ticks smoothly; pair every call with `false`.
+pub(super) unsafe fn timer_precise(on: bool) {
+    if on { timeBeginPeriod(1); } else { timeEndPeriod(1); }
 }
 
 fn nav_w_cur() -> i32 {
@@ -2401,7 +2502,7 @@ fn own_icon(root: &[u16]) -> i32 {
 }
 
 /// System image-list index of a stock icon; -1 = none.
-fn stock_icon(id: SHSTOCKICONID) -> i32 {
+pub(super) fn stock_icon(id: SHSTOCKICONID) -> i32 {
     let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
     if unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut info) } >= 0 { info.iSysImageIndex } else { -1 }
 }
@@ -2423,6 +2524,11 @@ pub fn drive_rows() -> Vec<Row> {
     DRIVES.with_borrow(|drives| drives.iter().map(|d| {
         Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     }).collect())
+}
+
+/// Title, kind and (free, total) bytes of the drive with root `root`, from the last drive_inventory.
+pub(super) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u64, u64)>)> {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
 }
 
 pub fn drive_text(root: &str, column: i32) -> String {
@@ -2499,13 +2605,17 @@ unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     }
     let h = (ch - top - status).max(0);
     let lx = nw + sc(LIST_MARGIN);
-    let new_list_w = (cw - lx).max(0);
+    let side = crate::details::window();
+    let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw);
+    let new_list_w = (cw - lx - dw).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
-    let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get();
-    if live && NAV_LAST_NW.replace(nw) == nw {
+    let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();
+    let (prev_nw, prev_dw) = (NAV_LAST_NW.get(), NAV_LAST_DW.get());
+    if live && prev_nw == nw && prev_dw == dw {
         return;
     }
-    if !live { NAV_LAST_NW.set(nw); }
+    NAV_LAST_NW.set(nw);
+    NAV_LAST_DW.set(dw);
     // Live resize (drag / animation): the list moves sideways by the same amount its Name column changes, so Date, Type and
     // Size stay put on screen. Two blits used to break that: SetWindowPos copied the old picture to the new origin (the
     // columns jumped by the move) and LVM_SETCOLUMNWIDTH scrolled them back. Freeze the list, move it without copying its
@@ -2513,10 +2623,13 @@ unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     if live && !active_list.is_null() { SendMessageW(active_list, WM_SETREDRAW, 0, 0); }
     if !main_list.is_null() && new_client_w < old_client_w { fit_browser_columns_w(main_list, new_client_w); }
     let list_flags = SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 };
-    let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32);
+    let count = 1 + (!main_list.is_null() as i32) + (!glist.is_null() as i32) + (!side.is_null() as i32);
     let mut hdwp = BeginDeferWindowPos(count);
     if !hdwp.is_null() {
         hdwp = DeferWindowPos(hdwp, nav, ptr::null_mut(), 0, top, nw, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        if !hdwp.is_null() && !side.is_null() {
+            hdwp = DeferWindowPos(hdwp, side, ptr::null_mut(), cw - dw, top, dw, h, SWP_NOZORDER | SWP_NOACTIVATE | if live { SWP_NOCOPYBITS } else { 0 });
+        }
         if !hdwp.is_null() && !main_list.is_null() {
             hdwp = DeferWindowPos(hdwp, main_list, ptr::null_mut(), lx, top, new_list_w, h, list_flags);
         }
@@ -2526,6 +2639,7 @@ unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
         if !hdwp.is_null() { EndDeferWindowPos(hdwp); }
     } else {
         MoveWindow(nav, 0, top, nw, h, 1);
+        if !side.is_null() { MoveWindow(side, cw - dw, top, dw, h, 1); }
         if !main_list.is_null() { MoveWindow(main_list, lx, top, new_list_w, h, 1); }
         if !glist.is_null() { MoveWindow(glist, lx, top, new_list_w, h, 1); }
     }
@@ -2535,8 +2649,18 @@ unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
             SendMessageW(active_list, WM_SETREDRAW, 1, 0);
             RedrawWindow(active_list, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_NOERASE | RDW_UPDATENOW);
         }
-        RedrawWindow(nav, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW);
+        // repaint only what moved, in the same frame as the list: the navigation pane stays put during a details pane drag,
+        // and the pane repaints right away instead of waiting behind the pointer messages
+        if prev_nw != nw { RedrawWindow(nav, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
+        if prev_dw != dw && !side.is_null() { RedrawWindow(side, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_NOERASE | RDW_UPDATENOW); }
     }
+}
+
+/// Lays out the navigation pane, the file list views and the details pane again (used while the details pane is dragged).
+pub(super) unsafe fn relayout_pane(h: HWND) {
+    let mut pr: RECT = std::mem::zeroed();
+    GetClientRect(GetParent(h), &mut pr);
+    layout_nav_and_list(pr.right, pr.bottom);
 }
 
 /// Chrome on top, the pane on the left (hidden when the window is narrow), the list takes the rest.
@@ -3097,6 +3221,7 @@ mod tip_tests {
         assert_eq!(tip_text(NEW), "Создать");
         assert_eq!(tip_text(SEARCH), "Поиск");
         assert_eq!(tip_text(VIEW), "Крупные значки");
+        assert_eq!(tip_text(SIDE), "Панель сведений");
         assert_eq!(tip_text(MORE), "Меню папки");
         assert_eq!(tip_text(PLUS), "Новая вкладка");
         assert_eq!(tip_text(CMD), "Вырезать");

@@ -47,7 +47,7 @@ pub(super) fn power_order() -> &'static [u8] {
 }
 
 /// A power button's icon and what it is called.
-pub(super) fn power_face(p: u8) -> (&'static str, &'static str) {
+pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
         0 => ("\u{E72E}", t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定")),
         1 => ("\u{E708}", t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠")),

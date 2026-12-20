@@ -356,15 +356,39 @@ pub(super) fn toggle_view(h: HWND) {
 /// Thumbnails (true) or details, whichever is not showing yet.
 pub(super) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
 
+/// Replaces a ListView's `LVSIL_NORMAL` image list with a fresh `w x h` handle.
+/// Calling `ImageList_SetIconSize` in place and passing the same `HIMAGELIST` back to
+/// `LVM_SETIMAGELIST` can leave `SysListView32`'s cached icon size stale, clipping zoomed icons (#1111).
+pub(super) unsafe fn replace_normal_imagelist(list: HWND, old: isize, w: i32, h: i32) -> isize {
+    unsafe {
+        let new = ImageList_Create(w, h, ILC_COLOR32, 64, 64) as isize;
+        if new == 0 {
+            if old != 0 {
+                ImageList_SetIconSize(old as _, w, h);
+                if !list.is_null() { put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, old); }
+            }
+            return old;
+        }
+        if !list.is_null() { put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, new); }
+        if old != 0 { ImageList_Destroy(old as _); }
+        new
+    }
+}
+
 /// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for the next windows.
 pub(super) fn set_thumb_size(h: HWND, size: i32) {
     let f = thumb_size_file();
     if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
     let _ = fs::write(&f, size.to_string());
-    let (px, on) = ST.with_borrow(|st| (ui::sc(size), st.thumbs));
+    let (px, on, himl, ghiml, main_list, glist) = ST.with_borrow(|st| (ui::sc(size), st.thumbs, st.himl, st.ghiml, st.main_list, st.glist));
     if px != thumb() {
-        if !unsafe { ui::resize_thumbnail_lists(px) } { return; }
         THUMB_PX.store(px, Relaxed);
+        unsafe {
+            // Fresh handles force SysListView32 to drop its cached icon size (#1111), and resizing empties both lists.
+            let new_himl = replace_normal_imagelist(main_list, himl, px, px);
+            let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
+            ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
+        }
         THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
         if on { reload(h); } // the pictures again, at the new size, spaced anew
     }
@@ -462,5 +486,32 @@ mod icon_reentrancy_tests {
             9
         });
         assert_eq!(moved.borrow().rows[0].icon, -1, "different folder must not get stale icon");
+    }
+}
+
+#[cfg(test)]
+mod imagelist_resize_tests {
+    use super::*;
+
+    #[test]
+    fn replace_normal_imagelist_installs_a_new_handle_with_the_new_size() {
+        unsafe {
+            let lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 100, 100, ptr::null_mut(), ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
+            assert!(!lv.is_null());
+            let old = ImageList_Create(64, 64, ILC_COLOR32, 4, 4) as isize;
+            assert_ne!(old, 0);
+            put(lv, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, old);
+
+            let new = replace_normal_imagelist(lv, old, 128, 128);
+            assert_ne!(new, 0);
+            assert_ne!(new, old);
+            assert_eq!(put(lv, LVM_GETIMAGELIST, LVSIL_NORMAL as usize, 0), new);
+            let (mut cx, mut cy) = (0, 0);
+            assert_ne!(ImageList_GetIconSize(new as _, &mut cx, &mut cy), 0);
+            assert_eq!((cx, cy), (128, 128));
+
+            DestroyWindow(lv);
+            ImageList_Destroy(new as _);
+        }
     }
 }
