@@ -258,6 +258,21 @@ pub(super) fn hide_for_fullscreen(fullscreen: bool, start_open: bool) -> bool {
     fullscreen && !start_open
 }
 
+/// The pointer is on the primary screen. `sw` / `sh` themselves count: when Windows scales coordinates for this process,
+/// the last pixel at the right or bottom edge rounds up to them, and auto-hide never came back there (#1036).
+fn on_primary(x: i32, y: i32, sw: i32, sh: i32) -> bool {
+    x >= 0 && x <= sw && y >= 0 && y <= sh
+}
+
+#[cfg(test)]
+#[test]
+fn a_pointer_rounded_to_the_far_edge_is_still_on_the_screen() {
+    assert!(on_primary(1365, 300, 1365, 768)); // 2047 of 2048 pixels seen at 150 %
+    assert!(on_primary(600, 768, 1365, 768));
+    assert!(!on_primary(1366, 300, 1365, 768));
+    assert!(!on_primary(-1, 300, 1365, 768));
+}
+
 pub(super) unsafe fn fs_update(hwnd: HWND) {
     update_remote_fg(GetForegroundWindow());
     second::update(hwnd);
@@ -270,7 +285,7 @@ pub(super) unsafe fn fs_update(hwnd: HWND) {
     let now = now_ms();
     let sh = GetSystemMetrics(SM_CYSCREEN);
     let sw = GetSystemMetrics(SM_CXSCREEN);
-    let on_primary = pt.x >= 0 && pt.x < sw && pt.y >= 0 && pt.y < sh;
+    let on_primary = on_primary(pt.x, pt.y, sw, sh);
     let over = (on_primary && if vert() {
         if i18n::style::side() == i18n::style::Side::Left { pt.x <= 0 || (pt.x < bar_h() && BAR_P.get() > 0.0) } else { pt.x >= sw - 1 || (pt.x >= sw - bar_h() && BAR_P.get() > 0.0) }
     } else if at_top() { pt.y <= 0 || (pt.y < bar_h() && BAR_P.get() > 0.0) } else { pt.y >= sh - 1 || (pt.y >= sh - bar_h() - dock_gap() && BAR_P.get() > 0.0) }) || shelf::under(pt);
