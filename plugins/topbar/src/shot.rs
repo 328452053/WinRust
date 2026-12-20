@@ -272,46 +272,242 @@ pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
 
 pub(crate) unsafe fn say(bar: HWND, msg: String) {
     KillTimer(bar, 2);
-    if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2) {
+    if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2, false) {
         SetTimer(bar, 6, 2500, None); // timer 6 hides the tip
     }
 }
 
-thread_local! {
-    static NOTICE: RefCell<Option<PathBuf>> = const { RefCell::new(None) }; // the picture the notice on screen opens
+struct NoticeShot {
+    path: PathBuf,
+    time: String, // HH:MM:SS when it was saved
+    size: String, // "418 KB"
 }
 
-/// A picture was taken (`path`, "" when it is on the clipboard only): say so above the bar. While the notice is up, a click on it
-/// opens the picture for editing, before it is pasted or sent anywhere.
+thread_local! {
+    static SHOTS: RefCell<Vec<NoticeShot>> = const { RefCell::new(Vec::new()) }; // the shots the notice's bar still holds, newest first
+    static SEL: Cell<usize> = const { Cell::new(0) }; // which of them the bar shows
+    static DEADLINE: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; // when the shown one fades away
+}
+
+const NOTICE_MAX: usize = 5; // the bar keeps the newest five
+const NOTICE_MS: u64 = 8000; // a shot's time on the bar
+
+/// What each button on the screenshot's notice does.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum NoticeBtn { Copy, Edit, Folder, Close, Prev, Next }
+
+/// A picture was taken (`path`, "" when it is on the clipboard only): the notice's bar shows it over the bar —
+/// the picture in a card, its time and size, and Copy / Edit / folder / ×. A click on the picture or the text
+/// opens it for editing, before it is pasted or sent anywhere. Older shots wait behind ‹ ›, and Shift+× takes
+/// them all away at once.
 unsafe fn notice(bar: HWND, path: &str, plain: String) {
     let file = PathBuf::from(path);
-    let can = !path.is_empty() && file.is_file();
-    let msg = if can { plain + "\n" + t!("Нажмите, чтобы изменить", "Click to edit") } else { plain };
-    forget_notice();
+    if path.is_empty() || !file.is_file() {
+        hide_tip(bar);
+        if show_tip(plain, crate::barmon::left() + crate::barmon::width() / 2, false) {
+            SetTimer(bar, 6, 2500, None); // timer 6 hides the tip
+        }
+        return;
+    }
+    let size = std::fs::metadata(&file).map(|m| size_label(m.len())).unwrap_or_default();
+    SHOTS.with_borrow_mut(|s| {
+        s.insert(0, NoticeShot { path: file, time: now_hms(), size });
+        s.truncate(NOTICE_MAX);
+    });
+    SEL.set(0);
     hide_tip(bar);
-    if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2) {
-        NOTICE.set(can.then_some(file));
-        SetTimer(bar, 6, if can { 5000 } else { 2500 }, None); // timer 6 hides the tip
+    arm(bar);
+}
+
+/// Lays the notice's bar out again and starts its fade over.
+unsafe fn arm(bar: HWND) {
+    if show_tip(String::new(), crate::barmon::left() + crate::barmon::width() / 2, true) {
+        DEADLINE.set(Some(std::time::Instant::now() + std::time::Duration::from_millis(NOTICE_MS)));
+        SetTimer(bar, 6, 50, None); // timer 6 ticks the fade line (twice a second per cent: it slides, not steps) and, in the end, takes the bar away
+    } else {
+        forget_notice(); // a fullscreen app holds the tip down: nothing is on screen to hold on to
+        hide_tip(bar);
     }
 }
 
-/// The tip on screen is the notice of a picture, and a click opens it.
+/// The tip on screen is the notice's bar, and it shows a picture.
 pub(crate) fn notice_on() -> bool {
-    NOTICE.with_borrow(|n| n.is_some())
+    SHOTS.with_borrow(|s| !s.is_empty())
 }
 
-/// The notice is over (its time ran out, or something else is said in its place).
+/// The notice is over (something else is said in the tip's place, or every shot was dismissed).
 pub(crate) fn forget_notice() {
-    NOTICE.set(None);
+    SHOTS.set(Vec::new());
+    SEL.set(0);
+    DEADLINE.set(None);
 }
 
-/// The notice was clicked: it goes, and its picture opens in an editor.
-pub(crate) unsafe fn notice_click(bar: HWND) {
-    if let Some(file) = NOTICE.take() {
+/// The picture the bar shows now.
+pub(crate) fn notice_sel_path() -> Option<PathBuf> {
+    SHOTS.with_borrow(|s| s.get(SEL.get().min(s.len().saturating_sub(1))).map(|n| n.path.clone()))
+}
+
+/// What the bar paints: its title, its sub-line (time · size · Click to edit), the shown picture's file,
+/// and which of how many.
+pub(crate) fn notice_data() -> (String, String, String, usize, usize) {
+    let title = t!("Скриншот сохранён", "Screenshot saved", ja: "スクリーンショットを保存しました", pt: "Captura de tela salva", zh: "截图已保存", es: "Captura guardada", de: "Screenshot gespeichert", fr: "Capture d’écran enregistrée", tr: "Ekran görüntüsü kaydedildi", tw: "截圖已儲存", ko: "스크린샷 저장됨").to_string();
+    let click = t!("Нажмите, чтобы изменить", "Click to edit").to_string();
+    SHOTS.with_borrow(|s| {
+        let n = s.len();
+        let i = SEL.get().min(n.saturating_sub(1));
+        match s.get(i) {
+            Some(sh) => (title, format!("{} · {} · {}", sh.time, sh.size, click), sh.path.to_string_lossy().into_owned(), i + 1, n),
+            None => (title, String::new(), String::new(), 0, 0),
+        }
+    })
+}
+
+/// 1.0 — just shown, 0.0 — fading out now: the line along the bar's bottom edge.
+pub(crate) fn notice_remaining() -> f32 {
+    match DEADLINE.get() {
+        Some(t) => ((t - std::time::Instant::now()).as_millis() as f32 / NOTICE_MS as f32).clamp(0.0, 1.0),
+        None => 1.0,
+    }
+}
+
+/// The shown picture leaves the bar (its fade ran out, or a button took it); the next older one, if any,
+/// takes its place. Returns the file of the one that left.
+fn take_sel() -> Option<PathBuf> {
+    SHOTS.with_borrow_mut(|s| {
+        let i = SEL.get().min(s.len().saturating_sub(1));
+        let path = s.get(i).map(|n| n.path.clone())?;
+        s.remove(i);
+        SEL.set(i.min(s.len().saturating_sub(1)));
+        Some(path)
+    })
+}
+
+fn now_hms() -> String {
+    let mut t: SYSTEMTIME = unsafe { zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond)
+}
+
+fn size_label(len: u64) -> String {
+    if len < 1024 {
+        format!("{len} B")
+    } else if len < 1024 * 1024 {
+        format!("{} KB", len / 1024)
+    } else {
+        format!("{:.1} MB", len as f64 / (1024.0 * 1024.0))
+    }
+}
+
+/// Timer 6 while the notice is up: the pointer's presence holds the fade, the end of the time shows the next
+/// shot or takes the bar away, and the fade line and the hover states repaint as they move.
+pub(crate) unsafe fn notice_tick(bar: HWND) {
+    if !notice_on() {
         KillTimer(bar, 6);
         hide_tip(bar);
-        open_editor(&file);
+        return;
     }
+    if popups::pointer_on_tip() {
+        if let Some(t) = DEADLINE.get() {
+            DEADLINE.set(Some(t + std::time::Duration::from_millis(120))); // the fade holds while the pointer rests on the bar
+        }
+    } else if let Some(t) = DEADLINE.get() {
+        if std::time::Instant::now() >= t {
+            take_sel();
+            if notice_on() {
+                arm(bar);
+            } else {
+                hide_tip(bar);
+            }
+            return;
+        }
+    }
+    popups::repaint_tip();
+}
+
+/// The notice's picture was clicked (its card or its text): it opens in an editor and leaves the bar.
+pub(crate) unsafe fn notice_click(bar: HWND) {
+    let Some(file) = take_sel() else { return };
+    open_editor(&file);
+    if notice_on() {
+        arm(bar);
+    } else {
+        hide_tip(bar);
+    }
+}
+
+/// A button on the notice's bar: copy the picture onto the clipboard again, open its folder, edit it, turn to
+/// the shot behind or before it, or close it — Shift+Close takes every shot the bar still holds, at once.
+pub(crate) unsafe fn notice_btn(bar: HWND, b: NoticeBtn) {
+    match b {
+        NoticeBtn::Folder => {
+            let Some(file) = notice_sel_path() else { return };
+            // explorer.exe /select: the folder opens with the new picture highlighted; folder windows are hosted
+            // by the user's own shell, so the bar's elevation does not spread to them
+            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("explorer.exe").as_ptr(), wide(&format!("/select,\"{}\"", file.to_string_lossy())).as_ptr(), null(), SW_SHOWNORMAL);
+        }
+        NoticeBtn::Copy => {
+            let Some(file) = notice_sel_path() else { return };
+            if copy_image(&file) {
+                take_sel();
+                if notice_on() {
+                    arm(bar);
+                } else {
+                    hide_tip(bar);
+                    say(bar, t!("Снимок на буфере обмена", "Copied to the clipboard", ja: "クリップボードにコピーしました", pt: "Copiado para a área de transferência", zh: "已复制到剪贴板", es: "Copiado al portapapeles", de: "In die Zwischenablage kopiert", fr: "Copié dans le presse-papiers", tr: "Panoya kopyalandı", tw: "已複製到剪貼簿", ko: "클립보드에 복사됨").to_string());
+                }
+            }
+        }
+        NoticeBtn::Edit => notice_click(bar),
+        NoticeBtn::Close => {
+            if GetKeyState(VK_SHIFT as i32) < 0 {
+                forget_notice(); // Shift+click on ×: every screenshot the bar still holds goes, at once
+                hide_tip(bar);
+            } else {
+                take_sel();
+                if notice_on() {
+                    arm(bar);
+                } else {
+                    hide_tip(bar);
+                }
+            }
+        }
+        NoticeBtn::Prev | NoticeBtn::Next => {
+            let d = if b == NoticeBtn::Prev { -1i32 } else { 1 };
+            SHOTS.with_borrow(|s| {
+                let n = s.len() as i32;
+                if n > 0 {
+                    SEL.set((SEL.get() as i32 + d).rem_euclid(n) as usize);
+                }
+            });
+            arm(bar);
+        }
+    }
+}
+
+/// Puts a picture file on the clipboard as a bitmap (which the clipboard then owns).
+unsafe fn copy_image(file: &std::path::Path) -> bool {
+    use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateBitmapFromFile, GdipCreateHBITMAPFromBitmap, GdipDisposeImage, GpBitmap};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    let mut bm: *mut GpBitmap = null_mut();
+    if GdipCreateBitmapFromFile(wide(&file.to_string_lossy()).as_ptr(), &mut bm) != 0 || bm.is_null() {
+        return false;
+    }
+    let mut hb: HBITMAP = null_mut();
+    let ok = GdipCreateHBITMAPFromBitmap(bm as _, &mut hb, 0xFF00_0000) == 0 && !hb.is_null();
+    GdipDisposeImage(bm as _);
+    if !ok {
+        return false;
+    }
+    let mut ok = false;
+    if OpenClipboard(null_mut()) != 0 {
+        EmptyClipboard();
+        ok = !SetClipboardData(2, hb as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
+        CloseClipboard();
+    }
+    if !ok {
+        DeleteObject(hb);
+    }
+    ok
 }
 
 /// Opens a saved screenshot in the user's session via `--edit` (falls back to direct `edit`).
