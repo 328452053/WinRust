@@ -815,7 +815,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
 
     // 3. coverage -> premultiplied alpha; GDI left alpha 0 everywhere, so it is set from the mask alone
     // the bar's transparency too; not in the macOS style, whose island is solid whatever the dock is made of
-    let see = if crate::mac() { 100 } else { i18n::style::bar_opacity() };
+    let see = if crate::mac() { 100 } else { i18n::style::bar_opacity().max(40) }; // a see-through bar must not make the island vanish
     let a_all = (alpha.clamp(0.0, 1.0) * 255.0 * see as f32 / 100.0) as u32;
     for (p, &c) in px.iter_mut().zip(mask.iter()) {
         let a = c as u32 * a_all / 255;

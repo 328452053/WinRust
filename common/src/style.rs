@@ -26,7 +26,7 @@ pub enum Style {
 }
 
 pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
-pub const OPACITIES: [u8; 5] = [100, 85, 70, 55, 40];
+pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
 pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
 pub const AUTOHIDES: [AutoHide; 3] = [AutoHide::Off, AutoHide::Smart, AutoHide::Always];
@@ -927,14 +927,14 @@ fn save_colors(c: [u32; 7]) -> io::Result<()> {
 
 static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);
 
-/// How opaque the topbar is, percent (30..=100). Re-read once a second.
+/// How opaque the topbar's background is, percent (0..=100; 0 = only the icons and texts show). Re-read once a second.
 pub fn bar_opacity() -> u8 {
     if let Some(look) = windows_looks::active() { return look.opacity; }
-    OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.clamp(30, 100)))
+    OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.min(100)))
 }
 
 pub fn try_set_bar_opacity(v: u8) -> io::Result<()> {
-    let v = v.clamp(30, 100);
+    let v = v.min(100);
     OPACITY.set(v, &v.to_string())?;
     windows_looks::clear(); // a manual change ends "Follow Windows"
     Ok(())
@@ -962,7 +962,7 @@ impl Theme {
         let mut f = l.trim_end_matches('\r').splitn(4, '\t');
         let name = f.next().filter(|n| !n.trim().is_empty())?.to_string();
         let style = Style::parse(f.next()?);
-        let opacity = f.next()?.trim().parse::<u8>().ok()?.clamp(30, 100);
+        let opacity = f.next()?.trim().parse::<u8>().ok()?.min(100);
         Some(Theme { name, style, colors: parse_colors(f.next().unwrap_or("")), opacity })
     }
     /// What is on screen now.
@@ -1486,7 +1486,7 @@ mod tests {
         let back = Theme::parse(&t.line()).unwrap();
         assert_eq!(back.name, "Ночь тест");
         assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
-        assert_eq!(Theme::parse("a\tnormal\t5\t").unwrap().opacity, 30);
+        assert_eq!(Theme::parse("a\tnormal\t150\t").unwrap().opacity, 100);
         assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
         let mut one = [u32::MAX; 7];
         one[0] = rgb(1, 2, 3);
@@ -1556,7 +1556,7 @@ mod tests {
             assert!(seen.contains(required), "missing shared file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));
-        assert!(OPACITIES.iter().all(|&v| (30..=100).contains(&v)));
+        assert!(OPACITIES.iter().all(|&v| v <= 100));
         assert_eq!(SIDES.len(), 4);
         assert_eq!(AUTOHIDES.len(), 3);
     }

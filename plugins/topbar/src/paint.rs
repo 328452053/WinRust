@@ -489,9 +489,10 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
     UpdateLayeredWindow(hwnd, null_mut(), null(), &size, dc, &from, 0, &blend, ULW_ALPHA) != 0
 }
 
-/// The background's alpha for the chosen bar opacity.
+/// The background's alpha for the chosen bar opacity. Never 0: a layered window's fully clear pixels let clicks
+/// through, and the bar's buttons must still take them at 0 %.
 pub(crate) fn bar_alpha() -> u8 {
-    (255 * i18n::style::bar_opacity() as u32 / 100) as u8
+    ((255 * i18n::style::bar_opacity() as u32 / 100) as u8).max(1)
 }
 
 pub(super) unsafe fn paint(hwnd: HWND) {

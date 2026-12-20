@@ -170,7 +170,7 @@ pub fn context_menu(x: i32) {
     const OPACITY: usize = 7; // the last fixed item (6) closes the bar
     let op = i18n::style::bar_opacity();
     if !crate::mac() {
-        // one click steps the bar through 100 / 85 / 70 / 55 / 40 %, no need to open the settings (the glass has its own)
+        // one click steps the bar through 100 / 85 / 70 / 55 / 40 / 0 %, no need to open the settings (the glass has its own)
         items.insert(items.len() - 1, MItem::new(tf!("Прозрачность панели: {} % (сменить)", "Bar opacity: {} % (next)", ja: "バーの不透明度: {} % (次へ)", pt: "Opacidade da barra: {} % (próxima)", zh: "任务栏不透明度：{} %（切换）", op)));
         ids.insert(ids.len() - 1, OPACITY);
     }
@@ -186,7 +186,7 @@ pub fn context_menu(x: i32) {
         let i = ids.get(i).copied().unwrap_or(usize::MAX);
         match i {
             OPACITY => {
-                let steps = [100u8, 85, 70, 55, 40];
+                let steps = i18n::style::OPACITIES;
                 let next = steps.iter().position(|&v| v == op).map_or(0, |k| (k + 1) % steps.len());
                 i18n::style::set_bar_opacity(steps[next]);
                 crate::settings::relook(false);
