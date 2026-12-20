@@ -69,9 +69,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     }
     center_open_with_once(ev, w);
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
-        if ev == 0x8001 { dnd::note_window(w, false); }
         snap_group::remove_window(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)
+        drop_target::note_window(w, false); // gone or hidden: a drag can bring it no more
     }
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
@@ -87,9 +87,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 touchpad::foreground(w); // Explorer's own switcher during a three-finger swipe that opened ours
+                drop_target::note_window(w, true); // the activation history a drag's bring picks from
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
-            dnd::note_window(w, true);
             island::wake(); // back on top of the newly active app at once
             shelf::update(); // the dot under the app in front
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change

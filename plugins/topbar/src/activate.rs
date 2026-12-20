@@ -18,6 +18,11 @@ pub(super) unsafe fn force_fg_restore(hw: HWND) {
     winrust_common::fg::force_restore(hw);
 }
 
+/// Restores a minimized window without waiting on this thread for the activation: see `fg::force_restore_async`.
+pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
+    winrust_common::fg::force_restore_async(hw);
+}
+
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
 pub(super) unsafe fn note_minimize(w: HWND) {
     WAS_MAX.with_borrow_mut(|v| {
@@ -33,6 +38,18 @@ pub(super) unsafe fn note_minimize(w: HWND) {
 /// step. Restoring first and activating after made a fullscreen game get the foreground, lose it to the previous window and
 /// get it again; it then gave up on fullscreen (stayed black).
 pub(crate) unsafe fn bring(w: HWND) {
+    bring_ex(w, false);
+}
+
+/// The drag resting on an app button (#265): its app comes up the moment the drag settles there, and moving the file
+/// on to the next button switches just as fast. The same paths as `bring`, but `fast`: the restore of a minimized
+/// window is not confirmed on the bar's thread, because the confirmation spends up to ~120 ms asleep and the tick
+/// that runs the bring would stall the bar's own messages — the drag's too — for that long on every app.
+pub(crate) unsafe fn bring_fast(w: HWND) {
+    bring_ex(w, true);
+}
+
+unsafe fn bring_ex(w: HWND, fast: bool) {
     // WPF_RESTORETOMAXIMIZED: the window was maximized before it was minimized, so it must come back maximized.
     const RESTORE_TO_MAX: u32 = 0x0002;
     let mut wp: WINDOWPLACEMENT = zeroed();
@@ -56,10 +73,14 @@ pub(crate) unsafe fn bring(w: HWND) {
             force_fg(w);
         }
     } else if was_iconic {
-        // `force_restore` confirms the restore before anything else asks for the foreground: `SwitchToThisWindow` returns
-        // before the window is actually in front, and following it at once with a foreground call is what left Edge hung
-        // (the call itself used to inject an Alt keystroke into whichever window was in front then).
-        force_fg_restore(w);
+        if fast {
+            force_fg_restore_async(w); // the activation finishes on its own; nothing here may put this thread to sleep
+        } else {
+            // `force_restore` confirms the restore before anything else asks for the foreground: `SwitchToThisWindow` returns
+            // before the window is actually in front, and following it at once with a foreground call is what left Edge hung
+            // (the call itself used to inject an Alt keystroke into whichever window was in front then).
+            force_fg_restore(w);
+        }
     } else if GetForegroundWindow() != w {
         force_fg(w); // the click that called us owns the foreground, so showing it may not have taken it
     }
