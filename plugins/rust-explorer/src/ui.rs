@@ -747,11 +747,14 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
 unsafe fn resize_group_images() {
     let (himl, glist) = ST.with_borrow(|s| (s.ghiml, s.glist));
     let (mut cx, mut cy) = (0, 0);
-    if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (thumb(), thumb() + sc(GROUP_HEAD_PAD)) { return; }
-    ImageList_SetIconSize(himl as _, thumb(), thumb() + sc(GROUP_HEAD_PAD));
-    if !glist.is_null() { SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl); }
+    let (w, h) = (thumb(), thumb() + sc(GROUP_HEAD_PAD));
+    if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (w, h) { return; }
+    let new = crate::replace_normal_imagelist(glist, himl, w, h);
+    ST.with_borrow_mut(|s| {
+        s.ghiml = new;
+        s.rows.iter_mut().for_each(|r| r.thumb = -2);
+    });
     reset_thumbs();
-    ST.with_borrow_mut(|s| s.rows.iter_mut().for_each(|r| r.thumb = -2));
 }
 
 /// Sizes the native group boxes so a heading row is one ROW_H tall in every state, folded or not, like the details
