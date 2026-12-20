@@ -207,6 +207,17 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     put(list, LVM_REDRAWITEMS, i, i as isize);
 }
 
+/// Number of UTF-16 code units of `s` that fit in `limit` without splitting a surrogate pair.
+fn utf16_prefix_len(s: &str, limit: usize) -> usize {
+    let mut n = 0;
+    for ch in s.chars() {
+        let need = ch.len_utf16();
+        if n + need > limit { break; }
+        n += need;
+    }
+    n
+}
+
 pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
         let nm = &*(lp as *const NMHDR);
         let list = ST.with_borrow(|st| st.list);
@@ -258,7 +269,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
                                 labels[i].clone()
                             }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.time), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
-                        let u: Vec<u16> = s.encode_utf16().take(it.cchTextMax as usize - 1).collect();
+                        let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
                     }
@@ -739,5 +750,18 @@ mod tests {
         assert!(super::allow_fullscreen_key(true, MOD_ALT, b'F' as u32));
         assert!(!super::allow_fullscreen_key(true, 0, b'F' as u32)); // bare letter blocked while typing
         assert!(super::allow_fullscreen_key(false, 0, b'F' as u32));
+    }
+
+    #[test]
+    fn utf16_prefix_len_never_splits_surrogate_pairs() {
+        let s = "中𠀀"; // 1 BMP code unit + 2 supplementary Han code units = 3 total
+        assert_eq!(super::utf16_prefix_len(s, 0), 0);
+        assert_eq!(super::utf16_prefix_len(s, 1), 1);
+        assert_eq!(super::utf16_prefix_len(s, 2), 1); // leave out the half surrogate
+        assert_eq!(super::utf16_prefix_len(s, 3), 3);
+        let decoded = String::from_utf16(&s.encode_utf16().take(super::utf16_prefix_len(s, 2)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(decoded, "中");
+        let full = String::from_utf16(&s.encode_utf16().take(super::utf16_prefix_len(s, 3)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(full, s);
     }
 }
