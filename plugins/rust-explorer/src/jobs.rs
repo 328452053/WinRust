@@ -390,11 +390,12 @@ fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result
         let ok = unsafe { CopyFileExW(w(src).as_ptr(), w(dst).as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
         if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     };
+    let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
     let mut state: (&Progress, u64) = (p, 0);
     let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if size >= BIG { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
     // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
     // error): retry the same file with the system cache (#1015).
-    if size >= BIG && result.as_ref().is_err_and(|e| e.raw_os_error() != Some(183) && !p.cancelled()) {
+    if size >= BIG && !existed && result.as_ref().is_err_and(|e| e.raw_os_error() != Some(183) && !p.cancelled()) {
         p.bytes.fetch_sub(state.1, Relaxed); // the first attempt's callback progress is counted again below
         let _ = fs::remove_file(dst); // no half file from the failed unbuffered attempt
         state = (p, 0);
