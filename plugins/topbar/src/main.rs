@@ -822,6 +822,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         hist::invalidate();
         return 0;
     }
+    if msg == i18n::style::ui_font_msg() {
+        i18n::style::invalidate_custom_ui_font();
+        relook(true);
+        fly::invalidate();
+        return 0;
+    }
     if msg == WM_SETTINGCHANGE { clear_clock_date(); } // regional formats can change during the day
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { dnd::bar_press(msg == WM_LBUTTONDOWN); }
     if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {

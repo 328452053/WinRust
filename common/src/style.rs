@@ -689,7 +689,7 @@ pub fn parse_glass(text: &str) -> GlassCfg {
             "rows" => c.rows = n.clamp(1, 4) as u8,
             "dots" => c.dots = n != 0,
             "seconds" => c.seconds = n != 0,
-            "font" => c.font = n.min(2) as u8,
+            "font" => c.font = n.min(3) as u8,
             "round" => c.round = pct,
             "recent" => c.recent = n.min(12) as u8,
             "links" => c.links = n & ((1 << START_LINKS.len()) - 1),
@@ -1035,20 +1035,144 @@ fn font_file(name: &str) -> bool {
     std::env::var_os("WINDIR").is_some_and(|w| PathBuf::from(w).join("Fonts").join(name).is_file())
 }
 
-/// The proportional UI font: Windows 11's Segoe UI Variable where it is installed, else Segoe UI.
-pub fn sans_face() -> &'static str {
-    static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    F.get_or_init(|| if font_file("SegUIVar.ttf") { "Segoe UI Variable Text" } else { "Segoe UI" })
+/// Extracts the target font face from a Windows `FontSubstitutes` value (stripping any `,charset` suffix).
+fn parse_font_substitute(raw: &str) -> Option<&str> {
+    let face = raw.split(',').next().unwrap_or("").trim();
+    (!face.is_empty() && !face.eq_ignore_ascii_case("Segoe UI")).then_some(face)
 }
 
-/// The macOS style's font: Inter (the open-source face closest to Apple's San Francisco) when it is installed, either
-/// for every program (Windows\Fonts) or for this process only (`load_private_fonts`), else the Windows sans.
+/// Custom system UI font configured by the user via `FontSubstitutes["Segoe UI"]`, if any.
+/// Returned directly so GDI+, DirectWrite, and Windows 11's `Segoe UI Variable Text` path honor it too.
+pub fn system_font_substitute() -> Option<&'static str> {
+    static F: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        let raw = crate::reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes", "Segoe UI")?;
+        parse_font_substitute(&raw).map(str::to_string)
+    })
+    .as_deref()
+}
+
+static CUSTOM_FONT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static CUSTOM_FONT_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt), re-read once a second.
+pub fn custom_ui_font() -> Option<String> {
+    let mut slot = CUSTOM_FONT.lock().unwrap();
+    if CUSTOM_FONT_AT.load(Relaxed) == 0 || now_ms().saturating_sub(CUSTOM_FONT_AT.load(Relaxed)) > 1000 {
+        *slot = read_file("ui-font.txt").and_then(|s| parse_font_substitute(&s).map(str::to_string));
+        CUSTOM_FONT_AT.store(now_ms().max(1), Relaxed);
+    }
+    slot.clone()
+}
+
+fn intern_face(face: &str) -> &'static str {
+    static INTERNED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut list = INTERNED.lock().unwrap();
+    if let Some(&s) = list.iter().find(|&&s| s == face) {
+        return s;
+    }
+    let leaked: &'static str = Box::leak(face.to_string().into_boxed_str());
+    list.push(leaked);
+    leaked
+}
+
+/// Registered broadcast message sent whenever the WinRust UI font changes.
+pub fn ui_font_msg() -> u32 {
+    static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    match M.load(Relaxed) {
+        0 => {
+            let n: Vec<u16> = "WinRustUiFontChanged\0".encode_utf16().collect();
+            let m = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(n.as_ptr()) };
+            M.store(m, Relaxed);
+            m
+        }
+        m => m,
+    }
+}
+
+/// Drops the 1-second cache so the next `custom_ui_font()` / `glass_cfg()` reads from disk immediately.
+pub fn invalidate_custom_ui_font() {
+    CUSTOM_FONT_AT.store(0, Relaxed);
+    GLASS_AT.store(0, Relaxed);
+}
+
+pub fn notify_ui_font_changed() {
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+            windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
+            ui_font_msg(),
+            0,
+            0,
+        );
+    }
+}
+
+/// Sets (or clears when empty) the custom UI font. When setting a custom font, also switches Oxid's font selector
+/// to `3` ("Other") so both settings apps stay in sync, and broadcasts `ui_font_msg()` for instant repaint.
+pub fn set_custom_ui_font(face: &str) -> Result<(), String> {
+    let clean = parse_font_substitute(face).map(str::to_string);
+    match &clean {
+        Some(name) => {
+            write_file("ui-font.txt", name).map_err(|e| e.to_string())?;
+            let mut g = glass_cfg();
+            if g.font != 3 {
+                g.font = 3;
+                let _ = write_file("glass.txt", &glass_text(&g));
+                *GLASS.lock().unwrap() = g;
+                GLASS_AT.store(now_ms().max(1), Relaxed);
+            }
+        }
+        None => {
+            if let Some(p) = data_file("ui-font.txt") {
+                let _ = std::fs::remove_file(p);
+            }
+            let mut g = glass_cfg();
+            if g.font == 3 {
+                g.font = 0;
+                let _ = write_file("glass.txt", &glass_text(&g));
+                *GLASS.lock().unwrap() = g;
+                GLASS_AT.store(now_ms().max(1), Relaxed);
+            }
+        }
+    }
+    *CUSTOM_FONT.lock().unwrap() = clean;
+    CUSTOM_FONT_AT.store(now_ms().max(1), Relaxed);
+    notify_ui_font_changed();
+    Ok(())
+}
+
+/// The proportional UI font: explicit WinRust Settings font, else a user's `FontSubstitutes["Segoe UI"]` override,
+/// else Windows 11's Segoe UI Variable where it is installed, else Segoe UI.
+pub fn sans_face() -> &'static str {
+    if let Some(custom) = custom_ui_font() {
+        return intern_face(&custom);
+    }
+    static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        if let Some(sub) = system_font_substitute() {
+            sub
+        } else if font_file("SegUIVar.ttf") {
+            "Segoe UI Variable Text"
+        } else {
+            "Segoe UI"
+        }
+    })
+}
+
+/// The macOS style's font: explicit WinRust Settings font when `font == 3` ("Other"), else Inter (the open-source
+/// face closest to Apple's San Francisco) when it is installed, else the Windows sans.
 pub fn mac_face() -> &'static str {
+    if let Some(custom) = custom_ui_font() {
+        return intern_face(&custom);
+    }
     match glass_cfg().font {
         1 if font_file("SegUIVar.ttf") => return "Segoe UI Variable Text",
         1 => return sans_face(),
-        2 => return "Segoe UI",
+        2 => return system_font_substitute().unwrap_or("Segoe UI"),
         _ => {}
+    }
+    if let Some(sub) = system_font_substitute() {
+        return sub;
     }
     static F: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
     F.get_or_init(|| {
@@ -1312,5 +1436,15 @@ mod tests {
         assert!(is_writable_in(Some(&dir), "test-flag.txt"));
         assert!(!is_writable_in(None, "test-flag.txt"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_font_substitute_handles_custom_names_and_defaults() {
+        assert_eq!(parse_font_substitute(""), None);
+        assert_eq!(parse_font_substitute("   "), None);
+        assert_eq!(parse_font_substitute("Segoe UI"), None);
+        assert_eq!(parse_font_substitute("segoe ui,0"), None);
+        assert_eq!(parse_font_substitute("Pacifico"), Some("Pacifico"));
+        assert_eq!(parse_font_substitute("  JetBrains Mono, 0 "), Some("JetBrains Mono"));
     }
 }

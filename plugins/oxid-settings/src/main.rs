@@ -150,7 +150,7 @@ impl Glass {
             seen: st::dock_seen(),
             frame: 0,
             round: cfg.round as f32 / 100.0,
-            font: cfg.font as usize,
+            font: if st::custom_ui_font().is_some() { 3 } else { (cfg.font as usize).min(3) },
             icon,
             accent: read_accent(),
             cfg,
@@ -172,11 +172,17 @@ impl Glass {
         self.cfg.float = self.float == 2;
         self.cfg.shelf = self.float != 1;
         self.cfg.round = (self.round * 100.0).round() as u8;
-        self.cfg.font = self.font as u8;
+        let font_changed = self.cfg.font != self.font.min(3) as u8;
+        self.cfg.font = self.font.min(3) as u8;
         self.cfg.icon = st::DOCK_ICONS[self.icon];
         if let Some(p) = st::glass_file() {
             let _ = std::fs::create_dir_all(p.parent().unwrap());
             let _ = std::fs::write(p, st::glass_text(&self.cfg));
+        }
+        if self.font < 3 && st::custom_ui_font().is_some() {
+            let _ = st::set_custom_ui_font("");
+        } else if font_changed {
+            st::notify_ui_font_changed();
         }
     }
 
@@ -340,6 +346,9 @@ impl Glass {
         let preview_h = 150.0;
         let content = Rect { min: main.min, max: vec2(main.max.x, main.max.y - preview_h) };
         let mut cfg = self.cfg;
+        if self.font != 3 && st::custom_ui_font().is_some() {
+            self.font = 3;
+        }
         let (mut tint, mut clarity, mut appearance, mut round, mut font, mut icon, mut accent) = (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent);
         let (mut search, mut fill, mut float) = (self.search, self.fill, self.float);
         // the apps to offer: the ones on the dock now, and the ones already chosen
@@ -397,8 +406,18 @@ impl Glass {
                         ui.horizontal(|ui| swatches(ui, &mut accent));
                     });
                     section(ui, t!("Шрифт", "Font"), |ui| {
-                        ui.add(Segmented::new(&mut font, &["Inter", "Segoe UI Variable", "Segoe UI"]).fit());
-                        ui.caption(t!("Inter: открытый шрифт, наиболее близкий к шрифту macOS.", "Inter is the open font closest to the Mac's own."));
+                        ui.add(Segmented::new(&mut font, &["Inter", "Segoe UI Variable", "Segoe UI", t!("Другой", "Other")]).fit());
+                        if font == 3 {
+                            let name = st::custom_ui_font().unwrap_or_default();
+                            if name.is_empty() {
+                                ui.caption(t!("Выберите шрифт в настройках WinRust (Персонализация → Оформление).", "Choose a custom font in WinRust Settings (Personalization → Appearance)."));
+                            } else {
+                                let note = format!("{}: {name}", t!("Выбрано в настройках WinRust", "Selected in WinRust Settings"));
+                                ui.caption(&note);
+                            }
+                        } else {
+                            ui.caption(t!("Inter: открытый шрифт, наиболее близкий к шрифту macOS.", "Inter is the open font closest to the Mac's own."));
+                        }
                     });
                 }
                 1 => {

@@ -131,18 +131,27 @@ pub(super) unsafe fn frame(hwnd: HWND) {
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
 /// 0 body, 1 page title, 2 icons, 3 small text, 4 section headers, 5 small icons.
 pub(super) fn refresh_fonts() {
+    thread_local! {
+        static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
     let mono = winrust_common::style::style().mono();
+    let face = winrust_common::style::ui_face();
     APP.with_borrow_mut(|a| {
-        if a.fonts[0] != 0 && a.mono == mono {
+        let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
+        if a.fonts[0] != 0 && a.mono == mono && same_face {
             return;
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
-        let (face, icons) = (winrust_common::style::ui_face(), winrust_common::style::icon_face());
+        let icons = winrust_common::style::icon_face();
         let new = [font(14.5, 400, face), font(28.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(12.5, 600, face), font(13.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
         }
         (a.fonts, a.mono) = (new, mono);
+        LAST_FACE.with_borrow_mut(|f| {
+            f.clear();
+            f.push_str(face);
+        });
     });
 }
 
