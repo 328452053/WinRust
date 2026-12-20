@@ -23,20 +23,37 @@ pub(crate) enum Edge {
     Max,
     Left,
     Right,
+    /// corners: a quarter of the work area (#1129)
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
-/// The drop rule (unchanged): pointer `pt` on monitor `m` with work area `a`. Top edge (y <= top + 1) = maximize; left
-/// edge (x <= left + 1) = left half of the work area; right edge (x >= right - 2) = right half. On a shared edge between
-/// two monitors these bands still apply to each monitor's own side.
+/// The drop rule: pointer `pt` on monitor `m` with work area `a`. Left edge (x <= left + 1) / right edge (x >= right - 2)
+/// = that half of the work area, or its quarter when the pointer is within a tenth of the height from the top or bottom
+/// (a corner). The rest of the top edge (y <= top + 1) = maximize. On a shared edge between two monitors these bands
+/// still apply to each monitor's own side.
 pub(crate) fn edge_rule(pt: POINT, m: RECT, a: RECT) -> Option<(Edge, RECT)> {
-    let half = (a.right - a.left) / 2;
-    let r = |left, right| RECT { left, top: a.top, right, bottom: a.bottom };
-    if pt.y <= m.top + 1 {
-        Some((Edge::Max, a))
-    } else if pt.x <= m.left + 1 {
-        Some((Edge::Left, r(a.left, a.left + half)))
+    let (w, h) = ((a.right - a.left) / 2, (a.bottom - a.top) / 2);
+    let zone = (m.bottom - m.top) / 10;
+    let (top, bottom) = (pt.y < m.top + zone, pt.y >= m.bottom - zone);
+    let r = |left, t, b| RECT { left, top: t, right: left + w, bottom: b };
+    let side = |x, half, up, down| {
+        Some(if top {
+            (up, r(x, a.top, a.top + h))
+        } else if bottom {
+            (down, r(x, a.top + h, a.bottom))
+        } else {
+            (half, r(x, a.top, a.bottom))
+        })
+    };
+    if pt.x <= m.left + 1 {
+        side(a.left, Edge::Left, Edge::TopLeft, Edge::BottomLeft)
     } else if pt.x >= m.right - 2 {
-        Some((Edge::Right, r(a.left + half, a.left + 2 * half)))
+        side(a.left + w, Edge::Right, Edge::TopRight, Edge::BottomRight)
+    } else if pt.y <= m.top + 1 {
+        Some((Edge::Max, a))
     } else {
         None
     }
@@ -349,8 +366,9 @@ mod tests {
         assert_eq!(at(&mons, p(3838, 900)), Some((Edge::Right, (1920, 0, 3840, 2076))));
         assert_eq!(at(&mons, p(3839, 900)), Some((Edge::Right, (1920, 0, 3840, 2076))));
         assert_eq!(at(&mons, p(3837, 900)), None);
-        // a corner: the top edge wins (as the drop always did)
-        assert_eq!(at(&mons, p(0, 0)), Some((Edge::Max, (0, 0, 3840, 2076))));
+        // corners give quarters (#1129)
+        assert_eq!(at(&mons, p(0, 0)), Some((Edge::TopLeft, (0, 0, 1920, 1038))));
+        assert_eq!(at(&mons, p(3839, 2159)), Some((Edge::BottomRight, (1920, 1038, 3840, 2076))));
     }
 
     #[test]
@@ -360,7 +378,7 @@ mod tests {
         assert_eq!(at(&mons, p(4500, -195)), Some((Edge::Max, (3840, -196, 5280, 2364))));
         assert_eq!(at(&mons, p(4500, -194)), None);
         assert_eq!(at(&mons, p(3840, 100)), Some((Edge::Left, (3840, -196, 4560, 2364))));
-        assert_eq!(at(&mons, p(3841, -100)), Some((Edge::Left, (3840, -196, 4560, 2364))));
+        assert_eq!(at(&mons, p(3841, -100)), Some((Edge::TopLeft, (3840, -196, 4560, 1084))));
         assert_eq!(at(&mons, p(3842, 100)), None);
         assert_eq!(at(&mons, p(5279, 2000)), Some((Edge::Right, (4560, -196, 5280, 2364))));
         assert_eq!(at(&mons, p(5278, 2000)), Some((Edge::Right, (4560, -196, 5280, 2364))));
@@ -393,8 +411,8 @@ mod tests {
         assert_eq!(tick(&mut d, None, 1200).map(t), None);
         assert_eq!(tick(&mut d, left, 1216).map(t), None);
         assert_eq!(tick(&mut d, left, 1216 + DWELL_MS).map(t), Some((8, 8, 1912, 2068)));
-        // straight on to another target (top-left corner, then the top edge): a new dwell
-        let top = decide(p(0, 0), m, a, true, false);
+        // straight on to another target (the top edge): a new dwell
+        let top = decide(p(1000, 0), m, a, true, false);
         assert_eq!(tick(&mut d, top, 1400).map(t), None);
         assert_eq!(tick(&mut d, top, 1400 + DWELL_MS).map(t), Some((8, 8, 3832, 2068)));
     }
