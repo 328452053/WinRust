@@ -367,8 +367,8 @@ fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (
 /// (smallest, largest compact, largest labeled) button width in never-combine mode: the main bar's (`buttons::layout`),
 /// so both follow the chosen bar size.
 fn limits() -> (i32, i32, i32) {
-    let s = i18n::style::bar_size() as usize % 3;
-    (sc(16), sc(44 + [-6, 0, 8][s] + crate::spacing_delta()), sc(160 + [-12, 0, 20][s]))
+    let s = i18n::style::bar_size() as usize % 4;
+    (sc(16), sc(44 + [-6, 0, 8, -12][s] + crate::spacing_delta()), sc(160 + [-12, 0, 20, -24][s]))
 }
 
 /// The right group's width: the clock, the chevron and the `kept` tray icons this monitor shows (what `tray_x` draws).

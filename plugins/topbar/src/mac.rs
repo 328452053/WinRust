@@ -40,7 +40,7 @@ thread_local! {
 }
 
 fn size_step() -> i32 {
-    [-4, 0, 6][i18n::style::bar_size() as usize % 3]
+    [-4, 0, 6, -8][i18n::style::bar_size() as usize % 4]
 }
 
 /// The app icon and the dock's height in logical px: each has its own setting (Oxid settings, Dock); unset, the icon
