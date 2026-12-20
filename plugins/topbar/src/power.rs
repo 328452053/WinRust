@@ -63,43 +63,54 @@ pub(crate) fn set_power_shown(on: bool) {
 /// 3 shut down, 4 hibernate.
 pub(crate) fn power_question(p: u8) -> &'static str {
     match p {
-        0 => t!("Заблокировать компьютер?", "Lock the computer?", ja: "コンピューターをロックしますか?", pt: "Bloquear o computador?", zh: "要锁定计算机吗？", es: "¿Bloquear el equipo?", de: "Computer sperren?", fr: "Verrouiller l’ordinateur ?", tr: "Bilgisayar kilitlensin mi?", tw: "要鎖定電腦嗎？"),
-        1 => t!("Перевести компьютер в спящий режим?", "Put the computer to sleep?", ja: "コンピューターをスリープにしますか?", pt: "Suspender o computador?", zh: "要让计算机睡眠吗？", es: "¿Suspender el equipo?", de: "Computer in den Energiesparmodus versetzen?", fr: "Mettre l’ordinateur en veille ?", tr: "Bilgisayar uyku moduna alınsın mı?", tw: "要讓電腦進入睡眠嗎？"),
-        2 => t!("Перезагрузить компьютер?", "Restart the computer?", ja: "コンピューターを再起動しますか?", pt: "Reiniciar o computador?", zh: "要重启计算机吗？", es: "¿Reiniciar el equipo?", de: "Computer neu starten?", fr: "Redémarrer l’ordinateur ?", tr: "Bilgisayar yeniden başlatılsın mı?", tw: "要重新啟動電腦嗎？"),
-        3 => t!("Выключить компьютер?", "Shut down the computer?", ja: "コンピューターをシャットダウンしますか?", pt: "Desligar o computador?", zh: "要关闭计算机吗？", es: "¿Apagar el equipo?", de: "Computer herunterfahren?", fr: "Arrêter l’ordinateur ?", tr: "Bilgisayar kapatılsın mı?", tw: "要關閉電腦嗎？"),
-        _ => t!("Перевести компьютер в режим гибернации?", "Hibernate the computer?", ja: "コンピューターを休止状態にしますか?", pt: "Hibernar o computador?", zh: "要让计算机休眠吗？", es: "¿Hibernar el equipo?", de: "Computer in den Ruhezustand versetzen?", fr: "Mettre l’ordinateur en veille prolongée ?", tr: "Bilgisayar hazırda bekletilsin mi?", tw: "要讓電腦休眠嗎？"),
+        0 => t!("Заблокировать компьютер?", "Lock the computer?", ja: "コンピューターをロックしますか?", pt: "Bloquear o computador?", zh: "要锁定计算机吗？", es: "¿Bloquear el equipo?", de: "Computer sperren?", fr: "Verrouiller l’ordinateur ?", tr: "Bilgisayar kilitlensin mi?", tw: "要鎖定電腦嗎？", cs: "Zamknout počítač?", ko: "컴퓨터를 잠그시겠습니까?"),
+        1 => t!("Перевести компьютер в спящий режим?", "Put the computer to sleep?", ja: "コンピューターをスリープにしますか?", pt: "Suspender o computador?", zh: "要让计算机睡眠吗？", es: "¿Suspender el equipo?", de: "Computer in den Energiesparmodus versetzen?", fr: "Mettre l’ordinateur en veille ?", tr: "Bilgisayar uyku moduna alınsın mı?", tw: "要讓電腦進入睡眠嗎？", cs: "Přepnout počítač do režimu spánku?", ko: "컴퓨터를 절전 모드로 전환하시겠습니까?"),
+        2 => t!("Перезагрузить компьютер?", "Restart the computer?", ja: "コンピューターを再起動しますか?", pt: "Reiniciar o computador?", zh: "要重启计算机吗？", es: "¿Reiniciar el equipo?", de: "Computer neu starten?", fr: "Redémarrer l’ordinateur ?", tr: "Bilgisayar yeniden başlatılsın mı?", tw: "要重新啟動電腦嗎？", cs: "Restartovat počítač?", ko: "컴퓨터를 다시 시작하시겠습니까?"),
+        3 => t!("Выключить компьютер?", "Shut down the computer?", ja: "コンピューターをシャットダウンしますか?", pt: "Desligar o computador?", zh: "要关闭计算机吗？", es: "¿Apagar el equipo?", de: "Computer herunterfahren?", fr: "Arrêter l’ordinateur ?", tr: "Bilgisayar kapatılsın mı?", tw: "要關閉電腦嗎？", cs: "Vypnout počítač?", ko: "컴퓨터를 종료하시겠습니까?"),
+        _ => t!("Перевести компьютер в режим гибернации?", "Hibernate the computer?", ja: "コンピューターを休止状態にしますか?", pt: "Hibernar o computador?", zh: "要让计算机休眠吗？", es: "¿Hibernar el equipo?", de: "Computer in den Ruhezustand versetzen?", fr: "Mettre l’ordinateur en veille prolongée ?", tr: "Bilgisayar hazırda bekletilsin mi?", tw: "要讓電腦休眠嗎？", cs: "Přepnout počítač do režimu hibernace?", ko: "컴퓨터를 최대 절전 모드로 전환하시겠습니까?"),
     }
 }
 
-/// The question as a Yes / No box on top of everything: for the ways to the power actions that have no question of their
-/// own (Win+X and its letter keys, the right-click menus of Restart and Sleep).
-pub(crate) unsafe fn ask_power(p: u8) -> bool {
-    MessageBoxW(BAR.load(Relaxed) as HWND, wide(power_question(p)).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
+/// Action labels shared with the Start menu confirmation.
+pub(crate) fn power_verb(p: u8) -> &'static str {
+    match p {
+        0 => t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定", cs: "Zamknout", ko: "잠금"),
+        1 => t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠", cs: "Uspat", ko: "절전"),
+        2 => t!("Перезагрузить", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", cs: "Restartovat", ko: "다시 시작"),
+        3 => t!("Выключить", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機", cs: "Vypnout", ko: "종료"),
+        _ => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Veille prolongée", tr: "Hazırda beklet", tw: "休眠", cs: "Hibernovat", ko: "최대 절전 모드"),
+    }
 }
 
-/// Restart, shut down or hibernate after a confirmation, so a stray click does not end the session.
+pub(crate) fn power_cancel() -> &'static str {
+    t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", cs: "Zrušit", ko: "취소")
+}
+
+mod dialog;
+
+/// Topbar, Win+X and the secondary power menus share the same modal prompt.
+pub(crate) unsafe fn ask_power(p: u8) -> bool {
+    dialog::confirm(p)
+}
+
+/// Restart, shut down or hibernate only when the selected key is still available.
 pub(super) unsafe fn power_click(key: i32) {
     if !power_keys().contains(&key) {
         return;
     }
     if key == POW_H {
-        if !winrust_common::power::can_hibernate() {
-            return;
-        }
-        // No pre-selected: Enter must not hibernate by accident
-        if MessageBoxW(BAR.load(Relaxed) as HWND, wide(power_question(4)).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) == IDYES {
+        if winrust_common::power::can_hibernate() && ask_power(4) {
             let _ = Command::new("shutdown.exe").arg("/h").creation_flags(NO_WINDOW).spawn();
         }
         return;
     }
-    let (q, action) = if key == POW_R {
-        (t!("Перезагрузить компьютер?", "Restart the computer?", ja: "コンピューターを再起動しますか?", pt: "Reiniciar o computador?", zh: "要重启计算机吗？", es: "¿Reiniciar el equipo?", de: "Computer neu starten?", fr: "Redémarrer l’ordinateur ?", tr: "Bilgisayar yeniden başlatılsın mı?", tw: "要重新啟動電腦嗎？"), winrust_common::power::Action::Restart)
-    } else {
-        (t!("Выключить компьютер?", "Shut down the computer?", ja: "コンピューターをシャットダウンしますか?", pt: "Desligar o computador?", zh: "要关闭计算机吗？", es: "¿Apagar el equipo?", de: "Computer herunterfahren?", fr: "Arrêter l’ordinateur ?", tr: "Bilgisayar kapatılsın mı?", tw: "要關閉電腦嗎？"), winrust_common::power::Action::ShutDown)
+    let (p, action) = match key {
+        POW_R => (2, winrust_common::power::Action::Restart),
+        POW_S => (3, winrust_common::power::Action::ShutDown),
+        _ => return,
     };
-    if MessageBoxW(BAR.load(Relaxed) as HWND, wide(q).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES {
-        let args = action.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
-        let _ = Command::new("shutdown.exe").args(args).creation_flags(NO_WINDOW).spawn();
+    if ask_power(p) {
+        let _ = action.run();
     }
 }
 
