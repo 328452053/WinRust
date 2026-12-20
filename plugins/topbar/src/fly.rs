@@ -1293,18 +1293,24 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
 
 // ---------- actions ----------
 
-unsafe fn slide(a: Act, x: i32, rect: RECT) {
+unsafe fn slide(a: Act, x: i32, rect: RECT) -> bool {
     let (left, len) = (rect.left + sc(8), rect.right - rect.left - sc(16 + SL_PCT_W));
-    let f = ((x - left) as f32 / len as f32).clamp(0.0, 1.0);
     if a == Act::VolSlide {
-        set_volume((f * 100.0).round() as i32);
+        let (_, write) = crate::slider::volume_at(VOL.get().0, x, left, len);
+        if let Some(v) = write {
+            set_volume(v);
+            return true;
+        }
+        false
     } else {
         // the screen follows the drag, not only the release: write each level the pointer passes (#558)
         let (v, write) = crate::slider::brightness_at(BRIGHT.get(), x, left, len);
         BRIGHT.set(v);
         if let Some(v) = write {
             set_brightness(v);
+            return true;
         }
+        false
     }
 }
 
@@ -1367,6 +1373,8 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::VolSlide | Act::BrightSlide => {
             if a == Act::BrightSlide {
                 BRIGHT_READ.with_borrow_mut(ReadSlot::invalidate);
+            } else {
+                read_volume();
             }
             DRAG.set(if a == Act::VolSlide { 1 } else { 2 });
             SetCapture(FH.get());
@@ -2383,12 +2391,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             if DRAG.get() != 0 {
                 let want = if DRAG.get() == 1 { Act::VolSlide } else { Act::BrightSlide };
-                if let Some((rc, a)) = rects(k).into_iter().find(|(_, a)| *a == want) {
-                    slide(a, x, rc);
+                let changed = rects(k).into_iter().find(|(_, a)| *a == want).is_some_and(|(rc, a)| slide(a, x, rc));
+                if changed {
+                    InvalidateRect(hw, null(), 0);
                 }
-            }
-            if DRAG.get() != 0 {
-                InvalidateRect(hw, null(), 0);
             } else if !PIN_DRAG.get().is_some_and(|d| d.active) && now_ms().saturating_sub(T0.get()) >= 220 {
                 let o = act_at(k, x, y).map(|a| a.1);
                 if OVER.replace(o) != o {
@@ -2507,6 +2513,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 ReleaseCapture();
                 if d == 2 {
                     set_brightness(BRIGHT.get());
+                } else if d == 1 {
+                    read_volume();
                 }
                 // the volume slider let go: a short sound at the new level, so it can be heard (the Default Beep of the
                 // sound scheme, at the system sounds level; none when muted or at 0, or with the "No Sounds" scheme)
