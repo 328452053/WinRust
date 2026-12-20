@@ -9,7 +9,7 @@
 // Also: starts `rust-explorer.exe --desktop` (desktop icons), Win+D = show desktop / bring the windows back (winrust-common),
 // Win+E = file manager (rust-explorer.exe if next to us). Put rust-explorer.exe next to rs-shell.exe.
 // shortcuts: Win+D only minimizes ordinary top-level windows (no per-monitor / virtual-desktop logic),
-// Run/Startup entries are started through `cmd /c start` (Task Manager's disabled list in StartupApproved is honoured; no
+// Run .exe entries are started directly via winrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured; no
 // RunOnce, no startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 use std::{os::windows::process::CommandExt, path::PathBuf, process::Command, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{core::BOOL, Win32::{Foundation::{HWND, LPARAM, RECT}, UI::{Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey}, WindowsAndMessaging::*}}};
@@ -46,22 +46,64 @@ fn parse_disabled(vals: &Values) -> std::collections::HashSet<String> {
 
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
-/// The exe a Run command line points at, %VARS% expanded; None when it is not an .exe we can tell apart (scripts, URIs).
-fn exe_path(cmd: &str) -> Option<String> {
-    let mut c = cmd.trim().to_string();
-    while let Some(a) = c.find('%') {
-        let b = c[a + 1..].find('%')?;
-        let val = std::env::var(&c[a + 1..a + 1 + b]).ok()?;
-        c = format!("{}{}{}", &c[..a], val, &c[a + b + 2..]);
+/// Expands `%VAR%` references present in the environment; unknown names are left untouched.
+fn expand_env(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(a) = rest.find('%') {
+        let after = &rest[a + 1..];
+        let Some(b) = after.find('%') else { break; };
+        let name = &after[..b];
+        if let Some(val) = (!name.is_empty()).then(|| std::env::var(name).ok()).flatten() {
+            out.push_str(&rest[..a]);
+            out.push_str(&val);
+        } else {
+            out.push_str(&rest[..a + b + 2]);
+        }
+        rest = &after[b + 1..];
     }
-    let path = match c.strip_prefix('"') {
-        Some(rest) => rest.split('"').next()?.to_string(),
-        None => c[..c.to_lowercase().find(".exe")? + 4].to_string(),
-    };
-    path.to_lowercase().ends_with(".exe").then_some(path)
+    out.push_str(rest);
+    out
 }
 
-/// Everything the shell should start at logon (commands for `cmd /c start ""`).
+/// Splits a Run command line into `(exe_path, raw_args)` with `%VARS%` expanded; None when it is not an .exe we can tell apart (shortcuts, scripts, URIs).
+fn split_exe_command(cmd: &str) -> Option<(String, String)> {
+    let c = cmd.trim();
+    if let Some(rest) = c.strip_prefix('"') {
+        let (raw_exe, tail) = rest.split_once('"')?;
+        let exe = expand_env(raw_exe.trim());
+        return exe.to_ascii_lowercase().ends_with(".exe").then(|| (exe, expand_env(tail.trim())));
+    }
+    let expanded = expand_env(c);
+    let low = expanded.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(rel) = low[from..].find(".exe") {
+        let end = from + rel + 4;
+        let exe = &expanded[..end];
+        let tail = &expanded[end..];
+        let valid_tail = tail.is_empty() || tail.starts_with(|ch: char| ch.is_ascii_whitespace());
+        let valid_exe = !exe.contains('"') && (exe.contains(['\\', '/']) || !exe.chars().any(char::is_whitespace));
+        if valid_tail && valid_exe {
+            return Some((exe.to_string(), tail.trim().to_string()));
+        }
+        from = end;
+    }
+    None
+}
+
+/// The exe a Run command line points at, %VARS% expanded; None when it is not an .exe we can tell apart (scripts, URIs).
+fn exe_path(cmd: &str) -> Option<String> {
+    split_exe_command(cmd).map(|(exe, _)| exe)
+}
+
+fn exe_exists(p: &str) -> bool {
+    if p.contains(['\\', '/']) {
+        return std::path::Path::new(p).exists();
+    }
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(p).exists()))
+}
+
+/// Everything the shell should start at logon (Run commands and Startup folder entries).
 fn autostart() -> Vec<String> {
     let mut v = vec![];
     let off = |key: String| parse_disabled(&reg::values(&key));
@@ -95,7 +137,7 @@ fn autostart() -> Vec<String> {
     // topbar's own helper (reshell) is started from our folder below, not from the Run entry that points into Program Files
     v.retain(|c| !c.to_lowercase().contains(r"\topbar\"));
     // a Run entry whose exe is gone is skipped silently by explorer; `cmd /c start` would pop an error dialog (Rave did)
-    v.retain(|c| exe_path(c).is_none_or(|p| std::path::Path::new(&p).exists()));
+    v.retain(|c| exe_path(c).is_none_or(|p| exe_exists(&p)));
     v
 }
 
@@ -350,6 +392,12 @@ fn mark_autostart_done() {
 }
 
 fn launch(c: &str) {
+    if let Some((exe, args)) = split_exe_command(c) {
+        // Uses CreateProcessW -> ShellExecuteW (or as_session_user when elevated), avoiding `cmd /c start` space/metacharacter parsing
+        let ok = winrust_common::launch::new_instance(&exe, &args, "");
+        log(&format!("start {c} -> {ok}"));
+        return;
+    }
     let r = quiet("cmd").raw_arg(format!("/c start \"\" {c}")).creation_flags(NO_WINDOW).spawn();
     log(&format!("start {c} -> {:?}", r.map(|_| ())));
 }
@@ -652,6 +700,29 @@ mod tests {
         assert_eq!(exe_path(r"C:\d\y.exe /background").as_deref(), Some(r"C:\d\y.exe"));
         assert_eq!(exe_path("script.bat"), None);
         assert!(exe_path(r"%windir%\system32\z.exe").unwrap().to_lowercase().ends_with(r"system32\z.exe"));
+    }
+    #[test]
+    fn splits_and_quotes_unquoted_paths_with_spaces() {
+        use super::{expand_env, split_exe_command};
+        assert_eq!(
+            split_exe_command(r"C:\Program Files\Realtek\Audio\HDA\RAVCpl64.exe -s"),
+            Some((r"C:\Program Files\Realtek\Audio\HDA\RAVCpl64.exe".into(), "-s".into()))
+        );
+        assert_eq!(
+            split_exe_command(r"C:\Program Files (x86)\Lenovo\Energy Management\Energy Management.exe"),
+            Some((r"C:\Program Files (x86)\Lenovo\Energy Management\Energy Management.exe".into(), String::new()))
+        );
+        assert_eq!(
+            split_exe_command(r"C:\my.exe.dir\app.exe /bg"),
+            Some((r"C:\my.exe.dir\app.exe".into(), "/bg".into()))
+        );
+        assert_eq!(
+            split_exe_command(r#""C:\Program Files\App\app.exe" --flag="a b""#),
+            Some((r"C:\Program Files\App\app.exe".into(), r#"--flag="a b""#.into()))
+        );
+        assert_eq!(split_exe_command("launcher --run helper.exe"), None);
+        assert_eq!(split_exe_command(r#""C:\Users\u\Startup\FxSound.lnk""#), None);
+        assert!(expand_env(r"%NO_SUCH_VAR_12345%foo%windir%").starts_with("%NO_SUCH_VAR_12345%foo"));
     }
     #[test]
     fn reads_run_values() {
