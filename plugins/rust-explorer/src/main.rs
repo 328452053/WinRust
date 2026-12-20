@@ -1239,6 +1239,11 @@ mod sh {
                     signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                     return;
                 }
+                // the bin's own "properties" verb answers "not available" when invoked from here; ShellExecuteEx opens it (#1106)
+                if paths_owned.len() == 1 && super::is_bin(&paths_owned[0]) && command_verb(&cm, id).as_deref() == Some("properties") {
+                    signal(Ok(MenuChoice::Custom(super::MENU_PROPERTIES)));
+                    return;
+                }
                 let verb = if undoable { command_verb(&cm, id) } else { None };
                 if undoable {
                     let intercepted = match verb.as_deref() {
@@ -2401,7 +2406,7 @@ mod desk {
         if row < 0 {
             bg_menu(h, Some(at));
         } else if ST.with_borrow(|st| st.rows.get(row as usize).is_some_and(|r| r.name == BIN)) {
-            let _ = sh::show(h, &[BIN.into()], &[], Some(at), false);
+            if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[BIN.into()], &[], Some(at), false) { properties(&BIN.into()); }
         } else {
             if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
                 let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
