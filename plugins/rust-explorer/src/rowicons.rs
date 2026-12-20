@@ -5,7 +5,7 @@ use super::*;
 use std::collections::HashMap;
 use std::sync::{OnceLock, mpsc};
 
-pub(super) const WM_ICON: u32 = WM_APP + 13; // worker -> window: wp = Box<Found>
+pub(super) const WM_ICON: u32 = WM_APP + 14; // worker -> window: wp = Box<Found>
 /// `Row.icon` of a row whose icon the worker is reading (-1 = nobody asked yet).
 pub(super) const ICON_ASKED: i32 = -2;
 

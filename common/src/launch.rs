@@ -84,6 +84,11 @@ pub fn program(target: &str) -> bool {
             return as_session_user(&format!("\"{target}\""))
                 || Command::new("runas").args(["/trustlevel:0x20000", target]).creation_flags(NO_WINDOW).spawn().is_ok();
         }
+        // Task Manager asks an admin for elevation ("highestAvailable"): a limited token cannot start it, and runas
+        // fails after it has started, so nothing happened without rtaskmgr-win32 (#1000)
+        if Path::new(target).file_name().is_some_and(|n| n.eq_ignore_ascii_case("taskmgr.exe")) {
+            return shell_execute(target);
+        }
         if Command::new("runas").args(["/trustlevel:0x20000", target]).creation_flags(NO_WINDOW).spawn().is_ok() {
             return true;
         }
