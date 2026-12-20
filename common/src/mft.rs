@@ -32,14 +32,19 @@ pub fn fixup(b: &mut [u8]) -> Option<()> {
 /// Data runs (lcn, clusters) of the first unnamed non-resident $DATA of a fixed-up record. Sparse runs have lcn 0.
 pub fn data_runs(b: &[u8]) -> Option<Vec<(u64, u64)>> {
     let mut o = rd(b, 0x14, 2)? as usize;
-    loop {
-        let (ty, len) = (rd(b, o, 4)?, rd(b, o + 4, 4)? as usize);
-        if ty == 0xFFFF_FFFF || len == 0 { return None; }
-        if ty == 0x80 && rd(b, o + 8, 1)? != 0 && rd(b, o + 9, 1)? == 0 { break; }
-        o += len;
-    }
-    let p = o + rd(b, o + 0x20, 2)? as usize;
-    mft_runs::decode(b.get(p..).unwrap_or_default())
+    let attr_end = loop {
+        let ty = rd(b, o, 4)?;
+        if ty == 0xFFFF_FFFF { return None; }
+        let len = rd(b, o.checked_add(4)?, 4)? as usize;
+        let end = o.checked_add(len)?;
+        if len == 0 || end > b.len() { return None; }
+        if ty == 0x80 && end >= o.checked_add(10)? && rd(b, o.checked_add(8)?, 1)? != 0 && rd(b, o.checked_add(9)?, 1)? == 0 { break end; }
+        o = end;
+    };
+    if o.checked_add(0x22)? > attr_end { return None; }
+    let p = o.checked_add(rd(b, o.checked_add(0x20)?, 2)? as usize)?;
+    if p >= attr_end { return None; }
+    mft_runs::decode(b.get(p..attr_end)?)
 }
 
 /// Parses one raw MFT record into (base record ref, what it holds). Extension records (base != 0) carry attributes
@@ -190,7 +195,7 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{data_runs, parse};
 
     fn make_record_with_filename(name_len_units: u8, actual_utf16: &str, attr_value_len: u32, extra_after: &[u8]) -> Vec<u8> {
         let mut rec = vec![0u8; 512];
@@ -238,5 +243,34 @@ mod tests {
         let mut bad = make_record_with_filename(10, "test", valid_value_len, b"ABCD1234EFGH");
         let (_, r) = parse(&mut bad).expect("record with truncated filename should still parse without garbage");
         assert_eq!(r.name, "");
+    }
+
+    #[test]
+    fn data_runs_stays_within_attribute_and_record_bounds() {
+        let mut rec = vec![0u8; 256];
+        rec[0x14..0x16].copy_from_slice(&0x38u16.to_le_bytes());
+        let o = 0x38usize;
+        rec[o..o + 4].copy_from_slice(&0x80u32.to_le_bytes());
+        rec[o + 4..o + 8].copy_from_slice(&0x48u32.to_le_bytes());
+        rec[o + 8] = 1; // non-resident, unnamed (rec[o + 9] == 0)
+        // Valid runlist of 6 bytes (no 0x00 terminator) ending right at attr_end (0x80),
+        // followed by a third valid-looking run at 0x80 that must not be read.
+        rec[o + 0x20..o + 0x22].copy_from_slice(&0x42u16.to_le_bytes());
+        rec[0x7A..0x80].copy_from_slice(&[0x11, 0x05, 0x10, 0x11, 0x02, 0x01]);
+        rec[0x80..0x84].copy_from_slice(&[0x11, 0x03, 0x02, 0x00]);
+        assert_eq!(data_runs(&rec), Some(vec![(0x10, 5), (0x11, 2)]));
+
+        // run_offset pointing at/past attr_end (0x48 == attr_len) must be rejected.
+        rec[o + 0x20..o + 0x22].copy_from_slice(&0x48u16.to_le_bytes());
+        assert_eq!(data_runs(&rec), None);
+
+        // Attribute length past record end must be rejected.
+        rec[o + 0x20..o + 0x22].copy_from_slice(&0x42u16.to_le_bytes());
+        rec[o + 4..o + 8].copy_from_slice(&0x200u32.to_le_bytes());
+        assert_eq!(data_runs(&rec), None);
+
+        // Attribute shorter than the non-resident run_offset field (0x22 bytes) must be rejected.
+        rec[o + 4..o + 8].copy_from_slice(&0x20u32.to_le_bytes());
+        assert_eq!(data_runs(&rec), None);
     }
 }
