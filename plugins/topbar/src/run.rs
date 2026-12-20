@@ -302,7 +302,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 k.vkCode,
                 down0,
             );
-            if let Some(capture) = capture {
+            // ShareX owns PrtSc while it runs (#1079); the process list is read only on that key press
+            if let Some(capture) = capture.filter(|_| k.vkCode != VK_SNAPSHOT as u32 || !winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShareX.exe"))) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     WIN_ALONE.store(false, Relaxed);
                     if cur & (sc::MOD_ALT | sc::MOD_WIN) != 0 {
