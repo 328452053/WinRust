@@ -119,26 +119,44 @@ fn ansi(data: &[u8], page: u32) -> String {
 }
 
 fn le(d: &[u8], at: usize, n: usize) -> Option<usize> {
-    Some(d.get(at..at + n)?.iter().rev().fold(0, |v, &b| v << 8 | b as usize))
+    Some(d.get(at..at.checked_add(n)?)?.iter().rev().fold(0, |v, &b| v << 8 | b as usize))
 }
 
 /// The parts of a document that hold its text, out of the zip's central directory.
 fn ooxml(zip: &[u8]) -> Option<String> {
     let end = zip.windows(4).rposition(|w| w == b"PK\x05\x06")?;
-    let (count, mut at) = (le(zip, end + 10, 2)?, le(zip, end + 16, 4)?);
+    let (count, mut at) = (le(zip, end.checked_add(10)?, 2)?, le(zip, end.checked_add(16)?, 4)?);
     let mut out = String::new();
     for _ in 0..count {
-        let (method, size, name_len) = (le(zip, at + 10, 2)?, le(zip, at + 20, 4)?, le(zip, at + 28, 2)?);
-        let (skip, local) = (le(zip, at + 30, 2)? + le(zip, at + 32, 2)?, le(zip, at + 42, 4)?);
-        let name = std::str::from_utf8(zip.get(at + 46..at + 46 + name_len)?).unwrap_or("");
-        at += 46 + name_len + skip;
+        if zip.get(at..at.checked_add(4)?)? != b"PK\x01\x02" {
+            return None;
+        }
+        let method = le(zip, at.checked_add(10)?, 2)?;
+        let size = le(zip, at.checked_add(20)?, 4)?;
+        let name_len = le(zip, at.checked_add(28)?, 2)?;
+        let skip = le(zip, at.checked_add(30)?, 2)?.checked_add(le(zip, at.checked_add(32)?, 2)?)?;
+        let local = le(zip, at.checked_add(42)?, 4)?;
+        let name_start = at.checked_add(46)?;
+        let name_end = name_start.checked_add(name_len)?;
+        let name = std::str::from_utf8(zip.get(name_start..name_end)?).unwrap_or("");
+        at = name_end.checked_add(skip)?;
         let wanted = name == "word/document.xml" || name == "xl/sharedStrings.xml" || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"));
         if !wanted {
             continue;
         }
-        let start = local + 30 + le(zip, local + 26, 2)? + le(zip, local + 28, 2)?;
-        let raw = zip.get(start..start + size)?;
-        let xml = if method == 8 { miniz_oxide::inflate::decompress_to_vec_with_limit(raw, MAX_TEXT).ok()? } else { raw.to_vec() };
+        if zip.get(local..local.checked_add(4)?)? != b"PK\x03\x04" {
+            return None;
+        }
+        let local_name = le(zip, local.checked_add(26)?, 2)?;
+        let local_extra = le(zip, local.checked_add(28)?, 2)?;
+        let start = local.checked_add(30)?.checked_add(local_name)?.checked_add(local_extra)?;
+        let raw = zip.get(start..start.checked_add(size)?)?;
+        let xml = match method {
+            0 if raw.len() <= MAX_TEXT => raw.to_vec(),
+            0 => return None,
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, MAX_TEXT).ok()?,
+            _ => continue,
+        };
         strip_tags(&String::from_utf8_lossy(&xml), &mut out);
     }
     Some(out)
@@ -291,6 +309,36 @@ mod tests {
         assert_eq!(ooxml(&doc).unwrap(), "Годовой & отчёт\n");
         assert_eq!(ooxml(b"not a zip"), None);
         assert_eq!(ooxml(&doc[..doc.len() - 30]), None);
+    }
+
+    #[test]
+    fn ooxml_validates_headers_and_compression_methods() {
+        let zip_method = |name: &str, body: &[u8], method: u16| {
+            let le2 = |v: usize| (v as u16).to_le_bytes();
+            let le4 = |v: usize| (v as u32).to_le_bytes();
+            let mut out = [&b"PK\x03\x04"[..], &[0; 22], &le2(name.len()), &le2(0), name.as_bytes(), body].concat();
+            let dir = out.len();
+            out.extend([&b"PK\x01\x02"[..], &[0; 6], &le2(method as usize), &[0; 8], &le4(body.len()), &le4(body.len()), &le2(name.len()), &[0; 12], &le4(0), name.as_bytes()].concat());
+            out.extend([&b"PK\x05\x06"[..], &[0; 4], &le2(1), &le2(1), &le4(out.len() - dir), &le4(dir), &le2(0)].concat());
+            out
+        };
+        let body = b"<w:p><w:t>stored</w:t></w:p>";
+        let stored = zip_method("word/document.xml", body, 0);
+        assert_eq!(ooxml(&stored), Some("stored\n".to_string()));
+
+        // Unknown compression method (e.g. Deflate64 = 9) must be skipped instead of parsed as XML.
+        let unknown = zip_method("word/document.xml", body, 9);
+        assert_eq!(ooxml(&unknown), Some(String::new()));
+
+        // Corrupt local and central directory signatures must be rejected.
+        let mut bad_local = stored.clone();
+        bad_local[0] = b'X';
+        assert_eq!(ooxml(&bad_local), None);
+
+        let mut bad_cd = stored;
+        let cd_pos = bad_cd.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bad_cd[cd_pos] = b'X';
+        assert_eq!(ooxml(&bad_cd), None);
     }
 
     #[test]
