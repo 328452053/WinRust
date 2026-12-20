@@ -361,8 +361,11 @@ fn ramp_toward(k: u32, share: f32) -> [[u16; 256]; 3] {
     r
 }
 
-/// Calls `f` with a device context of each display on the desktop.
-fn each_display(mut f: impl FnMut(windows_sys::Win32::Graphics::Gdi::HDC)) {
+type GammaRamp = [[u16; 256]; 3];
+type DisplayName = [u16; 32];
+
+/// Calls `f` with the device name and context of each display on the desktop.
+fn each_display(mut f: impl FnMut(DisplayName, windows_sys::Win32::Graphics::Gdi::HDC)) {
     use windows_sys::Win32::Graphics::Gdi::*;
     for i in 0.. {
         let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
@@ -376,45 +379,80 @@ fn each_display(mut f: impl FnMut(windows_sys::Win32::Graphics::Gdi::HDC)) {
         unsafe {
             let dc = CreateDCW(wide("DISPLAY").as_ptr(), dd.DeviceName.as_ptr(), null(), null());
             if !dc.is_null() {
-                f(dc);
+                f(dd.DeviceName, dc);
                 DeleteDC(dc);
             }
         }
     }
 }
 
-fn apply_ramp(k: u32) {
+/// Try the requested ramp, then back off to the strongest reported successful ramp if rejected.
+fn apply_ramp(k: u32, write: &mut impl FnMut(&GammaRamp) -> bool) -> Option<GammaRamp> {
     let r = ramp(k);
-    each_display(|dc| unsafe {
-        use windows_sys::Win32::UI::ColorSystem::SetDeviceGammaRamp;
-        // Windows refuses ramps far from neutral (warmer than about 3600 K) unless
-        // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM GdiIcmGammaRange is 256: then the warmest ramp it
-        // takes, found in 7 halvings, instead of none at all
-        if SetDeviceGammaRamp(dc, r.as_ptr() as _) == 0 && k > 0 {
-            let (mut lo, mut hi) = (0.0f32, 1.0f32);
-            for _ in 0..7 {
-                let mid = (lo + hi) / 2.0;
-                if SetDeviceGammaRamp(dc, ramp_toward(k, mid).as_ptr() as _) != 0 { lo = mid } else { hi = mid }
+    if write(&r) {
+        return Some(r);
+    }
+    if k == 0 {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..7 {
+        let mid = (lo + hi) / 2.0;
+        if write(&ramp_toward(k, mid)) { lo = mid } else { hi = mid }
+    }
+    let accepted = ramp_toward(k, lo);
+    write(&accepted).then_some(accepted)
+}
+
+#[derive(Default)]
+struct DisplayRamp {
+    kelvin: Option<u32>,
+    written: Option<GammaRamp>,
+    shown: Option<GammaRamp>,
+    attempted: Duration,
+}
+
+impl DisplayRamp {
+    fn update(&mut self, k: u32, now: Duration, mut read: impl FnMut() -> Option<GammaRamp>, mut write: impl FnMut(&GammaRamp) -> bool) {
+        let before = read();
+        let changed = self.kelvin != Some(k);
+        if !changed {
+            let retry = now.saturating_sub(self.attempted) >= Duration::from_secs(3);
+            let needs_write = if self.written.is_none() {
+                retry // If the driver rejected even neutral, retry at the slow cadence.
+            } else {
+                match (self.shown, before) {
+                    (Some(shown), Some(current)) => shown != current,
+                    _ => retry,
+                }
+            };
+            if !needs_write {
+                return;
             }
-            SetDeviceGammaRamp(dc, ramp_toward(k, lo).as_ptr() as _);
+            if let Some(r) = &self.written {
+                if write(r) {
+                    self.shown = confirmed_ramp(before, read(), r);
+                    self.attempted = now;
+                    return;
+                }
+            }
         }
-    });
+        self.kelvin = Some(k);
+        self.attempted = now;
+        self.written = apply_ramp(k, &mut write);
+        self.shown = self.written.as_ref().and_then(|r| confirmed_ramp(before, read(), r));
+    }
 }
 
-/// The ramp each display shows now; zeros for one that cannot be read.
-fn shown_ramps() -> Vec<[[u16; 256]; 3]> {
-    let mut v = vec![];
-    each_display(|dc| unsafe {
-        let mut r = [[0u16; 256]; 3];
-        windows_sys::Win32::UI::ColorSystem::GetDeviceGammaRamp(dc, r.as_mut_ptr() as _);
-        v.push(r);
-    });
-    v
+/// A successful setter can silently leave the prior ramp unchanged. Accept a
+/// changed readback (the driver may round it) or an exact match, but retry
+/// an unconfirmed write at the slow cadence.
+fn confirmed_ramp(before: Option<GammaRamp>, after: Option<GammaRamp>, requested: &GammaRamp) -> Option<GammaRamp> {
+    after.filter(|shown| shown == requested || before.is_some_and(|previous| previous != *shown))
 }
 
-/// The helper process: keeps the filter on and leaves, with the colours back, once the setting is off. A game going fullscreen
-/// or back (Alt+Tab), a mode change or sleep resets the ramps, so they are checked 4 times a second and put back as soon as
-/// they changed; every 3 s anyway, for a display whose ramp cannot be read. A second copy exits at once.
+/// The helper process keeps the filter on, using remembered ramps to recover after resets without visibly probing
+/// again. It leaves with normal colours when the setting is turned off. A second copy exits at once.
 pub fn night_helper() {
     use windows_sys::Win32::System::Threading::CreateMutexW;
     unsafe {
@@ -423,18 +461,156 @@ pub fn night_helper() {
             return;
         }
     }
-    let (mut on, mut at, mut shown) = (None, std::time::Instant::now(), vec![]);
+    use std::collections::BTreeMap;
+    use windows_sys::Win32::UI::ColorSystem::{GetDeviceGammaRamp, SetDeviceGammaRamp};
+    let start = std::time::Instant::now();
+    let mut displays = BTreeMap::<DisplayName, DisplayRamp>::new();
     loop {
         let k = night_kelvin();
-        if on != Some(k) || at.elapsed() >= Duration::from_secs(3) || shown_ramps() != shown {
-            apply_ramp(k);
-            // what the displays took, not what was asked: a driver may round it
-            (on, at, shown) = (Some(k), std::time::Instant::now(), shown_ramps());
-        }
+        let now = start.elapsed();
+        let mut connected = Vec::new();
+        each_display(|name, dc| {
+            connected.push(name);
+            displays.entry(name).or_default().update(
+                k,
+                now,
+                || unsafe {
+                    let mut r = [[0u16; 256]; 3];
+                    (GetDeviceGammaRamp(dc, r.as_mut_ptr() as _) != 0).then_some(r)
+                },
+                |r| unsafe { SetDeviceGammaRamp(dc, r.as_ptr() as _) != 0 },
+            );
+        });
+        displays.retain(|name, _| connected.contains(name));
         if k == 0 {
             return;
         }
         std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[cfg(test)]
+mod night_ramp_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct Driver {
+        current: GammaRamp,
+        minimum_blue: u16,
+        readable: bool,
+        ignores_writes: bool,
+        writes: Vec<GammaRamp>,
+    }
+
+    impl Driver {
+        fn new(minimum_blue: u16, readable: bool) -> Self {
+            Self { current: ramp(0), minimum_blue, readable, ignores_writes: false, writes: vec![] }
+        }
+
+        fn tick(driver: &RefCell<Self>, state: &mut DisplayRamp, k: u32, elapsed_ms: u64) {
+            state.update(
+                k,
+                Duration::from_millis(elapsed_ms),
+                || {
+                    let d = driver.borrow();
+                    d.readable.then_some(d.current)
+                },
+                |r| {
+                    let mut d = driver.borrow_mut();
+                    d.writes.push(*r);
+                    if r[2][255] < d.minimum_blue {
+                        return false;
+                    }
+                    if d.ignores_writes {
+                        return true;
+                    }
+                    d.current = *r;
+                    // Some drivers round the value they accepted.
+                    d.current[2][255] &= !1;
+                    true
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn stable_readable_display_does_not_spend_each_tick_probing_and_resets_reuse_one_write() {
+        let driver = RefCell::new(Driver::new(32859, true));
+        let mut state = DisplayRamp::default();
+        Driver::tick(&driver, &mut state, 2500, 0);
+        assert_eq!(driver.borrow().writes.len(), 9);
+        assert_eq!([driver.borrow().current[1][255], driver.borrow().current[2][255]], [48584, 32860]);
+        let cached = state.written.unwrap();
+        driver.borrow_mut().writes.clear();
+        for elapsed_ms in (250..=30_000).step_by(250) {
+            Driver::tick(&driver, &mut state, 2500, elapsed_ms);
+        }
+        assert!(driver.borrow().writes.is_empty());
+        driver.borrow_mut().current = ramp(0);
+        Driver::tick(&driver, &mut state, 2500, 30_250);
+        assert_eq!(driver.borrow().writes.as_slice(), &[cached]);
+    }
+
+    #[test]
+    fn unreadable_display_retries_the_cached_ramp_and_does_not_touch_a_readable_neighbor() {
+        let left = RefCell::new(Driver::new(32859, true));
+        let right = RefCell::new(Driver::new(32859, false));
+        let (mut l, mut r) = (DisplayRamp::default(), DisplayRamp::default());
+        Driver::tick(&left, &mut l, 2500, 0);
+        Driver::tick(&right, &mut r, 2500, 0);
+        left.borrow_mut().writes.clear();
+        right.borrow_mut().writes.clear();
+        Driver::tick(&left, &mut l, 2500, 2999);
+        Driver::tick(&right, &mut r, 2500, 2999);
+        assert!(right.borrow().writes.is_empty());
+        Driver::tick(&left, &mut l, 2500, 3000);
+        Driver::tick(&right, &mut r, 2500, 3000);
+        assert!(left.borrow().writes.is_empty());
+        assert_eq!(right.borrow().writes.as_slice(), &[r.written.unwrap()]);
+    }
+
+    #[test]
+    fn silent_success_uses_slow_cached_retry_until_readback_confirms_the_change() {
+        let driver = RefCell::new(Driver::new(32859, true));
+        driver.borrow_mut().ignores_writes = true;
+        let mut state = DisplayRamp::default();
+        Driver::tick(&driver, &mut state, 2500, 0);
+        let cached = state.written.unwrap();
+        assert!(state.shown.is_none());
+        driver.borrow_mut().writes.clear();
+        for elapsed in (250..3000).step_by(250) {
+            Driver::tick(&driver, &mut state, 2500, elapsed);
+        }
+        assert!(driver.borrow().writes.is_empty());
+        Driver::tick(&driver, &mut state, 2500, 3000);
+        assert_eq!(driver.borrow().writes.as_slice(), &[cached]);
+        assert!(state.shown.is_none());
+        driver.borrow_mut().ignores_writes = false;
+        Driver::tick(&driver, &mut state, 2500, 6000);
+        assert_eq!(driver.borrow().writes.as_slice(), &[cached, cached]);
+        assert_eq!(state.shown, Some(driver.borrow().current));
+        Driver::tick(&driver, &mut state, 2500, 9000);
+        assert_eq!(driver.borrow().writes.as_slice(), &[cached, cached]);
+    }
+
+    #[test]
+    fn rejected_cached_ramp_is_reprobed_and_strength_changes_use_fresh_ramps() {
+        let driver = RefCell::new(Driver::new(32859, true));
+        let mut state = DisplayRamp::default();
+        Driver::tick(&driver, &mut state, 2500, 0);
+        {
+            let mut d = driver.borrow_mut();
+            d.minimum_blue = 40_000;
+            d.current = ramp(0);
+            d.writes.clear();
+        }
+        Driver::tick(&driver, &mut state, 2500, 250);
+        assert_eq!(driver.borrow().writes.len(), 10);
+        assert!(state.written.unwrap()[2][255] >= 40_000);
+        driver.borrow_mut().writes.clear();
+        Driver::tick(&driver, &mut state, 5500, 500);
+        Driver::tick(&driver, &mut state, 0, 750);
+        assert_eq!(driver.borrow().writes.as_slice(), &[ramp(5500), ramp(0)]);
     }
 }
 
