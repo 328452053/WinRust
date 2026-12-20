@@ -175,18 +175,18 @@ unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Pa
     let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
     let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
     let retype = ext(old) != ext(new);
-    let ok = ST.with_borrow_mut(|st| {
+    let known_size = ST.with_borrow_mut(|st| {
         let r = st.rows.get_mut(i)?;
         r.name = stored.clone();
         r.icon = -1; // another extension is another file type: ask for its icon again
         if retype || r.thumb == -1 { r.thumb = -2; } // a picture asked for under the old path has to be asked for again
         if let Some(l) = st.labels.get_mut(i) { l.clear(); }
-        Some(())
+        Some((r.time, r.size))
     });
-    if ok.is_none() { return; }
+    let Some((time, size)) = known_size else { return };
     SEEN_CHANGE.set(changed_at(dir)); // the folder's own change is this rename: do not reload and re-sort for it
     ABSORB_POLLS.set(2); // the folder's write time can land after the rename returns: take it late without a reload
-    if is_dir { folder_sizes(h, dir.to_path_buf(), vec![stored.clone()]); }
+    if is_dir && size != SIZE_UNKNOWN { remember_size(&dir.join(&stored), time, size); }
     let payload = Box::into_raw(Box::new((i, stored)));
     if PostMessageW(h, WM_RENAMED, payload as usize, 0) == 0 { show_renamed(*Box::from_raw(payload)); }
 }
@@ -360,6 +360,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 reset_thumbs();
                 if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
+                if c == 3 && !desk() { calc_dir_folder_sizes(h, true); }
             }
             LVN_BEGINDRAG => {
                 let (_, _, paths) = selected();

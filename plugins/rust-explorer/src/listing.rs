@@ -392,9 +392,38 @@ fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
 fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
     ST.with_borrow(|st| {
         if st.dir != *dir { return true; }
-        let shown: Vec<&Row> = st.rows.iter().filter(|r| !r.hdr).collect();
+        let mut shown: Vec<&Row> = Vec::with_capacity(fresh.len());
+        for r in &st.rows {
+            if r.hdr {
+                if let Some(bucket) = usize::try_from(r.grp).ok().and_then(|g| st.hidden.get(g)) {
+                    shown.extend(bucket.iter());
+                }
+            } else {
+                shown.push(r);
+            }
+        }
         rows_differ(&shown, fresh)
     })
+}
+
+/// Row names of the folders in `rows` whose full paths appear in `paths`.
+pub(super) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r.dir && !r.hdr && paths.iter().any(|p| *p == dir.join(&r.name)))
+        .map(|r| r.name.clone())
+        .collect()
+}
+
+/// Starts on-demand folder-size walks for the current listing (`unknown_only`: skip folders with a known size).
+pub(super) fn calc_dir_folder_sizes(h: HWND, unknown_only: bool) {
+    let (dir, names) = ST.with_borrow(|st| {
+        let names: Vec<String> = st.rows.iter().chain(st.hidden.iter().flatten())
+            .filter(|r| r.dir && !r.hdr && (!unknown_only || r.size == SIZE_UNKNOWN))
+            .map(|r| r.name.clone())
+            .collect();
+        (st.dir.clone(), names)
+    });
+    if !names.is_empty() { folder_sizes(h, dir, names); }
 }
 
 /// True when the desktop listing differs from what is on screen. Folder notifications that change no visible item (for
@@ -593,11 +622,6 @@ fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut row
     if let Some(child) = (!desk()).then(|| came_from(&from, &dir)).flatten() {
         select_row(&child);
     }
-    if !this_pc(&dir) {
-        // sizes found earlier this session are already on the rows: walk only the folders still unknown
-        let names: Vec<String> = ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).filter(|r| r.dir && !r.hdr && r.size == SIZE_UNKNOWN).map(|r| r.name.clone()).collect());
-        if !names.is_empty() { folder_sizes(h, dir, names); }
-    }
     if !desk() { details::refresh(); } // a new folder or a new selection: the details pane follows
 }
 
@@ -641,6 +665,37 @@ fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
     assert!(rows_changed_from(&dir, &[row("a.txt", 11, 5)]));
     assert!(rows_changed_from(&PathBuf::from(r"C:\__other__"), &[row("a.txt", 10, 5)]));
     ST.with_borrow_mut(|st| { st.dir = old.0; st.rows = old.1; });
+}
+
+#[cfg(test)]
+#[test]
+fn rows_changed_from_includes_folded_group_rows() {
+    let dir = PathBuf::from(r"C:\__rx_folded_dir__");
+    let file = |name: &str, grp: i8| Row { name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
+    let hdr = |grp: i8| Row { name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
+    let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
+    hidden[1].push(file("folded.txt", 1));
+    let old = ST.with_borrow_mut(|st| (
+        std::mem::replace(&mut st.dir, dir.clone()),
+        std::mem::replace(&mut st.rows, vec![hdr(0), file("open.txt", 0), hdr(1)]),
+        std::mem::replace(&mut st.hidden, hidden),
+    ));
+    assert!(!rows_changed_from(&dir, &[file("open.txt", 0), file("folded.txt", 1)]));
+    assert!(rows_changed_from(&dir, &[file("open.txt", 0), file("changed.txt", 1)]));
+    ST.with_borrow_mut(|st| { st.dir = old.0; st.rows = old.1; st.hidden = old.2; });
+}
+
+#[cfg(test)]
+#[test]
+fn folder_names_for_selects_only_matching_folders() {
+    let dir = Path::new(r"C:\work");
+    let rows = vec![
+        Row { name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+        Row { name: "readme.md".into(), dir: false, size: 42, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+        Row { name: "target".into(), dir: true, size: 100, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+    ];
+    let picked = vec![PathBuf::from(r"C:\work\src"), PathBuf::from(r"C:\work\readme.md")];
+    assert_eq!(folder_names_for(dir, &rows, &picked), vec!["src"]);
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {
