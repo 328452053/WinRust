@@ -529,6 +529,23 @@ unsafe fn hop(key: isize, running: bool, attention: bool) -> f32 {
     (std::f32::consts::PI * p).sin() * if att { 0.7 } else { 1.0 }
 }
 
+/// For legacy icons whose colour bitmap has no alpha channel, derive alpha from `mask`.
+/// Never turn an all-zero bitmap paired with an all-zero mask (e.g. an all-transparent 32-bit
+/// icon wrapped by `apps::item_icon`) into a solid opaque black square (#1033).
+fn apply_legacy_mask(px: &mut [u8], mask: &[u8]) {
+    if px.chunks_exact(4).any(|p| p[3] != 0) {
+        return;
+    }
+    let has_rgb = px.chunks_exact(4).any(|p| (p[0] | p[1] | p[2]) != 0);
+    let has_mask = mask.chunks_exact(4).any(|q| q[0] != 0);
+    if !has_rgb && !has_mask {
+        return;
+    }
+    for (p, q) in px.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+        p[3] = if q[0] == 0 { 255 } else { 0 };
+    }
+}
+
 /// GDI+ bitmap of an icon with its alpha (GdipCreateBitmapFromHICON drops it), cached by handle.
 unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
     if ic.is_null() {
@@ -556,9 +573,7 @@ unsafe fn bitmap_of(ic: HICON) -> *mut GpBitmap {
             // an old icon without alpha: the mask says what is transparent
             let mut m = vec![0u8; (w * h * 4) as usize];
             GetDIBits(dc, ii.hbmMask, 0, h as u32, m.as_mut_ptr() as _, &mut bi, DIB_RGB_COLORS);
-            for (p, q) in px.chunks_mut(4).zip(m.chunks(4)) {
-                p[3] = if q[0] == 0 { 255 } else { 0 };
-            }
+            apply_legacy_mask(&mut px, &m);
         }
         ReleaseDC(null_mut(), dc);
         let mut b: *mut GpBitmap = null_mut();
@@ -1216,4 +1231,36 @@ pub(crate) unsafe fn power_with_update(restart: bool) -> bool {
     let how = if restart { SHUTDOWN_RESTART } else { SHUTDOWN_POWEROFF | if winrust_common::power::fast_startup() { SHUTDOWN_HYBRID } else { 0 } };
     // nobody is logged off by force: with someone else signed in Windows refuses, and the plain restart is used
     InitiateShutdownW(null_mut(), null_mut(), 0, how | SHUTDOWN_INSTALL_UPDATES, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_MINOR_UPGRADE | SHTDN_REASON_FLAG_PLANNED) == 0
+}
+
+#[cfg(test)]
+mod icon_mask_tests {
+    use super::apply_legacy_mask;
+
+    #[test]
+    fn transparent_icon_with_zero_mask_does_not_become_black_square() {
+        let mut px = [0u8; 8];
+        let mask = [0u8; 8];
+        apply_legacy_mask(&mut px, &mask);
+        assert_eq!(px, [0u8; 8]);
+    }
+
+    #[test]
+    fn legacy_mask_applies_when_rgb_or_mask_is_present() {
+        // Black glyph with a real transparency mask: pixel 0 opaque, pixel 1 transparent.
+        let mut glyph = [0u8; 8];
+        let mask = [0, 0, 0, 0, 255, 255, 255, 0];
+        apply_legacy_mask(&mut glyph, &mask);
+        assert_eq!([glyph[3], glyph[7]], [255, 0]);
+
+        // Opaque coloured RGB bitmap without alpha and all-zero mask becomes opaque.
+        let mut color = [10, 20, 30, 0, 40, 50, 60, 0];
+        apply_legacy_mask(&mut color, &[0u8; 8]);
+        assert_eq!([color[3], color[7]], [255, 255]);
+
+        // 32-bit ARGB icon with existing alpha is left untouched.
+        let mut argb = [10, 20, 30, 128, 0, 0, 0, 0];
+        apply_legacy_mask(&mut argb, &[0u8; 8]);
+        assert_eq!([argb[3], argb[7]], [128, 0]);
+    }
 }

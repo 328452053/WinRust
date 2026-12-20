@@ -251,6 +251,25 @@ pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     } else {
         (px, px)
     };
+    // An all-transparent/empty bitmap paired with an all-zero mask renders as a solid black square in
+    // GDI+ (`mac::bitmap_of`); return null so callers fall back to the target or system icon (#1033).
+    if let Some(byte_len) = (mw as usize).checked_mul(mh as usize).and_then(|n| n.checked_mul(4)) {
+        let mut bi: BITMAPINFO = zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: mw, biHeight: -mh, biPlanes: 1, biBitCount: 32, biCompression: 0, ..zeroed() };
+        let mut argb = vec![0u8; byte_len];
+        let dc = GetDC(null_mut());
+        let got = if !dc.is_null() {
+            let n = GetDIBits(dc, color, 0, mh as u32, argb.as_mut_ptr() as *mut _, &mut bi, DIB_RGB_COLORS);
+            ReleaseDC(null_mut(), dc);
+            n
+        } else {
+            0
+        };
+        if got > 0 && argb.iter().all(|&b| b == 0) {
+            DeleteObject(color);
+            return null_mut();
+        }
+    }
     let Some(len) = (mw as usize).div_ceil(16).checked_mul(2).and_then(|s| s.checked_mul(mh as usize)) else {
         DeleteObject(color);
         return null_mut();
