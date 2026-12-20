@@ -170,9 +170,21 @@ pub(crate) unsafe fn tray() -> Vec<HWND> {
     }
 }
 
-/// Tells every app to re-register its tray icon with whichever Shell_TrayWnd is found first.
+/// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).
+unsafe extern "system" fn ask_missing(h: HWND, msg: LPARAM) -> i32 {
+    if !TAPPS.with_borrow(|t| t.iter().any(|x| x.hwnd == h && x.pid == window_pid(h))) {
+        PostMessageW(h, msg as u32, 0, 0);
+    }
+    1
+}
+
 pub(crate) unsafe fn announce() {
-    PostMessageW(HWND_BROADCAST, RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), 0, 0);
+    let msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+    if HOST.get().is_null() || TAPPS.with_borrow(|t| t.is_empty()) {
+        PostMessageW(HWND_BROADCAST, msg, 0, 0); // handing back to Explorer, or starting fresh
+    } else {
+        EnumWindows(Some(ask_missing), msg as LPARAM);
+    }
 }
 
 pub(crate) fn hide_onedrive() -> bool {
@@ -791,6 +803,13 @@ mod tests {
                 m
             };
             assert!(tray_msg(&add(a, 3)));
+            // Retry reaches a second window of the same app without asking the first for another icon.
+            let msg = WM_APP + 42;
+            let mut m = MSG::default();
+            ask_missing(a, msg as LPARAM);
+            ask_missing(b, msg as LPARAM);
+            assert_eq!(PeekMessageW(&mut m, a, msg, msg, PM_REMOVE), 0);
+            assert_ne!(PeekMessageW(&mut m, b, msg, msg, PM_REMOVE), 0);
             tray_msg(&add(b, 3)); // same process and uid from a new window: the same icon
             assert_eq!(TAPPS.with_borrow(|t| (t.len(), t[0].hwnd)), (1, b));
             tray_msg(&add(a, 4)); // another uid is another icon

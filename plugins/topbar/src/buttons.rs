@@ -251,8 +251,7 @@ pub(super) unsafe fn hide_stub(w: HWND) {
 /// has some icons is not complete: at logon the system's own icons arrive at once while the apps started before the bar
 /// kept theirs in Explorer's hidden tray, so the ask must not stop at the first icon (#552).
 pub(super) fn announce_due(tick: u32, icons: usize) -> bool {
-    let ask = if tick < 60 { tick % 4 == 2 } else { tick % 60 == 2 };
-    ask && (icons == 0 || tick < 60)
+    matches!(tick, 2 | 6 | 14 | 26 | 42 | 58) || (tick >= 60 && icons == 0 && tick % 60 == 2)
 }
 
 pub(super) fn refresh() {
@@ -295,9 +294,7 @@ pub(super) fn refresh_status() {
         if !up && n % 4 == 1 && opt(Opt::NoToasts) == 0 {
             notif::poll(); // Explorer shows the pop-ups itself when it is there (#223)
         }
-        // icons may still be missing (apps started before us, or explorer restarted): ask them to register again. Every
-        // 4 s for the first minute, then once a minute: a PC with no tray apps at all should not wake every window in the
-        // session forever
+        // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();
         }
