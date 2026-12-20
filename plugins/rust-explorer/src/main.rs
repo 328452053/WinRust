@@ -142,12 +142,15 @@ impl Hist {
 
 // list: the active list (details / plain icon view, or glist when grouped icons are on); main_list: the virtual list;
 // glist: the grouped icon view (non-virtual, so the system list view can draw and fold its date groups)
-struct Tab { dir: PathBuf, details_top: Option<i32> }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabScroll { DetailsTop(i32), IconY(i32) }
+
+struct Tab { dir: PathBuf, scroll: Option<TabScroll> }
 impl Tab {
-    fn new(dir: PathBuf) -> Self { Self { dir, details_top: None } }
+    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None } }
 
     fn set_dir(&mut self, dir: PathBuf) {
-        if self.dir != dir { self.details_top = None; }
+        if self.dir != dir { self.scroll = None; }
         self.dir = dir;
     }
 }
