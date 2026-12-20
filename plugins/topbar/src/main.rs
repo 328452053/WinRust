@@ -182,6 +182,7 @@ pub(crate) fn winrust_settings() -> Option<PathBuf> {
 const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
 const POW_R: i32 = -15; // Restart button next to the clock (#173)
 const POW_S: i32 = -16; // Shut down button
+const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hibernate
 const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
@@ -205,6 +206,8 @@ static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open 
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop in front and the pointer away from the bar for 2 s
 static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
+static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, readable from any thread
+static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
 const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar
 const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
@@ -219,6 +222,7 @@ const WIN_ARROW: u32 = WM_APP + 26; // posted by the keyboard hook: Win+arrow wi
 const WIN_MIN: u32 = WM_APP + 25; // posted by the keyboard hook with no explorer: wp 0 Win+M, 1 Win+Shift+M, 2 Win+Home
 const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED // posted by the keyboard hook: Win+. / Win+; with no explorer (#581)
 const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process of explorer's taskbar ended
+const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
 const HOST_TIMER: usize = 45; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
@@ -267,8 +271,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, ClickPreview, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing }
-pub(crate) const OPTS: [(Opt, &str); 50] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew }
+pub(crate) const OPTS: [(Opt, &str); 52] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -283,7 +287,7 @@ pub(crate) const OPTS: [(Opt, &str); 50] = [
     (Opt::MemWidget, "topbar-widget-memory.txt"),
     (Opt::NoStore, "topbar-no-store.txt"),
     (Opt::NoAltHover, "topbar-no-alttab-hover.txt"),
-    (Opt::ClickPreview, "topbar-click-preview.txt"),
+    (Opt::MenuClick, "topbar-menu-click.txt"),
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
@@ -319,6 +323,8 @@ pub(crate) const OPTS: [(Opt, &str); 50] = [
     (Opt::NoStartPins, "topbar-no-start-pins.txt"), // 1: hide the classic Start pinned section
     (Opt::NoIconContrast, "topbar-no-icon-contrast.txt"), // 1: draw icons with their own colours, no contrast correction (#533)
     (Opt::Spacing, "topbar-spacing.txt"), // room around the app icons: an index into SPACING_AIR
+    (Opt::PowerOrder, "topbar-power-order.txt"), // the pill's power buttons, left to right: 0 Restart, Hibernate, Shut down; 1 Restart, Shut down, Hibernate; 2 Hibernate, Restart, Shut down; 3 Hibernate, Shut down, Restart; 4 Shut down, Hibernate, Restart; 5 Shut down, Restart, Hibernate
+    (Opt::MidNew, "topbar-mid-click.txt"), // middle click on a button: 0 close the window (default), 1 open a new instance
 ];
 
 thread_local! {
@@ -619,7 +625,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
-        POW_R | POW_S if left => power_click(h),
+        POW_R | POW_S | POW_H if left => power_click(h),
         POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
         KEYB if left => fly::touch_keyboard(),
         TRASH if left => { open(&wide("shell:RecycleBinFolder")); }
@@ -656,6 +662,12 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         0 if left => fly::toggle_click(fly::Kind::Start),
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
+            if mid && opt(Opt::MidNew) != 0 {
+                if let Some(button) = button_key(h) {
+                    launch_instance(button);
+                }
+                return;
+            }
             let (wins, pin) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
@@ -685,7 +697,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 (Some(_), true) if wins.len() > 1 => {
                     if !click_group(&wins) {
                         let bar = BAR.load(Relaxed) as HWND;
-                        if opt(Opt::ClickPreview) == 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
+                        if opt(Opt::MenuClick) != 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
                             app_menu(bar, h); // (#358)
                         }
                     }
@@ -772,7 +784,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
         SHOWDESK => l.clock.1 + sc(3),
-        POW_R | POW_S | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
+        POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         LANG => l.sys.0 + sc(lang_slot()) / 2,
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) / 2,
@@ -922,6 +934,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == 3 => fs_update(hwnd),
         WM_TIMER if wp == 44 => edge_watch(hwnd),
         EXPLORER_GONE => explorer_gone(hwnd),
+        CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         WM_TIMER if wp == HOST_TIMER => host_back(hwnd),
         WM_TIMER if wp == 7 => {
             KillTimer(hwnd, 7);
@@ -990,6 +1003,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
         SNIP if wp == 4 => upload_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),
+        SNIP if wp == 5 => clip::text_notice(hwnd), // OCR of the selection: copied, or why not
         SNIP => {
             // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
             // everything of ours (the desktop corner would take the selection's first click)
@@ -1178,9 +1192,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             SHAppBarMessage(ABM_REMOVE, &mut ab);
             set_work_area(RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }); // ours: give the strip back
             second::release();
+            release_host(hwnd);
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
-            DestroyWindow(HOST.replace(null_mut()));
             announce(); // icons go back to explorer's tray
             PostQuitMessage(0);
         }
@@ -1288,7 +1302,7 @@ fn main() {
                     fly::preview_type(&q); // as if this had been typed into the search
                 }
             } else {
-                fly::toggle(if p == "wifi" { fly::Kind::Wifi } else { fly::Kind::Quick });
+                fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {

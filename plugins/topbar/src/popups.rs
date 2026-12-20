@@ -3,9 +3,12 @@
 
 use super::*;
 
+static VOL_OSD_PENDING: AtomicBool = AtomicBool::new(false);
+
 thread_local! {
     pub(super) static TIPWND: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(super) static TIP: RefCell<String> = const { RefCell::new(String::new()) };
+    static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
     pub(super) static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     pub(super) static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
     pub(super) static FHOT: Cell<i32> = const { Cell::new(-1) };
@@ -15,7 +18,7 @@ pub(super) fn fly_hint(empty: bool) -> &'static str {
     if empty {
         t!("Больше значков нет", "No more icons", ja: "これ以上アイコンはありません", pt: "Não há mais ícones", zh: "没有更多图标", es: "No hay más iconos", de: "Keine weiteren Symbole", fr: "Plus d’icônes", tr: "Başka simge yok", tw: "沒有更多圖示")
     } else {
-        t!("Средняя кнопка или Ctrl+клик: на панель", "Middle click or Ctrl+click: move to the bar", ja: "中クリックまたは Ctrl+クリック: バーに移動", pt: "Clique do meio ou Ctrl+clique: mover para a barra", zh: "中键或 Ctrl+单击：移到任务栏", es: "Clic central o Ctrl+clic: mover a la barra", fr: "Clic du milieu ou Ctrl+clic : déplacer vers la barre")
+        t!("Средняя кнопка или Ctrl+клик: на панель", "Middle click or Ctrl+click: move to the bar", ja: "中クリックまたは Ctrl+クリック: バーに移動", pt: "Clique do meio ou Ctrl+clique: mover para a barra", zh: "中键或 Ctrl+单击：移到任务栏", es: "Clic central o Ctrl+clic: mover a la barra", fr: "Clic du milieu ou Ctrl+clic\u{00A0}: déplacer vers la barre")
     }
 }
 
@@ -51,12 +54,11 @@ pub(super) fn fly_size() -> (usize, i32, i32) {
         let dc = CreateCompatibleDC(null_mut());
         let f = tip_font();
         let of = SelectObject(dc, f);
-        let mut r = RECT { left: 0, top: 0, right: w - 2 * sc(10), bottom: 0 };
-        DrawTextW(dc, wide(fly_hint(count == 0)).as_ptr(), -1, &mut r, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | DT_CALCRECT);
+        let (_, bh) = winrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * sc(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
         SelectObject(dc, of);
         DeleteObject(f);
         DeleteDC(dc);
-        r.bottom + sc(4) // the wrapped hint plus the gap under the icon grid the painter leaves
+        bh + sc(4) // the wrapped hint plus the gap under the icon grid the painter leaves
     };
     fly_dimensions(count, hint_h, cell, pad)
 }
@@ -210,7 +212,6 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let f = tip_font();
             let of = SelectObject(dc, f);
             SetBkMode(dc, TRANSPARENT as i32);
-            SetTextColor(dc, pal().dim);
             let mut tip = String::new();
             TAPPS.with_borrow(|t| {
                 for (n, ti) in over.iter().map(|&i| &t[i]).enumerate() {
@@ -231,12 +232,12 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 tip = fly_hint(over.is_empty()).into();
             }
             // the same footer band fly_size measured the hint wrapped into: below the icon grid (plus its pad gap), above the bottom pad (#677)
-            let mut tr = if over.is_empty() {
+            let tr = if over.is_empty() {
                 RECT { left: sc(10), top: sc(4), right: r.right - sc(10), bottom: r.bottom - sc(4) }
             } else {
                 RECT { left: sc(10), top: sc(8) + over.len().div_ceil(cols) as i32 * sc(FCELL) + sc(8), right: r.right - sc(10), bottom: r.bottom - sc(4) }
             };
-            DrawTextW(dc, wide(&tip).as_ptr(), -1, &mut tr, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+            winrust_common::dwrite::draw_text(dc, &tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
             SelectObject(dc, of);
             DeleteObject(f);
             BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
@@ -302,7 +303,121 @@ pub(super) unsafe fn tip_font() -> HFONT {
     CreateFontW(-sc(12), 0, 0, 0, if mac() { 500 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
 }
 
+pub(crate) fn request_vol_osd() {
+    VOL_OSD_PENDING.store(true, Relaxed);
+}
+
+/// Speaker glyph for the volume OSD pill.
+pub(crate) fn vol_osd_glyph(vol: i32, muted: bool) -> &'static str {
+    if muted || vol <= 0 {
+        "\u{E74F}"
+    } else if vol < 34 {
+        "\u{E993}"
+    } else if vol < 67 {
+        "\u{E994}"
+    } else {
+        "\u{E995}"
+    }
+}
+
+/// Filled track width in pixels: 0 when muted or at 0%, otherwise at least a full rounded cap (`track_h`).
+pub(crate) fn vol_osd_fill_width(track_w: i32, track_h: i32, vol: i32, muted: bool) -> i32 {
+    if muted || vol <= 0 || track_w <= 0 {
+        return 0;
+    }
+    let frac = vol.clamp(0, 100) as f32 / 100.0;
+    let raw = (track_w as f32 * frac).round() as i32;
+    let min_cap = track_h.max(1).min(track_w);
+    raw.clamp(min_cap, track_w)
+}
+
+/// Bottom-center `(x, y)` for the volume OSD pill: `gap` above a visible bottom bar, or `bottom_margin` above the screen edge.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vol_osd_pos(
+    screen_w: i32,
+    screen_h: i32,
+    osd_w: i32,
+    osd_h: i32,
+    at_bottom_bar: bool,
+    bar_visible: bool,
+    bar_top_y: i32,
+    gap: i32,
+    bottom_margin: i32,
+) -> (i32, i32) {
+    let x = ((screen_w - osd_w) / 2).max(0);
+    let max_y = (screen_h - osd_h - gap).max(0);
+    let y = if at_bottom_bar && bar_visible {
+        (bar_top_y - osd_h - gap).clamp(gap.min(max_y), max_y)
+    } else {
+        (screen_h - osd_h - bottom_margin).max(0)
+    };
+    (x, y)
+}
+
+unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
+    let (vol, muted) = VOL.get();
+    let vol = vol.max(0);
+    let f_glyph = CreateFontW(
+        -sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
+        wide(winrust_common::style::icon_face()).as_ptr(),
+    );
+    let of = SelectObject(dc, f_glyph);
+    SetBkMode(dc, TRANSPARENT as i32);
+    let icon_rc = RECT { left: sc(14), top: 0, right: sc(42), bottom: h };
+    text(dc, vol_osd_glyph(vol, muted), icon_rc, if muted { pal().dim } else { pal().text }, DT_CENTER);
+    SelectObject(dc, of);
+    DeleteObject(f_glyph);
+
+    let (left, right, mid) = (sc(52), w - sc(22), h / 2);
+    let th = sc(2).max(1);
+    let track_h = 2 * th;
+    let track_rc = RECT { left, top: mid - th, right, bottom: mid + th };
+    let track_bg = mix(pal().bg, pal().text, if style().light() { 0.20 } else { 0.22 });
+    fill(dc, track_rc, track_bg, track_h);
+
+    let fw = vol_osd_fill_width(right - left, track_h, vol, muted);
+    if fw > 0 {
+        fill(dc, RECT { right: left + fw, ..track_rc }, pal().accent, track_h);
+    }
+}
+
+unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
+    if mac() {
+        let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
+        let dc = CreateCompatibleDC(wdc);
+        let old = SelectObject(dc, bmp);
+        let _frame = liquid::frame(dc, bits, r.right, r.bottom);
+        liquid::base(hwnd, bits, r.right, r.bottom, sc(16), liquid::Mat::Panel, false);
+        paint_vol_osd_content(dc, r.right, r.bottom);
+        drop(_frame);
+        liquid::present(hwnd, dc, bits, r.right, r.bottom);
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        return;
+    }
+    let bmp = CreateCompatibleBitmap(wdc, r.right, r.bottom);
+    let dc = CreateCompatibleDC(wdc);
+    let old = SelectObject(dc, bmp);
+    let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
+    let rad = rr(16);
+    fill(dc, r, border, rad);
+    fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
+    paint_vol_osd_content(dc, r.right, r.bottom);
+    BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+}
+
 pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if TIP_VOL_OSD.get() {
+        match msg {
+            WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
+            WM_ERASEBKGND => return 1,
+            _ => {}
+        }
+    }
     if shot::notice_on() {
         // the notice of a screenshot: a click opens the picture for editing
         match msg {
@@ -325,6 +440,11 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut r: RECT = zeroed();
     GetClientRect(hwnd, &mut r);
+    if TIP_VOL_OSD.get() {
+        paint_vol_osd(hwnd, wdc, r);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
     if mac() {
         // a label of glass over the dock (liquid.rs)
         let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
@@ -334,9 +454,8 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         let f = tip_font();
         let of = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, pal().text);
-        let mut tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-        TIP.with_borrow(|s| DrawTextW(dc, wide(s).as_ptr(), -1, &mut tr, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK));
+        let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
+        TIP.with_borrow(|s| winrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK));
         SelectObject(dc, of);
         DeleteObject(f);
         liquid::present(hwnd, dc, bits, r.right, r.bottom);
@@ -354,9 +473,8 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     let f = tip_font();
     let of = SelectObject(dc, f);
     SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, pal().text);
-    let mut tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-    TIP.with_borrow(|s| DrawTextW(dc, wide(s).as_ptr(), -1, &mut tr, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
+    let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
+    TIP.with_borrow(|s| winrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
     SelectObject(dc, of);
     DeleteObject(f);
     EndPaint(hwnd, &ps);
@@ -370,8 +488,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         TRASH => t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").into(),
         TASKVIEW => t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기").into(),
         BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知").into(),
-        POW_R => t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動").into(),
-        POW_S => t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Bilgisayarı kapat", tw: "關機").into(),
+        POW_R | POW_S | POW_H => crate::power_name(h).into(),
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드").into(),
         0 => "Start".into(),
         TAPP => "Hidden icons".into(),
@@ -385,9 +502,9 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
             let n = GetDateFormatW(0x0400, 2, &t, null(), b.as_mut_ptr(), 80).max(1) as usize - 1; // DATE_LONGDATE
             String::from_utf16_lossy(&b[..n])
         }
-        LANG => tf!("Язык ввода: {}", "Input language: {}", ja: "入力言語: {}", pt: "Idioma de entrada: {}", zh: "输入语言：{}", es: "Idioma de entrada: {}", de: "Eingabesprache: {}", fr: "Langue de saisie : {}", tr: "Giriş dili: {}", tw: "輸入語言：{}", current_name()),
+        LANG => tf!("Язык ввода: {}", "Input language: {}", ja: "入力言語: {}", pt: "Idioma de entrada: {}", zh: "输入语言：{}", es: "Idioma de entrada: {}", de: "Eingabesprache: {}", fr: "Langue de saisie\u{00A0}: {}", tr: "Giriş dili: {}", tw: "輸入語言：{}", current_name()),
         WIFI_I => match net() {
-            Link::Wifi(q) => tf!("Wi‑Fi · сигнал {q}%", "Wi‑Fi · signal {q}%", ja: "Wi‑Fi · 信号 {q}%", pt: "Wi‑Fi · sinal {q}%", zh: "Wi‑Fi · 信号 {q}%", es: "Wi‑Fi · señal {q}%", de: "Wi‑Fi · Signal {q} %", fr: "Wi‑Fi · signal {q} %", tr: "Wi-Fi · sinyal %{q}", tw: "Wi‑Fi · 訊號 {q}%"),
+            Link::Wifi(q) => tf!("Wi‑Fi · сигнал {q}%", "Wi‑Fi · signal {q}%", ja: "Wi‑Fi · 信号 {q}%", pt: "Wi‑Fi · sinal {q}%", zh: "Wi‑Fi · 信号 {q}%", es: "Wi‑Fi · señal {q}%", de: "Wi‑Fi · Signal {q} %", fr: "Wi‑Fi · signal {q}\u{00A0}%", tr: "Wi-Fi · sinyal %{q}", tw: "Wi‑Fi · 訊號 {q}%"),
             Link::NoInternet(_) => t!("Wi‑Fi подключён, но интернета нет", "Wi‑Fi connected, no internet", ja: "Wi‑Fi 接続済み、インターネットなし", pt: "Wi‑Fi conectado, sem internet", zh: "Wi‑Fi 已连接，无 Internet", es: "Wi‑Fi conectado, sin internet", de: "Wi‑Fi verbunden, kein Internet", fr: "Wi‑Fi connecté, sans accès à Internet", tr: "Wi-Fi bağlı, internet yok", tw: "Wi‑Fi 已連線，沒有網際網路").into(),
             Link::Cable => t!("Интернет по кабелю", "Internet over a cable", ja: "有線のインターネット", pt: "Internet por cabo", zh: "有线网络", es: "Internet por cable", de: "Internet über Kabel", fr: "Internet par câble", tr: "Kablolu internet", tw: "有線網路").into(),
             Link::Offline => t!("Нет подключения к сети", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線").into(),
@@ -440,19 +557,57 @@ unsafe fn tip_suppressed() -> bool {
 
 /// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`. Returns false when suppressed or empty.
 pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
+    let osd = VOL_OSD_PENDING.load(Relaxed) && s == vol_tip();
+    if osd {
+        VOL_OSD_PENDING.store(false, Relaxed);
+    }
     let tw = TIPWND.get();
     if s.is_empty() || tw.is_null() || tip_suppressed() {
         return false;
     }
+    if osd {
+        if opt(Opt::Island) != 0 && opt(Opt::IslandQuiet) == 0 {
+            return false; // Dynamic Island HUD already shows volume changes
+        }
+        shot::forget_notice();
+        TIP_VOL_OSD.set(true);
+        let (w, h) = (sc(204), sc(52));
+        if mac() {
+            SetWindowRgn(tw, null_mut(), 1);
+        } else {
+            SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        }
+        mac_glass(tw);
+        let bar = BAR.load(Relaxed) as HWND;
+        let at_bottom_bar = !vert() && !at_top();
+        let bar_visible = !bar.is_null()
+            && IsWindowVisible(bar) != 0
+            && (!mac_dock() || BAR_P.get() > 0.0)
+            && bar_off() < bar_h();
+        let (x, y) = vol_osd_pos(
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+            w,
+            h,
+            at_bottom_bar,
+            bar_visible,
+            bar_top() + bar_off(),
+            sc(12),
+            sc(48),
+        );
+        SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        InvalidateRect(tw, null(), 0);
+        return true;
+    }
+    TIP_VOL_OSD.set(false);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
-    let mut r = RECT { left: 0, top: 0, right: sc(280), bottom: 0 };
-    DrawTextW(dc, wide(&s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK);
+    let (tw_px, th_px) = winrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(tw, dc);
-    let (w, h) = (r.right + sc(16), r.bottom + sc(10));
+    let (w, h) = (tw_px + sc(16), th_px + sc(10));
     TIP.set(s);
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
@@ -507,8 +662,45 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
         return; // a screenshot's notice stays its time: the pointer may cross the dock on its way to it
     }
     KillTimer(bar, 6);
+    TIP_VOL_OSD.set(false);
     let tw = TIPWND.get();
     if !tw.is_null() && IsWindowVisible(tw) != 0 {
         ShowWindow(tw, SW_HIDE);
+    }
+}
+
+#[cfg(test)]
+mod vol_osd_tests {
+    use super::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
+
+    #[test]
+    fn speaker_glyph_matches_level_and_mute() {
+        assert_eq!(vol_osd_glyph(50, true), "\u{E74F}");
+        assert_eq!(vol_osd_glyph(0, false), "\u{E74F}");
+        assert_eq!(vol_osd_glyph(1, false), "\u{E993}");
+        assert_eq!(vol_osd_glyph(33, false), "\u{E993}");
+        assert_eq!(vol_osd_glyph(34, false), "\u{E994}");
+        assert_eq!(vol_osd_glyph(66, false), "\u{E994}");
+        assert_eq!(vol_osd_glyph(67, false), "\u{E995}");
+        assert_eq!(vol_osd_glyph(100, false), "\u{E995}");
+    }
+
+    #[test]
+    fn fill_width_clamps_and_handles_mute() {
+        assert_eq!(vol_osd_fill_width(130, 4, 50, true), 0);
+        assert_eq!(vol_osd_fill_width(130, 4, 0, false), 0);
+        assert_eq!(vol_osd_fill_width(130, 4, 1, false), 4);
+        assert_eq!(vol_osd_fill_width(130, 4, 50, false), 65);
+        assert_eq!(vol_osd_fill_width(130, 4, 100, false), 130);
+        assert_eq!(vol_osd_fill_width(130, 4, 140, false), 130);
+        assert_eq!(vol_osd_fill_width(0, 4, 50, false), 0);
+    }
+
+    #[test]
+    fn osd_pos_centers_above_bottom_bar_or_screen_edge() {
+        assert_eq!(vol_osd_pos(1920, 1080, 204, 52, true, true, 1032, 12, 48), (858, 968));
+        assert_eq!(vol_osd_pos(1920, 1080, 204, 52, false, true, 0, 12, 48), (858, 980));
+        assert_eq!(vol_osd_pos(1920, 1080, 204, 52, true, false, 1080, 12, 48), (858, 980));
+        assert_eq!(vol_osd_pos(160, 100, 204, 52, false, false, 0, 12, 48), (0, 0));
     }
 }

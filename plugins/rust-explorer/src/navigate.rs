@@ -3,6 +3,8 @@
 
 use super::*;
 
+const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
+
 /// Back / forward along the visited-folder trail.
 pub(super) fn nav(h: HWND, back: bool) {
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
@@ -15,8 +17,45 @@ pub(super) fn nav(h: HWND, back: bool) {
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
+/// Splits a bare command from the address bar into `(program, args)`.
+/// Rejects paths, URLs, URI schemes, and shell addresses so only command names hit `ShellExecuteExW`.
+fn split_address_cmd(raw: &str) -> Option<(&str, &str)> {
+    let raw = raw.trim();
+    if raw.is_empty() { return None; }
+    let (exe, args) = raw.split_once(char::is_whitespace).unwrap_or((raw, ""));
+    (!exe.is_empty() && !exe.contains(['\\', '/', ':'])).then_some((exe, args.trim()))
+}
+
+fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
+    let Some((exe, args)) = split_address_cmd(raw) else { return false };
+    let cwd = if console_dir(dir) {
+        Some(dir.to_path_buf())
+    } else {
+        env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_dir())
+    };
+    if exe.eq_ignore_ascii_case("cmd") && args.is_empty() {
+        if let Some(d) = cwd.as_deref() {
+            open_cmd(d);
+            return true;
+        }
+    }
+    let (verb, file, params) = (w("open"), w(exe), w(args));
+    let cwd_w = cwd.as_deref().map(|d| w(&d.to_string_lossy()));
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.fMask = SEE_MASK_FLAG_NO_UI;
+    sei.hwnd = h;
+    sei.lpVerb = verb.as_ptr();
+    sei.lpFile = file.as_ptr();
+    sei.lpParameters = if args.is_empty() { ptr::null() } else { params.as_ptr() };
+    sei.lpDirectory = cwd_w.as_ref().map_or(ptr::null(), |c| c.as_ptr());
+    sei.nShow = SW_SHOWNORMAL;
+    unsafe { ShellExecuteExW(&mut sei) != 0 }
+}
+
 /// Opens `p` from the address bar or the left pane: network paths connect on a worker (the server and the login box
-/// can wait), everything else loads right away.
+/// can wait), virtual/portable/archive folders load directly, bare commands like `cmd` or `code .` run in the current
+/// folder, and everything else loads right away.
 pub(super) fn open_path(h: HWND, p: PathBuf) {
     if let Some(server) = unc_server(&p) {
         let hw = h as usize; // HWND is not Send
@@ -30,7 +69,7 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
             let ok = net_connect(hw as HWND, &p);
             unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
         });
-    } else {
+    } else if this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         load(h, p);
     }
 }
@@ -175,11 +214,11 @@ pub(super) fn label(dir: &PathBuf) -> String {
     dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }
 
-pub(super) fn col(list: HWND, i: i32, text: &str, width: i32, right: bool) {
+pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
     let mut t = w(text);
     let mut c: LVCOLUMNW = unsafe { std::mem::zeroed() };
     c.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT; c.pszText = t.as_mut_ptr(); c.cx = width;
-    c.fmt = if right { LVCFMT_RIGHT } else { LVCFMT_LEFT };
+    c.fmt = LVCFMT_LEFT; // every column, Size included, is drawn left-aligned by `list_draw`
     put(list, LVM_INSERTCOLUMNW, i as usize, &c as *const _ as isize);
 }
 
@@ -294,6 +333,24 @@ pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
         rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
         thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
     })
+}
+
+#[cfg(test)]
+mod address_cmd_tests {
+    use super::*;
+
+    #[test]
+    fn splits_bare_commands_and_rejects_paths_and_urls() {
+        assert_eq!(split_address_cmd("cmd"), Some(("cmd", "")));
+        assert_eq!(split_address_cmd("  code .  "), Some(("code", ".")));
+        assert_eq!(split_address_cmd("wt -d ."), Some(("wt", "-d .")));
+        assert_eq!(split_address_cmd(""), None);
+        assert_eq!(split_address_cmd("https://example.com"), None);
+        assert_eq!(split_address_cmd("ms-settings:display"), None);
+        assert_eq!(split_address_cmd("shell:ControlPanelFolder"), None);
+        assert_eq!(split_address_cmd(r"C:\missing\folder"), None);
+        assert_eq!(split_address_cmd(r"\\server\share"), None);
+    }
 }
 
 #[cfg(test)]

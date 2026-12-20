@@ -23,12 +23,13 @@
 #![windows_subsystem = "windows"]
 use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 use winrust_common::{t, tf, THIS_PC, is_this_pc_address};
-use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{ClientToScreen, GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 
 mod handlers;
 use handlers::*;
 mod zipx; // our own ZIP engine (deflate, inflate, container)
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
+mod progress; // the Windows 11 style file-operation dialog: percentage, speed, remaining time, Pause / Resume and Cancel
 mod shellwin; // registers the window as a shell window: "Show in folder" from other apps selects the file
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
@@ -120,7 +121,8 @@ const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 /// Whether the bin holds anything: 0 not known yet, 1 empty, 2 full. Asked off the UI thread (a big bin is slow to count).
 static BIN_FULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 thread_local! { static BIN_SHOWN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
-struct Row { name: String, dir: bool, size: u64, time: u64, icon: i32, thumb: i32, hdr: bool, grp: i8 } // time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: date group 0..7
+const SIZE_UNKNOWN: u64 = u64::MAX; // a folder whose size the background walk has not found yet
+struct Row { name: String, dir: bool, size: u64, time: u64, icon: i32, thumb: i32, hdr: bool, grp: i8 } // size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: date group 0..7
 
 /// Back / forward trail of visited folders (one for the whole window, not per tab).
 #[derive(Default)]
@@ -152,13 +154,15 @@ const WM_DIRSIZE: u32 = WM_APP + 7; // folder-size worker -> UI: wp = Box<(era, 
 const WM_SELECT: u32 = WM_APP + 8; // wp = Box<String>: the row to select once the window is up (started with /select)
 const WM_TAB: u32 = WM_APP + 10; // wp = Box<String>: "folder\0file to select" from another rust-explorer that gave way to this window
 const WM_RETRY: u32 = WM_APP + 11; // a rename refused for bad characters: explain and reopen its editor (#683)
+const WM_RENAMED: u32 = WM_APP + 13; // rename finished: wp = Box<(row, name)>: show the new name where the row stands
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
 
 fn row(name: String, m: Option<&fs::Metadata>) -> Row {
-    Row { name, dir: m.is_some_and(|m| m.is_dir()), size: m.map_or(0, |m| m.len()), time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false, grp: -1 }
+    let dir = m.is_some_and(|m| m.is_dir());
+    Row { name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false, grp: -1 }
 }
 
 // ---------- grouping by date ("Group by date" in the folder's menu): Today, Yesterday, Earlier this week, ... ----------
@@ -190,6 +194,7 @@ const MENU_LOCATION: u32 = 0x9019;
 const MENU_OPEN_TAB: u32 = 0x901A;
 
 
+
 #[cfg(test)]
 #[test]
 fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
@@ -204,6 +209,8 @@ fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
 }
 
 thread_local!(static SEEN_CHANGE: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) });
+thread_local!(static ABSORB_POLLS: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }); // rename's folder-time update settling: absorb without reload
+static RENAMING: AtomicBool = AtomicBool::new(false); // sh::rename pumps messages; the polling refresh waits
 
 /// Wallpaper for the desktop window.
 mod wall {
@@ -319,6 +326,24 @@ mod sh {
     struct DeleteSink {
         new_items: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
         deleted: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, // set by the dialog's Cancel button
+        pause: std::sync::Arc<std::sync::atomic::AtomicBool>, // set by the dialog's Pause button
+        files: std::sync::Arc<std::sync::atomic::AtomicU64>,
+        total_files: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    }
+
+    /// A sink callback that returns an error stops the shell operation: E_ABORT when Cancel was pressed; while Pause is
+    /// on the callback blocks, which holds the shell operation where it is.
+    fn wait_abort(cancel: &std::sync::atomic::AtomicBool, pause: &std::sync::atomic::AtomicBool) -> Result<()> {
+        loop {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Error::from_hresult(E_ABORT));
+            }
+            if !pause.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
     }
 
     impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
@@ -330,7 +355,7 @@ mod sh {
         fn PostMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
         fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
         fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
-        fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
+        fn PreDeleteItem(&self, _: u32, _: Ref<IShellItem>) -> Result<()> { wait_abort(&self.cancel, &self.pause) }
         fn PostDeleteItem(&self, _: u32, psiitem: Ref<IShellItem>, hrdelete: HRESULT, psinewlycreated: Ref<IShellItem>) -> Result<()> {
             if hrdelete.is_ok() {
                 if let Ok(it) = psiitem.ok() {
@@ -340,11 +365,17 @@ mod sh {
                     if let Some(p) = unsafe { name_of(it, SIGDN_DESKTOPABSOLUTEPARSING) } { self.new_items.lock().unwrap().push(PathBuf::from(p)); }
                 }
             }
-            Ok(())
+            wait_abort(&self.cancel, &self.pause)
         }
         fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
         fn PostNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: &PCWSTR, _: u32, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
-        fn UpdateProgress(&self, _: u32, _: u32) -> Result<()> { Ok(()) }
+        fn UpdateProgress(&self, total: u32, done: u32) -> Result<()> {
+            if total > 0 {
+                self.total_files.store(total as u64, std::sync::atomic::Ordering::Relaxed);
+                self.files.store(done as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+            wait_abort(&self.cancel, &self.pause)
+        }
         fn ResetTimer(&self) -> Result<()> { Ok(()) }
         fn PauseTimer(&self) -> Result<()> { Ok(()) }
         fn ResumeTimer(&self) -> Result<()> { Ok(()) }
@@ -601,7 +632,7 @@ mod sh {
 
     /// Delete to the Recycle Bin with a progress sink, so the undo record knows exactly which items succeeded and
     /// where the shell put them without scanning every drive twice.
-    pub fn delete_recycle(h: *mut c_void, from: &[PathBuf]) -> DeleteResult {
+    pub fn delete_recycle(h: *mut c_void, from: &[PathBuf], cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, pause: std::sync::Arc<std::sync::atomic::AtomicBool>, files: std::sync::Arc<std::sync::atomic::AtomicU64>, total_files: std::sync::Arc<std::sync::atomic::AtomicU64>) -> DeleteResult {
         let new_items = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let deleted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         unsafe {
@@ -612,7 +643,7 @@ mod sh {
                 for p in from {
                     fo.DeleteItem(&item(p)?, None)?;
                 }
-                let sink: IFileOperationProgressSink = DeleteSink { new_items: new_items.clone(), deleted: deleted.clone() }.into();
+                let sink: IFileOperationProgressSink = DeleteSink { new_items: new_items.clone(), deleted: deleted.clone(), cancel, pause, files, total_files }.into();
                 let cookie = fo.Advise(&sink)?;
                 let outcome = perform(fo.clone());
                 let _ = fo.Unadvise(cookie);
@@ -935,26 +966,15 @@ mod sh {
         v
     }
 
-    /// Dialogs the shell opens for a command ("Open with" > choose another app, Properties) can land partly off screen on some
-    /// setups. For a few seconds after the command, any new window that sticks out of its monitor is moved back inside.
+    /// Dialogs the shell opens for a command ("Open with" > choose another app, Properties) can land partly or fully off
+    /// screen on some setups. For a few seconds after the command, any new window that sticks out of its monitor is centered
+    /// back inside the monitor's work area (works on any resolution, DPI, and multi-monitor layout).
     pub(crate) fn keep_on_screen(before: Vec<isize>) {
-        std::thread::spawn(move || unsafe {
+        std::thread::spawn(move || {
             for _ in 0..40 {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 for h in top_windows().into_iter().filter(|h| !before.contains(h)) {
-                    let h = HWND(h as *mut c_void);
-                    let mut r = RECT::default();
-                    if !IsWindowVisible(h).as_bool() || IsZoomed(h).as_bool() || GetWindowRect(h, &mut r).is_err() || r.right <= r.left { continue; }
-                    let mut mi = windows::Win32::Graphics::Gdi::MONITORINFO { cbSize: size_of::<windows::Win32::Graphics::Gdi::MONITORINFO>() as u32, ..Default::default() };
-                    let mon = windows::Win32::Graphics::Gdi::MonitorFromWindow(h, windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST);
-                    if !windows::Win32::Graphics::Gdi::GetMonitorInfoW(mon, &mut mi).as_bool() { continue; }
-                    let a = mi.rcWork;
-                    if r.right - r.left > a.right - a.left || r.bottom - r.top > a.bottom - a.top { continue; } // maximized-like: not a stray dialog
-                    let x = r.left.min(a.right - (r.right - r.left)).max(a.left);
-                    let y = r.top.min(a.bottom - (r.bottom - r.top)).max(a.top);
-                    if (x, y) != (r.left, r.top) {
-                        let _ = SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                    }
+                    let _ = winrust_common::place::reposition_dialog(h as _, false);
                 }
             }
         });
@@ -2284,7 +2304,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 let old = ui::sc(96) as isize;
                 let dpi = (wp & 0xFFFF) as isize;
                 if dpi == 0 || dpi == old { return 0; }
-                let (list, main_list) = ST.with_borrow(|st| (st.list, st.main_list));
+                let list = ST.with_borrow(|st| st.list);
                 ui::set_dpi(dpi as u32);
                 if desk() {
                     // The desktop spans the virtual screen, independently of the suggested window rectangle.
@@ -2292,17 +2312,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     place_desk_list(list);
                     InvalidateRect(list, ptr::null(), 1);
                 } else {
-                    let widths = [0, 1, 2, 3].map(|i| put(main_list, LVM_GETCOLUMNWIDTH, i, 0));
-                    ui::restyle(h);
+                    ui::restyle(h); // re-measures the columns at the new DPI
                     let r = &*(lp as *const RECT);
                     SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
                     ui::layout_children(client.right, client.bottom);
-                    // Layout normally fills the Name column; across a DPI change, scale the user's actual widths instead.
-                    for (i, width) in widths.into_iter().enumerate() {
-                        put(main_list, LVM_SETCOLUMNWIDTH, i, (width * dpi + old / 2) / old);
-                    }
                 }
                 0
             }
@@ -2397,6 +2412,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_SETFOCUS => { SetFocus(ST.with_borrow(|st| st.list)); 0 }
             WM_APP => { reload(h); 0 }
             WM_RETRY => { retry_rename(h); 0 }
+            WM_RENAMED => { show_renamed(*Box::from_raw(wp as *mut (usize, String))); 0 }
             WM_SELECT => { select_row(&Box::from_raw(wp as *mut String)); 0 }
             WM_NET => {
                 let (p, ok) = *Box::from_raw(wp as *mut (PathBuf, bool));
@@ -2433,8 +2449,27 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_DIRSIZE => {
                 let (era, name, n) = *Box::from_raw(wp as *mut (u32, String, u64));
                 if era == GEN.load(Relaxed) {
-                    let (list, row) = ST.with_borrow_mut(|st| (st.list, st.rows.iter_mut().position(|r| r.dir && r.name == name).inspect(|&i| st.rows[i].size = n)));
+                    let (list, main, row, known) = ST.with_borrow_mut(|st| {
+                        let dir = st.dir.clone();
+                        let mut row = None;
+                        let mut time = None;
+                        for (i, r) in st.rows.iter_mut().enumerate() {
+                            if r.dir && r.name == name { r.size = n; row = Some(i); time = Some(r.time); break; }
+                        }
+                        if row.is_none() { // a folder of a collapsed date group is not in the list right now
+                            for r in st.hidden.iter_mut().flatten() {
+                                if r.dir && r.name == name { r.size = n; time = Some(r.time); break; }
+                            }
+                        }
+                        (st.list, st.main_list, row, time.map(|t| (dir.join(&name), t)))
+                    });
+                    if let Some((path, time)) = known { remember_size(&path, time, n); } // the next listing shows it at once
                     if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
+                    if !desk() && !ui::searching() {
+                        ui::folder_size_fits(main, n);
+                        // sorted by Size: sort again once the burst of sizes settles, with the same items selected
+                        if SORT_COL.load(Relaxed) == 3 { SetTimer(h, 12, 120, None); }
+                    }
                 }
                 0
             }
@@ -2485,6 +2520,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 desk::context_menu(h, ST.with_borrow(|st| st.list), lp);
                 0
             }
+            // a left press in the list margins starts the drag in the list, like a drag inside the list
+            WM_LBUTTONDOWN if !desk() => {
+                if ui::forward_margin_press(h, wp, lp) { 0 } else { DefWindowProcW(h, m, wp, lp) }
+            }
+            // the list margins belong to the window, not the list: right-clicking them opens the folder's own menu
+            WM_RBUTTONUP if !desk() => {
+                let mut at = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+                ClientToScreen(h, &mut at);
+                bg_menu(h, Some(at));
+                0
+            }
             WM_TIMER if !desk() && wp == 9 => {
                 KillTimer(h, 9);
                 jobs::clear_seek_cache();
@@ -2497,6 +2543,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             clipcue::WM_CLIPCUE => { clipcue::refresh(); 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
+            WM_TIMER if !desk() && wp == 12 => {
+                KillTimer(h, 12);
+                // a name box was open: try again shortly
+                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, 12, 300, None); }
+                0
+            }
             // waits out a drag or an open name box
             WM_TIMER if desk() && wp == 8 => {
                 if !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
@@ -2704,10 +2756,13 @@ fn main() {
                     continue;
                 }
             }
-            // Ctrl+wheel over the icons: bigger or smaller, as in Explorer (the list itself would only scroll)
-            if msg.message == WM_MOUSEWHEEL && msg.wParam & 0x0008 != 0 && msg.hwnd == ST.with_borrow(|st| st.list) { // 8 = MK_CONTROL
-                zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
-                continue;
+            // Ctrl+wheel over the folder area (items, empty space and margins): bigger or smaller, as in Explorer
+            if msg.message == WM_MOUSEWHEEL && msg.wParam & 0x0008 != 0 { // 8 = MK_CONTROL
+                let list = ST.with_borrow(|st| st.list);
+                if msg.hwnd == list || ui::over_list_area(list, msg.lParam) {
+                    zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
+                    continue;
+                }
             }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 let mods = winrust_common::shortcuts::current_mods();

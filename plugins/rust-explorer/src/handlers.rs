@@ -53,10 +53,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             THUMBS.store(thumbs, Relaxed);
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
-            col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름"), ui::sc(360), false);
-            col(list, 1, t!("Дата изменения", "Date modified", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期"), ui::sc(160), false);
-            col(list, 2, t!("Тип", "Type", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형"), ui::sc(140), false);
-            col(list, 3, t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기"), ui::sc(96), true);
+            col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름"), ui::sc(360));
+            col(list, 1, t!("Дата изменения", "Date modified", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期"), ui::sc(160));
+            col(list, 2, t!("Тип", "Type", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형"), ui::sc(140));
+            col(list, 3, t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기"), ui::sc(96));
             ui::style_browser_list(list, edit);
             if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             preview::attach(list);
@@ -134,6 +134,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { open_path(h, p); } } } // a folder in the left pane
             23 => bg_menu(h, None), // the folder menu: a long list leaves no empty spot to right-click (#320)
+            24 => new_menu(h, ui::new_menu_anchor()), // the New button's drop-down
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
             _ => {}
         }
@@ -149,6 +150,44 @@ pub(super) unsafe fn retry_rename(h: HWND) {
     SetFocus(list);
     put(list, LVM_EDITLABELW, i, 0); // LVN_BEGINLABELEDIT consumes RETRY and restores the text
     RETRY.with_borrow_mut(|r| *r = None); // still there: the editor never opened, do not restore it on a later rename
+}
+
+/// A rename finished in a folder window: change that row where it stands (name, label, icon), as Explorer does,
+/// so the list keeps its order and the selection. Only the row is repainted once the label box is gone (`WM_RENAMED`).
+unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+    let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
+    let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
+    let retype = ext(old) != ext(new);
+    let ok = ST.with_borrow_mut(|st| {
+        let r = st.rows.get_mut(i)?;
+        r.name = stored.clone();
+        r.icon = -1; // another extension is another file type: ask for its icon again
+        if retype || r.thumb == -1 { r.thumb = -2; } // a picture asked for under the old path has to be asked for again
+        if let Some(l) = st.labels.get_mut(i) { l.clear(); }
+        Some(())
+    });
+    if ok.is_none() { return; }
+    SEEN_CHANGE.set(changed_at(dir)); // the folder's own change is this rename: do not reload and re-sort for it
+    ABSORB_POLLS.set(2); // the folder's write time can land after the rename returns: take it late without a reload
+    if is_dir { folder_sizes(h, dir.to_path_buf(), vec![stored.clone()]); }
+    let payload = Box::into_raw(Box::new((i, stored)));
+    if PostMessageW(h, WM_RENAMED, payload as usize, 0) == 0 { show_renamed(*Box::from_raw(payload)); }
+}
+
+/// Shows the new name of row `i` after the rename box closed: the grouped icon list keeps its items' text outside
+/// the callback, the rest ask for the text themselves on the repaint caused by `LVM_REDRAWITEMS`.
+pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
+    let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
+    if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
+    if grouped {
+        let mut text = w(&name);
+        let mut it: LVITEMW = std::mem::zeroed();
+        it.mask = LVIF_TEXT;
+        it.iItem = i as i32;
+        it.pszText = text.as_mut_ptr();
+        put(list, LVM_SETITEMTEXTW, i, &it as *const _ as isize);
+    }
+    put(list, LVM_REDRAWITEMS, i, i as isize);
 }
 
 pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
@@ -201,7 +240,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
                                 labels[i].clone()
-                            }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.time), 2 => type_text(&r.name, r.dir), _ if r.dir && r.size == 0 => String::new(), _ => size_text(r.size) } };
+                            }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.time), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
                         let u: Vec<u16> = s.encode_utf16().take(it.cchTextMax as usize - 1).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
@@ -290,6 +329,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 SORT_COL.store(c, Relaxed);
                 SORT_ASC.store(asc, Relaxed);
                 let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
+                ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
                 reset_thumbs();
                 if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
@@ -321,6 +361,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             }
             LVN_KEYDOWN => {
                 return 0; // handled in the message loop via handle_list_key
+
             }
             LVN_BEGINLABELEDITW => {
                 if showing_drives() { return 1; }
@@ -360,12 +401,27 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             }
                         }
                     } else if !new.is_empty() {
-                        let from = ST.with_borrow(|st| usize::try_from(it.iItem).ok().and_then(|i| st.rows.get(i)).map(|r| st.dir.join(&r.name)));
-                        if let Some(from) = from {
+                        let row = ST.with_borrow(|st| {
+                            let i = usize::try_from(it.iItem).ok()?;
+                            let r = st.rows.get(i)?;
+                            Some((i, st.dir.clone(), r.name.clone(), r.dir))
+                        });
+                        if let Some((i, dir, old, is_dir)) = row {
+                            let from = dir.join(&old);
                             let new = ui::keep_link_ext(&from, new);
-                            if matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done) { record_rename(&from, &new); } // shell reports failures itself; cancelled does nothing
+                            let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            if new != old_file {
+                                RENAMING.store(true, Relaxed);
+                                let done = matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done);
+                                RENAMING.store(false, Relaxed);
+                                if done {
+                                    record_rename(&from, &new);
+                                    // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place
+                                    if desk() { PostMessageW(h, WM_APP, 0, 0); }
+                                    else { renamed(h, i, &old, &from, &new, &dir, is_dir); }
+                                } // shell reports failures itself; cancelled does nothing
+                            }
                         }
-                        PostMessageW(h, WM_APP, 0, 0); // reload after the edit control is gone
                     }
                 }
                 if desk() { desk_alpha::request_render(list); }
@@ -509,21 +565,36 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 let _ = sh::clip_text(h, &path_text(&paths));
             }
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
-                let made = new_entry(&dir, t!("Новая папка", "New folder", ja: "新しいフォルダー", pt: "Nova pasta", zh: "新建文件夹", es: "Nueva carpeta", de: "Neuer Ordner", fr: "Nouveau dossier", tr: "Yeni klasör", tw: "新增資料夾"), true);
-                reload(h);
-                rename_new(made);
+                create_entry(h, &dir, true);
             }
             Action::ExplorerToggleHidden => { SHOW_HIDDEN.fetch_xor(true, Relaxed); reload(h); }
-            Action::ExplorerRefresh => { if showing_drives() { ui::nav_refresh(); } reload(h); }
+            Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
+                if showing_drives() { ui::nav_refresh(); }
+                let keep = if desk() { Vec::new() } else { paths.clone() };
+                reload(h);
+                if !desk() && !keep.is_empty() { select_paths(&keep); }
+            }
             _ => return false,
         }
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
-        if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
-            record_unsupported();
+        // permanent delete: ask first (like Explorer), then background, multi-threaded, so a huge folder never freezes the UI
+        let title = t!("Удаление файлов", "Delete File", ja: "ファイルの削除", pt: "Excluir arquivo", zh: "删除文件", es: "Eliminar archivo", de: "Datei löschen", fr: "Supprimer le fichier", tr: "Dosyayı sil", tw: "刪除檔案", ko: "파일 삭제");
+        let prompt = if paths.len() == 1 {
+            let name = paths[0].file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            tf!("Вы действительно хотите безвозвратно удалить «{}»?", "Are you sure you want to permanently delete \"{}\"?", ja: "「{}」を完全に削除してもよろしいですか?", pt: "Tem certeza de que deseja excluir \"{}\" permanentemente?", zh: "确实要永久删除“{}”吗？", es: "¿Seguro que quieres eliminar \"{}\" de forma permanente?", de: "Möchten Sie \"{}\" wirklich endgültig löschen?", fr: "Voulez-vous vraiment supprimer définitivement « {} » ?", tr: "\"{}\" öğesini kalıcı olarak silmek istediğinizden emin misiniz?", tw: "確定要永久刪除「{}」嗎？", ko: "\"{}\"을(를) 영구적으로 삭제하시겠습니까?", name)
+        } else {
+            tf!("Вы действительно хотите безвозвратно удалить эти элементы ({})?", "Are you sure you want to permanently delete these {} items?", ja: "これらの {} 個の項目を完全に削除してもよろしいですか?", pt: "Tem certeza de que deseja excluir estes {} itens permanentemente?", zh: "确定要永久删除这 {} 个项目吗？", es: "¿Seguro que quieres eliminar estos {} elementos de forma permanente?", de: "Möchten Sie diese {} Elemente wirklich endgültig löschen?", fr: "Voulez-vous vraiment supprimer définitivement ces {} éléments ?", tr: "Bu {} öğeyi kalıcı olarak silmek istediğinizden emin misiniz?", tw: "確定要永久刪除這 {} 個項目嗎？", ko: "이 {}개 항목을 영구적으로 삭제하시겠습니까?", paths.len())
+        };
+        if MessageBoxW(h, w(&prompt).as_ptr(), w(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
+            if paths.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok()) {
+                jobs::delete(h as isize, paths.clone());
+            } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
+                record_unsupported();
+            }
+            reload(h);
         }
-        reload(h);
         return true;
     }
     if mods == 0 && vk == 0x5D && !desk() {
