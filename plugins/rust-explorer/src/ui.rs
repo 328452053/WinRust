@@ -484,8 +484,8 @@ pub(crate) unsafe fn select_rename_stem(edit: HWND, is_dir: bool, name: &str) {
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     if thumbs && !drives {
-        // the thumbnail view hands the list a shortened label: once the list has filled the box, put the whole name back
-        let full = Box::into_raw(Box::new((w(name), stem_utf16_len(name, is_dir))));
+        // the thumbnail view hands the list a shortened label: once the list has filled the box, put the full display name back
+        let full = Box::into_raw(Box::new((w(&crate::shown_name(name, false)), stem_utf16_len(name, is_dir))));
         PostMessageW(edit, WM_LABEL_FULL, 0, full as isize);
         return;
     }
@@ -715,7 +715,10 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let of = SelectObject(dc, f_name as HFONT);
             let p = Path::new(&name);
             let hit_of_search = p.is_absolute(); // search hits are absolute paths: show the name, and where it lies in the type column
-            let shown = if drives { drive_text(&name, 0) } else if hit_of_search { p.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) } else { name.clone() };
+            let shown = if drives { drive_text(&name, 0) } else {
+                let raw = if hit_of_search { p.file_name().map_or(name.clone(), |n| n.to_string_lossy().into_owned()) } else { name.clone() };
+                crate::shown_name(&raw, false)
+            };
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));

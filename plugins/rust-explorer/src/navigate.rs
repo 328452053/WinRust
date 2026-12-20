@@ -152,14 +152,20 @@ pub(super) fn tab_text(tab: HWND, _i: usize, _text: &str, _insert: bool) {
     if !tab.is_null() { unsafe { InvalidateRect(tab, ptr::null(), 0) }; }
 }
 
-/// The text of a desktop row. Rows from the public desktop carry absolute paths: only the file name is shown, and shortcuts
-/// lose their ".lnk" / ".url" like in Explorer. Other windows show the row as it is.
+/// Strips a Windows shortcut extension (`.lnk` / `.url` / `.pif`) when a non-empty stem precedes it.
+fn strip_link_ext(name: &str) -> &str {
+    let Some(i) = name.len().checked_sub(4).filter(|&i| i > 0 && name.is_char_boundary(i)) else { return name };
+    let (stem, ext) = name.split_at(i);
+    if !stem.ends_with(['\\', '/']) && [".lnk", ".url", ".pif"].iter().any(|x| ext.eq_ignore_ascii_case(x)) { stem } else { name }
+}
+
+/// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
+/// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
 pub(super) fn shown_name(name: &str, desktop: bool) -> String {
-    if !desktop { return name.to_string(); }
+    if !desktop { return strip_link_ext(name).to_string(); }
     if name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").to_string(); }
     let file = std::path::Path::new(name).file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned());
-    let lower = file.to_lowercase();
-    if lower.ends_with(".lnk") || lower.ends_with(".url") { file[..file.len() - 4].to_string() } else { file }
+    strip_link_ext(&file).to_string()
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping

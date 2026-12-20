@@ -3284,12 +3284,20 @@ mod tests {
     }
 
     #[test]
-    fn desktop_rows_show_file_names_without_shortcut_extensions() {
+    fn rows_hide_shortcut_extensions_everywhere_and_desktop_trims_paths() {
         assert_eq!(shown_name(r"C:\Users\Public\Desktop\Steam.lnk", true), "Steam");
         assert_eq!(shown_name("Notes.txt", true), "Notes.txt");
         assert_eq!(shown_name(super::BIN, true), "Корзина");
         assert_eq!(shown_name(r"C:\x\Game.URL", true), "Game");
-        assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam.lnk");
+        assert_eq!(shown_name("Steam.lnk", false), "Steam");
+        assert_eq!(shown_name("Game.URL", false), "Game");
+        assert_eq!(shown_name("Legacy.pif", false), "Legacy");
+        assert_eq!(shown_name("Notes.txt", false), "Notes.txt");
+        assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam");
+        assert_eq!(shown_name(".lnk", false), ".lnk");
+        assert_eq!(shown_name(r"C:\x\.lnk", false), r"C:\x\.lnk");
+        assert_eq!(shown_name("日本語.lnk", false), "日本語");
+        assert_eq!(shown_name("日本語", false), "日本語");
     }
 
     #[test]
