@@ -10,9 +10,7 @@ const SUB_VIDEO: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
 const LAUNCHERS: &[&str] = &["steam", "steamwebhelper", "Discord", "EpicGamesLauncher", "Battle.net", "RiotClientServices", "GalaxyClient", "EADesktop", "Origin"];
 
 fn hz_file() -> PathBuf {
-    let dir = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("reshell");
-    let _ = fs::create_dir_all(&dir);
-    dir.join("saver_hz.txt")
+    crate::data_dir().join("saver_hz.txt")
 }
 
 fn devmode() -> DEVMODEA {
