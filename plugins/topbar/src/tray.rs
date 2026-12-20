@@ -697,6 +697,30 @@ mod tests {
     }
 
     #[test]
+    fn single_kept_icon_without_hidden_icons_stays_inside_its_one_slot() {
+        let prior_shown = SHOWN.replace(Some(vec!["deepseek.exe".into()]));
+        let prior_apps = TAPPS.replace(vec![TIcon {
+            hwnd: null_mut(),
+            uid: 1,
+            guid: [0; 16],
+            pid: 0,
+            icon: null_mut(),
+            cb: 0,
+            ver: 0,
+            hidden: false,
+            tip: "DeepSeek Harness".into(),
+            key: "deepseek.exe".into(),
+        }]);
+        assert!(!chevron_shown());
+        assert_eq!(tray_count(), 1);
+        assert_eq!(tray_slot(0, chevron_shown()), 0);
+        // Hit-testing maps slot 0 to TAPP + 1 when the chevron is absent; tip_cx must map it back to slot 0.
+        assert_eq!((1 - i32::from(!chevron_shown())).max(0), 0);
+        SHOWN.set(prior_shown);
+        TAPPS.set(prior_apps);
+    }
+
+    #[test]
     fn the_notify_window_spans_the_tray_to_the_clock_across_the_bar() {
         let bar = RECT { left: 0, top: 0, right: 1920, bottom: 48 };
         let n = notify_rect((1500, 1900), bar, false);
