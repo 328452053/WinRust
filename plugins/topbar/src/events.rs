@@ -70,6 +70,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     center_open_with_once(ev, w);
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         if ev == 0x8001 { dnd::note_window(w, false); }
+        snap_group::remove_window(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)
     }
     let bar = BAR.load(Relaxed) as HWND;

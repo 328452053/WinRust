@@ -262,11 +262,36 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
 
 // ---------- previews above an app button ----------
 
+#[derive(Clone)]
+enum PreviewCard {
+    Window(HWND),
+    Group {
+        members: Vec<(HWND, RECT)>,
+        work: RECT,
+        focus: HWND,
+    },
+}
+
+impl PreviewCard {
+    fn is_group(&self) -> bool {
+        matches!(self, PreviewCard::Group { .. })
+    }
+
+    fn window_hwnd(&self) -> Option<HWND> {
+        match *self {
+            PreviewCard::Window(w) => Some(w),
+            PreviewCard::Group { .. } => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct PvState {
-    wins: Vec<HWND>,
+    cards: Vec<PreviewCard>,
     rects: Vec<RECT>,
-    ids: Vec<Option<Thumbnail>>,
+    thumbs: Vec<Vec<Option<Thumbnail>>>,
+    icons: Vec<Vec<HICON>>,
+    sep_y: Option<i32>,
     sel: Option<usize>,
     media: bool,
     media_hot: Option<(usize, u8)>,
@@ -342,6 +367,7 @@ pub(crate) unsafe fn mouse_down() -> bool {
 thread_local! {
     pub(crate) static PVWND: Cell<HWND> = const { Cell::new(null_mut()) };
     static PV: RefCell<PvState> = RefCell::new(PvState::default());
+    static PV_GEN: Cell<u64> = const { Cell::new(0) }; // bumped on every layout/hide so WM_PAINT never overwrites newer state
     static PV_BTN: Cell<i32> = const { Cell::new(NONE) };
     static PV_AWAY: Cell<u64> = const { Cell::new(0) };
     static PV_HOLD: Cell<PreviewHold> = const { Cell::new(PreviewHold::Hover) };
@@ -355,7 +381,293 @@ unsafe fn has_media_for(wins: &[HWND]) -> bool {
     wins.iter().any(|&w| crate::quick::media_matches_app(&app_id, &exe_of(w), &win_aumid(w)))
 }
 
-/// Shows the windows of app button `btn` as live previews above it. False when it has no windows (the caller shows the tip).
+fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
+    cards.iter().filter_map(PreviewCard::window_hwnd).collect()
+}
+
+/// Pure layout for preview popup cards: group cards (if any) on top, optional horizontal divider, window cards below.
+/// Returns `(card_rects, sep_y, total_w, total_h)` with `pad` included on all four sides.
+fn layout_pv_rects(group_n: usize, win_n: usize, aw: i32, ah: i32, cw: i32, group_ch: i32, win_ch: i32, gap: i32, pad: i32) -> (Vec<RECT>, Option<i32>, i32, i32) {
+    if group_n == 0 {
+        let (mut rects, tw, th) = grid(win_n, aw, ah, cw, win_ch, gap);
+        for r in &mut rects {
+            *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad };
+        }
+        return (rects, None, tw + 2 * pad, th + 2 * pad);
+    }
+    if win_n == 0 {
+        let (mut rects, tw, th) = grid(group_n, aw, ah, cw, group_ch, gap);
+        for r in &mut rects {
+            *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad };
+        }
+        return (rects, None, tw + 2 * pad, th + 2 * pad);
+    }
+    let half_h = ((ah - gap) / 2).max(1);
+    let (mut g_rects, gw, gh) = grid(group_n, aw, half_h, cw, group_ch, gap);
+    let (mut w_rects, ww, wh) = grid(win_n, aw, half_h, cw, win_ch, gap);
+    let tw = gw.max(ww);
+    let gx0 = pad + (tw - gw) / 2;
+    let wx0 = pad + (tw - ww) / 2;
+    let wy0 = pad + gh + gap;
+    for r in &mut g_rects {
+        *r = RECT { left: r.left + gx0, top: r.top + pad, right: r.right + gx0, bottom: r.bottom + pad };
+    }
+    for r in &mut w_rects {
+        *r = RECT { left: r.left + wx0, top: r.top + wy0, right: r.right + wx0, bottom: r.bottom + wy0 };
+    }
+    let sep_y = pad + gh + gap / 2;
+    g_rects.extend(w_rects);
+    (g_rects, Some(sep_y), tw + 2 * pad, gh + gap + wh + 2 * pad)
+}
+
+fn group_canvas(card: &RECT, work: RECT) -> Option<RECT> {
+    let area = preview_area_with(card, false);
+    fit_thumbnail(area, SIZE { cx: work.right - work.left, cy: work.bottom - work.top })
+}
+
+fn group_pane_rect(canvas: RECT, work: RECT, pane: RECT, gap: i32) -> Option<RECT> {
+    let c = [canvas.left, canvas.top, canvas.right, canvas.bottom];
+    let w = [work.left, work.top, work.right, work.bottom];
+    let p = [pane.left, pane.top, pane.right, pane.bottom];
+    snap_group::project_pane(c, w, p, gap).map(|r| RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] })
+}
+
+fn app_label(exe: &str, title: &str) -> String {
+    if exe.is_empty() || is_host(exe) {
+        return title.trim().to_string();
+    }
+    let stem = std::path::Path::new(exe).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    if stem.is_empty() {
+        return title.trim().to_string();
+    }
+    let mut chars = stem.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().collect::<String>() + chars.as_str())
+}
+
+unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for &(w, _) in members {
+        let exe = exe_of(w);
+        let name = app_label(&exe, &win_title(w));
+        if !name.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            names.push(name);
+        }
+    }
+    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组");
+    if names.is_empty() {
+        format!("{base} ({})", members.len())
+    } else if names.len() == 1 {
+        format!("{base} · {} ({})", names[0], members.len())
+    } else {
+        format!("{base} · {}", names.join(", "))
+    }
+}
+
+unsafe fn release_pv(state: &mut PvState) {
+    for group in state.icons.drain(..) {
+        for icon in group {
+            if !icon.is_null() {
+                DestroyIcon(icon);
+            }
+        }
+    }
+    for group in state.thumbs.drain(..) {
+        for thumb in group.into_iter().flatten() {
+            DwmUnregisterThumbnail(thumb.id);
+        }
+    }
+}
+
+unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnail> {
+    let mut affinity = WDA_NONE;
+    if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE {
+        return None;
+    }
+    let mut id = 0isize;
+    if DwmRegisterThumbnail(host, w, &mut id) != 0 {
+        return None;
+    }
+    let mut src = SIZE { cx: 0, cy: 0 };
+    let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(area, src)).flatten();
+    let Some(destination) = destination else {
+        DwmUnregisterThumbnail(id);
+        return None;
+    };
+    let p = DWM_THUMBNAIL_PROPERTIES {
+        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
+        rcDestination: destination,
+        rcSource: zeroed(),
+        opacity: 255,
+        fVisible: 1,
+        fSourceClientAreaOnly: 0,
+    };
+    if DwmUpdateThumbnailProperties(id, &p) < 0 {
+        DwmUnregisterThumbnail(id);
+        None
+    } else {
+        Some(Thumbnail { id, destination })
+    }
+}
+
+unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], media: bool) -> (Vec<Vec<Option<Thumbnail>>>, Vec<Vec<HICON>>) {
+    let mut thumbs = Vec::with_capacity(cards.len());
+    let mut icons = Vec::with_capacity(cards.len());
+    for (card, r) in cards.iter().zip(rects) {
+        match card {
+            PreviewCard::Window(w) => {
+                icons.push(vec![load_card_icon(*w)]);
+                thumbs.push(vec![register_one_thumb(host, *w, preview_area_with(r, media))]);
+            }
+            PreviewCard::Group { members, work, .. } => {
+                let mut m_icons = Vec::with_capacity(members.len());
+                let mut m_thumbs = Vec::with_capacity(members.len());
+                let canvas = group_canvas(r, *work);
+                let gap = sc(1).max(1);
+                for &(mw, mr) in members {
+                    m_icons.push(load_card_icon(mw));
+                    let thumb = canvas
+                        .and_then(|cv| group_pane_rect(cv, *work, mr, gap))
+                        .and_then(|slot| register_one_thumb(host, mw, slot));
+                    m_thumbs.push(thumb);
+                }
+                icons.push(m_icons);
+                thumbs.push(m_thumbs);
+            }
+        }
+    }
+    (thumbs, icons)
+}
+
+unsafe fn draw_snap_icon(dc: HDC, x: i32, y: i32, size: i32, work: RECT, members: &[(HWND, RECT)], col: u32) {
+    let canvas = RECT { left: x, top: y, right: x + size, bottom: y + size };
+    for &(_, mr) in members {
+        if let Some(p) = group_pane_rect(canvas, work, mr, sc(1).max(1)) {
+            fill(dc, p, col, sc(1));
+        }
+    }
+}
+
+unsafe fn paint_pv(host: HWND, p: &PvState) {
+    let mut ps: PAINTSTRUCT = zeroed();
+    let dc = BeginPaint(host, &mut ps);
+    let mut r: RECT = zeroed();
+    GetClientRect(host, &mut r);
+    let Some(frame) = preview_material::Frame::new(host, dc, r, opt(Opt::PreviewGlass) != 0) else {
+        EndPaint(host, &ps);
+        return;
+    };
+    let mem = frame.dc();
+    fill(mem, r, pal().line, sc(18));
+    fill(mem, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(18));
+    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    let of = SelectObject(mem, f);
+    SetBkMode(mem, TRANSPARENT as i32);
+    if let Some(sy) = p.sep_y {
+        let sep = RECT { left: sc(GAP) + sc(6), top: sy, right: r.right - sc(GAP) - sc(6), bottom: sy + 1 };
+        fill(mem, sep, pal().line, 0);
+        frame.opaque(sep, 0);
+    }
+    for (k, (card, c)) in p.cards.iter().zip(&p.rects).enumerate() {
+        let on = p.sel == Some(k);
+        let inner = RECT { left: c.left + sc(2), top: c.top + sc(2), right: c.right - sc(2), bottom: c.bottom - sc(2) };
+        if on {
+            fill(mem, *c, pal().accent, sc(12));
+        } else {
+            frame.opaque(inner, sc(10));
+        }
+        fill(mem, inner, if on { pal().active } else { pal().hover }, sc(10));
+        let t = sc(TITLE);
+        let x = close_rect(c);
+        match card {
+            PreviewCard::Window(w) => {
+                let ic = p.icons.get(k).and_then(|v| v.first()).copied().unwrap_or(null_mut());
+                let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
+                DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
+                text(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+                if on {
+                    let hot = close_hot(host, c);
+                    if hot {
+                        fill(mem, x, 0x001C_2BC4, sc(4));
+                        frame.opaque(x, sc(4));
+                    }
+                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                }
+                let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media), |thumb| thumb.destination);
+                let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
+                if s > 0 {
+                    DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                }
+                if p.media {
+                    let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
+                    let sep_y = c.bottom - sc(MEDIA_H);
+                    fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
+                    let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+                    SelectObject(mem, fg);
+                    for (j, br) in media_rects(c).into_iter().enumerate() {
+                        let hot_btn = p.media_hot == Some((k, j as u8));
+                        let bg = if hot_btn && j == 1 {
+                            Some(pal().accent)
+                        } else if hot_btn {
+                            Some(mix(pal().hover, pal().text, 0.14))
+                        } else if j == 1 {
+                            Some(mix(pal().hover, pal().text, 0.07))
+                        } else {
+                            None
+                        };
+                        if let Some(bg) = bg {
+                            fill(mem, br, bg, sc(6));
+                        }
+                        let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if playing => "\u{E769}", _ => "\u{E768}" };
+                        let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
+                        text(mem, glyph, br, ink, DT_CENTER);
+                    }
+                    SelectObject(mem, f);
+                    DeleteObject(fg);
+                }
+            }
+            PreviewCard::Group { members, work, .. } => {
+                let icon_sz = sc(14).max(10);
+                draw_snap_icon(mem, c.left + sc(8), c.top + (t - icon_sz) / 2, icon_sz, *work, members, if on { pal().accent } else { pal().dim });
+                let title = group_title(members);
+                text(mem, &title, RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
+                if on {
+                    let hot = close_hot(host, c);
+                    if hot {
+                        fill(mem, x, 0x001C_2BC4, sc(4));
+                        frame.opaque(x, sc(4));
+                    }
+                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                }
+                if let Some(canvas) = group_canvas(c, *work) {
+                    let recess = mix(pal().bg, pal().line, 0.35);
+                    fill(mem, canvas, recess, sc(6));
+                    let gap = sc(1).max(1);
+                    let pane_bg = mix(pal().hover, pal().bg, 0.35);
+                    for (mi, &(_, mr)) in members.iter().enumerate() {
+                        let Some(slot) = group_pane_rect(canvas, *work, mr, gap) else { continue };
+                        fill(mem, slot, pal().line, sc(3));
+                        let inner_slot = RECT { left: slot.left + 1, top: slot.top + 1, right: (slot.right - 1).max(slot.left + 1), bottom: (slot.bottom - 1).max(slot.top + 1) };
+                        fill(mem, inner_slot, pane_bg, sc(2));
+                        let ic = p.icons.get(k).and_then(|v| v.get(mi)).copied().unwrap_or(null_mut());
+                        let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
+                        let a = p.thumbs.get(k).and_then(|v| v.get(mi)).and_then(Option::as_ref).map_or(slot, |thumb| thumb.destination);
+                        let s = sc(28).min(a.right - a.left).min(a.bottom - a.top);
+                        if s > 0 {
+                            DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    SelectObject(mem, of);
+    DeleteObject(f);
+    frame.present(dc);
+    EndPaint(host, &ps);
+}
+
+/// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
+/// False when it has no windows (the caller shows the tip).
 pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
     show_preview_inner(btn, cx, false)
 }
@@ -372,6 +684,16 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
     if wins.is_empty() || pv.is_null() || btn <= 0 {
         return false;
     }
+    let groups = snap_group::groups_for_windows(&wins);
+    let mut cards: Vec<PreviewCard> = Vec::with_capacity(groups.len() + wins.len());
+    for g in groups {
+        let focus = g.members.iter().map(|m| m.hwnd).find(|w| wins.contains(w)).unwrap_or(g.members[0].hwnd);
+        let members = g.members.into_iter().map(|m| (m.hwnd, m.rect)).collect();
+        cards.push(PreviewCard::Group { members, work: g.work, focus });
+    }
+    for w in wins {
+        cards.push(PreviewCard::Window(w));
+    }
     let hold = if pinned {
         if mouse_down() { PreviewHold::WaitingRelease } else { PreviewHold::Pinned(GetForegroundWindow() as isize) }
     } else {
@@ -380,7 +702,7 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     PV_HOLD.set(hold);
-    layout(pv, wins, cx);
+    layout_cards(pv, cards, cx);
     SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
     // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.
     let pv_raw = pv as usize;
@@ -391,16 +713,20 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
     true
 }
 
-unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
-    let media = has_media_for(&wins);
+unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32) {
+    let win_hwnds = pv_window_hwnds(&cards);
+    let media = has_media_for(&win_hwnds);
+    let group_n = cards.iter().filter(|c| c.is_group()).count();
+    let win_n = cards.len() - group_n;
     let pad = sc(GAP);
     let (ml, mt, scw, sch) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::width(), crate::barmon::height());
-    let card_h = sc(CARD_H + if media { MEDIA_H } else { 0 });
-    let (mut rects, tw, th) = grid(wins.len(), scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), card_h, sc(GAP));
-    rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
-    let (w, h) = (tw + 2 * pad, th + 2 * pad);
+    let group_ch = sc(CARD_H);
+    let win_ch = sc(CARD_H + if media { MEDIA_H } else { 0 });
+    let (rects, sep_y, w, h) = layout_pv_rects(group_n, win_n, scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), group_ch, win_ch, sc(GAP), pad);
     let mut old = PV.take();
-    unregister(pv, &mut old.ids);
+    let epoch = PV_GEN.get().wrapping_add(1);
+    PV_GEN.set(epoch);
+    release_pv(&mut old);
     SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     if vert() {
         let y = (cx - h / 2).min(mt + sch - h - sc(4)).max(mt + sc(4));
@@ -409,9 +735,14 @@ unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
         let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
         SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    let ids = register_cards(pv, &wins, &rects, media);
-    PV.set(PvState { wins, rects, ids, sel: None, media, media_hot: None, cx });
-    InvalidateRect(pv, null(), 0);
+    let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, media);
+    if PV_GEN.get() == epoch {
+        PV.set(PvState { cards, rects, thumbs, icons, sep_y, sel: None, media, media_hot: None, cx });
+        InvalidateRect(pv, null(), 0);
+    } else {
+        let mut stale = PvState { thumbs, icons, ..PvState::default() };
+        release_pv(&mut stale);
+    }
 }
 
 /// The app button whose previews are open (NONE: none are).
@@ -421,13 +752,13 @@ pub(crate) fn preview_of() -> i32 {
 
 pub(crate) unsafe fn hide_preview() {
     let pv = PVWND.get();
-    if pv.is_null() || IsWindowVisible(pv) == 0 {
-        return;
+    if !pv.is_null() && IsWindowVisible(pv) != 0 {
+        KillTimer(pv, 1);
+        ShowWindow(pv, SW_HIDE);
     }
-    KillTimer(pv, 1);
-    ShowWindow(pv, SW_HIDE);
     let mut old = PV.take();
-    unregister(pv, &mut old.ids);
+    PV_GEN.set(PV_GEN.get().wrapping_add(1));
+    release_pv(&mut old);
     PV_BTN.set(NONE);
     PV_AWAY.set(0);
     PV_HOLD.set(PreviewHold::Hover);
@@ -436,14 +767,24 @@ pub(crate) unsafe fn hide_preview() {
 pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
     match msg {
-        WM_PAINT => PV.with_borrow(|p| paint_cards(hwnd, &p.wins, &p.rects, &p.ids, p.sel, None, p.media, p.media_hot)),
+        WM_PAINT => {
+            let epoch = PV_GEN.get();
+            let mut state = PV.take();
+            paint_pv(hwnd, &state);
+            if PV_GEN.get() == epoch {
+                PV.set(state);
+            } else {
+                release_pv(&mut state);
+            }
+        }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         PV_MEDIA_REFRESH => {
             if IsWindowVisible(hwnd) == 0 { return 0; }
-            let (wins, had_media, cx) = PV.with_borrow(|p| (p.wins.clone(), p.media, p.cx));
-            if wins.is_empty() { return 0; }
+            let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media, p.cx));
+            if cards.is_empty() { return 0; }
+            let wins = pv_window_hwnds(&cards);
             if has_media_for(&wins) != had_media {
-                layout(hwnd, wins, cx);
+                layout_cards(hwnd, cards, cx);
             } else if had_media {
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -451,7 +792,9 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MOUSEMOVE => {
             let changed = PV.with_borrow_mut(|p| {
                 let k = card_at(&p.rects, x, y);
-                let mh = k.filter(|_| p.media).and_then(|idx| media_hit(&p.rects[idx], x, y).map(|b| (idx, b)));
+                let mh = k
+                    .filter(|&idx| p.media && p.cards.get(idx).is_some_and(|c| !c.is_group()))
+                    .and_then(|idx| media_hit(&p.rects[idx], x, y).map(|b| (idx, b)));
                 let c = p.sel != k || p.media_hot != mh;
                 p.sel = k;
                 p.media_hot = mh;
@@ -471,8 +814,8 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SetTimer(hwnd, 1, 150, None);
                 return 0;
             }
-            let Some((k, w, r, media)) = PV.with_borrow(|p| card_at(&p.rects, x, y).map(|k| (k, p.wins[k], p.rects[k], p.media))) else { return 0 };
-            if msg == WM_LBUTTONUP && media {
+            let Some((k, card, r, media)) = PV.with_borrow(|p| card_at(&p.rects, x, y).map(|k| (k, p.cards[k].clone(), p.rects[k], p.media))) else { return 0 };
+            if msg == WM_LBUTTONUP && media && !card.is_group() {
                 if let Some(j) = media_hit(&r, x, y) {
                     crate::quick::media(j);
                     InvalidateRect(hwnd, null(), 0);
@@ -480,20 +823,71 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 }
             }
             let c = close_rect(&r);
-            if msg == WM_MBUTTONUP || (x >= c.left && x < c.right && y >= c.top && y < c.bottom) {
-                PostMessageW(w, WM_CLOSE, 0, 0);
-                let mut rest = PV.with_borrow(|p| p.wins.clone());
-                rest.remove(k);
-                if rest.is_empty() {
-                    hide_preview();
-                } else {
-                    let mut wr: RECT = zeroed();
-                    GetWindowRect(hwnd, &mut wr);
-                    layout(hwnd, rest, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+            let is_close = msg == WM_MBUTTONUP || (x >= c.left && x < c.right && y >= c.top && y < c.bottom);
+            match card {
+                PreviewCard::Group { members, focus, .. } => {
+                    let member_hwnds: Vec<HWND> = members.iter().map(|&(w, _)| w).collect();
+                    if is_close {
+                        for &w in &member_hwnds {
+                            close_window(w);
+                        }
+                        let mut rest = PV.with_borrow(|p| p.cards.clone());
+                        if k < rest.len() && rest[k].is_group() {
+                            rest.remove(k);
+                        }
+                        rest.retain(|card| match card {
+                            PreviewCard::Window(w) => !member_hwnds.contains(w),
+                            PreviewCard::Group { .. } => true,
+                        });
+                        if rest.is_empty() {
+                            hide_preview();
+                        } else {
+                            let mut wr: RECT = zeroed();
+                            GetWindowRect(hwnd, &mut wr);
+                            layout_cards(hwnd, rest, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+                        }
+                    } else {
+                        hide_preview();
+                        bring_group(&member_hwnds, Some(focus));
+                    }
                 }
-            } else {
-                hide_preview();
-                bring(w);
+                PreviewCard::Window(w) => {
+                    if is_close {
+                        close_window(w);
+                        let mut rest = PV.with_borrow(|p| p.cards.clone());
+                        if rest.is_empty() {
+                            return 0;
+                        }
+                        if k < rest.len() && rest[k].window_hwnd() == Some(w) {
+                            rest.remove(k);
+                        } else {
+                            rest.retain(|card| card.window_hwnd() != Some(w));
+                        }
+                        let mut pruned = Vec::with_capacity(rest.len());
+                        for card in rest {
+                            match card {
+                                PreviewCard::Group { mut members, work, focus } => {
+                                    members.retain(|&(mw, _)| mw != w);
+                                    if members.len() >= 2 {
+                                        let next_focus = if members.iter().any(|&(mw, _)| mw == focus) { focus } else { members[0].0 };
+                                        pruned.push(PreviewCard::Group { members, work, focus: next_focus });
+                                    }
+                                }
+                                other => pruned.push(other),
+                            }
+                        }
+                        if pruned.is_empty() {
+                            hide_preview();
+                        } else {
+                            let mut wr: RECT = zeroed();
+                            GetWindowRect(hwnd, &mut wr);
+                            layout_cards(hwnd, pruned, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+                        }
+                    } else {
+                        hide_preview();
+                        bring(w);
+                    }
+                }
             }
         }
         WM_TIMER if wp == 1 => {
@@ -617,5 +1011,54 @@ mod tests {
         assert_eq!(step_hold(PreviewHold::Hover, 5_200, 5_500, idle), HoldStep::Keep(PreviewHold::Hover, 5_200));
         assert_eq!(step_hold(PreviewHold::Hover, 5_200, 5_501, idle), HoldStep::Hide);
         assert_eq!(step_hold(PreviewHold::Hover, 0, 5_200, HoldInput { inside: true, fly_open: true, ..idle }), HoldStep::Hide);
+    }
+
+    #[test]
+    fn layout_pv_rects_places_groups_above_windows_with_separator() {
+        use super::layout_pv_rects;
+        // 1 group card + 2 window cards: group centered on top row, separator between, 2 windows below.
+        let (rects, sep, tw, th) = layout_pv_rects(1, 2, 1000, 600, 220, 160, 160, 10, 10);
+        assert_eq!(rects.len(), 3);
+        let sep_y = sep.expect("divider expected when both groups and windows exist");
+        assert_eq!(tw, 470); // 10 + 220 + 10 + 220 + 10
+        assert_eq!(th, 350); // 10 + 160 + 10 + 160 + 10
+        assert!(rects[0].bottom <= sep_y && sep_y <= rects[1].top);
+        assert_eq!(rects[0].left, 125); // centered over 450px width
+        assert_eq!(rects[1].left, 10);
+        assert_eq!(rects[2].left, 240);
+        // No group cards: no separator.
+        let (only_wins, no_sep, _, _) = layout_pv_rects(0, 2, 1000, 600, 220, 160, 160, 10, 10);
+        assert_eq!(only_wins.len(), 2);
+        assert!(no_sep.is_none());
+    }
+
+    #[test]
+    fn app_label_uses_window_title_for_generic_hosts() {
+        use super::app_label;
+        assert_eq!(app_label(r"c:\windows\system32\applicationframehost.exe", "Calculator"), "Calculator");
+        assert_eq!(app_label(r"c:\program files\code\code.exe", "main.rs - VS Code"), "Code");
+        assert_eq!(app_label("", "Untitled"), "Untitled");
+    }
+
+    #[test]
+    fn dwm_allows_two_thumbnails_for_same_host_and_source() {
+        unsafe {
+            use super::*;
+            let hi = GetModuleHandleW(null());
+            let host = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP, -28000, -26000, 240, 160, null_mut(), null_mut(), hi, null());
+            let src = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), wide("ThumbSrc").as_ptr(), WS_POPUP | WS_VISIBLE, -27000, -26000, 200, 120, null_mut(), null_mut(), hi, null());
+            assert!(!host.is_null() && !src.is_null());
+            let mut id1 = 0isize;
+            let mut id2 = 0isize;
+            let hr1 = DwmRegisterThumbnail(host, src, &mut id1);
+            let hr2 = DwmRegisterThumbnail(host, src, &mut id2);
+            if hr1 == 0 { DwmUnregisterThumbnail(id1); }
+            if hr2 == 0 { DwmUnregisterThumbnail(id2); }
+            DestroyWindow(src);
+            DestroyWindow(host);
+            assert_eq!(hr1, 0, "first DwmRegisterThumbnail failed: {hr1:#x}");
+            assert_eq!(hr2, 0, "second DwmRegisterThumbnail for same pair failed: {hr2:#x}");
+            assert_ne!(id1, id2);
+        }
     }
 }
