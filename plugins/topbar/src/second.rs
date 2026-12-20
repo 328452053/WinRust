@@ -585,12 +585,8 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
             }
             if i == 0 {
-                // four tiles, about as large as the app icons
-                let (t, g, cx) = (sc(10), sc(2).max(1), (r.left + r.right) / 2);
-                for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-                    let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
-                    fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, pal().accent, sc(3));
-                }
+                // the main bar's logo, at the Icons size: fixed 10 px tiles drew it twice as large on a bar at 50 %
+                crate::paint::start_logo(dc, (r.left + r.right) / 2, mid, icon_sc(8));
                 continue;
             }
             let ic = match b.pin {
