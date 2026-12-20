@@ -2493,9 +2493,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
         if style_changed || windows_changed {
-            // the topbar switched the WinRust style: take it now (the desktop's list keeps its see-through colours)
+            // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { winrust_common::style::reload(); }
-            if desk() { InvalidateRect(h, ptr::null(), 1); } else { ui::restyle(h); winrust_common::icons::apply(h, 1); }
+            if desk() {
+                desk_alpha::clear_label_cache();
+                let list = ST.with_borrow(|st| st.list);
+                if !list.is_null() {
+                    InvalidateRect(list, ptr::null(), 1);
+                }
+                InvalidateRect(h, ptr::null(), 1);
+            } else {
+                ui::restyle(h);
+                winrust_common::icons::apply(h, 1);
+            }
             return 0;
         }
         if m == winrust_common::shortcuts::msg() {
@@ -2523,18 +2533,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     GetClientRect(h, &mut client);
                     ui::layout_children(client.right, client.bottom);
                 }
-                0
-            }
-            m if m == winrust_common::style::ui_font_msg() => {
-                winrust_common::style::invalidate_custom_ui_font();
-                if desk() {
-                    desk_alpha::clear_label_cache();
-                    let list = ST.with_borrow(|st| st.list);
-                    if !list.is_null() {
-                        InvalidateRect(list, ptr::null(), 1);
-                    }
-                }
-                InvalidateRect(h, ptr::null(), 1);
                 0
             }
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows

@@ -173,17 +173,10 @@ impl Glass {
         let font_changed = self.cfg.font != self.font.min(3) as u8;
         self.cfg.font = self.font.min(3) as u8;
         self.cfg.icon = st::DOCK_ICONS[self.icon];
-        if let Some(p) = st::glass_file() {
-            let _ = std::fs::create_dir_all(p.parent().unwrap());
-            let _ = std::fs::write(p, st::glass_text(&self.cfg));
-        }
+        let _ = st::save_glass(&self.cfg);
         if self.font < 3 && st::custom_ui_font().is_some() {
-            st::invalidate_custom_ui_font();
             let _ = st::set_custom_ui_font("");
-        } else if font_changed {
-            st::notify_ui_font_changed();
-        }
-        if appearance_changed {
+        } else if font_changed || appearance_changed {
             st::broadcast();
         }
     }

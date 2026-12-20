@@ -368,13 +368,9 @@ const EM_SETMARGINS: u32 = 0xD3;
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
-            winrust_common::style::reload(); // the style changed in the topbar menu: repaint in it
+            winrust_common::style::reload(); // the style or UI font changed: repaint in it
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
-            InvalidateRect(hwnd, null(), 0);
-            return 0;
-        }
-        if msg == winrust_common::style::ui_font_msg() {
             sync_ui_font_row(hwnd);
             return 0;
         }

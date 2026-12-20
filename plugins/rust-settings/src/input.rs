@@ -437,7 +437,6 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
 
 /// Updates cached fonts and the `UI font…` row label without rebuilding all pages.
 pub(super) unsafe fn sync_ui_font_row(hwnd: HWND) {
-    winrust_common::style::invalidate_custom_ui_font();
     refresh_fonts();
     let face = winrust_common::style::ui_face().to_string();
     APP.with_borrow_mut(|a| {
