@@ -120,6 +120,48 @@ fn title(hwnd: HWND) {
     unsafe { SetWindowTextW(hwnd, wide(&t).as_ptr()) };
 }
 
+/// Source and destination rectangles for `StretchDIBits`, clipped to the visible client area.
+/// `src_y` is in GDI's bottom-up DIB coordinate space (required even when `biHeight < 0`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct BlitRect {
+    dst_x: i32,
+    dst_y: i32,
+    dst_w: i32,
+    dst_h: i32,
+    src_x: i32,
+    src_y: i32,
+    src_w: i32,
+    src_h: i32,
+}
+
+/// Clips a `sw` x `sh` DIB drawn at `(x, y)` with scale `(sx, sy)` to the client area `cw` x `ch`.
+/// Keeps `StretchDIBits` near the window size so GDI's `COLORONCOLOR` 32,767 px stretch limit never blanks
+/// wide images or deeply zoomed views.
+fn clip_blit(cw: i32, ch: i32, sw: i32, sh: i32, x: f64, y: f64, sx: f64, sy: f64) -> Option<BlitRect> {
+    if cw <= 0 || ch <= 0 || sw <= 0 || sh <= 0 || sx <= 0.0 || sy <= 0.0 {
+        return None;
+    }
+    let axis = |c: i32, s: i32, origin: f64, scale: f64| -> Option<(i32, i32, i32, i32)> {
+        let s0 = ((-origin) / scale).floor().clamp(0.0, s as f64) as i32;
+        let s1 = ((c as f64 - origin) / scale).ceil().clamp(0.0, s as f64) as i32;
+        if s0 >= s1 {
+            return None;
+        }
+        let d0 = (origin + s0 as f64 * scale + 0.5).floor();
+        let d1 = (origin + s1 as f64 * scale + 0.5).floor();
+        let dw = (d1 - d0) as i32;
+        if dw <= 0 {
+            return None;
+        }
+        Some((d0 as i32, dw, s0, s1 - s0))
+    };
+    let (dst_x, dst_w, src_x, src_w) = axis(cw, sw, x, sx)?;
+    let (dst_y, dst_h, src_y_top, src_h) = axis(ch, sh, y, sy)?;
+    // StretchDIBits measures ySrc from the bottom of the DIB even when biHeight is negative (top-down).
+    let src_y = sh - (src_y_top + src_h);
+    Some(BlitRect { dst_x, dst_y, dst_w, dst_h, src_x, src_y, src_w, src_h })
+}
+
 unsafe fn paint(hwnd: HWND) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -136,7 +178,11 @@ unsafe fn paint(hwnd: HWND) {
         APP.with_borrow_mut(|a| {
             if let Some((z, x, y)) = view(a, cw as f64, ch as f64) {
                 let (iw, ih) = a.img.as_ref().map_or((1, 1), |i| (i.w, i.h));
-                let (dw, dh) = ((iw as f64 * z).round() as i32, (ih as f64 * z).round() as i32);
+                let (dw, dh) = if z < 1.0 {
+                    ((iw as f64 * z).round() as i32, (ih as f64 * z).round() as i32)
+                } else {
+                    (0, 0)
+                };
                 // smaller than it is: the high-quality copy for this picture at this size (made once), drawn 1:1
                 if z < 1.0 && dw > 0 && dh > 0 && a.small.get(a.img_gen, dw, dh).is_none() {
                     if let Some(p) = a.img.as_ref().and_then(|i| decode::scaled(i, dw, dh)) {
@@ -144,15 +190,17 @@ unsafe fn paint(hwnd: HWND) {
                     }
                 }
                 let Some(i) = a.img.as_ref() else { return };
-                let (sw, sh, px) = match a.small.get(a.img_gen, dw, dh) {
-                    Some(p) if z < 1.0 => (dw, dh, p),
-                    _ => (i.w, i.h, i.bgra.as_slice()),
+                let (sw, sh, px, sx, sy) = match a.small.get(a.img_gen, dw, dh) {
+                    Some(p) if z < 1.0 => (dw, dh, p, 1.0, 1.0),
+                    _ => (i.w, i.h, i.bgra.as_slice(), z, z),
                 };
-                let mut bi: BITMAPINFO = std::mem::zeroed();
-                bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-                SetStretchBltMode(mem, if z < 1.0 { HALFTONE } else { COLORONCOLOR } as _);
-                SetBrushOrgEx(mem, 0, 0, null_mut());
-                StretchDIBits(mem, x as i32, y as i32, dw, dh, 0, 0, sw, sh, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
+                if let Some(r) = clip_blit(cw, ch, sw, sh, x, y, sx, sy) {
+                    let mut bi: BITMAPINFO = std::mem::zeroed();
+                    bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+                    SetStretchBltMode(mem, if z < 1.0 { HALFTONE } else { COLORONCOLOR } as _);
+                    SetBrushOrgEx(mem, 0, 0, null_mut());
+                    StretchDIBits(mem, r.dst_x, r.dst_y, r.dst_w, r.dst_h, r.src_x, r.src_y, r.src_w, r.src_h, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
+                }
             } else {
                 SelectObject(mem, a.font as _);
                 SetBkMode(mem, TRANSPARENT as _);
@@ -444,5 +492,124 @@ mod tests {
         assert_eq!(photo_key_action(&t, 0x52, 0), None);
         assert_eq!(photo_key_action(&t, VK_HOME as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::First));
         assert_eq!(photo_key_action(&t, VK_END as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Last));
+    }
+
+    #[test]
+    fn clip_blit_keeps_wide_image_and_high_zoom_within_gdi_stretch_limit() {
+        let r = clip_blit(948, 572, 37535, 797, -20000.0, -150.0, 1.0925, 1.0925).expect("visible slice");
+        assert!(r.dst_w < 32768 && r.dst_h < 32768 && r.src_w < 32768 && r.src_h < 32768);
+        assert!(r.dst_x <= 0 && r.dst_x + r.dst_w >= 948);
+        assert!(r.dst_y <= 0 && r.dst_y + r.dst_h >= 572);
+        assert_eq!((r.src_x, r.src_w), (18306, 869));
+        assert_eq!((r.src_y, r.src_h), (797 - (137 + 524), 524));
+
+        // 4000x3000 at max zoom (32x) would be 128000x96000 unclipped
+        let hi = clip_blit(1920, 1080, 4000, 3000, -60000.0, -40000.0, 32.0, 32.0).expect("visible slice");
+        assert!(hi.dst_w < 32768 && hi.dst_h < 32768);
+        assert!(hi.src_w <= 62 && hi.src_h <= 36);
+
+        // panned completely outside the viewport
+        assert_eq!(clip_blit(948, 572, 100, 100, -100.0, 0.0, 1.0, 1.0), None);
+        assert_eq!(clip_blit(948, 572, 100, 100, 948.0, 0.0, 1.0, 1.0), None);
+        assert_eq!(clip_blit(948, 572, 100, 100, 0.0, -100.0, 1.0, 1.0), None);
+        assert_eq!(clip_blit(948, 572, 100, 100, 0.0, 572.0, 1.0, 1.0), None);
+    }
+
+    #[test]
+    fn clip_blit_keeps_exact_one_to_one_size_across_zero() {
+        let r = clip_blit(200, 200, 100, 100, -0.5, -0.5, 1.0, 1.0).expect("visible slice");
+        assert_eq!(r.dst_w, r.src_w);
+        assert_eq!(r.dst_h, r.src_h);
+    }
+
+    #[test]
+    fn stretch_dibits_draws_clipped_wide_image_above_100_percent_and_keeps_top_down_order() {
+        let make_target = |w: i32, h: i32| unsafe {
+            let mem = CreateCompatibleDC(null_mut());
+            assert!(!mem.is_null());
+            let mut bi: BITMAPINFO = std::mem::zeroed();
+            bi.bmiHeader = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut bits: *mut core::ffi::c_void = null_mut();
+            let bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            assert!(!bmp.is_null() && !bits.is_null());
+            let old = SelectObject(mem, bmp);
+            let buf = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
+            (mem, bmp, old, buf)
+        };
+        let fill = |buf: &mut [u8], px: [u8; 4]| {
+            for p in buf.chunks_exact_mut(4) {
+                p.copy_from_slice(&px);
+            }
+        };
+        let pixel = |buf: &[u8], w: i32, x: i32, y: i32| -> [u8; 3] {
+            let o = ((y * w + x) * 4) as usize;
+            [buf[o], buf[o + 1], buf[o + 2]]
+        };
+        let blit = |mem: HDC, cw: i32, ch: i32, sw: i32, sh: i32, px: &[u8], x: f64, y: f64, z: f64| unsafe {
+            let r = clip_blit(cw, ch, sw, sh, x, y, z, z).expect("visible slice");
+            let mut bi: BITMAPINFO = std::mem::zeroed();
+            bi.bmiHeader = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: sw,
+                biHeight: -sh,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            SetStretchBltMode(mem, COLORONCOLOR as _);
+            SetBrushOrgEx(mem, 0, 0, null_mut());
+            StretchDIBits(mem, r.dst_x, r.dst_y, r.dst_w, r.dst_h, r.src_x, r.src_y, r.src_w, r.src_h, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
+        };
+
+        // 37535x16 solid green at 109.25% (COLORONCOLOR blanks this unclipped)
+        let (cw, ch) = (948, 572);
+        let (mem, bmp, old, buf) = make_target(cw, ch);
+        let wide_green = [0u8, 200, 0, 255].repeat(37535 * 16);
+        for x in [-20000.0, -40000.0] {
+            fill(buf, [0x33, 0x22, 0x11, 0xFF]);
+            blit(mem, cw, ch, 37535, 16, &wide_green, x, 0.0, 1.0925);
+            assert_eq!(pixel(buf, cw, 100, 8), [0, 200, 0], "green must draw at x={x}");
+        }
+        unsafe {
+            SelectObject(mem, old);
+            DeleteObject(bmp as _);
+            DeleteDC(mem);
+        }
+
+        // 4-band top-down image (Red, Green, Blue, White) panned to y=-50 at 2x
+        let (tw, th) = (200, 200);
+        let (mem, bmp, old, buf) = make_target(tw, th);
+        let mut bands = vec![0u8; 100 * 200 * 4];
+        for yy in 0..200 {
+            let color = match yy / 50 {
+                0 => [0, 0, 255, 255],       // red
+                1 => [0, 255, 0, 255],       // green
+                2 => [255, 0, 0, 255],       // blue
+                _ => [255, 255, 255, 255],   // white
+            };
+            for xx in 0..100 {
+                let o = (yy * 100 + xx) * 4;
+                bands[o..o + 4].copy_from_slice(&color);
+            }
+        }
+        fill(buf, [0x33, 0x22, 0x11, 0xFF]);
+        blit(mem, tw, th, 100, 200, &bands, 0.0, -50.0, 2.0);
+        assert_eq!(pixel(buf, tw, 50, 25), [0, 0, 255], "top band should be red");
+        assert_eq!(pixel(buf, tw, 50, 100), [0, 255, 0], "middle band should be green");
+        assert_eq!(pixel(buf, tw, 50, 175), [255, 0, 0], "lower band should be blue");
+        unsafe {
+            SelectObject(mem, old);
+            DeleteObject(bmp as _);
+            DeleteDC(mem);
+        }
     }
 }
