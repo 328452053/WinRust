@@ -5,7 +5,6 @@
 <p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
 
 <p align="center">
-  <a href="https://winrust.dev"><img src="https://img.shields.io/badge/website-winrust.dev-B7410E?style=for-the-badge" alt="Official website: winrust.dev"></a>
   <a href="https://github.com/The-Rustceeans/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/The-Rustceeans/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/The-Rustceeans/WinRust/releases"><img src="https://img.shields.io/github/downloads/The-Rustceeans/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://github.com/The-Rustceeans/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Rustceeans/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
