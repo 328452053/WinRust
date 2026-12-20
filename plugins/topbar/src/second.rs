@@ -1,5 +1,5 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
-//! tray icons chosen for that monitor (#305). The system group stays on the primary one.
+//! tray icons chosen for that monitor (#305). The system group stays on the main bar.
 //! shortcut: always horizontal (a side bar or the dock is a plain strip here), no tooltips
 //! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
 //! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
@@ -37,6 +37,14 @@ fn hidden_display(list: &str, dev: &[u16]) -> bool {
     !list.is_empty() && winrust_common::bar_displays::monitor_key(dev).is_some_and(|k| winrust_common::bar_displays::listed(list, &k))
 }
 
+/// Explorer's taskbar `t` sits on the monitor that hosts the main bar: our bar replaces it there.
+pub(crate) unsafe fn on_bar_monitor(t: HWND) -> bool {
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi) != 0
+        && [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom] == crate::barmon::rect()
+}
+
 /// Explorer's taskbar `t` of another monitor sits on a display without a taskbar.
 pub(crate) unsafe fn hidden_at(t: HWND) -> bool {
     let list = hidden();
@@ -46,7 +54,8 @@ pub(crate) unsafe fn hidden_at(t: HWND) -> bool {
     let mut mi: MONITORINFOEXW = zeroed();
     mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO) != 0
-        && mi.monitorInfo.dwFlags & 1 == 0 // MONITORINFOF_PRIMARY
+        && mi.monitorInfo.dwFlags & 1 == 0 // not the primary monitor
+        && !on_bar_monitor(t)
         && hidden_display(&list, &mi.szDevice)
 }
 
@@ -59,16 +68,20 @@ pub(crate) unsafe fn follow_hidden() {
     }
     sync();
     let hide = ours_to_hide();
-    for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t)) {
+    for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t) && !on_bar_monitor(*t)) {
         ShowWindow(t, SW_SHOWNA);
     }
     hide_taskbar_if_shown();
     refresh_windows(); // the buttons follow at once: that display's windows move to the primary bar or back to their own
 }
 
-/// The monitor of `id` (`mon_id`) has a bar of its own. False for one without a taskbar: its windows go on the primary bar.
+/// The monitor of `id` (`mon_id`) has a bar of its own. False for one without a taskbar: its windows go on the main bar.
 pub(crate) fn has_bar(id: isize) -> bool {
-    bars().iter().any(|(_, m)| ((m[0] as i64) << 32 | (m[1] as i64 & 0xffff_ffff)) as isize == id)
+    let key = |m: [i32; 4]| {
+        let raw = ((m[0] as i64) << 32 | (m[1] as i64 & 0xffff_ffff)) as isize;
+        if raw == 0 { isize::MIN + 1 } else { raw } // as mon_id: 0 is the main bar's mark
+    };
+    bars().iter().any(|(_, m)| key(*m) == id)
 }
 
 fn off_marker() -> PathBuf {
@@ -82,8 +95,8 @@ pub(crate) fn enabled() -> bool {
 pub(crate) fn set_enabled(on: bool) {
     let _ = if on { std::fs::remove_file(off_marker()) } else { std::fs::write(off_marker(), "1") };
     if !on {
-        for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) }) {
-            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar)
+        for &t in unsafe { tray() }.iter().skip(1).filter(|&&t| !unsafe { hidden_at(t) || on_bar_monitor(t) }) {
+            unsafe { ShowWindow(t, SW_SHOWNA) }; // our bars go: explorer's own come back on those monitors (not on a display without a taskbar, nor under the main bar)
         }
     }
 }
@@ -201,12 +214,12 @@ unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     }
 }
 
-/// Every monitor but the primary one.
+/// Every monitor but the one that hosts the main bar.
 pub unsafe fn others() -> Vec<[i32; 4]> {
     monitors().into_iter().map(|(m, ..)| m).collect()
 }
 
-/// Every monitor but the primary one and its current work area, for the drift check in main.
+/// Every monitor but the main bar's one and its current work area, for the drift check in main.
 pub(crate) unsafe fn work_areas() -> Vec<([i32; 4], [i32; 4])> {
     if !enabled() { return Vec::new(); }
     with_bar()
@@ -220,15 +233,17 @@ unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4])> {
 
 type Monitor = ([i32; 4], [i32; 4], [u16; 32]);
 
-/// Every monitor but the primary one: (monitor rect, current work area, GDI name).
+/// Every monitor but the main bar's one: (monitor rect, current work area, GDI name).
 unsafe fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> i32 {
         let mut mi: MONITORINFOEXW = zeroed();
         mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-        if GetMonitorInfoW(m, &mut mi as *mut _ as *mut MONITORINFO) != 0 && mi.monitorInfo.dwFlags & 1 == 0 {
-            // MONITORINFOF_PRIMARY
+        if GetMonitorInfoW(m, &mut mi as *mut _ as *mut MONITORINFO) != 0 {
             let (r, w) = (mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork);
-            (*(lp as *mut Vec<Monitor>)).push(([r.left, r.top, r.right, r.bottom], [w.left, w.top, w.right, w.bottom], mi.szDevice));
+            let m = [r.left, r.top, r.right, r.bottom];
+            if m != crate::barmon::rect() {
+                (*(lp as *mut Vec<Monitor>)).push((m, [w.left, w.top, w.right, w.bottom], mi.szDevice));
+            }
         }
         1
     }

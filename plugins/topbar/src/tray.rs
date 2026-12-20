@@ -330,20 +330,21 @@ fn appbar_request(d: &[u8]) -> Option<(u32, usize, u32)> {
     }
 }
 
-/// The taskbar strip the bar itself occupies on the primary monitor, for ABM_GETTASKBARPOS.
+/// The taskbar strip the bar itself occupies on its monitor, for ABM_GETTASKBARPOS.
 unsafe fn taskbar_strip() -> (u32, RECT) {
-    let (cx, cy, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), bar_h());
+    let [l, t, r, b] = crate::barmon::rect();
+    let (cx, cy, h) = (r - l, b - t, bar_h());
     if vert() {
         if i18n::style::side() == i18n::style::Side::Left {
-            (ABE_LEFT, RECT { left: 0, top: 0, right: h, bottom: cy })
+            (ABE_LEFT, RECT { left: l, top: t, right: l + h, bottom: t + cy })
         } else {
-            (ABE_RIGHT, RECT { left: cx - h, top: 0, right: cx, bottom: cy })
+            (ABE_RIGHT, RECT { left: l + cx - h, top: t, right: l + cx, bottom: t + cy })
         }
     } else if at_top() {
-        (ABE_TOP, RECT { left: 0, top: 0, right: cx, bottom: h })
+        (ABE_TOP, RECT { left: l, top: t, right: l + cx, bottom: t + h })
     } else {
-        let bottom = cy - dock_gap();
-        (ABE_BOTTOM, RECT { left: 0, top: bottom - h, right: cx, bottom })
+        let bottom = t + cy - dock_gap();
+        (ABE_BOTTOM, RECT { left: l, top: bottom - h, right: l + cx, bottom })
     }
 }
 

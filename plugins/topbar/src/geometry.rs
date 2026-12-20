@@ -42,22 +42,23 @@ pub(super) fn mac_dock() -> bool {
 
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
 pub(super) unsafe fn bar_x() -> i32 {
-    if i18n::style::side() == i18n::style::Side::Left { -bar_off() } else { GetSystemMetrics(SM_CXSCREEN) - bar_h() + bar_off() }
+    let left = barmon::left();
+    if i18n::style::side() == i18n::style::Side::Left { left - bar_off() } else { left + barmon::width() - bar_h() + bar_off() }
 }
 
 /// Top-left of the bar window now.
 pub(super) unsafe fn bar_pos() -> (i32, i32) {
-    if vert() { (bar_x(), 0) } else { (bar_x_w().0, bar_y()) }
+    if vert() { (bar_x(), barmon::top()) } else { (bar_x_w().0, bar_y()) }
 }
 
 /// Screen x of a popup of width `w` next to a side bar.
 pub(super) unsafe fn side_x(w: i32) -> i32 {
-    if i18n::style::side() == i18n::style::Side::Left { bar_h() + sc(8) } else { GetSystemMetrics(SM_CXSCREEN) - bar_h() - sc(8) - w }
+    if i18n::style::side() == i18n::style::Side::Left { barmon::left() + bar_h() + sc(8) } else { barmon::left() + barmon::width() - bar_h() - sc(8) - w }
 }
 
 /// Length of the bar's long axis: the screen height for a side bar, the width otherwise.
 pub(super) unsafe fn axis_len() -> i32 {
-    GetSystemMetrics(if vert() { SM_CYSCREEN } else { SM_CXSCREEN })
+    if vert() { barmon::height() } else { barmon::width() }
 }
 
 /// Gap under the floating dock.
@@ -67,19 +68,19 @@ pub(super) fn dock_gap() -> i32 {
 
 /// Screen x and width of the bar: the whole screen, the dock, or a centered bar sized to its contents.
 pub(super) unsafe fn bar_x_w() -> (i32, i32) {
-    let cx = GetSystemMetrics(SM_CXSCREEN);
+    let (cx, left) = (barmon::width(), barmon::left());
     if mac_dock() {
         let w = mac::width();
-        ((cx - w) / 2, w)
+        (left + (cx - w) / 2, w)
     } else if dock() {
         let default_w = (cx * 3 / 5).max(sc(720));
         let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
-        (fit::centered_x(cx, w), w)
+        (left + fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));
-        (fit::centered_x(cx, w), w)
+        (left + fit::centered_x(cx, w), w)
     } else {
-        (0, cx)
+        (left, cx)
     }
 }
 
@@ -123,13 +124,13 @@ pub(super) unsafe fn bar_y() -> i32 {
 
 /// Screen y of a popup of height `h` next to the bar: above it, or below it when the bar is at the top.
 pub(super) unsafe fn pop_y(h: i32) -> i32 {
-    if vert() { GetSystemMetrics(SM_CYSCREEN) - sc(8) - h } else if at_top() { bar_h() + sc(8) } else { bar_top() - sc(8) - h }
+    if vert() { barmon::top() + barmon::height() - sc(8) - h } else if at_top() { barmon::top() + bar_h() + sc(8) } else { bar_top() - sc(8) - h }
 }
 
 /// Height in px a popup next to the bar can take without leaving the screen (8 px kept free at both ends).
 pub(super) unsafe fn pop_room() -> i32 {
-    let sh = GetSystemMetrics(SM_CYSCREEN);
-    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - sc(16) }
+    let sh = barmon::height();
+    if vert() { sh - sc(16) } else if at_top() { sh - bar_h() - sc(16) } else { bar_top() - barmon::top() - sc(16) }
 }
 
 pub(super) fn display_scale() -> f32 {
@@ -208,7 +209,7 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
     (tw.max(dw) + 2 * sc(CLOCK_PAD)).max(sc(CLOCK_MIN))
 }
 
-/// Screen y of the bar's top edge when it is in place (bottom of the primary monitor, or its top in the tiling style).
+/// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
-    if at_top() { 0 } else { GetSystemMetrics(SM_CYSCREEN) - bar_h() - dock_gap() }
+    if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
 }

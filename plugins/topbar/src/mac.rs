@@ -220,7 +220,7 @@ pub(crate) unsafe fn target_w() -> i32 {
     let big = 100_000;
     let l = layout(big);
     let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
-    w.min(GetSystemMetrics(SM_CXSCREEN) - sc(16))
+    w.min(crate::barmon::width() - sc(16))
 }
 
 pub(crate) unsafe fn width() -> i32 {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn corner_place(bar: HWND) {
         SetLayeredWindowAttributes(c, 0, 1, LWA_ALPHA);
         CORNER.store(c as isize, Relaxed);
     }
-    let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    let (ml, mt, sw, sh) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::width(), crate::barmon::height());
     // the bar's own test (it is out of the way then too), and a look of its own: the bar's settles for a moment
     // first, and a click in that moment would be the film's
     let full = crate::FULLSCREEN.load(Relaxed) || crate::fullscreen_now(bar);
@@ -310,12 +310,12 @@ pub(crate) unsafe fn corner_place(bar: HWND) {
         ShowWindow(c, SW_HIDE);
         return;
     }
-    let w = sc(72).min(sw - b.right - sc(2)).max(sc(5));
-    let h = (sh - b.top + sc(2)).clamp(sc(20), sc(90));
+    let w = sc(72).min(ml + sw - b.right - sc(2)).max(sc(5));
+    let h = (mt + sh - b.top + sc(2)).clamp(sc(20), sc(90));
     // it is topmost from its creation on: once shown it keeps its place in the order, as the bar does, instead of
     // climbing over whatever came up since (a screen capture's overlay, a menu)
     let keep = if IsWindowVisible(c) != 0 { SWP_NOZORDER } else { 0 };
-    SetWindowPos(c, HWND_TOPMOST, sw - w, sh - h, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | keep);
+    SetWindowPos(c, HWND_TOPMOST, ml + sw - w, mt + sh - h, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW | keep);
 }
 
 /// Apps may reach under the dock: "fill the screen" is chosen, or some apps are set to. The dock keeps no strip of
@@ -339,8 +339,9 @@ unsafe fn zoomed_here(w: HWND) -> Option<(RECT, i32)> {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
-    let frame = -r.left;
-    ((0..=sc(16)).contains(&frame) && r.right == GetSystemMetrics(SM_CXSCREEN) + frame && r.top == -frame).then_some((r, frame))
+    let (ml, mt) = (crate::barmon::left(), crate::barmon::top());
+    let frame = ml - r.left;
+    ((0..=sc(16)).contains(&frame) && r.right == ml + crate::barmon::width() + frame && r.top == mt - frame).then_some((r, frame))
 }
 
 /// A maximized window gets the height its app is set to: the whole screen, or down to the dock. Only the size
@@ -353,10 +354,11 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     if crate::bare(GetWindowLongW(w, GWL_STYLE) as u32) {
         return; // in full screen (a video): never cut down to the dock
     }
-    let sh = GetSystemMetrics(SM_CYSCREEN);
+    let sh = crate::barmon::height();
     let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
-    if (r.bottom - want).abs() > 1 {
-        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, want - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    let bottom = crate::barmon::top() + want;
+    if (r.bottom - bottom).abs() > 1 {
+        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -373,8 +375,9 @@ pub(crate) unsafe fn covered(bar: HWND) -> bool {
 /// to a side): what shows around the dock is the app, not the desktop.
 pub(crate) unsafe fn app_under(bar: HWND) -> bool {
     use windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute;
-    let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-    let top = sh - bar_h() - dock_gap();
+    let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
+    let (sw, sh) = (ml + mw, mt + mh);
+    let top = mt + mh - bar_h() - dock_gap();
     let (x, bw) = bar_x_w();
     let mut w = GetTopWindow(null_mut());
     let mut left = 400; // never the whole list: the answer is near the top

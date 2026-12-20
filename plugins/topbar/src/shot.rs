@@ -272,7 +272,7 @@ pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
 
 pub(crate) unsafe fn say(bar: HWND, msg: String) {
     KillTimer(bar, 2);
-    if show_tip(msg, GetSystemMetrics(SM_CXSCREEN) / 2) {
+    if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2) {
         SetTimer(bar, 6, 2500, None); // timer 6 hides the tip
     }
 }
@@ -289,7 +289,7 @@ unsafe fn notice(bar: HWND, path: &str, plain: String) {
     let msg = if can { plain + "\n" + t!("Нажмите, чтобы изменить", "Click to edit") } else { plain };
     forget_notice();
     hide_tip(bar);
-    if show_tip(msg, GetSystemMetrics(SM_CXSCREEN) / 2) {
+    if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2) {
         NOTICE.set(can.then_some(file));
         SetTimer(bar, 6, if can { 5000 } else { 2500 }, None); // timer 6 hides the tip
     }

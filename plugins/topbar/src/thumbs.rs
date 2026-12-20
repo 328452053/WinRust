@@ -394,7 +394,7 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
 unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
     let media = has_media_for(&wins);
     let pad = sc(GAP);
-    let (scw, sch) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    let (ml, mt, scw, sch) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::width(), crate::barmon::height());
     let card_h = sc(CARD_H + if media { MEDIA_H } else { 0 });
     let (mut rects, tw, th) = grid(wins.len(), scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), card_h, sc(GAP));
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
@@ -403,11 +403,11 @@ unsafe fn layout(pv: HWND, wins: Vec<HWND>, cx: i32) {
     unregister(pv, &mut old.ids);
     SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     if vert() {
-        let y = (cx - h / 2).min(sch - h - sc(4)).max(sc(4));
+        let y = (cx - h / 2).min(mt + sch - h - sc(4)).max(mt + sc(4));
         SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else {
-        let x = (cx - w / 2).min(scw - w - sc(4)).max(sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
+        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     let ids = register_cards(pv, &wins, &rects, media);
     PV.set(PvState { wins, rects, ids, sel: None, media, media_hot: None, cx });

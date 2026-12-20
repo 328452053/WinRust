@@ -133,8 +133,10 @@ pub(super) unsafe fn tile_windows() {
     if wins.is_empty() {
         return;
     }
-    let mut wa: RECT = zeroed();
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut _ as *mut _, 0);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(crate::barmon::hmon(), &mut mi);
+    let wa = mi.rcWork;
     for &w in &wins {
         ShowWindow(w, SW_RESTORE); // a maximized window ignores tiling
     }

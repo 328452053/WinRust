@@ -288,7 +288,7 @@ pub(super) fn same_spot(r: RECT, from: [i32; 4], to: [i32; 4]) -> (i32, i32) {
 /// Every monitor (l, t, r, b), left to right.
 pub(super) unsafe fn monitors() -> Vec<[i32; 4]> {
     let mut v = second::others();
-    v.push([0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)]);
+    v.push(crate::barmon::rect());
     v.sort_unstable();
     v
 }

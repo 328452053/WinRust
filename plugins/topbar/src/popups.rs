@@ -65,13 +65,13 @@ pub(super) fn fly_size() -> (usize, i32, i32) {
 
 /// Screen position of the tray overflow for its current size.
 pub(super) unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
-    let scr = GetSystemMetrics(SM_CXSCREEN);
+    let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     let (bx, bw) = bar_x_w();
     let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
     if vert() {
-        (side_x(fw), (cx - fh / 2).min(GetSystemMetrics(SM_CYSCREEN) - fh - sc(8)).max(sc(8)))
+        (side_x(fw), (cx - fh / 2).min(mt + mh - fh - sc(8)).max(mt + sc(8)))
     } else {
-        ((cx - fw / 2).min(scr - fw - sc(8)).max(sc(8)), pop_y(fh))
+        ((cx - fw / 2).min(ml + mw - fw - sc(8)).max(ml + sc(8)), pop_y(fh))
     }
 }
 
@@ -615,8 +615,9 @@ pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
     }
     mac_glass(tw);
+    let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     if vert() {
-        let y = (cx - h / 2).min(GetSystemMetrics(SM_CYSCREEN) - h - sc(4)).max(sc(4));
+        let y = (cx - h / 2).min(mt + mh - h - sc(4)).max(mt + sc(4));
         SetWindowPos(tw, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(tw, null(), 1);
         return true;
@@ -625,13 +626,13 @@ pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
     // in mid-air. It keeps to what is on screen then: the notch, or the screen's edge.
     let bar = BAR.load(Relaxed) as HWND;
     let up = !mac_dock() || (IsWindowVisible(bar) != 0 && BAR_P.get() > 0.0);
-    if let Some(y) = tip_resting_y(up, shelf::top(), GetSystemMetrics(SM_CYSCREEN), h, sc(6)) {
-        SetWindowPos(tw, HWND_TOPMOST, (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if let Some(y) = tip_resting_y(up, shelf::top(), mt + mh, h, sc(6)) {
+        SetWindowPos(tw, HWND_TOPMOST, ml + (mw - w) / 2, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(tw, null(), 1);
         return true;
     }
-    let x = (cx - w / 2).min(GetSystemMetrics(SM_CXSCREEN) - w - sc(4)).max(sc(4));
-    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    let x = (cx - w / 2).min(ml + mw - w - sc(4)).max(ml + sc(4));
+    SetWindowPos(tw, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, null(), 1);
     true
 }

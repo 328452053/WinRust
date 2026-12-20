@@ -237,7 +237,7 @@ unsafe fn top_y() -> i32 {
 
 /// The y the island's zone starts at: the screen's top edge, or the lower edge of a bar that is there.
 unsafe fn edge_y() -> i32 {
-    if at_top() { bar_h() } else { 0 }
+    crate::barmon::top() + if at_top() { bar_h() } else { 0 }
 }
 
 /// The open island's buttons, in window px. With a player: its position line and previous, play / pause, next at the
@@ -405,7 +405,7 @@ unsafe fn covered() -> bool {
     }
     let mut r: RECT = zeroed();
     GetWindowRect(fg, &mut r);
-    let cx = GetSystemMetrics(SM_CXSCREEN) / 2;
+    let cx = crate::barmon::left() + crate::barmon::width() / 2;
     let v = IsZoomed(fg) != 0 && r.left <= cx && r.right > cx && r.top <= top_y() && r.bottom > top_y() + sc(16);
     LAST.set(v);
     v
@@ -605,7 +605,7 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
-    let sx = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
+    let sx = crate::barmon::left() + (crate::barmon::width() - w) / 2;
     let sy = top_y();
 
     let screen = GetDC(null_mut());
@@ -942,7 +942,7 @@ unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
         let m = if open { sc(8) } else { 0 };
         return (p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m).then(|| (p.x - r.left, p.y - r.top));
     }
-    let cx = GetSystemMetrics(SM_CXSCREEN) / 2;
+    let cx = crate::barmon::left() + crate::barmon::width() / 2;
     ((p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2)).then_some((-1, -1))
 }
 

@@ -164,7 +164,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)
         // can end up at the other monitor's edge, which made the secondary bar think it had no windows (pins only).
-        let main = unsafe { mon_id(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTONEAREST)) };
+        let main = unsafe { mon_id(crate::barmon::hmon()) };
         // a display without a taskbar has no bar to show its windows: they go on the primary one
         let of = |w: HWND| match unsafe { mon_id(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) } {
             m if m == main || second::has_bar(m) => m,
@@ -177,15 +177,16 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
 }
 
 /// A monitor's identity that survives display changes and bar moves: the origin of its rectangle in virtual-screen
-/// coordinates (unlike HMONITOR, which Windows may re-create). The primary monitor is (0, 0) = 0, the same value `Btn.mon`
-/// uses for the primary entries of `by_monitor`.
+/// coordinates (unlike HMONITOR, which Windows may re-create). 0 marks the main bar's entries in `by_monitor`, so a
+/// monitor sitting at the origin (the primary one, when the bar is elsewhere) gets a value of its own.
 pub(crate) unsafe fn mon_id(mon: HMONITOR) -> isize {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     if GetMonitorInfoW(mon, &mut mi) == 0 {
         return 0;
     }
-    ((mi.rcMonitor.left as i64) << 32 | (mi.rcMonitor.top as i64 & 0xffff_ffff)) as isize
+    let id = ((mi.rcMonitor.left as i64) << 32 | (mi.rcMonitor.top as i64 & 0xffff_ffff)) as isize;
+    if id == 0 { isize::MIN + 1 } else { id }
 }
 
 /// One entry per button and monitor, so every index-based click, menu and preview sees only that bar's windows (#350).
