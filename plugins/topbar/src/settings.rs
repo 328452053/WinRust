@@ -16,6 +16,7 @@ enum Hit {
     Side(usize),
     Row(usize),
     Chip(usize, usize),
+    Search,
 }
 
 enum Kind {
@@ -75,6 +76,47 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
+/// A setting answers the search when the typed text is part of its label or its hint (case does not matter).
+fn row_matches(label: &str, hint: &str, q: &str) -> bool {
+    let q = q.trim().to_lowercase();
+    !q.is_empty() && (label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q))
+}
+
+/// The rows the content shows: the chosen section's, or, while there is text in the search, every setting of every
+/// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
+/// with the focus ring on.
+unsafe fn current_rows() -> Vec<Row> {
+    let q = Q.with_borrow(|q| q.clone());
+    if q.trim().is_empty() {
+        return rows(SEC.get());
+    }
+    let secs = sections();
+    let mut v: Vec<Row> = Vec::new();
+    for s in 0..secs.len() {
+        for (i, r) in rows(s).into_iter().enumerate() {
+            if r.live() && row_matches(&r.label, &r.hint, &q) {
+                let name = secs[s].1;
+                v.push(Row::new(r.label, Kind::Action, move |_| {
+                    let h = WIN.get();
+                    Q.with_borrow_mut(|q| q.clear()); // the list is the row's own section's rows again
+                    SEARCH_F.set(false);
+                    goto(h, s); // a change of section clears the focus and the scroll
+                    IN_SIDE.set(false);
+                    KEYS.set(true);
+                    FOCUS.set(Some(i)); // the found row, in view at once
+                    SEEK.set(Some(i)); // its real tops are the next paint's: a note may be taller than a row
+                    InvalidateRect(h, null(), 0);
+                })
+                .hint(name));
+            }
+        }
+    }
+    if v.is_empty() {
+        v.push(head(t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何设置", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何設定", ko: "결과가 없습니다")));
+    }
+    v
+}
+
 thread_local! {
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static SEC: Cell<usize> = const { Cell::new(0) };
@@ -84,6 +126,9 @@ thread_local! {
     static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
+    static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
+    static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
+    static SEEK: Cell<Option<usize>> = const { Cell::new(None) }; // a search result to bring into view on the next paint (its real tops)
     static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) }; // what the last paint drew where
     static TOPS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the last paint's row tops (logical px from the first row), and the end
 }
@@ -963,12 +1008,17 @@ unsafe fn goto(h: HWND, s: usize) {
     if s != SEC.get() {
         SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(false);
     }
+    if Q.with_borrow(|q| !q.is_empty()) {
+        Q.with_borrow_mut(|q| q.clear()); // a section picked while the search is on: its own rows come back
+        SEARCH_F.set(false);
+        SCROLL.set(0);
+    }
     InvalidateRect(h, null(), 0);
 }
 
 /// Runs row `i` (chip `opt` of a row of choices; a click beside the chips only puts the focus there) and shows the result.
 unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
-    let Some(r) = rows(SEC.get()).into_iter().nth(i).filter(Row::live) else { return };
+    let Some(r) = current_rows().into_iter().nth(i).filter(Row::live) else { return };
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);
@@ -984,15 +1034,23 @@ unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
 }
 
 unsafe fn key(h: HWND, vk: u16) {
-    let rs = rows(SEC.get());
+    let rs = current_rows();
     let live: Vec<bool> = rs.iter().map(Row::live).collect();
     let n = sections().len();
     FOCUS.set(FOCUS.get().filter(|&i| i < live.len())); // a deleted template took its row away
     KEYS.set(true);
     match vk {
         VK_ESCAPE => {
-            DestroyWindow(h);
-            return;
+            if Q.with_borrow(|q| !q.is_empty()) {
+                // the search goes first: Esc clears it, the next Esc closes the window
+                Q.with_borrow_mut(|q| q.clear());
+                SEARCH_F.set(false);
+                SCROLL.set(0);
+                FOCUS.set(None);
+            } else {
+                DestroyWindow(h);
+                return;
+            }
         }
         VK_TAB => IN_SIDE.set(!IN_SIDE.get()),
         VK_UP | VK_DOWN if IN_SIDE.get() => goto(h, if vk == VK_UP { SEC.get().saturating_sub(1) } else { (SEC.get() + 1).min(n - 1) }),
@@ -1016,7 +1074,13 @@ unsafe fn key(h: HWND, vk: u16) {
             _ if vk == VK_LEFT => IN_SIDE.set(true),
             _ => {}
         },
-        VK_RETURN | VK_SPACE if !IN_SIDE.get() => {
+        VK_RETURN if !IN_SIDE.get() => {
+            if let Some(i) = FOCUS.get() {
+                activate(h, i, None);
+            }
+        }
+        // Space switches too — unless it belongs to the search: typing there never runs a row
+        VK_SPACE if !IN_SIDE.get() && !SEARCH_F.get() && Q.with_borrow(|q| q.is_empty()) => {
             if let Some(i) = FOCUS.get() {
                 activate(h, i, None);
             }
@@ -1099,14 +1163,38 @@ unsafe fn paint(h: HWND) {
         hits.push((r, Hit::Side(i)));
     }
 
-    // the chosen section
+    // the settings search, at the foot of the section list: what is typed finds a setting in every section at once
+    let q = Q.with_borrow(|q| q.clone());
+    let sb = RECT { left: sc(10), top: ch - sc(46), right: sc(SIDE_W - 10), bottom: ch - sc(10) };
+    fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if hov == Some(Hit::Search) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, rr(18));
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E721}", RECT { left: sb.left + sc(8), right: sb.left + sc(34), ..sb }, if SEARCH_F.get() { p.accent } else { p.dim }, DT_CENTER);
+    SelectObject(dc, f_body);
+    let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
+    if q.is_empty() {
+        text(dc, t!("Найти настройку", "Find a setting", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색"), tx, p.dim, DT_LEFT);
+    } else {
+        text(dc, &q, tx, p.text, DT_LEFT);
+        if SEARCH_F.get() {
+            let qw = text_size(dc, f_body, &q).0.min(tx.right - tx.left - sc(8));
+            fill(dc, RECT { left: tx.left + qw + sc(1), top: tx.top + sc(7), right: tx.left + qw + sc(2), bottom: tx.bottom - sc(7) }, p.accent, 0);
+        }
+    }
+    hits.push((sb, Hit::Search));
+
+    // the chosen section (or, while the search has text, what it found)
     let (cl, crt) = (sc(SIDE_W + 28), cw - sc(28));
-    let (_, name, sub) = secs[SEC.get().min(secs.len() - 1)];
+    let (name, sub) = if q.is_empty() {
+        let (_, n, s) = secs[SEC.get().min(secs.len() - 1)];
+        (n, s)
+    } else {
+        (t!("Найдено в настройках", "Search results", ja: "検索結果", pt: "Resultados da busca", zh: "搜索结果", es: "Resultados de la búsqueda", de: "Suchergebnisse", fr: "Résultats de la recherche", tr: "Arama sonuçları", tw: "搜尋結果", ko: "검색 결과"), t!("Клик по строке открывает настройку в её разделе", "A click opens the setting in its section", ja: "クリックでその設定のセクションを開きます", pt: "Um clique abre a configuração em sua seção", zh: "点击后在对应分区中打开该设置", es: "Un clic abre la configuración en su sección", de: "Ein Klick öffnet die Einstellung in ihrem Bereich", fr: "Un clic ouvre le réglage dans sa section", tr: "Tıklama, ayarı kendi bölümünde açar", tw: "點擊後在其分區中開啟該設定", ko: "클릭하면 해당 설정의 섹션에서 엽니다"))
+    };
     SelectObject(dc, f_title);
     text(dc, name, RECT { left: cl, top: sc(14), right: crt, bottom: sc(48) }, p.text, DT_LEFT);
     SelectObject(dc, f_small);
     text(dc, sub, RECT { left: cl, top: sc(46), right: crt, bottom: sc(66) }, p.dim, DT_LEFT);
-    let rs = rows(SEC.get());
+    let rs = current_rows();
     // a note wraps to the width of the content and its row grows to fit; every other row is ROW high
     SelectObject(dc, f_small);
     let note = |rc: RECT| RECT { left: cl + sc(4), top: rc.top + sc(10), right: crt - sc(4), bottom: rc.bottom };
@@ -1235,9 +1323,18 @@ unsafe fn paint(h: HWND) {
     }
     RestoreDC(dc, saved);
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
-    hits.retain(|(r, h)| matches!(h, Hit::Side(_)) || r.bottom > top);
+    hits.retain(|(r, h)| matches!(h, Hit::Side(_) | Hit::Search) || r.bottom > top);
+    let seek = SEEK.replace(None).and_then(|i| match (tops.get(i), tops.get(i + 1)) {
+        (Some(&t), Some(&b)) => Some(keep_visible(SCROLL.get(), t, b, content_h(h))),
+        _ => None,
+    });
     HITS.set(hits);
     TOPS.set(tops);
+    if let Some(to) = seek {
+        if SCROLL.replace(to) != to {
+            InvalidateRect(h, null(), 0); // the seeked row comes into view on the next frame
+        }
+    }
     BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
     for f in [f_body, f_title, f_small, f_head, f_glyph] {
@@ -1259,7 +1356,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
-            mm.ptMinTrackSize = POINT { x: sc(620), y: sc(420) };
+            mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it
         }
         WM_MOUSEMOVE => {
             let mut te = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -1277,19 +1374,29 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_LBUTTONDOWN => {
             KEYS.set(false);
             match hit(x, y) {
+                Some(Hit::Search) => {
+                    SEARCH_F.set(true); // the caret comes up: what is typed goes to the search
+                    IN_SIDE.set(false);
+                    InvalidateRect(h, null(), 0);
+                }
                 Some(Hit::Side(s)) => {
                     IN_SIDE.set(true);
                     goto(h, s);
                 }
                 Some(Hit::Row(i)) => {
+                    SEARCH_F.set(false);
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, None);
                 }
                 Some(Hit::Chip(i, k)) => {
+                    SEARCH_F.set(false);
                     IN_SIDE.set(false); FOCUS.set(Some(i));
                     activate(h, i, Some(k));
                 }
-                None => {}
+                None => {
+                    SEARCH_F.set(false); // a click outside the field blurs it
+                    InvalidateRect(h, null(), 0);
+                }
             }
         }
         WM_MOUSEWHEEL => {
@@ -1298,10 +1405,30 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOVER.set(None);
             InvalidateRect(h, null(), 0);
         }
+        WM_CHAR => {
+            // the search takes what is typed wherever the keyboard sits: Backspace erases, Enter and Esc stay WM_KEYDOWN's
+            let c = wp as u32;
+            match c {
+                8 => {
+                    Q.with_borrow_mut(|q| { q.pop(); });
+                }
+                13 | 27 => {}
+                _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
+                    Q.with_borrow_mut(|q| if q.chars().count() < 64 { q.push(ch) });
+                }
+            }
+            SEARCH_F.set(true);
+            IN_SIDE.set(false);
+            FOCUS.set(None);
+            SCROLL.set(0);
+            InvalidateRect(h, null(), 0);
+        }
         WM_KEYDOWN => key(h, wp as u16),
         WM_DESTROY => {
             WIN.set(null_mut());
             HITS.set(Vec::new());
+            Q.with_borrow_mut(|q| q.clear()); // the next window opens on a section, not on the last search
+            SEARCH_F.set(false);
         }
         m if m == i18n::style::msg() => {
             i18n::style::reload(); // the bar's own window procedure may not have run yet
@@ -1365,6 +1492,16 @@ mod tests {
         assert!(pick(&v, 200, 60) == Some(Hit::Row(3)));
         assert!(pick(&v, 50, 60) == Some(Hit::Side(0)));
         assert!(pick(&v, 500, 500).is_none());
+    }
+
+    #[test]
+    fn the_search_answers_a_part_of_the_label_or_hint_and_ignores_blank_text() {
+        assert!(row_matches("Restart and shut down buttons", "", "shut"));
+        assert!(row_matches("Restart and shut down buttons", "", "RESTART"));
+        assert!(row_matches("Tile the open windows", "Ctrl+Alt+T", "ctrl"));
+        assert!(!row_matches("Tile the open windows", "Ctrl+Alt+T", "restart"));
+        assert!(!row_matches("Anything at all", "hint", "   "));
+        assert!(!row_matches("Anything at all", "", ""));
     }
 
     #[test]
