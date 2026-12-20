@@ -312,15 +312,16 @@ fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn Fn(&str) -
     let max_lines = max_lines.max(1);
     let mut lines: Vec<String> = Vec::new();
     let mut i = 0;
-    let mut clipped = false;
+    let mut consumed = 0;
     while i < atoms.len() && lines.len() < max_lines {
         let mut line = String::new();
         while i < atoms.len() {
-            let (ref word, spaced) = atoms[i];
-            let sep = if line.is_empty() { "" } else if spaced { " " } else { "" };
+            let (ref atom, spaced) = atoms[i];
+            let word = &atom[consumed..];
+            let sep = if line.is_empty() { "" } else if spaced && consumed == 0 { " " } else { "" };
             let cand = format!("{line}{sep}{word}");
             let cw = measure(&cand);
-            if cw <= max_w { line = cand; i += 1; continue; }
+            if cw <= max_w { line = cand; i += 1; consumed = 0; continue; }
             if line.is_empty() {
                 let mut piece = String::new();
                 for ch in word.chars() {
@@ -329,15 +330,15 @@ fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn Fn(&str) -
                     if measure(&cand) > max_w && !piece.is_empty() { break; }
                     piece = cand;
                 }
+                consumed += piece.len();
                 line = piece;
-                i += 1;
-                clipped = true;
+                if consumed == atom.len() { i += 1; consumed = 0; }
             }
             break;
         }
         lines.push(line);
     }
-    if i < atoms.len() { clipped = true; }
+    let clipped = i < atoms.len();
     if lines.is_empty() { lines.push(String::new()); }
     if clipped {
         if let Some(last) = lines.last_mut() {
@@ -1075,6 +1076,15 @@ mod tests {
         let lines = wrap_label("嘉立创EDA(专业版)", 30, 2, &measure);
         assert_eq!(lines[0], "嘉立创");
         assert!(lines[1].ends_with('\u{2026}') && measure(&lines[1]) <= 30, "{lines:?}");
+    }
+
+    #[test]
+    fn label_wrap_keeps_the_prefix_of_mixed_chinese_names() {
+        let measure = |s: &str| s.chars().count() as i32 * 10;
+        assert_eq!(wrap_label("ABCDEF\u{4e2d}\u{6587}", 50, 2, &measure), ["ABCDE", "F\u{4e2d}\u{6587}"]);
+        assert_eq!(wrap_label("ABCDEF\u{4e2d}\u{6587}\u{ff09}", 50, 2, &measure), ["ABCDE", "F\u{4e2d}\u{6587}\u{ff09}"]);
+        assert_eq!(wrap_label("ABCDEFGHIJK\u{6280}\u{672f}\u{62a5}\u{544a}.txt", 50, 2, &measure), ["ABCDE", "FGHI\u{2026}"]);
+        assert_eq!(wrap_label("ABCDE\u{20000}\u{6587}", 50, 2, &measure), ["ABCDE", "\u{20000}\u{6587}"]);
     }
 
     #[test]
