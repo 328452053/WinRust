@@ -37,6 +37,8 @@ powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings o
 powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-explorer out.png C:\Windows
 ```
 
+All of them in light and dark at once, into `target\shots`: `scripts\shot-all.ps1`. The QA checklist is in `qa.md`.
+
 ## Update an installed plugin (needs a person)
 
 ```powershell

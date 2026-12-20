@@ -10,6 +10,7 @@ thread_local! {
     pub(super) static TIP: RefCell<String> = const { RefCell::new(String::new()) };
     static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
     pub(super) static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
+    static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
     pub(super) static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
     pub(super) static FHOT: Cell<i32> = const { Cell::new(-1) };
 }
@@ -116,6 +117,7 @@ pub(super) unsafe fn fly_toggle() {
 
 pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     TRAY_MENU_OWNER.set(0);
+    TRAY_MENU_UNTIL.set(0);
     KillTimer(window, 1);
     ShowWindow(window, SW_HIDE);
     let bar = BAR.load(Relaxed) as HWND;
@@ -126,6 +128,12 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
 
 pub(super) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
     let flyout = TRAYFLY.get();
+    // some apps show their tray menu from a helper process, not the one that owns the icon (#1001)
+    if pid != 0 && window != flyout && now_ms() < TRAY_MENU_UNTIL.get() {
+        TRAY_MENU_UNTIL.set(0);
+        TRAY_MENU_OWNER.set(pid);
+        return;
+    }
     if !window.is_null() && window != flyout && IsWindowVisible(flyout) != 0
         && (pid == 0 || pid != TRAY_MENU_OWNER.get()) {
         hide_tray_flyout(flyout);
@@ -273,8 +281,11 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                 } else {
                     let mut pid = 0;
                     GetWindowThreadProcessId(t.0, &mut pid);
-                    // The app may bring up its own menu as soon as it receives the click.
-                    TRAY_MENU_OWNER.set(pid);
+                    // A right click keeps the panel for the app's menu. After a left click it goes as soon as anything
+                    // comes to the front, the app's window included, like Windows 11 (#1001).
+                    let menu = msg == WM_RBUTTONDOWN;
+                    TRAY_MENU_OWNER.set(if menu { pid } else { 0 });
+                    TRAY_MENU_UNTIL.set(if menu { now_ms() + 700 } else { 0 });
                     tray_click(t, msg == WM_LBUTTONDOWN);
                 }
             }

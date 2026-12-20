@@ -392,6 +392,13 @@ mod tray_flyout_tests {
             }
             let mut pid = 0;
             GetWindowThreadProcessId(owner, &mut pid);
+            tray_foreground_changed(owner, pid + 1); // the menu comes from a helper process (#1001)
+            assert_ne!(IsWindowVisible(flyout), 0);
+            fly_proc(flyout, WM_LBUTTONDOWN, 0, at);
+            tray_foreground_changed(owner, pid); // the app's window after a left click
+            assert_eq!(IsWindowVisible(flyout), 0);
+            ShowWindow(flyout, SW_SHOWNA);
+            fly_proc(flyout, WM_RBUTTONDOWN, 0, at);
             tray_foreground_changed(owner, pid);
             assert_ne!(IsWindowVisible(flyout), 0);
             tray_foreground_changed(owner, 0); // a foreground change outside the app's menu
