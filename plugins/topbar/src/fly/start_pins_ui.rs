@@ -129,6 +129,7 @@ pub(super) struct StartLayout {
     pub(super) filtered: Vec<usize>,
     pub(super) content_h: i32,
     pub(super) pin_count: usize,
+    recent_count: usize,
     pub(super) app_count: usize,
     pub(super) all_grid: bool,
 }
@@ -167,6 +168,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
     let grid_all = all_grid();
     let pin_count = visible_pin_count(query_empty);
     let f = filtered();
+    let recent_count = SEG.get().n;
     let app_count = f.len();
     let mut nodes = Vec::with_capacity(pin_count + app_count + 32);
     let mut y = 0;
@@ -207,6 +209,31 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
         y += SECTION_GAP;
     }
 
+    if recent_count > 0 {
+        nodes.push(StartNode::SectionHeader {
+            text: t!("Недавние", "Recent", zh: "最近使用", tw: "最近使用"),
+            top: y,
+            bottom: y + START_HEADER_H,
+        });
+        y += START_HEADER_H;
+        let cw = (w - 24) / GRID_COLS as i32;
+        for idx in 0..recent_count {
+            let (left, right, height) = if grid_all {
+                (12 + idx as i32 * cw, 12 + (idx + 1) as i32 * cw, GRID_H)
+            } else {
+                (12, w - 12, LIST_H)
+            };
+            nodes.push(StartNode::AppRow { idx, left, top: y, right, bottom: y + height, tile: grid_all });
+            if !grid_all {
+                y += height;
+            }
+        }
+        if grid_all {
+            y += GRID_H;
+        }
+        y += SECTION_GAP;
+    }
+
     if query_empty {
         nodes.push(StartNode::SectionHeader {
             text: t!(
@@ -231,8 +258,9 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
 
     if grid_all {
         let cw = (w - 24) / GRID_COLS as i32;
-        for idx in 0..app_count {
-            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+        for idx in recent_count..app_count {
+            let i = idx - recent_count;
+            let (c, row) = ((i % GRID_COLS) as i32, (i / GRID_COLS) as i32);
             nodes.push(StartNode::AppRow {
                 idx,
                 left: 12 + c * cw,
@@ -242,12 +270,12 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
                 tile: true,
             });
         }
-        y += app_count.div_ceil(GRID_COLS) as i32 * GRID_H;
+        y += (app_count - recent_count).div_ceil(GRID_COLS) as i32 * GRID_H;
     } else if query_empty {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
         let mut last_bucket: Option<String> = None;
-        for (idx, &ai) in f.iter().enumerate() {
+        for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
             if let Some(app) = apps.get(ai) {
                 let is_folder_child = !app.is_group && !open_folder.is_empty() && group_of(&app.path_str) == Some(open_folder.as_str());
                 if !is_folder_child {
@@ -269,7 +297,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
         }
     }
 
-    StartLayout { nodes, filtered: f, content_h: y, pin_count, app_count, all_grid: grid_all }
+    StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, app_count, all_grid: grid_all }
 }
 
 pub(super) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
@@ -311,7 +339,18 @@ pub(super) fn move_start_sel(w: i32, wp: usize) -> bool {
     if is_lr && !in_pin && !layout.all_grid {
         return false;
     }
-    let next = if in_pin {
+    let next = if layout.recent_count > 0 && !is_lr {
+        let rects = layout.nodes.iter().filter_map(|n| match *n {
+            StartNode::PinTile { idx, left, top, right, .. } => Some((idx, left + right, top)),
+            StartNode::AppRow { idx, left, top, right, .. } => Some((layout.pin_count + idx, left + right, top)),
+            _ => None,
+        });
+        let (_, x, y) = rects.clone().find(|r| r.0 == cur).unwrap_or((cur, 0, 0));
+        let down = wp == VK_DOWN as usize;
+        rects.filter(|r| if down { r.2 > y } else { r.2 < y })
+            .min_by_key(|r| (r.2.abs_diff(y), r.1.abs_diff(x)))
+            .map_or(cur, |r| r.0)
+    } else if in_pin {
         match wp as u16 {
             VK_LEFT => cur.saturating_sub(1),
             VK_RIGHT => (cur + 1).min(total - 1),

@@ -944,6 +944,12 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 }),
                 toggle(t!("Баннер магазина модов в Пуске", "Mod store banner in Start", ja: "スタートの MOD ストア バナー", pt: "Faixa da loja de mods no Iniciar", zh: "开始菜单里的模组商店横幅", es: "Banner de la tienda de mods en Inicio", de: "Mod-Store-Banner im Start", fr: "Bannière de la boutique de mods dans Démarrer", tr: "Başlat'ta mod mağazası afişi", tw: "「開始」功能表中的模組商店橫幅", ko: "시작 메뉴의 모드 스토어 배너"), crate::opt(Opt::NoStore) == 0, tb(|| flip(Opt::NoStore))),
                 toggle(t!("Пуск плиткой, как в Windows 11", "Start as a grid, like Windows 11", ja: "スタートをグリッド表示 (Windows 11 風)", pt: "Iniciar em grade, como no Windows 11", zh: "开始菜单网格布局，如同 Windows 11"), crate::opt(Opt::StartGrid) != 0, tb(|| flip(Opt::StartGrid))),
+                toggle(t!("Недавние приложения в Пуске", "Recent apps in Start", zh: "在开始菜单显示最近应用", tw: "在開始功能表顯示最近應用程式"), crate::opt(Opt::StartRecent) != 0, tb(|| {
+                    flip(Opt::StartRecent);
+                    if crate::opt(Opt::StartRecent) == 0 {
+                        crate::fly::clear_windows_recent();
+                    }
+                })).hint(t!("Только приложения, открытые из этого меню. История очищается при выходе.", "Only apps opened from this Start menu. History is cleared when the bar exits.", zh: "仅记录从此开始菜单打开的应用，任务栏退出后清空。", tw: "僅記錄從此開始功能表開啟的應用程式，工作列結束後清除。")),
                 // off: every shortcut of the Start menu folders, manuals and uninstallers too, as before
                 toggle(t!("Список приложений как в Пуске Windows", "App list like Windows' Start", ja: "Windows のスタートと同じアプリ一覧", pt: "Lista de apps como no Iniciar do Windows", zh: "应用列表与 Windows 开始菜单一致", es: "Lista de aplicaciones como en el Inicio de Windows", de: "App-Liste wie im Windows-Start", fr: "Liste d’applications comme dans Démarrer de Windows", tr: "Windows Başlat'taki gibi uygulama listesi", tw: "應用程式清單與 Windows 開始功能表一致", ko: "Windows 시작 메뉴와 같은 앱 목록"), crate::opt(Opt::StartAll) == 0, tb(|| {
                     flip(Opt::StartAll);

@@ -794,8 +794,118 @@ pub(super) fn find_loose_exes(hw: HWND) {
     cvar.notify_one();
 }
 
+const WINDOWS_RECENT_MAX: usize = 6;
+
+thread_local! {
+    // Explicit Start launches only. In-memory so switching off or restarting the bar clears this history.
+    static WINDOWS_RECENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(super) fn clear_windows_recent() {
+    WINDOWS_RECENT.with_borrow_mut(Vec::clear);
+}
+
+pub(super) fn note_windows_recent(path: &str) {
+    if crate::mac() || crate::opt(crate::Opt::StartRecent) == 0 {
+        return;
+    }
+    WINDOWS_RECENT.with_borrow_mut(|recent| push_windows_recent(recent, path));
+}
+
+fn push_windows_recent(recent: &mut Vec<String>, path: &str) {
+    let path = path.to_lowercase();
+    recent.retain(|p| *p != path);
+    recent.insert(0, path);
+    recent.truncate(32); // keep alternatives if some are already pinned or no longer in the app list
+}
+
+/// Do not remember document/folder shortcuts when the optional unfiltered Start list is enabled.
+pub(super) unsafe fn note_windows_recent_launch(app: &AppEntry) {
+    if crate::mac() || crate::opt(crate::Opt::StartRecent) == 0 || app.loose || !windows_recent_candidate(app) {
+        return;
+    }
+    if !app.is_store && app.path_str.to_ascii_lowercase().ends_with(".lnk") {
+        let target = crate::lnk_target(&app.path);
+        if !target.ends_with(".exe") {
+            return;
+        }
+    }
+    note_windows_recent(&app.path_str);
+}
+
+fn windows_recent_candidate(app: &AppEntry) -> bool {
+    let p = app.path_str.to_ascii_lowercase();
+    !app.is_group && (app.is_store || p.ends_with(".exe") || p.ends_with(".lnk") || p.ends_with(".appref-ms"))
+}
+
+fn select_windows_recent(history: &[String], eligible: impl Fn(&str) -> Option<usize>) -> Vec<usize> {
+    history.iter().filter_map(|path| eligible(path)).take(WINDOWS_RECENT_MAX).collect()
+}
+
+/// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
+fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
+    if crate::opt(crate::Opt::StartRecent) == 0 || !QUERY.with_borrow(|q| q.is_empty()) {
+        return (all, Seg { at: 0, n: 0, new: 0 });
+    }
+    if WINDOWS_RECENT.with_borrow(Vec::is_empty) {
+        return (all, Seg { at: 0, n: 0, new: 0 });
+    }
+    let pinned_key = |p: &str| std::path::Path::new(p).file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let pins = if crate::opt(crate::Opt::NoStartPins) == 0 {
+        lock_pins().all_paths().into_iter().map(|p| (p.to_lowercase(), pinned_key(p))).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let apps = lock_apps();
+    let mut head = WINDOWS_RECENT.with_borrow(|history| select_windows_recent(history, |path| {
+        apps.iter().position(|app| {
+            !app.loose && (app.path_str.eq_ignore_ascii_case(path) || (!app.path_str.is_ascii() && app.path_str.to_lowercase() == path))
+                && windows_recent_candidate(app)
+                && !pins.iter().any(|(p, n)| p == path || n == &app.lower)
+        })
+    }));
+    let seg = Seg { at: 0, n: head.len(), new: 0 };
+    head.extend(all);
+    (head, seg)
+}
+
+#[cfg(test)]
+mod windows_recent_tests {
+    use super::*;
+
+    #[test]
+    fn explicit_launches_are_case_folded_most_recent_first_and_bounded() {
+        let mut history = vec![];
+        for i in 0..40 {
+            push_windows_recent(&mut history, &format!("App{i}.exe"));
+        }
+        push_windows_recent(&mut history, "APP20.EXE");
+        assert_eq!(&history[..3], &["app20.exe", "app39.exe", "app38.exe"]);
+        assert_eq!(history.len(), 32);
+        assert_eq!(history.iter().filter(|p| *p == "app20.exe").count(), 1);
+        history.clear();
+        assert!(select_windows_recent(&history, |_| Some(1)).is_empty());
+    }
+
+    #[test]
+    fn recent_limits_to_six_eligible_entries_and_keeps_all_unchanged() {
+        let history = (0..12).map(|i| i.to_string()).collect::<Vec<_>>();
+        let recent = select_windows_recent(&history, |p| {
+            p.parse::<usize>().ok().filter(|n| ![0, 2, 4].contains(n))
+        });
+        assert_eq!(recent, [1, 3, 5, 6, 7, 8]); // stale/grouped/pinned exclusions don't consume a slot
+        let all = (0..12).collect::<Vec<_>>();
+        let prefix_len = recent.len();
+        let combined = recent.into_iter().chain(all.iter().copied()).collect::<Vec<_>>();
+        assert_eq!(combined[prefix_len..], all);
+    }
+}
+
 pub(super) fn filtered() -> Vec<usize> {
-    let (all, seg) = filtered_all();
+    let (mut all, mut seg) = filtered_all();
+    if !crate::mac() {
+        (all, seg) = windows_recent(all);
+    }
     if !(crate::mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
         SEG.set(seg);
         return all;
