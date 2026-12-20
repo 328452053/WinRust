@@ -125,21 +125,21 @@ fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {
 
 /// DWM may draw a live or retained frame over a card. A successful registration alone does not mean a frame exists.
 pub(crate) unsafe fn register(host: HWND, wins: &[HWND], rects: &[RECT]) -> Vec<Option<Thumbnail>> {
-    register_cards(host, wins, rects, false)
+    register_cards(host, wins, rects, &[])
 }
 
-unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: bool) -> Vec<Option<Thumbnail>> {
+unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: &[bool]) -> Vec<Option<Thumbnail>> {
     let icons = wins.iter().map(|&w| load_card_icon(w)).collect();
     if let Some(old) = CARD_ICONS.with_borrow_mut(|all| all.insert(host as usize, icons)) {
         for icon in old { if !icon.is_null() { DestroyIcon(icon); } }
     }
-    wins.iter().zip(rects).map(|(&w, r)| {
+    wins.iter().zip(rects).enumerate().map(|(k, (&w, r))| {
         let mut affinity = WDA_NONE;
         if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }
         let mut id = 0isize;
         if DwmRegisterThumbnail(host, w, &mut id) != 0 { return None; }
         let mut src = SIZE { cx: 0, cy: 0 };
-        let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(preview_area_with(r, media), src)).flatten();
+        let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(preview_area_with(r, media.get(k).copied().unwrap_or(false)), src)).flatten();
         let Some(destination) = destination else {
             DwmUnregisterThumbnail(id);
             return None;
@@ -173,10 +173,11 @@ pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
 /// Paints the cards (background, title row with icon and close box, big icon where DWM shows no preview) of `host`.
 /// `sel` gets the accent ring; a separately hovered Alt+Tab card also shows its close box.
 pub(crate) unsafe fn paint(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>) {
-    paint_cards(host, wins, rects, ids, sel, hover, false, None);
+    paint_cards(host, wins, rects, ids, sel, hover, &[], None);
 }
 
-unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, media: bool, media_hot: Option<(usize, u8)>) {
+/// `media` says which cards belong to the playing media session and carry the transport strip (#572).
+unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<Thumbnail>], sel: Option<usize>, hover: Option<usize>, media: &[bool], media_hot: Option<(usize, u8)>) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
     let mut r: RECT = zeroed();
@@ -194,6 +195,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
     for (k, (&w, c)) in wins.iter().zip(rects).enumerate() {
         let on = sel == Some(k);
         let pointed = hover == Some(k);
+        let media_here = media.get(k).copied().unwrap_or(false);
         let inner = RECT { left: c.left + sc(2), top: c.top + sc(2), right: c.right - sc(2), bottom: c.bottom - sc(2) };
         if on {
             fill(mem, *c, pal().accent, sc(12));
@@ -221,12 +223,12 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
         }
         // Some windows register a thumbnail without supplying pixels. Paint the large icon anyway,
         // entirely under the destination so a frame, when available, covers it without a second icon showing.
-        let a = ids.get(k).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, media), |thumb| thumb.destination);
+        let a = ids.get(k).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, media_here), |thumb| thumb.destination);
         let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
         if s > 0 {
             DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
         }
-        if media {
+        if media_here {
             let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
             let sep_y = c.bottom - sc(MEDIA_H);
             fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
@@ -293,7 +295,7 @@ struct PvState {
     icons: Vec<Vec<HICON>>,
     sep_y: Option<i32>,
     sel: Option<usize>,
-    media: bool,
+    media: Vec<bool>,
     media_hot: Option<(usize, u8)>,
     cx: i32,
 }
@@ -373,12 +375,41 @@ thread_local! {
     static PV_HOLD: Cell<PreviewHold> = const { Cell::new(PreviewHold::Hover) };
 }
 
-/// True when any window in `wins` belongs to the active SMTC media session.
-unsafe fn has_media_for(wins: &[HWND]) -> bool {
-    let Some(app_id) = crate::quick::MEDIA.lock().unwrap().as_ref().map(|m| m.app_id.clone()) else {
-        return false;
+/// Which of `wins` belong to the active SMTC media session: only these cards carry the transport strip, so the
+/// controls never sit on a window the media does not belong to. The session names its app (an AppUserModelID or exe);
+/// when several windows of that app could be the player and the track title is distinctive, only the windows whose own
+/// title carries the track count.
+unsafe fn media_for(wins: &[HWND]) -> Vec<bool> {
+    let Some(m) = crate::quick::MEDIA.lock().ok().and_then(|g| g.clone()) else {
+        return vec![false; wins.len()];
     };
-    wins.iter().any(|&w| crate::quick::media_matches_app(&app_id, &exe_of(w), &win_aumid(w)))
+    let matched: Vec<bool> = wins.iter().map(|&w| crate::quick::media_matches_app(&m.app_id, &exe_of(w), &win_aumid(w))).collect();
+    if matched.iter().filter(|&&on| on).count() > 1 && m.title.trim().len() >= 4 {
+        let titles: Vec<String> = wins.iter().map(|&w| win_title(w)).collect();
+        narrow_by_title(&matched, &titles, &m.title)
+    } else {
+        matched
+    }
+}
+
+/// Narrows `matched` to the windows whose title carries the track, when that leaves some but not all of them out
+/// (none: the player names the track differently than the window does; all: it is no distinction). `matched` and
+/// `titles` run parallel.
+fn narrow_by_title(matched: &[bool], titles: &[String], track: &str) -> Vec<bool> {
+    let needle = track.trim().to_lowercase();
+    let narrowed: Vec<bool> = matched.iter().zip(titles).map(|(&on, t)| on && t.to_lowercase().contains(&needle)).collect();
+    let of = matched.iter().filter(|&&on| on).count();
+    let with = narrowed.iter().filter(|&&on| on).count();
+    if with > 0 && with < of { narrowed } else { matched.to_vec() }
+}
+
+/// The session's flags lifted to card order: a group card never carries the transport strip, a window card
+/// carries it when its window belongs to the session. Runs parallel to `cards`, so the painter, the hit tests
+/// and the refresh all index by card.
+fn media_flags(cards: &[PreviewCard]) -> Vec<bool> {
+    let flags = unsafe { media_for(&pv_window_hwnds(cards)) };
+    let mut k = 0;
+    cards.iter().map(|c| if c.window_hwnd().is_some() { k += 1; flags[k - 1] } else { false }).collect()
 }
 
 fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
@@ -509,14 +540,14 @@ unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnai
     }
 }
 
-unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], media: bool) -> (Vec<Vec<Option<Thumbnail>>>, Vec<Vec<HICON>>) {
+unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], media: &[bool]) -> (Vec<Vec<Option<Thumbnail>>>, Vec<Vec<HICON>>) {
     let mut thumbs = Vec::with_capacity(cards.len());
     let mut icons = Vec::with_capacity(cards.len());
-    for (card, r) in cards.iter().zip(rects) {
+    for (k, (card, r)) in cards.iter().zip(rects).enumerate() {
         match card {
             PreviewCard::Window(w) => {
                 icons.push(vec![load_card_icon(*w)]);
-                thumbs.push(vec![register_one_thumb(host, *w, preview_area_with(r, media))]);
+                thumbs.push(vec![register_one_thumb(host, *w, preview_area_with(r, media.get(k).copied().unwrap_or(false)))]);
             }
             PreviewCard::Group { members, work, .. } => {
                 let mut m_icons = Vec::with_capacity(members.len());
@@ -592,12 +623,12 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                     }
                     text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
                 }
-                let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media), |thumb| thumb.destination);
+                let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media.get(k).copied().unwrap_or(false)), |thumb| thumb.destination);
                 let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
                 if s > 0 {
                     DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
                 }
-                if p.media {
+                if p.media.get(k).copied().unwrap_or(false) {
                     let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
                     let sep_y = c.bottom - sc(MEDIA_H);
                     fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
@@ -714,14 +745,13 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
 }
 
 unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32) {
-    let win_hwnds = pv_window_hwnds(&cards);
-    let media = has_media_for(&win_hwnds);
+    let media = media_flags(&cards);
     let group_n = cards.iter().filter(|c| c.is_group()).count();
     let win_n = cards.len() - group_n;
     let pad = sc(GAP);
     let (ml, mt, scw, sch) = (crate::barmon::left(), crate::barmon::top(), crate::barmon::width(), crate::barmon::height());
     let group_ch = sc(CARD_H);
-    let win_ch = sc(CARD_H + if media { MEDIA_H } else { 0 });
+    let win_ch = sc(CARD_H + if media.iter().any(|&b| b) { MEDIA_H } else { 0 });
     let (rects, sep_y, w, h) = layout_pv_rects(group_n, win_n, scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), group_ch, win_ch, sc(GAP), pad);
     let mut old = PV.take();
     let epoch = PV_GEN.get().wrapping_add(1);
@@ -735,7 +765,7 @@ unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32) {
         let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
         SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
-    let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, media);
+    let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, &media);
     if PV_GEN.get() == epoch {
         PV.set(PvState { cards, rects, thumbs, icons, sep_y, sel: None, media, media_hot: None, cx });
         InvalidateRect(pv, null(), 0);
@@ -780,21 +810,18 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         PV_MEDIA_REFRESH => {
             if IsWindowVisible(hwnd) == 0 { return 0; }
-            let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media, p.cx));
+            let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media.clone(), p.cx));
             if cards.is_empty() { return 0; }
-            let wins = pv_window_hwnds(&cards);
-            if has_media_for(&wins) != had_media {
+            if media_flags(&cards) != had_media {
                 layout_cards(hwnd, cards, cx);
-            } else if had_media {
+            } else if had_media.iter().any(|&b| b) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
         WM_MOUSEMOVE => {
             let changed = PV.with_borrow_mut(|p| {
                 let k = card_at(&p.rects, x, y);
-                let mh = k
-                    .filter(|&idx| p.media && p.cards.get(idx).is_some_and(|c| !c.is_group()))
-                    .and_then(|idx| media_hit(&p.rects[idx], x, y).map(|b| (idx, b)));
+                let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| media_hit(&p.rects[idx], x, y).map(|b| (idx, b)));
                 let c = p.sel != k || p.media_hot != mh;
                 p.sel = k;
                 p.media_hot = mh;
@@ -814,8 +841,8 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 SetTimer(hwnd, 1, 150, None);
                 return 0;
             }
-            let Some((k, card, r, media)) = PV.with_borrow(|p| card_at(&p.rects, x, y).map(|k| (k, p.cards[k].clone(), p.rects[k], p.media))) else { return 0 };
-            if msg == WM_LBUTTONUP && media && !card.is_group() {
+            let Some((k, card, r, media)) = PV.with_borrow(|p| card_at(&p.rects, x, y).map(|k| (k, p.cards[k].clone(), p.rects[k], p.media.get(k).copied().unwrap_or(false)))) else { return 0 };
+            if msg == WM_LBUTTONUP && media {
                 if let Some(j) = media_hit(&r, x, y) {
                     crate::quick::media(j);
                     InvalidateRect(hwnd, null(), 0);
@@ -1060,5 +1087,20 @@ mod tests {
             assert_eq!(hr2, 0, "second DwmRegisterThumbnail for same pair failed: {hr2:#x}");
             assert_ne!(id1, id2);
         }
+    }
+
+    #[test]
+    fn the_track_title_picks_the_window_it_plays_in() {
+        use super::narrow_by_title;
+        let matched = [true, true];
+        let titles = vec!["Neon River - YouTube — Chrome".to_string(), "Downloads — Chrome".to_string()];
+        assert_eq!(narrow_by_title(&matched, &titles, "Neon River"), vec![true, false]);
+        // no window carries the track (the player names it differently): the whole app keeps the transport
+        assert_eq!(narrow_by_title(&matched, &titles, "Some other song"), matched.to_vec());
+        let both = vec!["Neon River".to_string(), "Neon River (live)".to_string()];
+        assert_eq!(narrow_by_title(&matched, &both, "Neon River"), matched.to_vec());
+        // one window of the app is never narrowed: the session already belongs to that app alone
+        assert_eq!(narrow_by_title(&[true], &["Downloads — Chrome".to_string()], "Neon River"), vec![true]);
+        assert_eq!(narrow_by_title(&[false, false], &titles, "Neon River"), vec![false, false]);
     }
 }
