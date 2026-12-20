@@ -205,7 +205,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            if k.vkCode == VK_SNAPSHOT as u32 && k.flags & LLKHF_INJECTED != 0 {
+            if k.vkCode == VK_SNAPSHOT as u32 && k.flags & LLKHF_INJECTED != 0 && !crate::snip::external_capture_running() {
                 if down0 {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
                     PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else { 1 }, 0);
@@ -294,6 +294,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             let capture = crate::snip::owned(
                 opt(Opt::NoSnip) != 0,
+                crate::snip::external_capture_running(),
                 EXPLORER_UP.load(Relaxed),
                 opt(Opt::ShotAlways) != 0,
                 sc::cached(Action::BarScreenshot),
