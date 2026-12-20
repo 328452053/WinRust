@@ -393,9 +393,17 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
 }
 
 unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
+    if r.right <= 0 || r.bottom <= 0 {
+        return;
+    }
     if mac() {
         let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
         let dc = CreateCompatibleDC(wdc);
+        if dc.is_null() || bmp.is_null() || bits.is_null() {
+            if !bmp.is_null() { DeleteObject(bmp); }
+            if !dc.is_null() { DeleteDC(dc); }
+            return;
+        }
         let old = SelectObject(dc, bmp);
         let _frame = liquid::frame(dc, bits, r.right, r.bottom);
         liquid::base(hwnd, bits, r.right, r.bottom, sc(16), liquid::Mat::Panel, false);
@@ -409,6 +417,11 @@ unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
     }
     let bmp = CreateCompatibleBitmap(wdc, r.right, r.bottom);
     let dc = CreateCompatibleDC(wdc);
+    if dc.is_null() || bmp.is_null() {
+        if !bmp.is_null() { DeleteObject(bmp); }
+        if !dc.is_null() { DeleteDC(dc); }
+        return;
+    }
     let old = SelectObject(dc, bmp);
     let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
     let rad = rr(16);
@@ -458,8 +471,18 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     }
     if mac() {
         // a label of glass over the dock (liquid.rs)
+        if r.right <= 0 || r.bottom <= 0 {
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
         let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
         let dc = CreateCompatibleDC(wdc);
+        if dc.is_null() || bmp.is_null() || bits.is_null() {
+            if !bmp.is_null() { DeleteObject(bmp); }
+            if !dc.is_null() { DeleteDC(dc); }
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
         let old = SelectObject(dc, bmp);
         liquid::base(hwnd, bits, r.right, r.bottom, sc(9), liquid::Mat::Label, false);
         let f = tip_font();
@@ -581,6 +604,7 @@ pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
             return false; // Dynamic Island HUD already shows volume changes
         }
         shot::forget_notice();
+        liquid::forget(tw);
         TIP_VOL_OSD.set(true);
         let (w, h) = (sc(204), sc(52));
         if mac() {
@@ -610,6 +634,7 @@ pub(super) unsafe fn show_tip(s: String, cx: i32) -> bool {
         InvalidateRect(tw, null(), 0);
         return true;
     }
+    liquid::forget(tw);
     TIP_VOL_OSD.set(false);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     let (dc, f) = (GetDC(tw), tip_font());
@@ -677,6 +702,7 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
     TIP_VOL_OSD.set(false);
     let tw = TIPWND.get();
     if !tw.is_null() && IsWindowVisible(tw) != 0 {
+        liquid::forget(tw);
         ShowWindow(tw, SW_HIDE);
     }
 }

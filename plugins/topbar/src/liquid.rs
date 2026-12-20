@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Sender, SyncSender, channel, sync_channel};
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ struct Job {
     light: bool,
 }
 
-static TX: OnceLock<Mutex<Sender<(Job, SyncSender<Vec<u8>>)>>> = OnceLock::new();
+static TX: OnceLock<Mutex<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = OnceLock::new();
 static READY: AtomicBool = AtomicBool::new(false);
 /// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
 static STATE: AtomicU8 = AtomicU8::new(0);
@@ -61,11 +61,18 @@ pub(crate) fn warm() {
     if STATE.compare_exchange(0, 1, Relaxed, Relaxed).is_err() {
         return;
     }
-    let (tx, rx) = channel::<(Job, SyncSender<Vec<u8>>)>();
+    let (tx, rx) = sync_channel::<(Job, SyncSender<Vec<u8>>)>(4);
     let _ = TX.set(Mutex::new(tx));
     std::thread::spawn(move || {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                READY.store(false, Relaxed);
+                STATE.store(3, Relaxed);
+            }
+        }
+        let _reset = Reset;
         let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
-            STATE.store(3, Relaxed);
             return;
         };
         hl.set_full_redraw(true);
@@ -361,6 +368,11 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
+    unsafe {
+        if IsWindow(hwnd) != 0 {
+            KillTimer(hwnd, FADE_TIMER);
+        }
+    }
 }
 
 unsafe fn grab(r: Area) -> Vec<u32> {
@@ -604,8 +616,19 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 }
                 let k = 1.0 / f as f32;
                 let (reply, got) = sync_channel(1);
-                let job = Job { w: lw as u32, h: lh as u32, ppp: crate::SCALE.get() * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
-                let sent = TX.get().and_then(|t| t.lock().ok()).is_some_and(|t| t.send((job, reply)).is_ok());
+                let job = Job { w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
+                let sent = match TX.get().and_then(|t| t.lock().ok()) {
+                    Some(t) => match t.try_send((job, reply)) {
+                        Ok(()) => true,
+                        Err(TrySendError::Disconnected(_)) => {
+                            READY.store(false, Relaxed);
+                            STATE.store(3, Relaxed);
+                            false
+                        }
+                        Err(TrySendError::Full(_)) => false,
+                    },
+                    None => false,
+                };
                 glass = if sent { got.recv_timeout(Duration::from_millis(400)).ok().filter(|px| px.len() == (lw * lh * 4) as usize) } else { None };
                 // a busy GPU (4K, capture overlays) misses a few frames: pause and try again, never give up for good (#928)
                 if glass.is_some() {
