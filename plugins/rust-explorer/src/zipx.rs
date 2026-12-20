@@ -1068,6 +1068,10 @@ fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>>
 }
 
 fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
+    #[cfg(windows)]
+    let code_page = unsafe { windows_sys::Win32::Globalization::GetACP() };
+    #[cfg(not(windows))]
+    let code_page = 0;
     let end = f.seek(SeekFrom::End(0))?;
     let tail_len = end.min(22 + 65535);
     let tail = read_at(f, end - tail_len, tail_len as usize)?;
@@ -1099,7 +1103,7 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
             return Err(bad("broken central directory"));
         }
         let mut e = Entry {
-            name: decode_name(&cd[i + 46..i + 46 + nl], flags),
+            name: decode_name(&cd[i + 46..i + 46 + nl], flags, code_page),
             time: (u16_at(&cd, i + 12), u16_at(&cd, i + 14)),
             method,
             flags,
@@ -1133,12 +1137,29 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
 
 const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
-/// UTF-8 when the flag says so or the bytes are valid UTF-8; otherwise the old DOS code page 437.
-fn decode_name(b: &[u8], flags: u16) -> String {
+/// Preserve UTF-8 first. Chinese Windows tools can write unflagged CP936 names;
+/// try it strictly only on a CP936 system, then retain the ZIP CP437 fallback.
+fn decode_name(b: &[u8], flags: u16, code_page: u32) -> String {
+    #[cfg(not(windows))]
+    let _ = code_page;
     match std::str::from_utf8(b) {
         Ok(s) => s.to_string(),
         Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b).into_owned(),
         Err(_) => {
+            #[cfg(windows)]
+            if code_page == 936 {
+                use windows_sys::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
+                // Each input byte contributes at most one UTF-16 unit in CP936.
+                let mut wide = vec![0u16; b.len()];
+                if let Ok(len) = i32::try_from(b.len()) {
+                    let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
+                    if written > 0 {
+                        if let Ok(name) = String::from_utf16(&wide[..written as usize]) {
+                            return name;
+                        }
+                    }
+                }
+            }
             let high: Vec<char> = CP437_HIGH.chars().collect();
             b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect()
         }
@@ -1478,12 +1499,26 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+
+
+    #[cfg(windows)]
+    #[test]
+    fn unflagged_gbk_names_on_chinese_windows() {
+        let gbk = b"\xd7\xee\xd0\xc2\xb0\xe6.txt";
+        assert_eq!(decode_name(gbk, 0, 936), "\u{6700}\u{65b0}\u{7248}.txt");
+        assert_eq!(decode_name(gbk, 0, 1252), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
+        assert_eq!(decode_name(b"caf\x82.txt", 0, 936), "caf\u{e9}.txt");
+        assert_eq!(decode_name("\u{6700}\u{65b0}\u{7248}.txt".as_bytes(), 0x800, 936), "\u{6700}\u{65b0}\u{7248}.txt");
+        assert_eq!(decode_name("\u{e9}.txt".as_bytes(), 0, 936), "\u{e9}.txt");
+        assert_eq!(decode_name(b"caf\x82.txt", 0x800, 936), "caf\u{fffd}.txt");
+    }
+
     #[test]
     fn old_dos_names_and_cancel() {
         assert_eq!(CP437_HIGH.chars().count(), 128);
-        assert_eq!(decode_name(&[0x82, b'a', 0x94], 0), "éaö");
-        assert_eq!(decode_name("é.txt".as_bytes(), 0), "é.txt");
-        assert_eq!(decode_name(&[b'a', 0xFF], 0x800), "a\u{FFFD}");
+        assert_eq!(decode_name(&[0x82, b'a', 0x94], 0, 0), "éaö");
+        assert_eq!(decode_name("é.txt".as_bytes(), 0, 0), "é.txt");
+        assert_eq!(decode_name(&[b'a', 0xFF], 0x800, 0), "a\u{FFFD}");
         let d = tmp("cancel");
         fs::write(d.join("a.txt"), sample(3_000_000, 31)).unwrap();
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
