@@ -327,6 +327,18 @@ pub(super) fn key_of(v: impl std::hash::Hash) -> u64 {
     h.finish() | 1 // never 0, the "empty" key
 }
 
+/// Selects `next` into `dc` before deleting the previous cached bitmap; if `next` is null, keeps `old` intact.
+unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> HBITMAP {
+    if next.is_null() {
+        return old;
+    }
+    let prev = SelectObject(dc, next);
+    if !old.is_null() && prev == old {
+        DeleteObject(old);
+    }
+    next
+}
+
 /// The bar's background for this size, side and style, redrawn only when one of them changes.
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
@@ -339,12 +351,11 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     if dc.is_null() {
         dc = CreateCompatibleDC(wdc);
     }
-    if !bmp.is_null() {
-        DeleteObject(bmp);
+    let next = CreateCompatibleBitmap(wdc, cr.right, h);
+    if !next.is_null() {
+        bmp = replace_dc_bitmap(dc, bmp, next);
+        BG.set((dc, bmp, key));
     }
-    bmp = CreateCompatibleBitmap(wdc, cr.right, h);
-    SelectObject(dc, bmp); // the DC's first bitmap is the stock 1x1 one: nothing to give back
-    BG.set((dc, bmp, key));
     if style().glass() {
         // clear glass: DWM shows its blur where the bar is black, and draws the rim
         fill(dc, cr, 0, 0);
@@ -722,5 +733,36 @@ pub(super) unsafe fn start_logo(dc: HDC, cx: i32, mid: i32, t: i32) {
     for (k, (dx, dy)) in [(-1, -1), (0, -1), (-1, 0), (0, 0)].into_iter().enumerate() {
         let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
         unsafe { fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, tint[k], sc(3)) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::replace_dc_bitmap;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetCurrentObject, GetDC, OBJ_BITMAP, ReleaseDC, SelectObject};
+
+    #[test]
+    fn replacing_cached_bg_bitmap_swaps_safely_and_keeps_old_on_null() {
+        unsafe {
+            let scr = GetDC(null_mut());
+            let dc = CreateCompatibleDC(scr);
+            let first = CreateCompatibleBitmap(scr, 16, 16);
+            let second = CreateCompatibleBitmap(scr, 32, 16);
+            ReleaseDC(null_mut(), scr);
+            assert!(!dc.is_null() && !first.is_null() && !second.is_null());
+
+            let stock = SelectObject(dc, first);
+            assert_eq!(replace_dc_bitmap(dc, first, null_mut()), first);
+            assert_eq!(GetCurrentObject(dc, OBJ_BITMAP as u32), first);
+
+            let active = replace_dc_bitmap(dc, first, second);
+            assert_eq!(active, second);
+            assert_eq!(GetCurrentObject(dc, OBJ_BITMAP as u32), second);
+
+            SelectObject(dc, stock);
+            DeleteObject(second);
+            DeleteDC(dc);
+        }
     }
 }
