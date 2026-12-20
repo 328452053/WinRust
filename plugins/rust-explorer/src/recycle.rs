@@ -47,7 +47,7 @@ pub fn parse_info(b: &[u8]) -> Option<(u64, u64, String)> {
 }
 
 /// The SID of the user this runs as: each user's bin is a folder named after it (an elevated window must not show others').
-fn user_sid() -> Option<String> {
+pub(super) fn user_sid() -> Option<String> {
     use windows_sys::Win32::{Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER}, System::Threading::{GetCurrentProcess, OpenProcessToken}};
     unsafe {
         let mut tok = ptr::null_mut();
@@ -66,7 +66,7 @@ fn user_sid() -> Option<String> {
 }
 
 /// Fixed and removable drives: those have a bin (network and optical drives have none).
-fn drives() -> Vec<String> {
+pub(super) fn drives() -> Vec<String> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     let mask = unsafe { GetLogicalDrives() };
     (0..26u8).filter(|i| mask & (1 << i) != 0).map(|i| format!("{}:\\", (b'A' + i) as char)).filter(|d| matches!(unsafe { GetDriveTypeW(w(d).as_ptr()) }, 2 | 3)).collect()

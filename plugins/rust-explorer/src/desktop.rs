@@ -3,25 +3,62 @@
 
 use super::*;
 
-pub(super) static BIN_ASKING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     pub(super) static DESK_IL: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     pub(super) static DESK_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     pub(super) static DESK_ICON_MAP: std::cell::RefCell<std::collections::HashMap<i32, i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+type BinStamp = Vec<(String, Option<std::time::SystemTime>)>;
+
+fn bin_query_needed(last: Option<&BinStamp>, now: &BinStamp, known: bool) -> bool {
+    !known || last.map(Vec::as_slice) != Some(now.as_slice())
+}
+
+/// Write times of each local drive's user `$Recycle.Bin\<sid>` folder; no handle is kept open (safe for eject).
+fn bin_stamp(sid: &str) -> BinStamp {
+    recycle::drives()
+        .into_iter()
+        .map(|root| {
+            let mtime = fs::metadata(format!(r"{root}$Recycle.Bin\{sid}")).and_then(|m| m.modified()).ok();
+            (root, mtime)
+        })
+        .collect()
+}
+
+fn wake_bin_worker() {
+    use std::sync::{OnceLock, mpsc::{SyncSender, sync_channel}};
+    static BIN_TX: OnceLock<SyncSender<()>> = OnceLock::new();
+    let tx = BIN_TX.get_or_init(|| {
+        let (tx, rx) = sync_channel::<()>(1);
+        std::thread::spawn(move || {
+            use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
+            let sid = recycle::user_sid();
+            let mut last: Option<BinStamp> = None;
+            while rx.recv().is_ok() {
+                let stamp = sid.as_deref().map(bin_stamp);
+                let known = BIN_FULL.load(Relaxed) != 0;
+                if let Some(now) = stamp.as_ref() {
+                    if !bin_query_needed(last.as_ref(), now, known) { continue; }
+                }
+                let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
+                if unsafe { SHQueryRecycleBinW(ptr::null(), &mut q) } >= 0 {
+                    BIN_FULL.store(if q.i64NumItems > 0 { 2 } else { 1 }, Relaxed);
+                    last = stamp;
+                }
+            }
+        });
+        tx
+    });
+    let _ = tx.try_send(());
+}
+
 pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n| n == BIN) }
 
 /// The desktop's 2 s timer: the bin icon turns empty / full when its contents change, whoever emptied or filled it.
 pub(super) fn follow_bin(list: HWND) {
-    if !BIN_ASKING.swap(true, Relaxed) {
-        std::thread::spawn(|| {
-            use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
-            let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
-            if unsafe { SHQueryRecycleBinW(ptr::null(), &mut q) } >= 0 { BIN_FULL.store(if q.i64NumItems > 0 { 2 } else { 1 }, Relaxed); }
-            BIN_ASKING.store(false, Relaxed);
-        });
-    }
+    if bin_hidden() { return; }
+    wake_bin_worker();
     let now = BIN_FULL.load(Relaxed);
     if now == 0 || BIN_SHOWN.replace(now) == now { return; }
     let i = ST.with_borrow_mut(|st| st.rows.iter_mut().position(|r| r.name == BIN).inspect(|&i| st.rows[i].icon = -1));
@@ -334,7 +371,24 @@ fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::claim_named_desktop_mutex;
+    use super::{bin_query_needed, claim_named_desktop_mutex};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn bin_query_needed_only_when_unknown_or_stamp_changes() {
+        let t1 = UNIX_EPOCH + Duration::from_secs(10);
+        let t2 = UNIX_EPOCH + Duration::from_secs(20);
+        let s1 = vec![("C:\\".to_string(), Some(t1))];
+        let s2 = vec![("C:\\".to_string(), Some(t2))];
+        let s_drive = vec![("C:\\".to_string(), Some(t1)), ("D:\\".to_string(), None)];
+        let s_none = vec![("C:\\".to_string(), None)];
+        assert!(bin_query_needed(None, &s1, false));
+        assert!(bin_query_needed(Some(&s1), &s1, false));
+        assert!(!bin_query_needed(Some(&s1), &s1, true));
+        assert!(bin_query_needed(Some(&s1), &s2, true));
+        assert!(bin_query_needed(Some(&s1), &s_drive, true));
+        assert!(bin_query_needed(Some(&s_none), &s1, true));
+    }
 
     #[test]
     fn desktop_mutex_allows_only_one_owner_until_dropped() {
