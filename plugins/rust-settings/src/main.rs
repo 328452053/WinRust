@@ -176,6 +176,8 @@ enum Cmd {
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     ResetColors,
+    UiFont,
+    ResetUiFont,
     DefaultApps,
     /// Defender's command line tool with these arguments.
     Defender(&'static [&'static str]),
@@ -370,6 +372,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        if msg == winrust_common::style::ui_font_msg() {
+            sync_ui_font_row(hwnd);
             return 0;
         }
         if msg == winrust_common::shortcuts::msg() {

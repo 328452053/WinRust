@@ -153,19 +153,45 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
 // ---------- Native Icon Font & Per-Item Cached Shadowed Labels ----------
 
 unsafe fn desktop_icon_font() -> (String, i32) {
-    SYS_FONT.with_borrow_mut(|slot| {
+    let base = SYS_FONT.with_borrow_mut(|slot| {
         if let Some(ref v) = *slot { return v.clone(); }
         let mut lf: LOGFONTW = std::mem::zeroed();
         let res = if SystemParametersInfoW(SPI_GETICONTITLELOGFONT, size_of::<LOGFONTW>() as u32, &mut lf as *mut _ as _, 0) != 0 {
             let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
             let face = String::from_utf16_lossy(&lf.lfFaceName[..end]);
+            let face = if face.eq_ignore_ascii_case("Segoe UI") {
+                winrust_common::style::system_font_substitute().map_or(face, str::to_string)
+            } else {
+                face
+            };
             if !face.is_empty() { (face, lf.lfHeight.abs().clamp(11, 36)) } else { (ui::ui_face().to_string(), ui::sc(12).max(11)) }
         } else {
             (ui::ui_face().to_string(), ui::sc(12).max(11))
         };
         *slot = Some(res.clone());
         res
-    })
+    });
+    let out = if let Some(custom) = winrust_common::style::custom_ui_font() {
+        (custom, base.1)
+    } else {
+        base
+    };
+    thread_local! {
+        static LAST_FACE: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+    let changed = LAST_FACE.with_borrow_mut(|prev| {
+        if *prev == out.0 {
+            false
+        } else {
+            prev.clear();
+            prev.push_str(&out.0);
+            true
+        }
+    });
+    if changed {
+        LABELS.with_borrow_mut(|m| m.clear());
+    }
+    out
 }
 
 unsafe fn label_font_px() -> f32 {
@@ -173,15 +199,47 @@ unsafe fn label_font_px() -> f32 {
     crate::desk_metrics::label_font_px(base_h, crate::desktop_scale())
 }
 
+/// Builds fallback family names for GDI+ when Windows' `ChooseFontW` returns a subfamily name
+/// (e.g. `"Segoe UI Variable Text"` -> `["Segoe UI Variable Text", "Segoe UI Variable"]`).
+fn font_family_candidates(face: &str) -> Vec<String> {
+    const SUFFIXES: [&str; 11] = [
+        " ExtraLight", " ExtraBold", " SemiBold", " Semibold", " Variable",
+        " Regular", " Display", " Medium", " Light", " Black", " Bold",
+    ];
+    let mut out = vec![face.trim().to_string()];
+    for s in [" Text", " Thin"].into_iter().chain(SUFFIXES) {
+        let current = out.clone();
+        for item in current {
+            if let Some(base) = item.strip_suffix(s).map(str::trim).filter(|b| !b.is_empty()) {
+                if !out.iter().any(|x| x.eq_ignore_ascii_case(base)) {
+                    out.push(base.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 unsafe fn open_gp_font(font_px: f32) -> Option<(*mut GpFontFamily, *mut GpFont)> {
     let (face, _) = desktop_icon_font();
-    let mut fam: *mut GpFontFamily = ptr::null_mut();
-    if GdipCreateFontFamilyFromName(w(&face).as_ptr(), ptr::null_mut(), &mut fam) != 0 || fam.is_null() {
-        let _ = GdipCreateFontFamilyFromName(w("Segoe UI").as_ptr(), ptr::null_mut(), &mut fam);
+    let sz = font_px.max(9.0);
+    for cand in font_family_candidates(&face) {
+        let mut fam: *mut GpFontFamily = ptr::null_mut();
+        if GdipCreateFontFamilyFromName(w(&cand).as_ptr(), ptr::null_mut(), &mut fam) == 0 && !fam.is_null() {
+            for style in [FontStyleRegular, 1 /* Bold */, 2 /* Italic */, 3 /* BoldItalic */] {
+                let mut font: *mut GpFont = ptr::null_mut();
+                if GdipCreateFont(fam, sz, style, UnitPixel, &mut font) == 0 && !font.is_null() {
+                    return Some((fam, font));
+                }
+            }
+            GdipDeleteFontFamily(fam);
+        }
     }
+    let mut fam: *mut GpFontFamily = ptr::null_mut();
+    let _ = GdipCreateFontFamilyFromName(w("Segoe UI").as_ptr(), ptr::null_mut(), &mut fam);
     if fam.is_null() { return None; }
     let mut font: *mut GpFont = ptr::null_mut();
-    if GdipCreateFont(fam, font_px.max(9.0), FontStyleRegular, UnitPixel, &mut font) != 0 || font.is_null() {
+    if GdipCreateFont(fam, sz, FontStyleRegular, UnitPixel, &mut font) != 0 || font.is_null() {
         GdipDeleteFontFamily(fam);
         return None;
     }
@@ -950,6 +1008,13 @@ mod tests {
         let mut s = Surface::default();
         unsafe { s.clear(); }
         drop(s);
+    }
+
+    #[test]
+    fn font_family_candidates_strips_subfamily_suffixes() {
+        assert_eq!(font_family_candidates("Segoe UI Variable Text"), vec!["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"]);
+        assert_eq!(font_family_candidates("Roboto Medium"), vec!["Roboto Medium", "Roboto"]);
+        assert_eq!(font_family_candidates("Pacifico"), vec!["Pacifico"]);
     }
 
     #[test]

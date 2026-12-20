@@ -320,6 +320,27 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
         }
+        Cmd::UiFont => {
+            let cur = winrust_common::style::ui_face();
+            if let Some(name) = pick_ui_font(hwnd, cur) {
+                match winrust_common::style::set_custom_ui_font(&name) {
+                    Ok(()) => {
+                        sync_ui_font_row(hwnd);
+                        say(tf!("Шрифт изменён: {}", "UI font changed: {}", name));
+                    }
+                    Err(e) => say(e),
+                }
+            }
+        }
+        Cmd::ResetUiFont => {
+            match winrust_common::style::set_custom_ui_font("") {
+                Ok(()) => {
+                    sync_ui_font_row(hwnd);
+                    say(t!("Шрифт интерфейса сброшен", "UI font reset to default").into());
+                }
+                Err(e) => say(e),
+            }
+        }
         Cmd::Wallpaper => {
                         if sys::pick_wallpaper(hwnd).is_ok() {
                             winrust_common::live_wallpaper::off();
@@ -414,7 +435,22 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
     }
 }
 
-/// Scrolls the rows by `by` logical px, keeping them inside their range (also after a resize).
+/// Updates cached fonts and the `UI font…` row label without rebuilding all pages.
+pub(super) unsafe fn sync_ui_font_row(hwnd: HWND) {
+    winrust_common::style::invalidate_custom_ui_font();
+    refresh_fonts();
+    let face = winrust_common::style::ui_face().to_string();
+    APP.with_borrow_mut(|a| {
+        for p in &mut a.pages {
+            for r in &mut p.rows {
+                if let Row::Item(_, val, Cmd::UiFont) = r {
+                    *val = face.clone();
+                }
+            }
+        }
+    });
+    unsafe { InvalidateRect(hwnd, null(), 0) };
+}
 pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
     unsafe {
         let mut rc: RECT = std::mem::zeroed();
@@ -429,5 +465,32 @@ pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
             };
             a.scroll = (a.scroll + by).clamp(0, max);
         });
+    }
+}
+
+/// Opens Windows' native font picker pre-seeded with `current` and returns the selected family name.
+unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
+    use windows_sys::Win32::{
+        Graphics::Gdi::LOGFONTW,
+        UI::Controls::Dialogs::{CF_INITTOLOGFONTSTRUCT, CF_SCREENFONTS, CHOOSEFONTW, ChooseFontW},
+    };
+    unsafe {
+        let mut lf: LOGFONTW = std::mem::zeroed();
+        lf.lfHeight = -16;
+        lf.lfWeight = 400;
+        for (dst, src) in lf.lfFaceName.iter_mut().zip(current.encode_utf16()) {
+            *dst = src;
+        }
+        let mut cf: CHOOSEFONTW = std::mem::zeroed();
+        cf.lStructSize = std::mem::size_of::<CHOOSEFONTW>() as u32;
+        cf.hwndOwner = hwnd;
+        cf.lpLogFont = &mut lf;
+        cf.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
+        if ChooseFontW(&mut cf) == 0 {
+            return None;
+        }
+        let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
+        let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
+        (!name.is_empty()).then_some(name)
     }
 }
