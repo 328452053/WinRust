@@ -1558,6 +1558,25 @@ unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id:
                 return 0; // the second press of a double click must not fold it back
             }
         }
+        // touch double-taps in margins/gaps can still reach SysListView32; ignore if outside every card (#1292)
+        if m == WM_LBUTTONDBLCLK {
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(h, &mut cr);
+            let pt = POINT { x, y };
+            let grouped = ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h));
+            let miss = if custom_rows(h) {
+                !point_on_row(h, cr, pt)
+            } else if grid_view(h) {
+                !point_on_grid(h, cr, pt)
+            } else if grouped {
+                let mut ht: LVHITTESTINFO = std::mem::zeroed();
+                ht.pt = pt;
+                SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize) < 0
+            } else {
+                false
+            };
+            if miss { return 0; }
+        }
     }
     if m == WM_MOUSEMOVE {
         // hover row for list_draw
@@ -3181,6 +3200,17 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 NAVGAP.set(in_pane(h, pt.x).then(|| pin_gap(pt.y)));
                 InvalidateRect(h, ptr::null(), 0);
             }
+        }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(h);
+            return DefWindowProcW(h, m, wp, lp);
+        }
+        winrust_common::touch::WM_GESTURE => {
+            if let Some(dy) = winrust_common::touch::vertical_pan(h, lp) {
+                if dy != 0 { nav_scroll(h, dy); }
+                return 0;
+            }
+            return DefWindowProcW(h, m, wp, lp);
         }
         WM_RBUTTONUP => {
             if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) {

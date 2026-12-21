@@ -1047,6 +1047,29 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             InvalidateRect(hw, null(), 0);
             0
         }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(hw);
+            DefWindowProcW(hw, msg, wp, lp)
+        }
+        winrust_common::touch::WM_GESTURE => {
+            if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                if dy != 0 {
+                    HIST.with_borrow(|v| {
+                        let (_, ph) = content_and_panel_h(v);
+                        let ms = max_scroll(v, ph);
+                        PANEL.with_borrow_mut(|p| {
+                            if let Some(st) = p.as_mut() {
+                                st.scroll = st.scroll.saturating_add(dy).clamp(0, ms);
+                            }
+                        });
+                    });
+                    InvalidateRect(hw, null(), 0);
+                }
+                0
+            } else {
+                DefWindowProcW(hw, msg, wp, lp)
+            }
+        }
         WM_KEYDOWN => {
             on_key(hw, wp as u16);
             0

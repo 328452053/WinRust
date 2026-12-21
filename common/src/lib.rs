@@ -45,6 +45,7 @@ pub mod shortcuts;
 pub mod startup;
 pub mod style;
 pub mod tables;
+pub mod touch;
 pub mod tweaks;
 pub mod usage;
 pub mod utf16;

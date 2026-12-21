@@ -620,6 +620,31 @@ unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             0
         }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(hw);
+            DefWindowProcW(hw, msg, wp, lp)
+        }
+        winrust_common::touch::WM_GESTURE => {
+            if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, crate::sc(28).max(1)) {
+                if steps != 0 {
+                    let total_rows = current_items().len().div_ceil(COLS);
+                    let vis = VISIBLE_ROWS.get();
+                    let cur = SCROLL.get();
+                    let next = if steps < 0 {
+                        cur.saturating_sub(steps.unsigned_abs() as usize)
+                    } else {
+                        (cur + steps as usize).min(total_rows.saturating_sub(vis))
+                    };
+                    if next != cur {
+                        SCROLL.set(next);
+                        InvalidateRect(hw, null(), 0);
+                    }
+                }
+                0
+            } else {
+                DefWindowProcW(hw, msg, wp, lp)
+            }
+        }
         WM_KEYDOWN => {
             let items = current_items();
             let n = items.len();

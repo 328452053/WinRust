@@ -376,6 +376,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             InvalidateRect(h, null(), 0);
             0
         }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(h);
+            DefWindowProcW(h, m, wp, lp)
+        }
+        winrust_common::touch::WM_GESTURE => {
+            let dpi = (ss(|s| s.scale) * 96.0).round() as u32;
+            if let Some(dy) = winrust_common::touch::vertical_pan_logical(h, lp, dpi) {
+                if dy != 0 {
+                    let n = shown().len();
+                    ss(|s| s.scroll = s.scroll.saturating_add(dy).clamp(0, max_scroll(n)));
+                    InvalidateRect(h, null(), 0);
+                }
+                0
+            } else {
+                DefWindowProcW(h, m, wp, lp)
+            }
+        }
         WM_CHAR => {
             let c = wp as u32;
             let close = ss(|s| {

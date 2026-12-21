@@ -340,6 +340,20 @@ fn main() {
                 a.on_wheel(((w >> 16) & 0xFFFF) as i16);
                 Some(0)
             }
+            winrust_common::touch::WM_GESTURENOTIFY => unsafe {
+                winrust_common::touch::allow_vertical_pan(hwnd as _);
+                None
+            },
+            winrust_common::touch::WM_GESTURE => unsafe {
+                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hwnd as _, l, 24) {
+                    if steps != 0 {
+                        a.on_wheel((-steps).saturating_mul(120).clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+                    }
+                    Some(0)
+                } else {
+                    None
+                }
+            },
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 a.on_key(hwnd, w as u32);
                 None

@@ -2161,6 +2161,21 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOVER.set(None);
             InvalidateRect(h, null(), 0);
         }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(h);
+            return DefWindowProcW(h, msg, wp, lp);
+        }
+        winrust_common::touch::WM_GESTURE => {
+            if let Some(dy) = winrust_common::touch::vertical_pan_logical(h, lp, crate::sc(96).max(96) as u32) {
+                if dy != 0 {
+                    SCROLL.set(SCROLL.get().saturating_add(dy).max(0)); // paint clamps the bottom end
+                    HOVER.set(None);
+                    InvalidateRect(h, null(), 0);
+                }
+                return 0;
+            }
+            return DefWindowProcW(h, msg, wp, lp);
+        }
         WM_KEYDOWN => {
             autoscroll(h, false, 0, 0); // any key lets go of the autoscroll, Esc included
             if FIELD.with(|f| f.borrow().is_some()) {

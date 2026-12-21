@@ -268,6 +268,28 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             InvalidateRect(hwnd, null(), 0);
             0
         }
+        winrust_common::touch::WM_GESTURENOTIFY => {
+            winrust_common::touch::allow_vertical_pan(hwnd);
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        winrust_common::touch::WM_GESTURE => {
+            let dpi = APP.with_borrow(|a| a.dpi.max(96) as u32);
+            if let Some(dy) = winrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
+                if dy != 0 {
+                    let mut rc: RECT = zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    APP.with_borrow_mut(|a| {
+                        let ch_log = (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32;
+                        let m = max_scroll(&visible_items(a), ch_log);
+                        a.scroll = a.scroll.saturating_add(dy).clamp(0, m);
+                    });
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                0
+            } else {
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+        }
         WM_LBUTTONUP => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let mut rc: RECT = zeroed();

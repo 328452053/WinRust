@@ -506,6 +506,44 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
+            winrust_common::touch::WM_GESTURENOTIFY => {
+                winrust_common::touch::allow_vertical_pan(hwnd);
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            winrust_common::touch::WM_GESTURE if APP.with_borrow(|a| a.pick.is_some()) => {
+                let step = (28 * APP.with_borrow(|a| a.dpi.max(96)) / 96).max(1);
+                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hwnd, lp, step) {
+                    if steps != 0 {
+                        APP.with_borrow_mut(|a| {
+                            if let Some(pk) = a.pick.as_mut() {
+                                let max = pk.items.len().saturating_sub(PICK_MAX);
+                                pk.top = if steps < 0 {
+                                    pk.top.saturating_sub(steps.unsigned_abs() as usize)
+                                } else {
+                                    (pk.top + steps as usize).min(max)
+                                };
+                            }
+                        });
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                    0
+                } else {
+                    DefWindowProcW(hwnd, msg, wp, lp)
+                }
+            }
+            winrust_common::touch::WM_GESTURE => {
+                let dpi = APP.with_borrow(|a| a.dpi.max(96) as u32);
+                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
+                    if dy != 0 {
+                        APP.with_borrow_mut(|a| a.hover = None);
+                        clamp_scroll(hwnd, dy);
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                    0
+                } else {
+                    DefWindowProcW(hwnd, msg, wp, lp)
+                }
+            }
             WM_TIMER if wp == 2 => {
                 let (page, n) = APP.with_borrow_mut(|a| {
                     a.ticks += 1;

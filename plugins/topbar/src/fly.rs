@@ -2068,6 +2068,47 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
             }
         }
+        winrust_common::touch::WM_GESTURENOTIFY if k == Kind::Start => {
+            winrust_common::touch::allow_vertical_pan(hw);
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
+        winrust_common::touch::WM_GESTURE if k == Kind::Start => {
+            let step = crate::sc(28).max(1);
+            if crate::mac() {
+                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
+                    if steps != 0 {
+                        let st = if grid() { GRID_COLS } else { 2 };
+                        let cur = SCROLL.get();
+                        let next = if steps < 0 {
+                            cur.saturating_sub(steps.unsigned_abs() as usize * st)
+                        } else {
+                            (cur + steps as usize * st).min(scroll_max())
+                        };
+                        SCROLL.set(next);
+                        InvalidateRect(hw, null(), 0);
+                    }
+                    return 0;
+                }
+            } else if OPEN_PIN_GROUP.get().is_some() {
+                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
+                    let mut changed = false;
+                    for _ in 0..steps.unsigned_abs().min(32) {
+                        changed |= scroll_pin_group(steps < 0);
+                    }
+                    if changed { InvalidateRect(hw, null(), 0); }
+                    return 0;
+                }
+            } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                if dy != 0 {
+                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                    SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
+                    clear_tile_glide();
+                    InvalidateRect(hw, null(), 0);
+                }
+                return 0;
+            }
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
             if k == Kind::Cal && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes

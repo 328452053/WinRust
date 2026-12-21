@@ -632,6 +632,24 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 desk::context_menu(h, ST.with_borrow(|st| st.list), lp);
                 0
             }
+            winrust_common::touch::WM_GESTURENOTIFY if !desk() => {
+                winrust_common::touch::allow_vertical_pan(h);
+                DefWindowProcW(h, m, wp, lp)
+            }
+            winrust_common::touch::WM_GESTURE if !desk() => {
+                if let Some(steps) = winrust_common::touch::vertical_pan_steps(h, lp, 24) {
+                    if steps != 0 {
+                        let list = ST.with_borrow(|st| st.list);
+                        if !list.is_null() {
+                            let delta = (-steps).saturating_mul(40).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                            SendMessageW(list, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0);
+                        }
+                    }
+                    0
+                } else {
+                    DefWindowProcW(h, m, wp, lp)
+                }
+            }
             // a left press in the list margins starts the drag in the list, like a drag inside the list
             WM_LBUTTONDOWN if !desk() => {
                 if ui::forward_margin_press(h, wp, lp) { 0 } else { DefWindowProcW(h, m, wp, lp) }

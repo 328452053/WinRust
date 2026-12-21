@@ -1000,7 +1000,14 @@ unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM,
             tile_lbutton_down(h, wp, pt, hit as usize);
             return 0;
         }
-        WM_LBUTTONDBLCLK | WM_RBUTTONDOWN => {
+        WM_LBUTTONDBLCLK => {
+            let hit = hit_item(h, pt);
+            if hit < 0 { return 0; }
+            let r = DefSubclassProc(h, m, wp, remap_tile_lp(h, lp, hit));
+            request_render(h);
+            return r;
+        }
+        WM_RBUTTONDOWN => {
             let hit = hit_item(h, pt);
             let r = DefSubclassProc(h, m, wp, if hit >= 0 { remap_tile_lp(h, lp, hit) } else { lp });
             request_render(h);
