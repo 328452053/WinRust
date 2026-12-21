@@ -18,7 +18,7 @@ pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
 pub const STATUS_H: i32 = 26;
-const LIST_MARGIN: i32 = 14; // before Name and after Size, inside the scrollbar
+const LIST_MARGIN: i32 = 32; // before Name and after Size, inside the scrollbar
 
 pub const WM_UI: u32 = WM_APP + 4; // chrome -> window: wp = action (see Hit), lp = tab index
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
