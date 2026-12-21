@@ -1,6 +1,7 @@
 //! topbar: window cards with live DWM previews: the Alt+Tab grid and the previews above an app button (#92).
 //! (split out of main.rs; shares its items through `super::*`)
 use super::*;
+use std::{collections::HashSet, sync::{OnceLock, mpsc}};
 use windows_sys::Win32::{
     Foundation::SIZE,
     Graphics::Dwm::{DWM_THUMBNAIL_PROPERTIES, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties},
@@ -13,6 +14,8 @@ pub(crate) const GAP: i32 = 10;
 const TITLE: i32 = 28;
 const MEDIA_H: i32 = 34; // bottom transport strip for media-playing apps (#572)
 const PV_MEDIA_REFRESH: u32 = WM_APP + 52; // background SMTC read finished while preview is open
+pub(crate) const CARD_ICON_READY: u32 = WM_APP + 53; // the icon worker finished one (sent to either popup)
+const EXE_CARD_CAP: usize = 128; // more programs than anyone has open; past that they are loaded again
 
 /// `n` cards of `cw` x `ch` in rows that fit `aw` x `ah`: the rows are balanced, a short last row is centered, and the
 /// cards shrink (down to a third) when there are too many. Returns the card rects from (0,0) and the total width / height.
@@ -85,28 +88,103 @@ pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
     rects.iter().position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
 
-thread_local! {
-    // Each popup owns copies of its icons until it is relaid out or closed.
-    static CARD_ICONS: RefCell<HashMap<usize, Vec<HICON>>> = RefCell::new(HashMap::new());
+/// A card's icon: the program's own at card size once `EXE_CARDS` has it, until then (or when the shell has none) `own`.
+struct CardIcon {
+    exe: String, // "" = a generic host: the window's icon stays
+    own: HICON,  // a copy, destroyed with the popup's cards
 }
 
-unsafe fn load_card_icon(w: HWND) -> HICON {
+type ExeIcon = (String, i32); // exe path, pixels
+
+thread_local! {
+    // Each popup owns copies of its windows' icons until it is relaid out or closed.
+    static CARD_ICONS: RefCell<HashMap<usize, Vec<CardIcon>>> = RefCell::new(HashMap::new());
+    // Card-size icons by program, kept between popups: asking the shell takes milliseconds per icon, far more on a slow disk.
+    static EXE_CARDS: RefCell<HashMap<ExeIcon, HICON>> = RefCell::new(HashMap::new());
+    static EXE_ASKED: RefCell<HashSet<ExeIcon>> = RefCell::new(HashSet::new()); // with the worker now
+}
+static EXE_DONE: Mutex<Vec<(ExeIcon, isize)>> = Mutex::new(Vec::new());
+
+/// Loads `key` on the icon thread; `host` then gets CARD_ICON_READY.
+unsafe fn ask_exe_icon(host: HWND, key: ExeIcon) {
+    static WORK: OnceLock<mpsc::Sender<(isize, ExeIcon)>> = OnceLock::new();
+    let tx = WORK.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(isize, ExeIcon)>();
+        thread::spawn(move || {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            for (host, key) in rx {
+                let icon = item_icon(&key.0, key.1);
+                EXE_DONE.lock().unwrap().push((key, icon as isize));
+                PostMessageW(host as HWND, CARD_ICON_READY, 0, 0);
+            }
+        });
+        tx
+    });
+    if EXE_ASKED.with_borrow_mut(|a| a.insert(key.clone())) && tx.send((host as isize, key.clone())).is_err() {
+        EXE_ASKED.with_borrow_mut(|a| a.remove(&key));
+    }
+}
+
+/// CARD_ICON_READY: keeps what the worker loaded and repaints the open popups. An icon the shell does not have is not
+/// kept, so the next popup asks again.
+pub(crate) unsafe fn take_exe_icons() {
+    let done = std::mem::take(&mut *EXE_DONE.lock().unwrap());
+    if done.is_empty() { return; }
+    for (key, icon) in done {
+        EXE_ASKED.with_borrow_mut(|a| a.remove(&key));
+        if icon != 0 { keep_exe_icon(key, icon as HICON); }
+    }
+    for host in [SWWND.get(), PVWND.get()] {
+        if !host.is_null() && IsWindowVisible(host) != 0 { InvalidateRect(host, null(), 0); }
+    }
+}
+
+unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
+    EXE_CARDS.with_borrow_mut(|m| {
+        if m.len() >= EXE_CARD_CAP {
+            for (_, old) in m.drain() { DestroyIcon(old); }
+        }
+        if let Some(old) = m.insert(key, icon) { DestroyIcon(old); }
+    });
+}
+
+unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     // A window that names its own icon (the tools of wintools share one exe) keeps it, as the bar button does.
     let res = win_relaunch_icon(w);
     if !res.is_empty() {
         let ic = relaunch_icon(&res, sc(48));
-        if !ic.is_null() { return ic; }
+        if !ic.is_null() { return CardIcon { exe: String::new(), own: ic }; }
     }
     let exe = exe_of(w);
     if is_app_frame(&exe) {
         let ic = store_icon_at(w, &win_aumid(w), sc(48));
-        if !ic.is_null() { return ic; }
+        if !ic.is_null() { return CardIcon { exe: String::new(), own: ic }; }
     }
     // Generic hosts represent many unrelated applications; preserve the window's icon.
-    let shell_icon = if exe.is_empty() || is_host(&exe) { null_mut() } else { item_icon(&exe, sc(48)) };
-    if !shell_icon.is_null() { return shell_icon; }
-    let window_icon = icon_of(w);
-    if window_icon.is_null() { null_mut() } else { CopyIcon(window_icon) }
+    let exe = if is_host(&exe) { String::new() } else { exe };
+    if !exe.is_empty() {
+        let key = (exe.clone(), sc(48));
+        if EXE_CARDS.with_borrow(|m| m.contains_key(&key)) { return CardIcon { exe, own: null_mut() }; }
+        ask_exe_icon(host, key);
+    }
+    // the bar's icon of this window is at hand; asking the window itself can wait 40 ms twice for a busy one
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(w, &mut pid);
+    let bar = META.with_borrow(|m| m.get(&(w as usize)).filter(|e| e.0 == pid).map_or(null_mut(), |e| e.3));
+    let icon = if bar.is_null() { icon_of(w) } else { bar };
+    CardIcon { exe, own: if icon.is_null() { null_mut() } else { CopyIcon(icon) } }
+}
+
+/// The icon to draw for card `k` of `host` now, null if there is none. Not the caller's to destroy.
+fn card_icon(host: HWND, k: usize) -> HICON {
+    CARD_ICONS.with_borrow(|all| {
+        let Some(c) = all.get(&(host as usize)).and_then(|icons| icons.get(k)) else { return null_mut() };
+        resolve_icon(c)
+    })
+}
+
+fn resolve_icon(c: &CardIcon) -> HICON {
+    EXE_CARDS.with_borrow(|m| m.get(&(c.exe.clone(), sc(48))).copied()).unwrap_or(c.own)
 }
 
 pub(crate) struct Thumbnail {
@@ -129,10 +207,8 @@ pub(crate) unsafe fn register(host: HWND, wins: &[HWND], rects: &[RECT]) -> Vec<
 }
 
 unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: &[bool]) -> Vec<Option<Thumbnail>> {
-    let icons = wins.iter().map(|&w| load_card_icon(w)).collect();
-    if let Some(old) = CARD_ICONS.with_borrow_mut(|all| all.insert(host as usize, icons)) {
-        for icon in old { if !icon.is_null() { DestroyIcon(icon); } }
-    }
+    let icons = wins.iter().map(|&w| load_card_icon(host, w)).collect();
+    CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, icons); });
     wins.iter().zip(rects).enumerate().map(|(k, (&w, r))| {
         let mut affinity = WDA_NONE;
         if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }
@@ -163,7 +239,7 @@ unsafe fn register_cards(host: HWND, wins: &[HWND], rects: &[RECT], media: &[boo
 
 pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
     if let Some(icons) = CARD_ICONS.with_borrow_mut(|all| all.remove(&(host as usize))) {
-        for icon in icons { if !icon.is_null() { DestroyIcon(icon); } }
+        for c in icons { if !c.own.is_null() { DestroyIcon(c.own); } }
     }
     ids.drain(..).flatten().for_each(|thumb| {
         DwmUnregisterThumbnail(thumb.id);
@@ -206,7 +282,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
             frame.opaque(inner, sc(10));
         }
         fill(mem, inner, if on { pal().active } else { pal().hover }, sc(10));
-        let ic = CARD_ICONS.with_borrow(|all| all.get(&(host as usize)).and_then(|icons| icons.get(k)).copied().unwrap_or(null_mut()));
+        let ic = card_icon(host, k);
         let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
         let t = sc(TITLE);
         DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
@@ -292,7 +368,7 @@ struct PvState {
     cards: Vec<PreviewCard>,
     rects: Vec<RECT>,
     thumbs: Vec<Vec<Option<Thumbnail>>>,
-    icons: Vec<Vec<HICON>>,
+    icons: Vec<Vec<CardIcon>>,
     sep_y: Option<i32>,
     sel: Option<usize>,
     media: Vec<bool>,
@@ -496,9 +572,9 @@ unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
 
 unsafe fn release_pv(state: &mut PvState) {
     for group in state.icons.drain(..) {
-        for icon in group {
-            if !icon.is_null() {
-                DestroyIcon(icon);
+        for c in group {
+            if !c.own.is_null() {
+                DestroyIcon(c.own);
             }
         }
     }
@@ -540,13 +616,13 @@ unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnai
     }
 }
 
-unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], media: &[bool]) -> (Vec<Vec<Option<Thumbnail>>>, Vec<Vec<HICON>>) {
+unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], media: &[bool]) -> (Vec<Vec<Option<Thumbnail>>>, Vec<Vec<CardIcon>>) {
     let mut thumbs = Vec::with_capacity(cards.len());
     let mut icons = Vec::with_capacity(cards.len());
     for (k, (card, r)) in cards.iter().zip(rects).enumerate() {
         match card {
             PreviewCard::Window(w) => {
-                icons.push(vec![load_card_icon(*w)]);
+                icons.push(vec![load_card_icon(host, *w)]);
                 thumbs.push(vec![register_one_thumb(host, *w, preview_area_with(r, media.get(k).copied().unwrap_or(false)))]);
             }
             PreviewCard::Group { members, work, .. } => {
@@ -555,7 +631,7 @@ unsafe fn register_pv_cards(host: HWND, cards: &[PreviewCard], rects: &[RECT], m
                 let canvas = group_canvas(r, *work);
                 let gap = sc(1).max(1);
                 for &(mw, mr) in members {
-                    m_icons.push(load_card_icon(mw));
+                    m_icons.push(load_card_icon(host, mw));
                     let thumb = canvas
                         .and_then(|cv| group_pane_rect(cv, *work, mr, gap))
                         .and_then(|slot| register_one_thumb(host, mw, slot));
@@ -611,7 +687,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
         let x = close_rect(c);
         match card {
             PreviewCard::Window(w) => {
-                let ic = p.icons.get(k).and_then(|v| v.first()).copied().unwrap_or(null_mut());
+                let ic = p.icons.get(k).and_then(|v| v.first()).map_or(null_mut(), resolve_icon);
                 let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
                 DrawIconEx(mem, c.left + sc(8), c.top + (t - sc(16)) / 2, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
                 text(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: x.left - sc(4), bottom: c.top + t }, pal().text, 0);
@@ -679,7 +755,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                         fill(mem, slot, pal().line, sc(3));
                         let inner_slot = RECT { left: slot.left + 1, top: slot.top + 1, right: (slot.right - 1).max(slot.left + 1), bottom: (slot.bottom - 1).max(slot.top + 1) };
                         fill(mem, inner_slot, pane_bg, sc(2));
-                        let ic = p.icons.get(k).and_then(|v| v.get(mi)).copied().unwrap_or(null_mut());
+                        let ic = p.icons.get(k).and_then(|v| v.get(mi)).map_or(null_mut(), resolve_icon);
                         let ic = if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic };
                         let a = p.thumbs.get(k).and_then(|v| v.get(mi)).and_then(Option::as_ref).map_or(slot, |thumb| thumb.destination);
                         let s = sc(28).min(a.right - a.left).min(a.bottom - a.top);
@@ -808,6 +884,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
+        CARD_ICON_READY => take_exe_icons(),
         PV_MEDIA_REFRESH => {
             if IsWindowVisible(hwnd) == 0 { return 0; }
             let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media.clone(), p.cx));
@@ -969,11 +1046,30 @@ mod tests {
             let host = 1usize as HWND;
             let icon = CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION));
             assert!(!icon.is_null());
-            CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, vec![icon]); });
+            CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, vec![CardIcon { exe: String::new(), own: icon }]); });
             unregister(host, &mut Vec::new());
             assert!(CARD_ICONS.with_borrow(|all| !all.contains_key(&(host as usize))));
             let mut info: ICONINFO = zeroed();
             assert_eq!(GetIconInfo(icon, &mut info), 0);
+        }
+    }
+
+    #[test]
+    fn a_programs_card_icon_outlives_the_popup_and_wins_over_the_window_icon() {
+        unsafe {
+            use super::*;
+            let host = 2usize as HWND;
+            let copy = || CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION));
+            let (own, crisp) = (copy(), copy());
+            CARD_ICONS.with_borrow_mut(|all| { all.insert(host as usize, vec![CardIcon { exe: r"c:\a.exe".into(), own }]); });
+            assert_eq!(card_icon(host, 0), own, "until the worker is done");
+            keep_exe_icon((r"c:\a.exe".into(), sc(48)), crisp);
+            assert_eq!(card_icon(host, 0), crisp);
+            unregister(host, &mut Vec::new());
+            assert!(card_icon(host, 0).is_null());
+            let mut info: ICONINFO = zeroed();
+            assert_eq!(GetIconInfo(own, &mut info), 0);
+            assert_eq!(EXE_CARDS.with_borrow(|m| m.get(&(r"c:\a.exe".to_string(), sc(48))).copied()), Some(crisp));
         }
     }
 
