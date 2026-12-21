@@ -2055,6 +2055,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_SIZE => {
             InvalidateRect(h, null(), 0);
         }
+        WM_DPICHANGED => {
+            if lp != 0 {
+                let r = &*(lp as *const RECT);
+                SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            InvalidateRect(h, null(), 0);
+        }
         WM_GETMINMAXINFO => {
             let mm = &mut *(lp as *mut MINMAXINFO);
             mm.ptMinTrackSize = POINT { x: sc(620), y: sc(480) }; // the section list and the search field under it

@@ -1300,12 +1300,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 place(hwnd);
             }
         }
+        WM_DPICHANGED => {
+            fly::close_now();
+            liquid::refresh(hwnd);
+            reset_drift_gate();
+            DISPLAY_AT.set(now_ms());
+            barmon::apply();
+            let dpi = (wp & 0xffff) as u32;
+            let s = if dpi > 0 { dpi as f32 / 96.0 } else { main_bar_scale() };
+            apply_main_scale(s);
+            place(hwnd);
+        }
         WM_DISPLAYCHANGE => {
             fly::close_now();
             liquid::refresh(hwnd);
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply(); // the chosen monitor may have come, gone or moved
+            if !apply_main_scale(main_bar_scale()) {
+                second::clear_icons();
+            }
             place(hwnd);
         }
         // the wallpaper changed: the glass shows the new one (a moment later, once it is on screen)
@@ -1338,6 +1352,39 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     0
 }
 
+unsafe fn init_dpi_awareness() {
+    use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+    if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
+        SetProcessDPIAware();
+    }
+}
+
+pub(crate) unsafe fn main_bar_scale() -> f32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let (mut dx, mut dy) = (0u32, 0u32);
+    let mon = barmon::hmon();
+    if !mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx > 0 {
+        return dx as f32 / 96.0;
+    }
+    let dc = GetDC(null_mut());
+    let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+    ReleaseDC(null_mut(), dc);
+    if s > 0.0 { s } else { 1.0 }
+}
+
+pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
+    if !s.is_finite() || s <= 0.0 {
+        return false;
+    }
+    let changed = (SCALE.get() - s).abs() >= 0.001;
+    SCALE.set(s);
+    SCALE_BITS.store(s.to_bits(), Relaxed);
+    if changed {
+        reload_icons();
+    }
+    changed
+}
+
 fn main() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
@@ -1361,12 +1408,11 @@ fn main() {
             return;
         }
         if std::env::args().any(|a| a == "--shot") {
-            SetProcessDPIAware();
-            let dc = GetDC(null_mut());
-            let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+            init_dpi_awareness();
+            barmon::apply();
+            let s = main_bar_scale();
             SCALE.set(s);
             SCALE_BITS.store(s.to_bits(), Relaxed);
-            ReleaseDC(null_mut(), dc);
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
             inp.GdiplusVersion = 1;
             GdiplusStartup(&mut tok, &inp, null_mut());
@@ -1395,13 +1441,11 @@ fn main() {
             return;
         }
         if let Some(p) = std::env::args().skip_while(|a| a != "--preview").nth(1) {
-            SetProcessDPIAware();
+            init_dpi_awareness();
             barmon::apply();
-            let dc = GetDC(null_mut());
-            let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+            let s = main_bar_scale();
             SCALE.set(s);
             SCALE_BITS.store(s.to_bits(), Relaxed);
-            ReleaseDC(null_mut(), dc);
             let catalog = (p == "start").then(|| thread::Builder::new().spawn(fly::load_apps));
             winrust_common::style::load_private_fonts();
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
@@ -1485,13 +1529,11 @@ fn main() {
         winrust_common::style::load_private_fonts(); // Inter for the macOS style, when it ships next to the exe
         TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
         SH_MSG.set(RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()));
-        SetProcessDPIAware();
+        init_dpi_awareness();
         barmon::apply(); // the monitor chosen for the main bar (default: the primary one)
-        let dc = GetDC(null_mut());
-        let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+        let s = main_bar_scale();
         SCALE.set(s);
         SCALE_BITS.store(s.to_bits(), Relaxed);
-        ReleaseDC(null_mut(), dc);
         thread::spawn(fly::load_apps); // overlap the shortcut scan with reading tray preferences and pins
         // our own list once the user moved an icon; before that, what Windows 11 shows on its taskbar
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));

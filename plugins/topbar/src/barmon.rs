@@ -56,6 +56,7 @@ pub(crate) fn apply() -> bool {
 pub(crate) fn set_chosen(dev: &str) {
     let _ = if dev.is_empty() { std::fs::remove_file(file()) } else { std::fs::write(file(), dev) };
     apply();
+    unsafe { crate::apply_main_scale(crate::main_bar_scale()); }
 }
 
 /// The monitor of `mons` (name, rectangle, primary) that hosts the bar: the stored choice by name, else the primary

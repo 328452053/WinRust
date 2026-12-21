@@ -115,7 +115,6 @@ fn rect([left, top, right, bottom]: [i32; 4]) -> RECT {
 }
 
 const PER_MONITOR_V2: isize = -4; // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-const SYSTEM_AWARE: isize = -2; // DPI_AWARENESS_CONTEXT_SYSTEM_AWARE: what the rest of the bar runs in
 
 /// Runs `f` as the bar window `hwnd` of one monitor: per-monitor aware, so a pixel is a real pixel and `sc` scales by that
 /// monitor's own DPI. The window used to be drawn at the primary monitor's scale and stretched by Windows, which made a
@@ -184,15 +183,7 @@ pub(crate) unsafe fn clear_icons() {
     }
 }
 
-/// Runs `f` as the rest of the bar sees the screen (system DPI, the primary monitor's scale).
-unsafe fn in_system<R>(f: impl FnOnce() -> R) -> R {
-    let ctx = SetThreadDpiAwarenessContext(SYSTEM_AWARE as _);
-    let out = f();
-    SetThreadDpiAwarenessContext(ctx);
-    out
-}
-
-/// The bar's rectangle on the monitor `m` (as the rest of the bar knows it) in real pixels: the window is per-monitor aware.
+/// The bar's rectangle on the monitor `m` in real pixels: the window is per-monitor aware.
 unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     let mon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
@@ -259,8 +250,15 @@ fn height() -> i32 {
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
 /// `primary` is the primary monitor's (reserved, current) work area, `None` when it could not be read.
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
-    let strip = if i18n::style::autohide() { 0 } else { height() };
-    workarea::drifted(primary, &work_areas(), strip, at_top())
+    let autohide = i18n::style::autohide();
+    let others: Vec<([i32; 4], [i32; 4], i32)> = work_areas()
+        .into_iter()
+        .map(|(m, w)| {
+            let strip = if autohide { 0 } else { let b = real_bar(m); b[3] - b[1] };
+            (m, w, strip)
+        })
+        .collect();
+    workarea::drifted(primary, &others, at_top())
 }
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
@@ -290,15 +288,11 @@ pub(crate) unsafe fn sync() {
         let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
         SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
         SetThreadDpiAwarenessContext(ctx);
-        set_work_area(rect(wanted_work(m)));
+        let strip = if i18n::style::autohide() { 0 } else { b[3] - b[1] };
+        set_work_area(rect(work(m, strip, at_top())));
         InvalidateRect(w, null(), 0);
     }
     update(BAR.load(Relaxed) as HWND);
-}
-
-/// The work area a bar's monitor should have.
-fn wanted_work(m: [i32; 4]) -> [i32; 4] {
-    work(m, if i18n::style::autohide() { 0 } else { height() }, at_top())
 }
 
 /// Hidden under a fullscreen window of its monitor, and with auto-hide while the pointer is away.
@@ -312,7 +306,7 @@ pub(crate) unsafe fn update(main: HWND) {
     GetCursorPos(&mut pt);
     for (w, m) in list {
         let shown = IsWindowVisible(w) != 0;
-        let b = bar_rect(m, height(), at_top());
+        let b = real_bar(m);
         let edge = if at_top() { pt.y <= m[1] } else { pt.y >= m[3] - 1 };
         let over = pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]));
         let hides = match i18n::style::autohide_mode() {
@@ -438,15 +432,16 @@ fn tray_icon_bounds(client: RECT, count: usize, slot: usize) -> RECT {
 }
 
 pub(super) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
-    // asked as the rest of the bar sees the screen: the callers turn these client rectangles into screen ones that way
-    in_system(|| bars().into_iter().filter_map(|(window, _)| {
+    bars().into_iter().filter_map(|(window, _)| {
         if IsWindowVisible(window) == 0 { return None; }
         let shown = icons(window);
         let slot = shown.iter().position(|&i| i == index)?;
-        let mut client = RECT::default();
-        (GetClientRect(window, &mut client) != 0)
-            .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
-    }).collect())
+        at_monitor(window, || {
+            let mut client = RECT::default();
+            (GetClientRect(window, &mut client) != 0)
+                .then_some((window, tray_icon_bounds(client, shown.len(), slot)))
+        })
+    }).collect()
 }
 
 unsafe fn choose(hwnd: HWND) {
@@ -730,17 +725,15 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
         (h, cx)
     });
     let top = at_top();
-    in_system(|| {
-        match h {
-            NONE => fly::context_menu(cx),
-            CHEV => return choose(hwnd),
-            CLOCK => clock_menu(cx),
-            0 => start_menu(cx),
-            i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
-            _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP
-        }
-        fly::move_menu(cx, hwnd, top);
-    });
+    match h {
+        NONE => fly::context_menu(cx),
+        CHEV => return choose(hwnd),
+        CLOCK => clock_menu(cx),
+        0 => start_menu(cx),
+        i if i > 0 => return app_menu_on(hwnd, i, Some((cx, hwnd, top))),
+        _ => return, // a tray icon: its own menu comes from the icon itself on WM_RBUTTONUP
+    }
+    fly::move_menu(cx, hwnd, top);
 }
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -765,7 +758,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
             DragFinish(hd);
             if !files.is_empty() {
-                in_system(|| pins::drop_files(hwnd, h, files));
+                pins::drop_files(hwnd, h, files);
             }
         }
         WM_ERASEBKGND => return 1,
@@ -785,17 +778,21 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let k = (over() - TAPP) as usize;
             if let Some(&i) = icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
-                in_system(|| t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP)));
+                t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
             }
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             let h = over();
-            in_system(|| press_button(hwnd, h, msg, wp)); // what a click does belongs to the rest of the bar: its scale, its screen
+            press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_RBUTTONDOWN => {
             right_click(hwnd, x);
             InvalidateRect(hwnd, null(), 0);
+        }
+        WM_DPICHANGED => {
+            clear_icons();
+            sync();
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }

@@ -207,10 +207,7 @@ unsafe fn place_frame(w: HWND, target: [i32; 4]) {
         let [l, t, r, b] = crate::winkeys::with_border(target, arr(wr), arr(frame(w)));
         SetWindowPos(w, null_mut(), l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
         // let the app finish what the move started (its own resize for the new DPI) before the next pass measures it.
-        // The wait runs messages sent to this thread: those get the bar's own DPI mode, not the per-monitor one of this move.
-        let pm = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-2isize as _); // SYSTEM_AWARE, see second.rs
         SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut());
-        windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(pm);
     }
 }
 
