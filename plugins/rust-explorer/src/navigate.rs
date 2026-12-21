@@ -309,6 +309,109 @@ pub(super) fn tab_open(dir: PathBuf) {
     tab_text(tab, 0, "", true); // insert: the bar repaints with the new tab, the listing stays
 }
 
+/// Where a dragged tab lands: `slot` is the gap (0..=len) between the tabs before the move.
+pub(super) fn tab_drop_index(from: usize, slot: usize) -> usize {
+    if slot > from { slot - 1 } else { slot }
+}
+
+/// The active tab's index after tab `from` moves to index `to`.
+pub(super) fn moved_active(active: usize, from: usize, to: usize) -> usize {
+    if active == from { to }
+    else if from < active && active <= to { active - 1 }
+    else if to <= active && active < from { active + 1 }
+    else { active }
+}
+
+/// Moves tab `from` to index `to` (a drag on the tab bar): the active tab stays active, the listing is unchanged.
+pub(super) fn tab_move(from: usize, to: usize) {
+    let tab = ST.with_borrow_mut(|st| {
+        if from >= st.tabs.len() || to >= st.tabs.len() || from == to { return None; }
+        let moved = st.tabs.remove(from);
+        st.tabs.insert(to, moved);
+        st.active = moved_active(st.active, from, to);
+        Some(st.tab)
+    });
+    if let Some(tab) = tab { tab_text(tab, 0, "", false); }
+}
+
+/// The payload of a tab moved to another explorer window: `slot\0folder`.
+pub(super) fn parse_tab_move(s: &str) -> Option<(usize, PathBuf)> {
+    let (slot, dir) = s.split_once('\0')?;
+    if dir.is_empty() { return None; }
+    Some((slot.parse().ok()?, PathBuf::from(dir)))
+}
+
+/// Inserts `dir` as a tab at `at` and, when `activate` is set, opens it in that tab.
+pub(super) fn tab_insert(h: HWND, at: usize, dir: PathBuf, activate: bool) {
+    let scroll = tab_scroll();
+    let (tab, at) = ST.with_borrow_mut(|st| {
+        let at = at.min(st.tabs.len());
+        let before = st.active;
+        if activate { save_tab_scroll(st, scroll); }
+        st.tabs.insert(at, Tab::new(dir));
+        st.active = if activate { at } else if at <= before { before + 1 } else { before };
+        (st.tab, at)
+    });
+    if activate {
+        load_tab(h, at);
+    } else {
+        tab_text(tab, 0, "", true);
+    }
+}
+
+/// Removes tab `i` after it was dropped on another explorer window: the listing shows the next tab, or the window
+/// closes when it was the last one.
+pub(super) fn tab_give(h: HWND, i: usize) {
+    let (count, active) = ST.with_borrow(|st| (st.tabs.len(), st.active));
+    if i >= count { return; }
+    if count == 1 {
+        unsafe { SendMessageW(h, WM_CLOSE, 0, 0) };
+        return;
+    }
+    let (tab, was_active) = ST.with_borrow_mut(|st| {
+        st.tabs.remove(i);
+        st.active = if i < active { active - 1 } else { active.min(st.tabs.len() - 1) };
+        (st.tab, i == active)
+    });
+    if was_active {
+        let a = ST.with_borrow(|st| st.active);
+        load_tab(h, a);
+    } else {
+        tab_text(tab, 0, "", false);
+    }
+}
+
+/// Opens `dir` in a window of its own, the way the explorer was started.
+fn new_window(dir: &Path) -> std::io::Result<()> {
+    let exe = env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--new-window");
+    if !dir.as_os_str().is_empty() { cmd.arg(dir); }
+    cmd.spawn().map(|_| ())
+}
+
+/// Takes tab `i` out of the tab bar into a new explorer window (a drag below or outside the tab bar).
+pub(super) fn tab_detach(h: HWND, i: usize) {
+    let dir = ST.with_borrow(|st| (st.tabs.len() > 1).then(|| st.tabs.get(i).map(|t| t.dir.clone())).flatten());
+    let Some(dir) = dir else { return };
+    if let Err(e) = new_window(&dir) {
+        warn(h, &tf!("Не удалось открыть новое окно: {}", "Couldn't open a new window: {}", ja: "新しいウィンドウを開けませんでした: {}", pt: "Não foi possível abrir uma nova janela: {}", zh: "无法打开新窗口：{}", es: "No se pudo abrir una ventana nueva: {}", de: "Neues Fenster konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir une nouvelle fenêtre : {}", tr: "Yeni pencere açılamadı: {}", tw: "無法開啟新視窗：{}", ko: "새 창을 열 수 없습니다: {}", e));
+        return;
+    }
+    let (tab, was_active) = ST.with_borrow_mut(|st| {
+        st.tabs.remove(i);
+        let before = st.active;
+        st.active = if i < before { before - 1 } else { before.min(st.tabs.len() - 1) };
+        (st.tab, i == before)
+    });
+    if was_active {
+        let a = ST.with_borrow(|st| st.active);
+        load_tab(h, a);
+    } else {
+        tab_text(tab, 0, "", false);
+    }
+}
+
 pub(super) fn tab_select(h: HWND, i: usize) {
     let before = ST.with_borrow(|st| st.active);
     if before == i { return; }
@@ -344,6 +447,41 @@ pub(super) fn tab_close_at(h: HWND, i: usize) {
         Some(true) => { let a = ST.with_borrow(|st| st.active); load_tab(h, a); }
         Some(false) => tab_text(tab, 0, "", false),
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tab_drag_tests {
+    use super::{moved_active, parse_tab_move, tab_drop_index};
+
+    #[test]
+    fn dropped_tab_lands_in_the_gap_it_was_released_on() {
+        assert_eq!(tab_drop_index(0, 0), 0);
+        assert_eq!(tab_drop_index(0, 1), 0); // just after itself: no move
+        assert_eq!(tab_drop_index(0, 2), 1);
+        assert_eq!(tab_drop_index(2, 0), 0);
+        assert_eq!(tab_drop_index(2, 2), 2);
+        assert_eq!(tab_drop_index(2, 3), 2); // just after itself: no move
+        assert_eq!(tab_drop_index(2, 4), 3);
+    }
+
+    #[test]
+    fn active_tab_stays_active_when_tabs_are_reordered() {
+        assert_eq!(moved_active(0, 1, 3), 0);
+        assert_eq!(moved_active(2, 0, 3), 1);
+        assert_eq!(moved_active(0, 0, 3), 3);
+        assert_eq!(moved_active(3, 1, 0), 3);
+        assert_eq!(moved_active(1, 1, 2), 2);
+        assert_eq!(moved_active(1, 2, 0), 2);
+    }
+
+    #[test]
+    fn moved_tab_payload_carries_the_slot_and_the_folder() {
+        assert_eq!(parse_tab_move("2\0C:\\Users"), Some((2, "C:\\Users".into())));
+        assert_eq!(parse_tab_move("0\0shell:MyComputerFolder"), Some((0, "shell:MyComputerFolder".into())));
+        assert_eq!(parse_tab_move("x\0C:\\Users"), None);
+        assert_eq!(parse_tab_move("1\0"), None);
+        assert_eq!(parse_tab_move("C:\\Users"), None);
     }
 }
 

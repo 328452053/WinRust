@@ -97,6 +97,9 @@ fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
     }).collect()
 }
 
+#[derive(Clone, Copy)]
+struct TabDrag { from: usize, x0: i32, y0: i32, x: i32, moved: bool, slot: usize, outside: bool, target: HWND }
+
 thread_local! {
     static SCALE: Cell<f32> = const { Cell::new(1.0) };
     static HV: RefCell<HashMap<i32, (f32, u64)>> = RefCell::new(HashMap::new()); // eased hover per element: (0..1, last update)
@@ -106,7 +109,10 @@ thread_local! {
     static BRUSH: Cell<isize> = const { Cell::new(0) }; // address box background
     static TIPWND: Cell<isize> = const { Cell::new(0) }; // the toolbar tooltip popup
     static TIPTEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    static TIPSIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // size of the tooltip popup's last text
     static NEW_W: Cell<i32> = const { Cell::new(0) }; // width of the New button at this DPI and font
+    static TABDRAG: Cell<Option<TabDrag>> = const { Cell::new(None) }; // a tab pressed on the bar: dragging reorders it, dragging out opens a window
+    static REMOTE_HOVER: Cell<Option<usize>> = const { Cell::new(None) }; // slot shown while a tab dragged from another explorer window is over this one
 
 }
 
@@ -1683,6 +1689,73 @@ pub unsafe fn tab_at(chrome: HWND, x: i32, y: i32) -> Option<usize> {
     layout(r.right, n).tabs.iter().position(|t| inside(t, x, y))
 }
 
+/// The gap between the tabs (0..=len) nearest to client x: where a dragged tab lands.
+fn tab_gap(tabs: &[RECT], x: i32) -> usize {
+    tabs.iter().position(|t| x < (t.left + t.right) / 2).unwrap_or(tabs.len())
+}
+
+/// The other explorer window under the screen point `sp` (None: empty desktop, another app, or this same window).
+unsafe fn other_explorer_at(sp: POINT, own: HWND) -> HWND {
+    let hit = WindowFromPoint(sp);
+    if hit.is_null() { return ptr::null_mut(); }
+    let root = GetAncestor(hit, GA_ROOT);
+    if root.is_null() || root == own { return ptr::null_mut(); }
+    let mut cls = [0u16; 32];
+    let n = GetClassNameW(root, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+    if String::from_utf16_lossy(&cls[..n.min(cls.len())]) == "RustExplorer" { root } else { ptr::null_mut() }
+}
+
+/// Tells another explorer window that a dragged tab is over it at screen point `sp`; Some(slot) = it accepted the drop.
+unsafe fn send_tab_hover(target: HWND, sp: POINT) -> Option<usize> {
+    if target.is_null() { return None; }
+    let mut res = 0usize;
+    let ok = SendMessageTimeoutW(target, WM_TAB_DRAG, sp.x as isize as usize, sp.y as isize, SMTO_ABORTIFHUNG, 500, &mut res) != 0 && res > 0;
+    ok.then(|| res - 1)
+}
+
+unsafe fn send_tab_leave(target: HWND) {
+    if target.is_null() { return; }
+    let mut res = 0usize;
+    let _ = SendMessageTimeoutW(target, WM_TAB_DRAG_LEAVE, 0, 0, SMTO_ABORTIFHUNG, 300, &mut res);
+}
+
+/// Hands `dir` to the other window `target`, to become its tab at `slot`; true when it took it.
+unsafe fn send_tab_move(target: HWND, slot: usize, dir: &Path) -> bool {
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    let text = format!("{slot}\0{}", dir.to_string_lossy());
+    let wide: Vec<u16> = text.encode_utf16().collect();
+    let c = COPYDATASTRUCT { dwData: TAB_MOVE_MAGIC, cbData: (wide.len() * 2) as u32, lpData: wide.as_ptr() as *mut _ };
+    let mut res = 0usize;
+    SendMessageTimeoutW(target, WM_COPYDATA, 0, &c as *const _ as isize, SMTO_ABORTIFHUNG, 3000, &mut res) != 0 && res == 1
+}
+
+/// Hover of a dragged tab from another explorer window: marks the gap in this window's tab bar (or the end when over the
+/// list). Returns the insert slot, or None when the point is outside this window.
+pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
+    let (chrome, n) = ST.with_borrow(|st| (st.tab, st.tabs.len()));
+    if chrome.is_null() { return None; }
+    let mut wr: RECT = std::mem::zeroed();
+    GetWindowRect(h, &mut wr);
+    if sx < wr.left || sx >= wr.right || sy < wr.top || sy >= wr.bottom {
+        clear_remote_tab_drag(h);
+        return None;
+    }
+    let mut p = POINT { x: sx, y: sy };
+    ScreenToClient(chrome, &mut p);
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(chrome, &mut cr);
+    let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
+    if REMOTE_HOVER.replace(Some(slot)) != Some(slot) { InvalidateRect(chrome, ptr::null(), 0); }
+    Some(slot)
+}
+
+pub unsafe fn clear_remote_tab_drag(_h: HWND) {
+    if REMOTE_HOVER.replace(None).is_some() {
+        let chrome = ST.with_borrow(|st| st.tab);
+        if !chrome.is_null() { InvalidateRect(chrome, ptr::null(), 0); }
+    }
+}
+
 fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) && l.tabs.len() > 1 { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
@@ -1811,11 +1884,15 @@ unsafe fn paint_chrome(hwnd: HWND) {
     let of = SelectObject(dc, f_txt);
 
     // tabs
+    let drag = TABDRAG.get().filter(|d| d.moved);
     for (i, t) in l.tabs.iter().enumerate() {
         let on = i == active;
         let (th, ta) = (hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32), hv(1000 + i as i32, on));
         let p = press_t(TAB + i as i32);
-        fill(dc, *t, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.35 * p), sc(8));
+        let base = mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.35 * p);
+        let (picked, pulled) = drag.map_or((false, false), |d| (d.from == i, d.from == i && d.outside && (l.tabs.len() > 1 || !d.target.is_null())));
+        // the dragged tab is dimmed in its old place (or lit while it is being pulled out into a new window)
+        fill(dc, *t, if pulled { mix(base, pal().accent, 0.45) } else if picked { mix(base, pal().bg, 0.55) } else { base }, sc(8));
         if ta > 0.01 { fill(dc, rc(t.left + (t.right - t.left) / 2 - sc(12), t.bottom - sc(3), t.left + (t.right - t.left) / 2 + sc(12), t.bottom), mix(pal().active, pal().accent, ta), sc(3)); }
         SelectObject(dc, f_txt);
         text(dc, &labels[i], rc(t.left + sc(14), t.top, t.right - sc(if labels.len() > 1 { 30 } else { 10 }), t.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
@@ -1824,6 +1901,31 @@ unsafe fn paint_chrome(hwnd: HWND) {
             glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
             SelectObject(dc, f_small);
             text(dc, "\u{E711}", c, mix(pal().dim, pal().text, if hot == CLOSE + i as i32 { 1.0 } else { 0.4 }), DT_CENTER);
+        }
+    }
+    // where a dragged tab would land: the halo in that gap (also while a tab from another explorer is over this window),
+    // and a ghost of a locally dragged tab following the pointer
+    let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
+    if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
+        let n = l.tabs.len();
+        let gx = if slot == 0 {
+            l.tabs.first().map_or(sc(12), |t| t.left - sc(2))
+        } else if slot >= n {
+            l.tabs.last().map_or(sc(12), |t| t.right + sc(2))
+        } else {
+            l.tabs[slot].left - sc(2)
+        };
+        fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
+    }
+    if let Some(d) = local {
+        if let Some(from_t) = l.tabs.get(d.from) {
+            let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
+            let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
+            let g = rc(gl, sc(11), gl + gw, sc(33));
+            fill(dc, g, pal().accent, sc(8));
+            fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
+            SelectObject(dc, f_txt);
+            text(dc, &labels[d.from], rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
         }
     }
     glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
@@ -2151,6 +2253,49 @@ unsafe fn show_tip(hwnd: HWND, k: i32) {
     InvalidateRect(tw, ptr::null(), 1);
 }
 
+/// Floating hint that follows the pointer while a dragged tab is outside the tab bar.
+unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
+    let mut tw = TIPWND.get() as HWND;
+    if tw.is_null() {
+        let inst = GetModuleHandleW(ptr::null());
+        let class = w("RxTip");
+        let wc = WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
+        RegisterClassW(&wc);
+        tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());
+        TIPWND.set(tw as isize);
+    }
+    if tw.is_null() { return; }
+    let fresh = TIPTEXT.with_borrow(|s| s.as_str() != text);
+    if fresh {
+        let dc = GetDC(tw);
+        let f = font(12, 400, ui_face()) as HFONT;
+        let of = SelectObject(dc, f);
+        let mut tr = rc(0, 0, 0, 0);
+        DrawTextW(dc, w(text).as_ptr(), -1, &mut tr, DT_CALCRECT | DT_NOPREFIX | DT_SINGLELINE);
+        SelectObject(dc, of);
+        DeleteObject(f);
+        ReleaseDC(tw, dc);
+        let (t_w, t_h) = (tr.right + sc(20), tr.bottom + sc(10));
+        TIPSIZE.set((t_w, t_h));
+        TIPTEXT.replace(text.to_owned());
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
+        InvalidateRect(tw, ptr::null(), 1);
+    }
+    let (t_w, t_h) = TIPSIZE.get();
+    let mut pt = POINT { x, y };
+    ClientToScreen(hwnd, &mut pt);
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let area = if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+        mi.rcWork
+    } else {
+        rc(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
+    };
+    let px = (pt.x + sc(16)).clamp(area.left, (area.right - t_w).max(area.left));
+    let py = if pt.y + sc(18) + t_h <= area.bottom { pt.y + sc(18) } else { (pt.y - t_h - sc(12)).max(area.top) };
+    SetWindowPos(tw, HWND_TOPMOST, px, py, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
 /// Hides the toolbar tooltip now (the window went inactive while the pointer still rested on a button).
 pub unsafe fn dismiss_tip() {
     let tab = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |s| s.tab));
@@ -2173,6 +2318,42 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == TIP_TIMER => { KillTimer(h, TIP_TIMER); show_tip(h, HOT.get()); }
         WM_MOUSEMOVE => {
+            if let Some(mut d) = TABDRAG.get() {
+                if !d.moved && (x - d.x0).abs().max((y - d.y0).abs()) > sc(6) { d.moved = true; }
+                if d.moved {
+                    let l = layout_now();
+                    let mut cr: RECT = std::mem::zeroed();
+                    GetClientRect(h, &mut cr);
+                    d.x = x;
+                    d.slot = tab_gap(&l.tabs, x);
+                    d.outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                    // over another explorer window? then that window shows the gap and takes the tab on release
+                    let mut sp = POINT { x, y };
+                    ClientToScreen(h, &mut sp);
+                    let hit = other_explorer_at(sp, GetAncestor(h, GA_ROOT));
+                    if hit != d.target {
+                        send_tab_leave(d.target);
+                        d.target = ptr::null_mut();
+                    }
+                    if !hit.is_null() && send_tab_hover(hit, sp).is_some() { d.target = hit; }
+                    TABDRAG.set(Some(d));
+                    if d.outside {
+                        if !d.target.is_null() {
+                            let hint = t!("Отпустите, чтобы перенести в это окно", "Release to move to this window", ja: "離すとこのウィンドウに移動します", pt: "Solte para mover para esta janela", zh: "松开以移动到该窗口", es: "Suelta para mover a esta ventana", de: "Loslassen, um in dieses Fenster zu verschieben", fr: "Relâchez pour déplacer dans cette fenêtre", tr: "Bırakınca bu pencereye taşınır", tw: "放開即可移到此視窗", ko: "놓으면 이 창으로 이동합니다");
+                            show_drag_hint(h, x, y, hint);
+                        } else if l.tabs.len() > 1 {
+                            let hint = t!("Отпустите, чтобы открыть в новом окне", "Release to open in a new window", ja: "離すと新しいウィンドウで開きます", pt: "Solte para abrir em uma nova janela", zh: "松开以在新窗口中打开", es: "Suelta para abrir en una ventana nueva", de: "Loslassen, um in einem neuen Fenster zu öffnen", fr: "Relâchez pour ouvrir dans une nouvelle fenêtre", tr: "Bırakınca yeni bir pencerede açılır", tw: "放開即可在新視窗中開啟", ko: "놓으면 새 창에서 열립니다");
+                            show_drag_hint(h, x, y, hint);
+                        } else {
+                            hide_tip(h);
+                        }
+                    } else {
+                        hide_tip(h);
+                    }
+                    InvalidateRect(h, ptr::null(), 0);
+                    return 0;
+                }
+            }
             let l = layout_now();
             let k = match hit(&l, x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -2211,12 +2392,63 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             PRESS.set((k, now()));
             InvalidateRect(h, ptr::null(), 0);
+            // a tab pressed can be dragged along the bar, pulled out into a window of its own, or dropped on another explorer
+            if m == WM_LBUTTONDOWN && (TAB..CLOSE).contains(&k) {
+                let from = (k - TAB) as usize;
+                TABDRAG.set(Some(TabDrag { from, x0: x, y0: y, x, moved: false, slot: from, outside: false, target: ptr::null_mut() }));
+                SetCapture(h);
+            }
             let (act, idx) = match k {
                 k if (CMD..CMD + 5).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if k >= CLOSE => (2, (k - CLOSE) as isize),
                 k => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
             };
             PostMessageW(GetParent(h), WM_UI, act, idx);
+        }
+        WM_LBUTTONUP => {
+            if let Some(d) = TABDRAG.take() {
+                if GetCapture() == h { ReleaseCapture(); }
+                HOT.set(NONE);
+                hide_tip(h);
+                InvalidateRect(h, ptr::null(), 0);
+                if !d.moved { return 0; }
+                if !d.target.is_null() {
+                    // dropped on another explorer window: hand the folder over, then drop the tab here (the last tab closes this window)
+                    let mut sp = POINT { x, y };
+                    ClientToScreen(h, &mut sp);
+                    let slot = send_tab_hover(d.target, sp);
+                    let dir = ST.with_borrow(|st| st.tabs.get(d.from).map(|t| t.dir.clone()));
+                    if let (Some(slot), Some(dir)) = (slot, dir) {
+                        if send_tab_move(d.target, slot, &dir) {
+                            PostMessageW(GetParent(h), WM_UI, 29, d.from as isize);
+                            return 0;
+                        }
+                    }
+                    send_tab_leave(d.target);
+                    return 0;
+                }
+                let l = layout_now();
+                let mut cr: RECT = std::mem::zeroed();
+                GetClientRect(h, &mut cr);
+                let outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                if outside {
+                    // pulled out of the tab bar: the tab opens in a new explorer window
+                    if l.tabs.len() > 1 { PostMessageW(GetParent(h), WM_UI, 28, d.from as isize); }
+                } else {
+                    let to = crate::navigate::tab_drop_index(d.from, tab_gap(&l.tabs, x));
+                    if to != d.from && to < l.tabs.len() { PostMessageW(GetParent(h), WM_UI, 27, (d.from | (to << 16)) as isize); }
+                }
+            }
+            return 0;
+        }
+        // the capture went elsewhere (Alt+Tab, a popup): the drag is called off
+        WM_CAPTURECHANGED => {
+            if let Some(d) = TABDRAG.take() {
+                send_tab_leave(d.target);
+                hide_tip(h);
+                InvalidateRect(h, ptr::null(), 0);
+            }
+            return 0;
         }
         WM_RBUTTONDOWN => return 0, // handled on the release; the painted chrome has no default menu
         WM_RBUTTONUP => {
