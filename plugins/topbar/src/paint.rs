@@ -216,7 +216,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
+            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), sc(8));
@@ -269,7 +269,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let (id, ti) = (k + 1, &t[ix]);
             let y = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(y, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() {
+            if !ti.icon.is_null() && (!tray_flashing(ix) || flash_phase()) {
                 let r = tray::main_icon_bounds(cr, y);
                 let size = r.right - r.left;
                 icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
@@ -574,7 +574,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
-            let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w))); // flashing: lit until it is activated
+            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
@@ -647,7 +647,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let (id, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() {
+            if !ti.icon.is_null() && (!tray_flashing(ix) || flash_phase()) {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
                 icon_contrast::draw(dc, r.left, r.top, ti.icon, size);

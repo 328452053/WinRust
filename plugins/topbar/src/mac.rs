@@ -955,7 +955,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let act = b.wins.contains(&fg);
             let tp = press_t(k);
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
-            let att = !act && FLASH.with_borrow(|f| b.wins.iter().any(|w| f.contains(w)));
+            let att = !act && flash_phase() && flashing_in(&b.wins);
             wash(dc, tile(x, l.bw), if act { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
             let s = (app_rest * (0.7 + 0.3 * appear(key))).round();
             let lift = hop(key, !b.wins.is_empty(), att) * sc(4) as f32;
@@ -999,7 +999,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let (i, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             wash(dc, cell(x, sc(24)), lit(TAPP + i as i32, hot == TAPP + i as i32), sc(8));
-            if !ti.icon.is_null() {
+            if !ti.icon.is_null() && (!tray_flashing(ix) || flash_phase()) {
                 let size = icon_sc(16);
                 DrawIconEx(dc, x + (sc(24) - size) / 2, mid - size / 2, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
             }

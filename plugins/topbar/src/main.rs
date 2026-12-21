@@ -232,6 +232,7 @@ const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our powe
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
 const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space with no explorer (wp 1 = Shift held: previous layout)
+const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 const LANG_TIMER: usize = 10; // 9 is the charging animation
 const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
@@ -380,6 +381,7 @@ thread_local! {
     static EXP_TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // explorer's taskbar we registered with
     static OVERLAYS: RefCell<Vec<(HWND, HICON)>> = const { RefCell::new(Vec::new()) };
     static FLASH: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows asking for attention (FlashWindowEx) until activated (#129)
+    static FLASH_ON: Cell<bool> = const { Cell::new(true) }; // blink phase of the flashing buttons/tray icons, toggled by FLASH_TIMER
 }
 
 static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
@@ -864,6 +866,37 @@ unsafe fn appbar_new(hwnd: HWND) {
     watch_explorer(hwnd, EXP_TRAY.get());
 }
 
+/// True while a flashing window is in its "lit" phase (FLASH_TIMER toggles `FLASH_ON` every 500 ms).
+fn flash_phase() -> bool { FLASH_ON.get() }
+
+/// PID of a window; 0 when it is gone.
+unsafe fn pid_of(w: HWND) -> u32 {
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(w, &mut pid);
+    pid
+}
+
+/// Any of `wins` is (a) listed as flashing, or (b) belongs to a process that has a flashing window.
+/// (b) is what makes tray-only apps like WeChat flash their button: the window that calls
+/// FlashWindowEx is hidden (closed to the tray), so it is not in the bar's window list, but the
+/// chat windows the app keeps open are (#129).
+fn flashing_in(wins: &[HWND]) -> bool {
+    FLASH.with_borrow(|f| {
+        f.iter().any(|&w| {
+            wins.contains(&w) || {
+                let pw = unsafe { pid_of(w) };
+                pw != 0 && wins.iter().any(|&x| unsafe { pid_of(x) } == pw)
+            }
+        })
+    })
+}
+
+/// A tray icon (by index into TAPPS) flashes when its owning process has a flashing window.
+fn tray_flashing(ix: usize) -> bool {
+    let pid = TAPPS.with_borrow(|t| t.get(ix).map_or(0, |ti| unsafe { pid_of(ti.hwnd) }));
+    pid != 0 && FLASH.with_borrow(|f| f.iter().any(|&w| unsafe { pid_of(w) } == pid))
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if msg == i18n::shortcuts::msg() {
@@ -900,7 +933,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         let w = lp as HWND;
         match wp {
-            0x8006 => FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }), // HSHELL_FLASH
+            0x8006 => {
+                FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                FLASH_ON.set(true);
+                SetTimer(hwnd, FLASH_TIMER, 500, None); // blink while a window asks for attention
+            }
             4 | 0x8004 | 2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // activated (HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED), destroyed
             _ => return 0,
         }
@@ -1008,6 +1045,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
             }
             refresh_lang();
+        }
+        WM_TIMER if wp == FLASH_TIMER => {
+            // the flash blink: toggle the lit phase of flashing buttons and tray icons (1 s period)
+            if FLASH.with_borrow(|f| f.is_empty()) {
+                KillTimer(hwnd, FLASH_TIMER);
+            } else {
+                FLASH_ON.set(!FLASH_ON.get());
+                InvalidateRect(hwnd, null(), 0);
+                second::invalidate();
+            }
         }
         WM_TIMER if wp == LANG_TIMER => {
             refresh_lang();
