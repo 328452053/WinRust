@@ -306,10 +306,15 @@ unsafe fn lang_target() -> HWND {
     focused_window(tid, app)
 }
 
+/// Consecutive queries without a label for the same window and layout before the indicator
+/// expires: one miss keeps the old value, a persistently unreadable IME must not show it forever.
+const LANG_MISS_LIMIT: u32 = 4;
+
 fn update_language_label(result: &(isize, isize, Option<String>)) -> bool {
     let source = (result.0, result.1);
     match &result.2 {
         Some(label) => {
+            LANG_MISSES.set(0);
             LANG_SOURCE.set(Some(source));
             if LANG_LABEL.with_borrow(|shown| shown == label) {
                 return false;
@@ -317,8 +322,13 @@ fn update_language_label(result: &(isize, isize, Option<String>)) -> bool {
             LANG_LABEL.set(label.clone());
             true
         }
-        None if LANG_SOURCE.get() == Some(source) => false,
+        None if LANG_SOURCE.get() == Some(source) && LANG_MISSES.get() + 1 < LANG_MISS_LIMIT => {
+            LANG_MISSES.set(LANG_MISSES.get() + 1);
+            false
+        }
         None => {
+            // a different source, or the same one missed too often: back to neutral
+            LANG_MISSES.set(0);
             LANG_SOURCE.set(None);
             if LANG_LABEL.with_borrow(|shown| shown == "—") {
                 return false;
@@ -422,6 +432,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
 thread_local! {
     pub(crate) static LANG_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
     static LANG_SOURCE: Cell<Option<(isize, isize)>> = const { Cell::new(None) };
+    static LANG_MISSES: Cell<u32> = const { Cell::new(0) }; // consecutive label-less queries for LANG_SOURCE
     pub(crate) static SIG: Cell<(u64, u32)> = const { Cell::new((0, 0)) }; // (hash of the last painted state, ticks since the last repaint)
 }
 
@@ -462,6 +473,19 @@ fn chinese_ime_mode_follows_conversion() {
     assert_eq!(label(1, Some(0)), Some("英"));
     assert_eq!(label(0, None), Some("英"));
     assert_eq!(label(1, None), None);
+}
+
+#[test]
+fn language_label_expires_after_repeated_misses() {
+    assert!(update_language_label(&(7, 42, Some("中".into()))));
+    for _ in 1..LANG_MISS_LIMIT {
+        assert!(!update_language_label(&(7, 42, None)), "a few misses keep the old label");
+        assert_eq!(LANG_LABEL.with_borrow(|shown| shown.clone()), "中");
+    }
+    assert!(update_language_label(&(7, 42, None)), "the last miss expires it");
+    assert_eq!(LANG_LABEL.with_borrow(|shown| shown.clone()), "—");
+    assert!(update_language_label(&(7, 42, Some("英".into()))), "the next good query restores a label");
+    assert_eq!(LANG_LABEL.with_borrow(|shown| shown.clone()), "英");
 }
 
 #[test]
