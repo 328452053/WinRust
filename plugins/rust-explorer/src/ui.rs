@@ -2485,7 +2485,15 @@ fn drive_inventory() -> Vec<Drive> {
                     cap = Some((free, total));
                 }
             }
-            let label = wstr(label.as_ptr());
+            let mut label = wstr(label.as_ptr());
+            if icon == SIID_DRIVENET {
+                // the local redirector's table, not the server: a dead share answers at once (#1109)
+                let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
+                let mut len = remote.len() as u32;
+                if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
+                    label = share_title(&wstr(remote.as_ptr())).unwrap_or_default();
+                }
+            }
             let name = if label.is_empty() { kind } else { &label };
             // The drive's own icon, as Explorer shows it (Windows logo on the system drive, Google Drive, a stick's autorun icon).
             // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
@@ -2495,6 +2503,21 @@ fn drive_inventory() -> Vec<Drive> {
         }
     }
     drives
+}
+
+/// `\\server\share` as Explorer names a mapped drive: `share (\\server)`.
+fn share_title(remote: &str) -> Option<String> {
+    let (server, share) = remote.strip_prefix(r"\\")?.trim_end_matches('\\').split_once('\\')?;
+    (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
+}
+
+#[cfg(test)]
+mod share_title_tests {
+    #[test]
+    fn a_mapped_drive_is_named_like_in_explorer() {
+        assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
+        assert_eq!(super::share_title(r"\\nas"), None);
+    }
 }
 
 /// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
