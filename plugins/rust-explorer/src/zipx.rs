@@ -661,6 +661,9 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                     return Err(bad("stored block length"));
                 }
                 b.bytes(len, &mut out)?;
+                if out.len() >= FLUSH_AT {
+                    flush(&mut out, w, false)?;
+                }
             }
             t @ (1 | 2) => {
                 let dynamic;
@@ -1462,6 +1465,29 @@ mod tests {
         assert!(z.len() < n.len() + 400, "stored blocks add only headers");
         assert!(t.elapsed() < std::time::Duration::from_millis(500));
         round(&n);
+    }
+
+    #[test]
+    fn stored_blocks_flush_and_cancel_mid_stream() {
+        let n = noise(2_000_000);
+        let z = deflate(&n);
+        let (mut back, mut calls) = (Vec::new(), 0usize);
+        let (crc, total) = inflate(&z[..], &mut back, &mut |_| {
+            calls += 1;
+            true
+        }).unwrap();
+        assert_eq!(back, n);
+        assert_eq!(total, n.len() as u64);
+        assert_eq!(crc, crc32(0, &n));
+        assert!(calls >= 2, "expected mid-stream flushes for stored blocks, got {calls}");
+
+        let mut seen = 0u64;
+        let err = inflate(&z[..], &mut io::sink(), &mut |chunk| {
+            seen += chunk;
+            false
+        }).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+        assert!(seen > 0 && seen < n.len() as u64, "expected early cancel, saw {seen} bytes");
     }
 
     #[test]
