@@ -73,6 +73,7 @@ mod popups;
 mod switcher;
 mod taskbar;
 mod placement;
+mod desk_icons;
 mod apps;
 mod pins;
 mod buttons;
@@ -1165,6 +1166,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
             hide_taskbar_if_shown();
+            desk_icons::ensure();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             refresh_status();
             note_front();

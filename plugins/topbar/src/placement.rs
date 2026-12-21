@@ -124,6 +124,9 @@ pub(super) unsafe fn set_work_area(mut want: RECT) {
         SystemParametersInfoW(SPI_SETWORKAREA, 0, &mut want as *mut _ as *mut _, 0);
         PostMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETWORKAREA as usize, 0);
     }
+    // the desktop icon list too: with the bar on the top edge Explorer only keeps new icons (a file saved to the
+    // Desktop) inside the work area when it knows it, otherwise they land behind the bar
+    desk_icons::apply(want);
     let refit_all = DISPLAY_AT.get() != 0 && now_ms().saturating_sub(DISPLAY_AT.get()) < 2500;
     if changed || refit_all {
         let wf = WorkFit { mon, screen: mi.rcMonitor, old: cur, want, refit_all };
