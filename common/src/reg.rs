@@ -135,6 +135,16 @@ pub fn get_text(path: &str, name: &str) -> Option<String> {
     raw(path, Some(name)).and_then(|(ty, b)| text(ty, &b))
 }
 
+/// Writes a REG_SZ value natively (`name` "" = the key's default value). true when the write worked.
+pub fn set_text(path: &str, name: &str, value: &str) -> bool {
+    use windows_sys::Win32::System::Registry::*;
+    let Some((root, sub)) = split(path) else { return false };
+    let data = w(value);
+    let name = w(name);
+    let name_ptr = if name[0] == 0 { std::ptr::null() } else { name.as_ptr() };
+    unsafe { RegSetKeyValueW(root, sub.as_ptr(), name_ptr, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) == 0 }
+}
+
 /// `path` aimed at the signed-in user the installer passed (see `user_args`): `HKCU\x` -> `HKU\<sid>\x`.
 pub fn user_path(path: &str) -> String {
     user_args(&[path]).remove(0)
@@ -241,6 +251,8 @@ mod tests {
         assert!(set_dword(k, "a", 7) && get_dword(k, "a") == Some(7));
         assert!(set_dword(k, "a", 0x8000_0001) && get_dword(k, "a") == Some(0x8000_0001));
         assert_eq!(values(k), [("a".to_string(), 4, 0x8000_0001u32.to_le_bytes().to_vec())]);
+        assert!(set_text(k, "s", "hello 世界") && get_text(k, "s").as_deref() == Some("hello 世界"));
+        assert!(set_text(k, "", "default text") && get_text(k, "").as_deref() == Some("default text"));
         assert!(delete_value(k, "a") && get_dword(k, "a").is_none());
         assert!(delete_value(k, "a"), "already gone counts as done");
         unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, w(r"Software\winrust-reg-test-5c1d").as_ptr()) };
