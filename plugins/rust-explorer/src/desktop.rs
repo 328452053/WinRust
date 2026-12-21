@@ -267,6 +267,11 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(sort, 31, "\u{E74B}", t!("По убыванию", "Descending", ja: "降順", pt: "Decrescente", zh: "降序", es: "Descendente", de: "Absteigend", fr: "Décroissant", tr: "Azalan", tw: "遞減"), !asc);
         menu::sep(sort);
         menu::item(sort, 14, "\u{E8B7}", t!("Папки сверху", "Folders first", ja: "フォルダーを先頭に表示", pt: "Pastas primeiro", zh: "文件夹优先", es: "Carpetas primero", de: "Ordner zuerst", fr: "Dossiers en premier", tr: "Önce klasörler", tw: "資料夾優先"), !mixed_marker().exists());
+        if !this_pc(&cur_dir()) {
+            let views = CreatePopupMenu();
+            viewmode::append(views);
+            menu::submenu(m, "\u{E890}", viewmode::title(), views);
+        }
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式"), sort);
         menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "游標懸停預覽"), !preview::off_marker().exists());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
@@ -288,12 +293,11 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式"), sort);
         let view = CreatePopupMenu();
         let sizes = CreatePopupMenu();
-        for (id, size) in [(40usize, 75), (41, 85), (42, 100), (43, 125)] {
-            menu::item(sizes, id, "\u{E8A9}", &format!("{size}%"), desktop_scale() == size);
+        // Explorer's three names, plus the step between that only we have
+        for (id, size, name) in [(43usize, 125, Some(viewmode::large_label())), (42, 100, Some(viewmode::medium_label())), (41, 85, None), (40, 75, Some(viewmode::small_label()))] {
+            menu::item(sizes, id, "\u{E8A9}", &name.map_or_else(|| format!("{size}%"), |n| format!("{n} ({size}%)")), desktop_scale() == size);
         }
         menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小"), sizes);
-        let lbl = if desktop_scale() < 100 { t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示") } else { t!("Мелкие значки", "Small icons", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示") };
-        menu::item(view, 12, "\u{E8A9}", lbl, false);
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示"), false);
         let lbl = if icons_hidden() { t!("Показать значки рабочего стола", "Show desktop icons", ja: "デスクトップ アイコンを表示", pt: "Mostrar ícones da área de trabalho", zh: "显示桌面图标", es: "Mostrar íconos del escritorio", de: "Desktopsymbole anzeigen", fr: "Afficher les icônes du bureau", tr: "Masaüstü simgelerini göster", tw: "顯示桌面圖示") } else { t!("Скрыть значки рабочего стола", "Hide desktop icons", ja: "デスクトップ アイコンを非表示", pt: "Ocultar ícones da área de trabalho", zh: "隐藏桌面图标", es: "Ocultar íconos del escritorio", de: "Desktopsymbole ausblenden", fr: "Masquer les icônes du bureau", tr: "Masaüstü simgelerini gizle", tw: "隱藏桌面圖示") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
@@ -329,6 +333,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
         46 => { calc_dir_folder_sizes(h, false); return; }
         45 => flip_marker(&bin_hidden_marker()), // the reload below adds or removes the Recycle Bin row (#1073)
+        50..=54 => return viewmode::pick(h, id as usize),
         44 => return flip_marker(&desktop_menu_theme()),
         16 => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // the reload below lists them
         17 => open_cmd(&dir),
@@ -344,7 +349,6 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),
         40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
-        12 => set_desktop_scale(if desktop_scale() < 100 { 100 } else { 75 }), // the grid changes with the size: icons are laid out again
         8..=11 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             if !layouts::before_arrange(h) { return; }
             if id != 11 { SORT_COL.store([0, 1, 3][id as usize - 8], Relaxed); SORT_ASC.store(true, Relaxed); }

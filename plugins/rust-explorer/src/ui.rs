@@ -831,7 +831,8 @@ unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> {
     }
     if header_h <= 0 { header_h = sc(26); }
     HDR_H.set(header_h);
-    heading_rows(found, columns_right(cr.right), cr.bottom, sc(ROW_H))
+    // small icons have no blank strip above their first row, as the pictures do: the heading keeps to its own band
+    heading_rows(found, columns_right(cr.right), cr.bottom, if viewmode::small() { header_h } else { sc(ROW_H) })
 }
 
 /// Builds the heading rows from the groups' boxes: `found` holds (bucket, group top, folded, band bottom) in any order.
@@ -865,11 +866,11 @@ unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot
     let x0 = area.left + sc(14);
     let glyph = font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let ofg = SelectObject(dc, glyph);
-    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
+    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7).min((area.bottom - area.top - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
     SelectObject(dc, ofg);
     DeleteObject(glyph);
     let of = SelectObject(dc, list_fonts().0 as HFONT);
-    text(dc, title, rc(x0 + sc(20), area.top + sc(8), area.right, area.bottom), pal().accent, DT_LEFT);
+    text(dc, title, rc(x0 + sc(20), area.top + sc(8).min((area.bottom - area.top - sc(22)).max(0)), area.right, area.bottom), pal().accent, DT_LEFT);
     SelectObject(dc, of);
     fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
 }
@@ -1337,7 +1338,7 @@ unsafe fn move_margin_drag(h: HWND, pt: POINT) {
     let (n, hdrs) = ST.with(|c| c.try_borrow().map_or((0, vec![]), |s| (s.rows.len(), s.rows.iter().map(|r| r.hdr).collect::<Vec<_>>())));
     let mut wanted = vec![false; n];
     if n > 0 && grid_view(h) {
-        let sp = SendMessageW(h, LVM_GETITEMSPACING, 0, 0) as u32;
+        let sp = SendMessageW(h, LVM_GETITEMSPACING, viewmode::small() as usize, 0) as u32;
         let (cx, cy) = ((sp & 0xFFFF) as i32, ((sp >> 16) & 0xFFFF) as i32);
         let mut r0 = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
         if cx > 0 && cy > 0 && SendMessageW(h, LVM_GETITEMRECT, 0, &mut r0 as *mut _ as isize) != 0 {
@@ -1497,10 +1498,12 @@ unsafe fn redraw_row(list: HWND, i: isize) {
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if m == WM_PAINT && viewmode::small() { crate::listing::small_columns(h); } // a new size reset them some messages ago
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT && marquee_active(h) { finish_margin_drag(h, true, None); }
         let result = DefSubclassProc(h, m, wp, lp);
         if m == LVM_SETITEMCOUNT {
+            crate::listing::small_columns(h); // a new row count resets them
             if SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize { fit_browser_columns(h); } // the new row count may have added or removed the scrollbar
         } else if result == HTCLIENT as isize {
             // Margins do not belong to a row: they pass through to the window, which starts the margin drag or opens
@@ -1782,6 +1785,19 @@ pub fn new_menu_anchor() -> Option<POINT> {
     }
 }
 
+/// Where the View button's menu opens.
+pub fn view_menu_anchor() -> Option<POINT> {
+    let (chrome, n) = ST.with_borrow(|st| (st.tab, st.tabs.len()));
+    if chrome.is_null() { return None; }
+    unsafe {
+        let (mut wr, mut cr): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
+        GetWindowRect(chrome, &mut wr);
+        GetClientRect(chrome, &mut cr);
+        let v = layout(cr.right, n).view;
+        (v.right > v.left).then(|| POINT { x: wr.left + v.left, y: wr.bottom + sc(2) })
+    }
+}
+
 /// Puts the address box inside the pill.
 pub fn place_edit(chrome: HWND) {
     unsafe {
@@ -1934,7 +1950,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
 
     // toolbar buttons
     SelectObject(dc, f_glyph);
-    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E8FD}" } else { "\u{E80A}" }, true), (MORE, l.more, "\u{E712}", true)] {
+    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
@@ -2142,11 +2158,7 @@ fn tip_text(k: i32) -> &'static str {
         RELOAD => t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理"),
         NEW => new_label(),
         SEARCH => t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suchen", fr: "Rechercher", tr: "Ara", tw: "搜尋"),
-        VIEW => if ST.with(|c| c.try_borrow().is_ok_and(|s| s.thumbs)) {
-            t!("Подробнее", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料")
-        } else {
-            t!("Крупные значки", "Large icons", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示")
-        },
+        VIEW => viewmode::title(),
         MORE => t!("Меню папки", "Folder menu", ja: "フォルダー メニュー", pt: "Menu da pasta", zh: "文件夹菜单", es: "Menú de carpeta", de: "Ordner-Menü", fr: "Menu du dossier", tr: "Klasör menüsü", tw: "資料夾功能表"),
         SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıkla)", tw: "搜尋範圍（點擊切換）", ko: "검색 범위 (클릭하여 전환)"),
         SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창"),
@@ -2769,7 +2781,7 @@ pub(super) fn stock_icon(id: SHSTOCKICONID) -> i32 {
 fn drive_icon(d: &Drive) -> i32 { d.sys }
 
 /// The system image list's small icons (the same list the file list draws from).
-fn small_icons() -> isize {
+pub(crate) fn small_icons() -> isize {
     thread_local! { static IL: Cell<isize> = const { Cell::new(0) }; }
     if IL.get() == 0 {
         let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
@@ -3478,7 +3490,7 @@ mod tip_tests {
         assert_eq!(tip_text(RELOAD), "Обновить");
         assert_eq!(tip_text(NEW), "Создать");
         assert_eq!(tip_text(SEARCH), "Поиск");
-        assert_eq!(tip_text(VIEW), "Крупные значки");
+        assert_eq!(tip_text(VIEW), "Просмотр");
         assert_eq!(tip_text(SIDE), "Панель сведений");
         assert_eq!(tip_text(MORE), "Меню папки");
         assert_eq!(tip_text(PLUS), "Новая вкладка");

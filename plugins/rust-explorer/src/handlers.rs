@@ -4,7 +4,35 @@
 
 use super::*;
 
-pub(super) static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(u32, usize, PathBuf)>> = std::sync::OnceLock::new();
+thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
+
+/// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
+fn look_soon(list: HWND, row: usize) {
+    if !LOOKING.replace(true) && unsafe { PostMessageW(GetParent(list), WM_LOOK, row, 0) } == 0 { LOOKING.set(false); }
+}
+
+/// WM_LOOK: the pictures of the rows on screen (`row` is one of them) are made first; their neighbours' come after them, so
+/// that they are there when the list is scrolled.
+pub(super) unsafe fn look(row: usize) {
+    LOOKING.set(false);
+    let (list, n) = ST.with_borrow(|st| (st.list, st.rows.len()));
+    let on_screen = |i: usize| i < n && put(list, LVM_ISITEMVISIBLE, i, 0) != 0;
+    if !on_screen(row) { return; }
+    let first = (0..row).rev().take_while(|&i| on_screen(i)).last().unwrap_or(row);
+    let last = (row + 1..n).take_while(|&i| on_screen(i)).last().unwrap_or(row);
+    thumbq::THUMBS.look_at(first, last);
+    ST.with_borrow_mut(|st| if st.thumbs && !viewmode::small() {
+        let State { dir, rows, .. } = st;
+        for i in thumbq::neighbours(first, last, n) { ask_picture(dir, &mut rows[i], i); }
+    });
+}
+
+/// Has the picture of row `i` made, unless it was asked for already.
+fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
+    if r.thumb != -2 || r.hdr { return; }
+    r.thumb = -1;
+    thumbq::THUMBS.push(thumbq::Ask { era: GEN.load(Relaxed), row: i, path: dir.join(&r.name), make: false });
+}
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
@@ -46,9 +74,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         } else {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
             THUMB_PX.store(ui::sc(saved_thumb_size()), Relaxed);
+            viewmode::size_set(saved_thumb_size());
             let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            let _ = TX.set(sh::start_thumbs(h as isize));
+            sh::start_thumbs(h as isize);
             let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
@@ -68,6 +97,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             let gl = ImageList_Create(thumb(), thumb() + ui::sc(GROUP_HEAD_PAD), ILC_COLOR32, 64, 64);
             ghiml = gl as isize;
             put(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
+            put(glist, LVM_SETIMAGELIST, LVSIL_SMALL as usize, ui::small_icons()); // the system's own list, for "Small icons"
             ui::style_browser_list(glist, edit);
             if single_click() { put(glist, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             preview::attach(glist);
@@ -110,7 +140,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { load(h, p) } }
             7 => { clear_shares(); ui::nav_refresh(); reload(h) }
-            8 => toggle_view(h),
+            8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
                 let (list, dir, paths) = selected();
@@ -271,7 +301,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if it.mask & LVIF_TEXT != 0 && it.cchTextMax > 0 {
                         let s = if drives { ui::drive_text(&r.name, it.iSubItem) }
                             else if r.hdr { if it.iSubItem == 0 { r.name[1..].to_string() } else { String::new() } }
-                            else { match it.iSubItem { 0 if *thumbs => {
+                            else { match it.iSubItem { 0 if *thumbs && !viewmode::small() => {
                                 // thumbnail labels are built only for the items the list asks for (visible ones)
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
@@ -284,11 +314,9 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if r.hdr { if it.mask & LVIF_IMAGE != 0 { it.iImage = I_IMAGENONE; } return None; }
                     // the thumbnail view's own drawing dims a cut file's picture (LVIS_CUT); the details rows are painted by hand (ui.rs)
                     if it.mask & LVIF_STATE != 0 && it.stateMask & LVIS_CUT != 0 && !drives && clipcue::state(&dir.join(&r.name)) == clipcue::CUT { it.state |= LVIS_CUT; }
-                    if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives {
-                        if r.thumb == -2 {
-                            r.thumb = -1;
-                            if let Some(tx) = TX.get() { let _ = tx.send((GEN.load(std::sync::atomic::Ordering::Relaxed), i, dir.join(&r.name))); }
-                        }
+                    if it.mask & LVIF_IMAGE != 0 && *thumbs && !drives && !viewmode::small() {
+                        if r.thumb < 0 { look_soon(list, i); }
+                        ask_picture(dir, r, i);
                         it.iImage = if r.thumb >= 0 { r.thumb } else { I_IMAGENONE };
                         // until the picture comes: the file type's icon, not an empty square (made below, outside the borrow).
                         // Not in the date-grouped icon view: its pictures sit in their own, taller image list (ghiml).
@@ -642,7 +670,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
         if !desk() && matches!(vk, 0x31..=0x34 | 0x36) {
-            if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, 48][vk as usize - 0x31]); }
+            if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, viewmode::SMALL][vk as usize - 0x31]); }
             return true;
         }
         if desk() && matches!(vk, 0x32..=0x34) {

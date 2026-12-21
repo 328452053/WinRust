@@ -594,6 +594,7 @@ pub(super) fn set_thumb_size(h: HWND, size: i32) {
             let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
             ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
         }
+        viewmode::size_set(size);
         THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
         if on { reload(h); } // the pictures again, at the new size, spaced anew
     }
@@ -608,7 +609,7 @@ pub(super) fn wheel_steps(rest: i32, delta: i32) -> (i32, i32) {
 }
 
 /// Ctrl+wheel over the icons, as in Explorer: away from you is bigger. The desktop steps through its sizes; a folder goes
-/// from details to the smallest thumbnails and then through their sizes, and back.
+/// from details to the small icons and then through the picture sizes, and back.
 pub(super) fn zoom(h: HWND, delta: i32) {
     static REST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
     let (steps, rest) = wheel_steps(REST.load(Relaxed), delta);

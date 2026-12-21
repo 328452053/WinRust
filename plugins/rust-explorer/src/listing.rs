@@ -700,18 +700,35 @@ fn folder_names_for_selects_only_matching_folders() {
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {
+    let icons = if viewmode::small() { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
+        if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
+        small_columns(list);
         unsafe { ui::thumb_spacing(list); }
         return;
     }
     ui::drive_columns(list, drives);
     let thumbs = ST.with_borrow(|st| st.thumbs) && !drives;
-    let mode = if thumbs { LV_VIEW_ICON } else { LV_VIEW_DETAILS };
+    let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);
         put(list, LVM_SETVIEW, mode as usize, 0);
     }
+    if thumbs { small_columns(list); }
     if thumbs { unsafe { ui::thumb_spacing(list) }; } // labels and cell height follow this folder's names
+}
+
+/// "Small icons" stand in columns as wide as Explorer's. The list view goes back to its own guess, which cuts every name after a
+/// few letters, when it gets a new size or row count: `list_sub` calls this again before it paints.
+pub(crate) fn small_columns(list: HWND) {
+    thread_local!(static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    let wide = ui::sc(232) as isize;
+    if put(list, LVM_GETVIEW, 0, 0) != LV_VIEW_SMALLICON as isize || put(list, LVM_GETITEMSPACING, 1, 0) & 0xFFFF == wide || BUSY.replace(true) { return; }
+    put(list, LVM_SETCOLUMNWIDTH, usize::MAX, wide); // -1: the columns of this view
+    // only a fresh count makes the virtual list place its rows by the new width: it drew a few of them, some astray
+    if list == ST.with_borrow(|st| st.main_list) { put(list, LVM_SETITEMCOUNT, put(list, LVM_GETITEMCOUNT, 0, 0) as usize, 0); }
+    unsafe { InvalidateRect(list, ptr::null(), 0) };
+    BUSY.set(false);
 }
 
 pub(super) fn reload(h: HWND) { load(h, cur_dir()); }

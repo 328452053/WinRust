@@ -62,6 +62,8 @@ mod finding;
 mod edits;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
 mod share;
+mod thumbq; // which picture is made next: the rows on screen first
+mod viewmode;
 use places::*;
 use desktop::*;
 use listing::*;
@@ -86,8 +88,8 @@ fn virt() -> (i32, i32, i32, i32) {
 /// Thumbnail edge in physical pixels; Ctrl+wheel steps it through THUMB_SIZES.
 static THUMB_PX: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(96);
 fn thumb() -> i32 { THUMB_PX.load(Relaxed) }
-/// Ctrl+wheel steps of the thumbnail view in logical pixels, smallest first (Explorer: medium 48, large 96, extra large 256).
-const THUMB_SIZES: [i32; 8] = [48, 64, 80, 96, 128, 160, 192, 256];
+/// Ctrl+wheel steps of the icon view in logical pixels, smallest first (Explorer: small 16, medium 48, large 96, extra large 256).
+const THUMB_SIZES: [i32; 9] = [viewmode::SMALL, 48, 64, 80, 96, 128, 160, 192, 256];
 fn thumb_size_file() -> PathBuf { icons_marker().with_file_name("folder-thumb-size.txt") }
 /// Present: folder windows open in the thumbnail view, as last picked (#849).
 fn thumbs_marker() -> PathBuf { icons_marker().with_file_name("folder-thumbs") }
@@ -178,6 +180,7 @@ const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
+const WM_LOOK: u32 = WM_APP + 44; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
 const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
 const WM_TAB_DRAG: u32 = WM_APP + 43; // a tab dragged from another explorer is over this window: wp = screen x, lp = screen y; result = insert slot + 1, or 0
 const WM_TAB_DRAG_LEAVE: u32 = WM_APP + 44; // that drag left this window
@@ -699,24 +702,22 @@ mod sh {
     }
 
     /// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result posted to the main window.
-    /// Four threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
+    /// Several threads: a folder seen for the first time has its pictures made one by one by their handlers (3D models,
     /// videos, folders made of their contents), and with one thread the last one waited for all the others.
-    pub fn start_thumbs(main: isize) -> std::sync::mpsc::Sender<(u32, usize, PathBuf)> {
-        let (tx, rx) = std::sync::mpsc::channel::<(u32, usize, PathBuf)>();
-        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
-        for _ in 0..4 {
-            let rx = rx.clone();
+    pub fn start_thumbs(main: isize) {
+        use super::thumbq::{Ask, THUMBS};
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get().clamp(4, 8));
+        for _ in 0..threads {
             std::thread::spawn(move || unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 loop {
-                    let next = rx.lock().map(|r| r.recv());
-                    let Ok(Ok((era, row, path))) = next else { break };
-                    if era != super::GEN.load(std::sync::atomic::Ordering::Relaxed) { continue; }
-                    let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+                    let Ask { era, row, path, make } = THUMBS.next(|| super::GEN.load(std::sync::atomic::Ordering::Relaxed));
                     let t = super::thumb();
-                    let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None) else { continue };
-                    // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
-                    let Ok(bmp) = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT) else { continue };
+                    let Some(bmp) = picture(&path, t, make) else {
+                        // not in Windows' cache: its turn comes after those on screen that are
+                        if !make { THUMBS.push(Ask { era, row, path, make: true }); }
+                        continue;
+                    };
                     let padded = pad(bmp.0, t);
                     windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                     if padded.is_null() { continue; }
@@ -725,7 +726,23 @@ mod sh {
                 }
             });
         }
-        tx
+    }
+
+    /// The picture of `path`, at most `t` pixels on a side. `make`: false only looks into Windows' thumbnail cache, true reads
+    /// the file when it is not there.
+    unsafe fn picture(path: &std::path::Path, t: i32, make: bool) -> Option<windows::Win32::Graphics::Gdi::HBITMAP> {
+        unsafe {
+            let norm = PathBuf::from(path.to_string_lossy().replace('/', "\\"));
+            let f = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&norm).as_ptr()), None).ok()?;
+            // never bigger than the cell: a folder asked at 144 px came back 256 px and pad() cut it off (#988)
+            if make { return f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT).ok(); }
+            let bmp = f.GetImage(SIZE { cx: t, cy: t }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY).ok()?;
+            let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
+            windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp.0 as _, size_of_val(&bm) as i32, &mut bm as *mut _ as _);
+            if bm.bmWidth >= t || bm.bmHeight >= t { return Some(bmp); }
+            windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _); // smaller than asked: kept from a smaller view, or a small picture
+            None
+        }
     }
 
     /// The item's picture, at most `size` on a side, as an HBITMAP the caller deletes. Blocks: for worker threads.
@@ -2772,6 +2789,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 on_search_step(h, *Box::from_raw(wp as *mut SearchStep));
                 0
             }
+            WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = *Box::from_raw(wp as *mut (u32, usize, isize));
                 let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));

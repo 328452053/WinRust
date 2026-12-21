@@ -31,5 +31,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `shellwin.rs` | Makes the file manager findable as a shell window, so `SHOpenFolderAndSelectItems` ("Show in folder" in browse |
 | `startup.rs` | the command line and handing a folder to an open window. |
 | `ui.rs` | the look of the window: tabs, toolbar, address pill, status line, the themed file list |
+| `thumbq.rs` | which picture of a folder is made next: the rows on screen first, cached ones before those to make, then their neighbours (pure, tested). |
 | `undo.rs` | Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window (rename, new folder / file, recycle, paste). |
+| `viewmode.rs` | the named views (extra large, large, medium, small icons, details) and their menu. |
 | `zipx.rs` | Our own ZIP: CRC-32, inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. No crates. shortc |
