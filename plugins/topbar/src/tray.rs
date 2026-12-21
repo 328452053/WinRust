@@ -192,6 +192,22 @@ pub(crate) fn hide_onedrive() -> bool {
     std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.with_file_name("topbar.cfg")).ok()).is_none_or(|c| !c.contains("hide_onedrive=0"))
 }
 
+/// Tray icons the user chose to hide, from topbar-hide-tray-icons.txt (in %APPDATA%, like the other settings): one icon
+/// per line, either the owner's exe name ("steam.exe") or the icon's GUID as 32 hex digits; "#" starts a comment.
+/// Most apps register with a zero GUID, so those are matched by exe name only.
+pub(crate) fn hidden_by_user(guid: &[u8; 16], exe: &str) -> bool {
+    std::fs::read_to_string(appdata_file("topbar-hide-tray-icons.txt")).is_ok_and(|c| hidden_line(&c, guid, exe))
+}
+
+fn hidden_line(content: &str, guid: &[u8; 16], exe: &str) -> bool {
+    let hex: String = guid.iter().map(|b| format!("{b:02x}")).collect();
+    content
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .any(|l| l.eq_ignore_ascii_case(exe) || (*guid != [0; 16] && l.eq_ignore_ascii_case(&hex)))
+}
+
 /// Explorer's volume, network and power icons ({7820AE73/74/75-23E3-4229-82C1-E41CB67D5B9C}): the bar draws those itself.
 /// Its other icons (printer queue, Safely Remove Hardware, microphone in use) stay (#127).
 fn own_icon(guid: &[u8; 16]) -> bool {
@@ -270,6 +286,9 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         let n = exe.rsplit('\\').next().unwrap_or("");
                         if (n == "explorer.exe" && own_icon(&guid)) || n == "topbar.exe" || (n == "onedrive.exe" && hide_onedrive()) {
                             return true; // the system's own icons are drawn by the bar itself; report success so they don't retry
+                        }
+                        if hidden_by_user(&guid, n) {
+                            return true; // the user hid this icon (topbar-hide-tray-icons.txt, #1214)
                         }
                         // TaskbarCreated can change the window (#799). Intel Graphics Software also
                         // re-registers its single icon with a new uid on the same window.
@@ -704,6 +723,17 @@ pub(crate) fn toggle_shown(key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hide_list_matches_by_exe_name_or_guid() {
+        let g = [1u8; 16];
+        let hex: String = g.iter().map(|b| format!("{b:02x}")).collect();
+        assert!(hidden_line("steam.exe", &[0; 16], "steam.exe"));
+        assert!(hidden_line("STEAM.EXE", &[0; 16], "steam.exe"), "exe names compare case-insensitively");
+        assert!(hidden_line(&format!("# mine\n{hex}\n"), &g, "other.exe"));
+        assert!(!hidden_line("00000000000000000000000000000000", &[0; 16], "x.exe"), "a zero GUID is no identity");
+        assert!(!hidden_line("# steam.exe\n", &[0; 16], "steam.exe"), "a comment hides nothing");
+    }
 
     #[test]
     fn the_chevron_takes_a_slot_only_when_it_has_icons_to_show() {
