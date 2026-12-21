@@ -1045,17 +1045,22 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == HOST_TIMER => host_back(hwnd),
         WM_TIMER if wp == 7 => {
             KillTimer(hwnd, 7);
-            let (tid, before, next) = LANG_TRY.get();
-            if GetKeyboardLayout(tid) as usize == before && !system_switcher() {
-                // no explorer, so no system switcher to fall back on: ask the app's top-level window as well (some apps
-                // only listen there, not on the focused child)
-                PostMessageW(app_window(), WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
-            } else if GetKeyboardLayout(tid) as usize == before {
-                let w = app_window();
-                if GetForegroundWindow() != w {
-                    force_fg(w); // Win+Space switches the window in front: put the app back there first
+            let (tid, before, next, asked) = LANG_TRY.get();
+            match lang_retry(before, GetKeyboardLayout(tid) as usize, asked, lang_target() as isize) {
+                LangRetry::Cancel => {} // the user moved to another window: never retry into it (#1337)
+                LangRetry::Done => {}
+                LangRetry::Retry if !system_switcher() => {
+                    // no explorer, so no system switcher to fall back on: ask the app's top-level window as well (some apps
+                    // only listen there, not on the focused child)
+                    PostMessageW(app_window(), WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
                 }
-                keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
+                LangRetry::Retry => {
+                    let w = app_window();
+                    if GetForegroundWindow() != w {
+                        force_fg(w); // Win+Space switches the window in front: put the app back there first
+                    }
+                    keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
+                }
             }
             refresh_lang();
         }
