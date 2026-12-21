@@ -2569,7 +2569,11 @@ unsafe fn nav_on_grip(h: HWND, x: i32) -> bool {
     cr.right > 0 && x >= cr.right - sc(NAV_GRIP)
 }
 
-const FIRST_PIN: usize = 2; // after the Quick access heading and Home
+/// The Home row: its menu offers "Show OneDrive in Quick access" while that row is hidden.
+pub const HOME_ROW: usize = 1;
+const FIRST_PIN: usize = HOME_ROW + 1; // after the Quick access heading and Home
+/// The fixed OneDrive row's glyph; pinned rows never use it, so it tells that row apart from a pin of the same folder.
+const ONEDRIVE_GLYPH: &str = "\u{E753}";
 
 fn is_pin(i: usize) -> bool {
     (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
@@ -2634,9 +2638,35 @@ pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
 }
 
+/// The OneDrive folder, when OneDrive is set up for this user.
+pub fn onedrive() -> Option<PathBuf> { env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) }
+
+/// "Hide from Quick access" on the OneDrive row is a marker file, shared by every window and kept across restarts.
+fn onedrive_marker() -> PathBuf {
+    PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\quick-access-onedrive-hidden.txt")
+}
+pub fn onedrive_hidden() -> bool { onedrive_marker().exists() }
+
+/// Hides or shows the OneDrive row in this window. The caller broadcasts pins::changed_msg so that other windows follow
+/// (they also check when activated).
+pub fn set_onedrive_hidden(hide: bool) -> std::io::Result<()> {
+    let m = onedrive_marker();
+    if hide {
+        if let Some(d) = m.parent() { std::fs::create_dir_all(d)?; }
+        std::fs::write(&m, "hidden\r\n")?;
+    } else if m.exists() {
+        std::fs::remove_file(&m)?;
+    }
+    nav_refresh();
+    Ok(())
+}
+
 /// Update pins without rescanning the drives and portable devices.
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
+    // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder)
+    let shown = NAV.with_borrow(|nav| nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH));
+    if shown != (onedrive().is_some() && !onedrive_hidden()) { nav_refresh(); return; }
     let rows = pin_rows();
     let changed = NAV.with_borrow_mut(|nav| {
         let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
@@ -2819,8 +2849,8 @@ pub fn nav_init(h: HWND) {
     let rows = pin_rows();
     let pin_count = rows.len();
     v.extend(rows);
-    if let Some(p) = env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) {
-        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: "\u{E753}", cap: None });
+    if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
+        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
     }
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
@@ -3150,7 +3180,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 if let Some((i, path)) = nav_at(y).filter(|(_, p)| p.as_os_str() != MAPDRIVE) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
-                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), at);
+                    crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
                 }
             }
         }

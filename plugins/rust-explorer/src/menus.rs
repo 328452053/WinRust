@@ -344,7 +344,7 @@ fn pins_saved(h: HWND, saved: std::io::Result<()>) {
 
 /// The short menu for a row of the left pane: WinRust's own, so it shows at once; the Shell's long menu is one click away.
 /// Returns the picked id (0: none).
-fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, at: POINT) -> u32 {
+fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> u32 {
     let real = path.is_absolute(); // no This PC / Recycle Bin: those have no folder of their own
     unsafe {
         let m = CreatePopupMenu();
@@ -352,6 +352,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, at: POINT) -> u32 {
         add(MENU_OPEN, "\u{E8E5}", open_label());
         if real && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
         if pinned { add(MENU_PIN, "\u{E718}", pins::Action::Unpin.label()); }
+        if let Some((id, label)) = onedrive { add(id, "\u{E753}", label); }
         menu::sep(m);
         if real {
             add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
@@ -365,10 +366,12 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, at: POINT) -> u32 {
 }
 
 /// The Shell's own long menu for a row of the left pane (Shift, "Show more options", or a disconnected pin).
-fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, at: POINT) -> windows::core::Result<sh::MenuChoice> {
+fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> windows::core::Result<sh::MenuChoice> {
     let paths = [path.to_path_buf()];
-    let extra = [(MENU_PIN, pins::Action::Unpin.label())];
-    sh::show(h, &paths, if pinned { &extra } else { &[] }, pinned.then_some(at), false)
+    let mut extra = vec![];
+    if pinned { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
+    extra.extend(onedrive);
+    sh::show(h, &paths, &extra, (!extra.is_empty()).then_some(at), false)
 }
 
 fn open_nav(h: HWND, path: &Path) {
@@ -376,15 +379,21 @@ fn open_nav(h: HWND, path: &Path) {
     else { load(h, path.to_path_buf()); }
 }
 
-pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, at: POINT) {
+pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
     if sh::is_portable(&path) { return; }
+    // the fixed OneDrive row can be hidden; Home's menu brings it back
+    let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::onedrive().is_some_and(|p| p == path) {
+        Some((MENU_HIDE_ONEDRIVE, t!("Скрыть из быстрого доступа", "Hide from Quick access", ja: "クイック アクセスから非表示にする", pt: "Ocultar do Acesso rápido", zh: "从快速访问中隐藏", es: "Ocultar de Acceso rápido", de: "Aus Schnellzugriff ausblenden", fr: "Masquer de l’accès rapide", tr: "Hızlı erişimden gizle", tw: "從快速存取隱藏")))
+    } else if row == ui::HOME_ROW && ui::onedrive_hidden() && ui::onedrive().is_some() {
+        Some((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive")))
+    } else { None };
     // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs.
     let picked = if unsafe { GetKeyState(0x10) } < 0 {
-        shell_nav_menu(h, &path, pinned_row, at)
+        shell_nav_menu(h, &path, pinned_row, onedrive, at)
     } else {
-        match quick_nav_menu(h, &path, pinned_row, at) {
+        match quick_nav_menu(h, &path, pinned_row, onedrive, at) {
             0 => return,
-            MENU_MORE => shell_nav_menu(h, &path, pinned_row, at),
+            MENU_MORE => shell_nav_menu(h, &path, pinned_row, onedrive, at),
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };
@@ -392,6 +401,13 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, at: POINT) {
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => open_nav(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => tab_open(path.clone()),
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),
+        Ok(sh::MenuChoice::Custom(c @ (MENU_HIDE_ONEDRIVE | MENU_SHOW_ONEDRIVE))) => {
+            if let Err(e) = ui::set_onedrive_hidden(c == MENU_HIDE_ONEDRIVE) {
+                warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", e));
+            }
+            let message = pins::changed_msg(); // other windows rebuild their pane now, not only when activated
+            if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
+        }
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(std::slice::from_ref(&path))) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(&path),
