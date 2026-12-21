@@ -328,6 +328,14 @@ pub(super) unsafe fn fs_update(hwnd: HWND) {
             fly::close_now();
             hide_tip(hwnd);
             thumbs::hide_preview();
+        } else {
+            // coming back: re-assert the appbar strip and the work area at once. A fullscreen app can leave the
+            // work area reset on the way out (#601), and Explorer's answer to our last correction is then the
+            // only word — with the drift gate quiet, maximized windows sat under the bar for up to a minute
+            // (the "windows under the taskbar after a fullscreen video" report). One place() now, and the gate
+            // is fresh for whatever Explorer answers with.
+            reset_drift_gate();
+            place(hwnd);
         }
         bar_anim(hwnd);
     }
