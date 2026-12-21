@@ -806,7 +806,7 @@ pub(super) fn clear_windows_recent() {
 }
 
 pub(super) fn note_windows_recent(path: &str) {
-    if crate::mac() || crate::opt(crate::Opt::StartRecent) == 0 {
+    if crate::mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off {
         return;
     }
     WINDOWS_RECENT.with_borrow_mut(|recent| push_windows_recent(recent, path));
@@ -821,7 +821,7 @@ fn push_windows_recent(recent: &mut Vec<String>, path: &str) {
 
 /// Do not remember document/folder shortcuts when the optional unfiltered Start list is enabled.
 pub(super) unsafe fn note_windows_recent_launch(app: &AppEntry) {
-    if crate::mac() || crate::opt(crate::Opt::StartRecent) == 0 || app.loose || !windows_recent_candidate(app) {
+    if crate::mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off || app.loose || !windows_recent_candidate(app) {
         return;
     }
     if !app.is_store && app.path_str.to_ascii_lowercase().ends_with(".lnk") {
@@ -844,7 +844,7 @@ fn select_windows_recent(history: &[String], eligible: impl Fn(&str) -> Option<u
 
 /// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
 fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
-    if crate::opt(crate::Opt::StartRecent) == 0 || !QUERY.with_borrow(|q| q.is_empty()) {
+    if crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
         return (all, Seg { at: 0, n: 0, new: 0 });
     }
     if WINDOWS_RECENT.with_borrow(Vec::is_empty) {

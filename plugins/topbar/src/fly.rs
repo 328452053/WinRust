@@ -480,9 +480,18 @@ pub(super) unsafe fn invalidate() {
     if !h.is_null() { InvalidateRect(h, null(), 0); }
 }
 
-/// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
 
+/// Update Start without clearing its session history when switching between enabled layouts.
+pub(crate) fn set_windows_recent_layout(layout: crate::StartRecentLayout) {
+    crate::set_opt(crate::Opt::StartRecent, layout as u32);
+    if is_open(Kind::Start) && !crate::mac() {
+        clamp_start_scroll(size(Kind::Start).0);
+        unsafe { invalidate() };
+    }
+}
+
+/// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
 pub(crate) unsafe fn pinned_page_option_changed() {
     if !is_open(Kind::Start) || crate::mac() {
         return;
