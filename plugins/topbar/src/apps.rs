@@ -483,7 +483,7 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     // two profiles of one app (Claude Desktop, browser profiles) then look apart, without a pin for each
     let res = win_relaunch_icon(w);
     if !res.is_empty() {
-        let ic = EXE_ICONS.with_borrow_mut(|m| *m.entry(format!("relaunch:{res}")).or_insert_with(|| relaunch_icon(&res, icon_px())));
+        let ic = cached_exe_icon(&format!("relaunch:{res}"), || relaunch_icon(&res, icon_px()));
         if !ic.is_null() {
             return ic;
         }
@@ -526,11 +526,40 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
             return ic;
         }
     }
-    let ic = EXE_ICONS.with_borrow_mut(|m| *m.entry(exe.clone()).or_insert_with(|| {
+    let ic = cached_exe_icon(&exe, || {
         let ic = msix_exe_icon(&exe);
         if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
-    }));
+    });
     if ic.is_null() { own(w) } else { ic }
+}
+
+/// Inserts a loaded icon into `cache` without holding a `RefCell` borrow across `load()`,
+/// destroying a duplicate value if a re-entrant call populated the same key first.
+fn cached_icon_with<V: Copy + PartialEq>(
+    cache: &RefCell<HashMap<String, V>>,
+    key: &str,
+    load: impl FnOnce() -> V,
+    is_null: impl Fn(V) -> bool,
+    destroy: impl Fn(V),
+) -> V {
+    if let Some(v) = cache.borrow().get(key).copied() {
+        return v;
+    }
+    let v = load();
+    let mut m = cache.borrow_mut();
+    if let Some(&existing) = m.get(key) {
+        if !is_null(v) && existing != v {
+            destroy(v);
+        }
+        existing
+    } else {
+        m.insert(key.to_string(), v);
+        v
+    }
+}
+
+unsafe fn cached_exe_icon(key: &str, load: impl FnOnce() -> HICON) -> HICON {
+    EXE_ICONS.with(|c| cached_icon_with(c, key, load, |ic| ic.is_null(), |ic| { DestroyIcon(ic); }))
 }
 
 /// Cached AUMID icon lookup in `EXE_ICONS` with bounded retries on null so transient shell/startup failures
@@ -873,5 +902,28 @@ mod tests {
         assert!(may_sweep_descendants(r"c:\program files\google\chrome\application\chrome.exe", false));
         assert!(may_sweep_descendants(r"c:\windows\system32\notepad.exe", false));
         assert!(may_sweep_descendants(r"c:\users\dev\appdata\local\programs\microsoft vs code\code.exe", false));
+    }
+
+    #[test]
+    fn exe_icon_cache_releases_borrow_across_reentrant_load() {
+        let cache = RefCell::new(HashMap::<String, usize>::new());
+        let destroyed = RefCell::new(Vec::<usize>::new());
+        let got = cached_icon_with(
+            &cache,
+            "a.exe",
+            || {
+                let inner_other = cached_icon_with(&cache, "b.exe", || 20, |v| v == 0, |v| destroyed.borrow_mut().push(v));
+                assert_eq!(inner_other, 20);
+                let inner_same = cached_icon_with(&cache, "a.exe", || 10, |v| v == 0, |v| destroyed.borrow_mut().push(v));
+                assert_eq!(inner_same, 10);
+                11
+            },
+            |v| v == 0,
+            |v| destroyed.borrow_mut().push(v),
+        );
+        assert_eq!(got, 10);
+        assert_eq!(*destroyed.borrow(), vec![11]);
+        assert_eq!(cache.borrow().get("a.exe").copied(), Some(10));
+        assert_eq!(cache.borrow().get("b.exe").copied(), Some(20));
     }
 }
