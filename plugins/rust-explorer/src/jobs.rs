@@ -521,13 +521,23 @@ fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
     })
 }
 
+/// The source no longer matches its copy (which kept its time): another size, or written to since. FAT rounds times to 2 s.
+fn changed_since_copy(src: &Path, copy: &Path) -> bool {
+    let Ok(a) = fs::metadata(src) else { return false };
+    let Ok(b) = fs::metadata(copy) else { return true };
+    let apart = match (a.modified(), b.modified()) {
+        (Ok(x), Ok(y)) => x.duration_since(y).unwrap_or_else(|e| e.duration()),
+        _ => Default::default(),
+    };
+    a.len() != b.len() || apart > std::time::Duration::from_secs(2)
+}
+
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
 fn remove_copied(dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
     let (Some(to), Some(top)) = (dst.parent(), dst.file_name()) else { return };
-    let len = |p: &Path| fs::metadata(p).ok().map(|m| m.len());
     // reversed: contents before their folders
     for (src, rel, size) in entries.iter().rev().filter(|e| e.1.starts_with(top)) {
-        let r = if size.is_some() && len(src).is_some_and(|n| Some(n) != len(&to.join(rel))) {
+        let r = if size.is_some() && changed_since_copy(src, &to.join(rel)) {
             Err(std::io::Error::other(t!("файл изменился во время копирования", "the file changed while it was being copied", ja: "コピー中にファイルが変更されました", pt: "o arquivo mudou durante a cópia", zh: "文件在复制过程中发生了变化", es: "el archivo cambió durante la copia", de: "die Datei wurde während des Kopierens geändert", fr: "le fichier a changé pendant la copie", tr: "dosya kopyalanırken değişti", tw: "檔案在複製期間已變更")))
         } else {
             remove_entry(src, size.is_none())
@@ -1033,6 +1043,19 @@ mod tests {
         assert_eq!(fs::read_to_string(src.join("keep.txt")).unwrap(), "safe");
 
         let _ = fs::remove_dir(&alias);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_rewritten_at_the_same_size_counts_as_changed() {
+        let d = tmp("changed");
+        let (a, b) = (d.join("a"), d.join("b"));
+        fs::write(&a, "old").unwrap();
+        fs::copy(&a, &b).unwrap();
+        assert!(!changed_since_copy(&a, &b));
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+        fs::File::options().write(true).open(&a).unwrap().set_modified(later).unwrap();
+        assert!(changed_since_copy(&a, &b));
         let _ = fs::remove_dir_all(&d);
     }
 
