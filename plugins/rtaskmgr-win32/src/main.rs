@@ -197,6 +197,7 @@ fn main() {
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)
     if let Some(h) = win.handle.hwnd() {
         single::mark_window(h);
+        single::ensure_on_screen(h);
     }
     let mut search = nwg::TextInput::default();
     nwg::TextInput::builder()
@@ -301,7 +302,14 @@ fn main() {
                 mmi.ptMinTrackSize = winapi::shared::windef::POINT { x: (860.0 * a.scale) as i32, y: (560.0 * a.scale) as i32 };
                 Some(0)
             },
+            WM_DISPLAYCHANGE => {
+                single::ensure_on_screen(hwnd);
+                None
+            }
             WM_SIZE => {
+                if w == SIZE_RESTORED {
+                    single::ensure_on_screen(hwnd);
+                }
                 a.invalidate();
                 None
             }

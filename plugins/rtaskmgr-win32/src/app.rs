@@ -1774,6 +1774,7 @@ impl App {
         if let Some(h) = self.win.handle.hwnd() {
             unsafe {
                 ShowWindow(h, SW_RESTORE);
+                crate::single::ensure_on_screen(h);
                 winrust_common::fg::force(h as _);
             }
         }
