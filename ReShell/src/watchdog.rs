@@ -90,7 +90,7 @@ impl Guard {
         }
         self.strikes = if broke { self.strikes + 1 } else { 0 };
         // two checks in a row (~10 s): a bar that is only just starting must not be "restored" under its feet
-        if self.strikes == 2 && stopped {
+        if self.strikes == 2 && (stopped || self.restarts >= MAX_RESTARTS) {
             self.strikes = 0;
             return Act::Restore; // uses no try: nothing is started
         }
@@ -200,6 +200,19 @@ mod tests {
         assert_eq!(recovered, MAX_RESTARTS);
         g.step(false, true, false);
         assert_eq!(g.step(false, true, false), Act::Restore, "the taskbar still comes back");
+    }
+
+    #[test]
+    fn exhausted_restarts_still_restores_the_taskbar() {
+        let mut g = Guard::default();
+        for _ in 0..MAX_RESTARTS {
+            assert_eq!(g.step(false, true, false), Act::Nothing);
+            assert_eq!(g.step(false, true, false), Act::Recover);
+        }
+        assert_eq!(g.restarts, MAX_RESTARTS);
+        assert_eq!(g.step(false, true, false), Act::Nothing);
+        assert_eq!(g.step(false, true, false), Act::Restore);
+        assert_eq!(g.restarts, MAX_RESTARTS);
     }
 
     #[test]
