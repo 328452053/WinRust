@@ -4,7 +4,11 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($dir)
 $script = Join-Path $PSScriptRoot '..\src\install\wintools-link.ps1'
 $exe = Join-Path $dir 'wintools.exe'
-$names = @('WinRust Notepad.lnk', 'WinRust 記事本.lnk', 'Блокнот WinRust.lnk') | ForEach-Object { Join-Path $dir $_ }
+$names = @(
+    'WinRust Notepad', 'WinRust 記事本', 'Блокнот WinRust', 'WinRust メモ帳',
+    'WinRust Bloco de Notas', 'WinRust 记事本', 'WinRust Poznámkový blok', 'WinRust Bloc de notas',
+    'WinRust Editor', 'WinRust Bloc-notes', 'WinRust Not Defteri', 'WinRust 메모장'
+) | ForEach-Object { Join-Path $dir "$_.lnk" }
 $stage = Join-Path $dir 'fixture.lnk'
 $sh = New-Object -ComObject WScript.Shell
 function Set-TestLink($preferred, [bool]$remove) {
@@ -36,15 +40,16 @@ try {
     }
     New-Fixture $names[0] (Join-Path $dir 'custom.exe') notepad
     New-Fixture $names[1] $exe calc
-    New-Fixture $names[2] $exe notepad
+    # Several owned translations can coexist after a previous installation.
+    foreach ($path in $names[2..($names.Count - 1)]) { New-Fixture $path $exe notepad }
     $hashes = (Get-FileHash -LiteralPath $names[0..1]).Hash -join ','
     Set-TestLink $names[0] $true
-    if (Test-Path -LiteralPath $names[2]) { throw 'Owned link left behind' }
+    if (@(Get-ChildItem -LiteralPath $dir -Force).Count -ne 2) { throw 'Owned link left behind' }
     $conflict = $false
     try { Set-TestLink $names[1] $false } catch { $conflict = $true }
     if (!$conflict) { throw 'Expected a name conflict' }
     if (((Get-FileHash -LiteralPath $names[0..1]).Hash -join ',') -ne $hashes) { throw 'Unrelated shortcut changed' }
-    'Shortcut checks passed (English, Traditional Chinese, Russian)'
+    "Shortcut checks passed ($($names.Count) languages)"
 } finally {
     foreach ($path in $names + @($stage)) { [IO.File]::Delete($path) }
     [IO.Directory]::Delete($dir)

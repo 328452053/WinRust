@@ -1,5 +1,6 @@
 //! wiztree, photoview, rust-settings, debloat, purge: small stand-alone tools, one exe each in its own Program Files folder.
 use crate::*;
+use super::wintools_links::{self, WT_LINKS};
 
 // ---------- wiztree, photoview, debloat: small stand-alone tools, one exe each in its own Program Files folder ----------
 
@@ -108,18 +109,6 @@ pub(crate) fn wt_dir() -> PathBuf {
     program_files().join("wintools")
 }
 
-/// (Russian name, English name, tool); the position + 1 is the icon in wintools.exe.
-const WT_LINKS: [(&str, &str, &str); 8] = [
-    ("Блокнот WinRust", "WinRust Notepad", "notepad"),
-    ("Калькулятор WinRust", "WinRust Calculator", "calc"),
-    ("Редактор реестра WinRust", "WinRust Registry Editor", "regedit"),
-    ("Просмотр событий WinRust", "WinRust Event Viewer", "events"),
-    ("Диспетчер устройств WinRust", "WinRust Device Manager", "devices"),
-    ("Управление дисками WinRust", "WinRust Disk Management", "disks"),
-    ("Плеер WinRust", "WinRust Player", "player"),
-    ("Уведомления WinRust", "WinRust Notifications", "notify"),
-];
-
 /// Windows' programs that wintools stands in for. mmc.exe: only eventvwr/devmgmt/diskmgmt.msc, the rest passes through.
 const WT_REPLACES: [&str; 5] = ["notepad.exe", "calc.exe", "regedit.exe", "mmc.exe", "wmplayer.exe"];
 
@@ -169,8 +158,7 @@ fn wt_links(remove: bool) {
     let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
     for (i, (ru, en, tool)) in WT_LINKS.into_iter().enumerate() {
         let preferred = start_lnk(i18n::tables::extra(en, t!(ru, en)));
-        let tw = i18n::tables::text(i18n::Lang::ZhTw, en).unwrap_or(en);
-        let names = [ru, en, tw].map(|n| quote(&start_lnk(n))).join(",");
+        let names = wintools_links::names(ru, en).into_iter().map(|n| quote(&start_lnk(n))).collect::<Vec<_>>().join(",");
         let script = format!("& {{\n{}\n}} {} '{tool}' {i} {} @({names}) ${remove}",
             include_str!("wintools-link.ps1"), quote(&exe), quote(&preferred));
         soft(en, run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script]));
