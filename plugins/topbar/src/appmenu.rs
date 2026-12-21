@@ -150,10 +150,11 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     }
     if let Some(p) = pin.filter(|_| !lnk.is_empty()) {
         let n = PINS.with_borrow(|p| p.len());
-        if p > 0 {
+        let movable = !crate::arrange::locked(); // locked: the pins stand where they stand
+        if p > 0 && movable {
             items.push((fly::MItem::new(if vert() { t!("Выше", "Move up", ja: "上へ移動", pt: "Mover para cima", zh: "上移", es: "Mover arriba", de: "Nach oben", fr: "Déplacer vers le haut", tr: "Yukarı taşı", tw: "上移") } else { t!("Сдвинуть влево", "Move left", ja: "左へ移動", pt: "Mover para a esquerda", zh: "左移", es: "Mover a la izquierda", de: "Nach links verschieben", fr: "Déplacer vers la gauche", tr: "Sola taşı", tw: "左移") }), A::Left));
         }
-        if p + 1 < n {
+        if p + 1 < n && movable {
             items.push((fly::MItem::new(if vert() { t!("Ниже", "Move down", ja: "下へ移動", pt: "Mover para baixo", zh: "下移", es: "Mover abajo", de: "Nach unten", fr: "Déplacer vers le bas", tr: "Aşağı taşı", tw: "下移") } else { t!("Сдвинуть вправо", "Move right", ja: "右へ移動", pt: "Mover para a direita", zh: "右移", es: "Mover a la derecha", de: "Nach rechts verschieben", fr: "Déplacer vers la droite", tr: "Sağa taşı", tw: "右移") }), A::Right));
         }
     }
