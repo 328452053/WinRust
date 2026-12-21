@@ -62,8 +62,8 @@ pub fn combo(s: &str) -> Option<(u32, u32)> {
 // ---------- the store ----------
 
 /// Where the store reads the catalog and the mod files: the repository's `mods/` folder on main.
-pub const STORE: &str = "https://raw.githubusercontent.com/The-Rustceeans/WinRust/main/mods/";
-pub const HOWTO: &str = "https://github.com/The-Rustceeans/WinRust/blob/main/mods/README.md";
+pub const STORE: &str = "https://raw.githubusercontent.com/HuhDept/WinRust/main/mods/";
+pub const HOWTO: &str = "https://github.com/HuhDept/WinRust/blob/main/mods/README.md";
 
 /// One line of `mods/index.txt`: `file.txt | Name | What it does | Author` (author optional).
 #[derive(Debug, PartialEq, Clone, Default)]

@@ -6,6 +6,11 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 ## Done
 
+### v0.8.8
+
+- **New** (*built, tests; not run on a live system*): topbar: screen recording from the snip toolbar (Win+Shift+R), options to hide Start, pins, tray and clock on secondary bars, per-monitor Alt+Tab and Win+D, rescaling on DPI changes, battery of connected mice, headsets and controllers, customizable right-click menu, choice of what Win+I opens, animations follow the Windows setting; rust-explorer: tabs can be dragged, torn off and moved between windows, icon sizes in a View menu, New menu with registered file types, Paste shortcut, optional folder sizes, wildcard search, OneDrive can be hidden; Settings: a Default apps page, Wallpaper Engine wallpapers per display, disk model and SSD/HDD in Storage; search pages past the first 100 matches; more complete Traditional Chinese.
+- **Fixes** (*built, tests; not run on a live system*): rs-shell waits for Explorer's autostart pass and launches missed entries (#1296); the taskbar hides for a windowed game that fills the screen; big moves keep the UI responsive; a busy program can no longer freeze the bar; Notepad checks for outside changes before saving; updating by hand now asks first.
+
 ### v0.8.7
 
 - **New** (*built, tests; installed on a live system, not checked by hand*): snap preview while dragging a window; Win+arrows, Win+M and Win+Home without Explorer; virtual desktops from the Task View button; jump lists; VPN tile, volume mixer, calendar in the island; a question before lock, sleep and shut down; Recycle Bin button, GPU widget, tray icon size, icon spacing; saving desktop icon layouts, F11 and Ctrl+Y in rust-explorer.

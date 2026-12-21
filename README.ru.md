@@ -5,10 +5,9 @@
 <p align="center"><b>Windows без лишнего.</b><br>Панель задач, Проводник, поиск файлов и диспетчер задач, переписанные на Rust: нативно, компактно и быстро.</p>
 
 <p align="center">
-  <a href="https://winrust.dev"><img src="https://img.shields.io/badge/website-winrust.dev-B7410E?style=for-the-badge" alt="Официальный сайт: winrust.dev"></a>
-  <a href="https://github.com/The-Rustceeans/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/The-Rustceeans/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/The-Rustceeans/WinRust/releases"><img src="https://img.shields.io/github/downloads/The-Rustceeans/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/The-Rustceeans/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Rustceeans/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -16,12 +15,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/The-Rustceeans/WinRust/stargazers"><img src="https://img.shields.io/github/stars/The-Rustceeans/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/HuhDept/WinRust/stargazers"><img src="https://img.shields.io/github/stars/HuhDept/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://winrust.dev"><b>Сайт</b></a> ·
-  <a href="https://github.com/The-Rustceeans/WinRust/releases/latest"><b>Скачать WinRust.exe</b></a> ·
+  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Скачать WinRust.exe</b></a> ·
   <a href="#установка">Установка</a> ·
   <a href="#что-ставится">Что ставится</a> ·
   <a href="#бенчмарк">Бенчмарк</a> ·
@@ -36,10 +34,7 @@
 > [!WARNING]
 > **Сначала прочитайте.** WinRust отключает поиск Windows, прячет панель задач и может отключить Проводник как оболочку. Exe не подписан, поэтому SmartScreen покажет предупреждение. Перед установкой установщик пытается создать точку восстановления (Windows делает её только при включённой защите системы и не чаще раза в сутки), поэтому сначала попробуйте на запасной машине или в виртуалке.
 >
-> **Официальный сайт: [winrust.dev](https://winrust.dev).** Скачивайте только из [GitHub Releases](https://github.com/The-Rustceeans/WinRust/releases); `winrust.com` не наш.
-
-> [!NOTE]
-> [winrust.dev](https://winrust.dev) уже доступен; мы добавляем последние штрихи.
+> Скачивайте только из [GitHub Releases](https://github.com/HuhDept/WinRust/releases); `winrust.com` не наш.
 
 <details>
 <summary><b>Содержание</b></summary>
@@ -93,7 +88,7 @@
 
 ## Установка
 
-1. Скачайте `WinRust.exe` из [последнего релиза](https://github.com/The-Rustceeans/WinRust/releases/latest) (Windows 10/11, x64).
+1. Скачайте `WinRust.exe` из [последнего релиза](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
 2. Запустите от имени администратора.
 3. Выберите **Рекомендуемая** и нажмите **Установить**: анализ диска, просмотр фото и параметры; ничего в Windows не заменяется и не удаляется. Или **Выбрать самому** для остального. Там четыре раздела: **Оболочка** (панель задач и замена Проводника), **Замены программ Windows** (поиск, диспетчер задач, Блокнот, Калькулятор и др.), **Программы, которые ничего не меняют в Windows** и **Очистка Windows**. Галочки сначала стоят так, как сейчас в системе: отметьте нужное, снимите галочку с установленного, чтобы удалить его. Компоненты ставятся в правильном порядке; упавший или пропущенный не останавливает остальные, а последняя страница показывает результат по каждому.
 
@@ -212,8 +207,6 @@
 
 Коротко: **быстрее или меньше на 61–99% в тестах размера и скорости; на уровне с Explorer по простою CPU и копированию одного большого файла.**
 
-Полная страница производительности: [winrust.dev/performance](https://winrust.dev/performance).
-
 <details>
 <summary><b>Все строки бенчмарка, оговорки и фоновая нагрузка</b></summary>
 
@@ -255,18 +248,18 @@
 </p>
 <p align="center">Вопросы, помощь, идеи и ваши сетапы: общайтесь с другими пользователями и разработчиком на русском и английском.</p>
 
-- **Нашли баг или хотите фичу?** [Откройте issue](https://github.com/The-Rustceeans/WinRust/issues/new). Укажите версию Windows и какие плагины стоят; если дело в установщике, приложите конец `%ProgramData%\plugin-launcher\install.log`. Писать можно по-русски.
+- **Нашли баг или хотите фичу?** [Откройте issue](https://github.com/HuhDept/WinRust/issues/new). Укажите версию Windows и какие плагины стоят; если дело в установщике, приложите конец `%ProgramData%\plugin-launcher\install.log`. Писать можно по-русски.
 - **Pull request'ы приветствуются.** Один PR: одно исправление или одна фича, собранные и проверенные (`cargo test --workspace`). Большие PR, где смешано много всего, сложно проверить, их закрывают.
 - **Переводы** живут в коде: макросы `t!` / `tf!` в `common/`. Новый язык добавляется туда и в каждый текст.
 
 ## История звёзд
 
 <p align="center">
-  <a href="https://star-history.com/#The-Rustceeans/WinRust&amp;Date">
+  <a href="https://star-history.com/#HuhDept/WinRust&amp;Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date">
-      <img alt="График истории звёзд The-Rustceeans/WinRust" src="https://api.star-history.com/svg?repos=The-Rustceeans/WinRust&amp;type=Date" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date&amp;theme=dark">
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date">
+      <img alt="График истории звёзд HuhDept/WinRust" src="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date" width="100%">
     </picture>
   </a>
 </p>
@@ -275,8 +268,8 @@
 
 <p align="center">Спасибо всем, кто помогает делать WinRust.</p>
 <p align="center">
-  <a href="https://github.com/The-Rustceeans/WinRust/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=The-Rustceeans/WinRust" alt="Участники WinRust">
+  <a href="https://github.com/HuhDept/WinRust/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=HuhDept/WinRust" alt="Участники WinRust">
   </a>
 </p>
 
@@ -397,5 +390,5 @@ plugin-launcher autoupdate               (проверить обновлени�
 
 <p align="center">
   <img src="assets/logo.svg" alt="" width="42"><br>
-  <sub>Сделано на Rust · <a href="https://winrust.dev">winrust.dev</a> · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/The-Rustceeans/WinRust/issues/new">Сообщить об ошибке</a> · Поставьте звезду, если WinRust полезен</sub>
+  <sub>Сделано на Rust · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/HuhDept/WinRust/issues/new">Сообщить об ошибке</a> · Поставьте звезду, если WinRust полезен</sub>
 </p>

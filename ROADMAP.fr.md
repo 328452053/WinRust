@@ -6,6 +6,11 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 ## Terminé
 
+### v0.8.8
+
+- **Nouveautés** (*compilé, testé ; jamais lancé sur un système réel*) : topbar : enregistrement de l’écran depuis l’outil de capture (Win+Maj+R), masquage de Démarrer, des épingles, de la zone de notification et de l’horloge sur les barres secondaires, Alt+Tab et Win+D par écran, remise à l’échelle au changement de DPI, batterie des souris, casques et manettes, menu contextuel personnalisable, choix de ce qu’ouvre Win+I, animations selon le réglage Windows ; rust-explorer : onglets à glisser, détacher et déplacer entre fenêtres, tailles d’icônes dans un menu Affichage, menu Nouveau avec les types enregistrés, coller un raccourci, taille des dossiers en option, recherche avec jokers, OneDrive masquable ; Paramètres : page Applications par défaut, fonds Wallpaper Engine par écran, modèle de disque et SSD/HDD dans Stockage ; la recherche dépasse les 100 premiers résultats ; chinois traditionnel complété.
+- **Corrections** (*compilé, testé ; jamais lancé sur un système réel*) : rs-shell attend le démarrage automatique de l’Explorateur et lance les entrées oubliées (#1296) ; la barre se masque quand un jeu fenêtré remplit l’écran ; les gros déplacements ne bloquent plus l’interface ; un programme occupé ne fige plus la barre ; le Bloc-notes vérifie les modifications externes avant d’enregistrer ; la mise à jour manuelle demande d’abord l’accord.
+
 ### v0.8.7
 
 - **Nouveautés** (*compilé, testé ; installé sur un système réel, non vérifié à la main*) : aperçu de l'ancrage ; Win+flèches, Win+M et Win+Origine sans l'Explorateur ; bureaux virtuels depuis le bouton Vue des tâches ; listes de raccourcis ; tuile VPN, mélangeur de volume, calendrier dans l'îlot ; confirmation avant verrouillage, veille et arrêt ; bouton Corbeille, widget GPU, taille des icônes, espacement ; sauvegarde de la disposition des icônes du bureau, F11 et Ctrl+Y dans rust-explorer.
