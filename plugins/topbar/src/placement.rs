@@ -213,7 +213,7 @@ pub(super) unsafe extern "system" fn fit_maximized(h: HWND, lp: isize) -> i32 {
         return 1;
     }
     let style = GetWindowLongW(h, GWL_STYLE) as u32;
-    if covers_monitor(r, wf.screen, style & WS_CAPTION == WS_CAPTION, true) {
+    if covers_monitor(r, wf.screen, style & WS_CAPTION == WS_CAPTION, true, || None) {
         return 1; // borderless fullscreen window with WS_MAXIMIZE set: leave it alone
     }
     let pad = GetSystemMetrics(SM_CXPADDEDBORDER);

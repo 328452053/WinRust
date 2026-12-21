@@ -1984,14 +1984,18 @@ mod tests {
     fn borderless_games_count_as_fullscreen() {
         use super::{RECT, covers_monitor};
         let m = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
-        assert!(covers_monitor(m, m, false, false)); // plain borderless / exclusive fullscreen
-        assert!(covers_monitor(m, m, true, false)); // borderless window that kept its caption style
+        assert!(covers_monitor(m, m, false, false, || None)); // plain borderless / exclusive fullscreen
+        assert!(covers_monitor(m, m, true, false, || None)); // borderless window that kept its caption style
         // Minecraft (SDL_app): caption style, not maximized, sized one pixel past the monitor — still fullscreen
-        assert!(covers_monitor(RECT { left: 0, top: 0, right: 1921, bottom: 1080 }, m, true, false));
-        assert!(!covers_monitor(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, m, true, true)); // framed maximized window (#88)
-        assert!(!covers_monitor(m, m, true, true)); // a maximized window is never a game
-        assert!(!covers_monitor(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, m, true, false)); // same, IsZoomed false (#237)
-        assert!(!covers_monitor(RECT { left: 0, top: 0, right: 1920, bottom: 1032 }, m, false, false)); // leaves the bar's strip
+        assert!(covers_monitor(RECT { left: 0, top: 0, right: 1921, bottom: 1080 }, m, true, false, || None));
+        assert!(!covers_monitor(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, m, true, true, || None)); // framed maximized window (#88)
+        let framed_game = RECT { left: -8, top: -31, right: 1928, bottom: 1088 };
+        assert!(covers_monitor(framed_game, m, true, false, || Some(m)));
+        assert!(!covers_monitor(framed_game, m, true, false, || Some(RECT { bottom: 1032, ..m })));
+        assert!(!covers_monitor(framed_game, m, true, true, || Some(m)));
+        assert!(!covers_monitor(m, m, true, true, || None)); // a maximized window is never a game
+        assert!(!covers_monitor(RECT { left: -8, top: -8, right: 1928, bottom: 1088 }, m, true, false, || None)); // same, IsZoomed false (#237)
+        assert!(!covers_monitor(RECT { left: 0, top: 0, right: 1920, bottom: 1032 }, m, false, false, || None)); // leaves the bar's strip
     }
 
     #[test]

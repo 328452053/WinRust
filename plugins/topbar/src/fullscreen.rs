@@ -82,12 +82,9 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
             let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
-            GetMonitorInfoW(mon, &mut mi);
-            let mut r: RECT = zeroed();
-            GetWindowRect(w, &mut r);
-            let caption = GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
+            if GetMonitorInfoW(mon, &mut mi) == 0 { return false; }
             let m = mi.rcMonitor;
-            let keep = cloaked == 0 && covers_monitor(r, m, caption, IsZoomed(w) != 0) && keeps_fullscreen(w == fg, desktop, mon == fg_mon);
+            let keep = cloaked == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0) && keeps_fullscreen(w == fg, desktop, mon == fg_mon);
             if keep {
                 found.push([m.left, m.top, m.right, m.bottom]);
             }
@@ -105,7 +102,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     }
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi);
+    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return None; }
     let m = mi.rcMonitor;
     // A fullscreen game brought back with Alt+Tab gets the foreground while still minimized and only then switches the screen
     // over: if the bar stayed on top then, the game lost fullscreen again. The window that was fullscreen counts as such
@@ -122,13 +119,11 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "WinRustClip" | "WinRustBarSettings") {
         return None; // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
     }
-    let mut r: RECT = zeroed();
-    GetWindowRect(fg, &mut r);
-    let caption = GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
     // Not one that dropped its whole frame, though: that is a browser's video or a player gone full screen
     let style = GetWindowLongW(fg, GWL_STYLE) as u32;
-    let fs = covers_monitor(r, m, caption, IsZoomed(fg) != 0) && !(IsZoomed(fg) != 0 && mac_dock() && mac::floats() && !bare(style));
+    let zoomed = IsZoomed(fg) != 0;
+    let fs = window_covers_monitor(fg, m, style, zoomed) && !(zoomed && mac_dock() && mac::floats() && !bare(style));
     // Screen-capture tools keep their own full-screen overlay (topmost, borderless, usually a tool window) up while
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
@@ -201,17 +196,32 @@ pub(crate) fn bare(style: u32) -> bool {
     style & WS_CAPTION != WS_CAPTION && style & WS_THICKFRAME == 0
 }
 
-/// A framed maximized window overhangs the monitor by its border and is not fullscreen (#88); but a game in "borderless
-/// window" mode that keeps its caption style while sized to the monitor (SDL, GLFW, Dota 2 and others) is. Such a window
-/// can sit a pixel past the monitor edge (Minecraft: 1921 wide on a 1920 monitor), so it has to "cover", not "equal".
-pub(super) fn covers_monitor(r: RECT, m: RECT, caption: bool, zoomed: bool) -> bool {
-    if caption && zoomed {
-        return false; // a framed maximized window: not a game (#88)
+unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
+    let mut outer: RECT = zeroed();
+    if GetWindowRect(w, &mut outer) == 0 {
+        return false;
     }
-    if caption && (r.left < m.left - 1 || r.top < m.top - 1) {
-        return false; // its border overhangs: a framed window sized like a maximized one (Firefox after restore, #237)
+    covers_monitor(outer, monitor, style & WS_CAPTION == WS_CAPTION, zoomed, || {
+        let mut client: RECT = zeroed();
+        let mut origin = POINT { x: 0, y: 0 };
+        if GetClientRect(w, &mut client) == 0 || ClientToScreen(w, &mut origin) == 0 {
+            return None;
+        }
+        Some(RECT { left: origin.x, top: origin.y, right: origin.x + client.right, bottom: origin.y + client.bottom })
+    })
+}
+
+/// A framed maximized window overhangs the monitor (#88). A windowed game can also place its
+/// title bar above the screen, but in that case the client area itself covers the monitor.
+pub(super) fn covers_monitor(outer: RECT, monitor: RECT, caption: bool, zoomed: bool, client: impl FnOnce() -> Option<RECT>) -> bool {
+    let covers = |r: RECT| r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom;
+    if !covers(outer) || (caption && zoomed) {
+        return false;
     }
-    r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    if caption && (outer.left < monitor.left - 1 || outer.top < monitor.top - 1) {
+        return client().is_some_and(covers);
+    }
+    true
 }
 
 /// The hidden icons are open, or a menu (a tray app's) is: auto-hide waits (#345).
