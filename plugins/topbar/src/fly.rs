@@ -112,78 +112,6 @@ struct Conn {
     phy: &'static str,
 }
 
-#[derive(Clone)]
-struct AppEntry {
-    name: String,
-    lower: String,
-    initials: String,
-    pinyin: Vec<(String, String)>, // (full pinyin, initials) per reading of a name with Han characters: 音乐 -> yinle/yl, yinyue/yy
-    path: Vec<u16>,
-    path_str: String,
-    is_store: bool,
-    is_group: bool,
-    loose: bool,
-    group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
-}
-
-/// Pinyin search keys of a name with Han characters: (full pinyin, initials) per reading of every polyphonic character.
-/// Empty when the name has no Han characters at all, so other names keep matching by their own letters only.
-fn pinyin_keys(name: &str) -> Vec<(String, String)> {
-    use pinyin::ToPinyinMulti;
-    const MAX: usize = 32; // readings multiply: a sane ceiling for names with many polyphonic characters
-    let mut han = false;
-    let mut keys: Vec<(String, String)> = vec![(String::new(), String::new())];
-    for c in name.chars() {
-        let parts: Vec<(String, String)> = if let Some(multi) = c.to_pinyin_multi() {
-            han = true;
-            let mut v: Vec<(String, String)> = Vec::new();
-            for p in multi {
-                let plain = p.plain();
-                let full = plain.to_string();
-                let first = plain.chars().next().map(String::from).unwrap_or_default();
-                if !v.iter().any(|x| x.0 == full) {
-                    v.push((full, first));
-                }
-            }
-            v
-        } else if c.is_ascii_alphanumeric() {
-            let lower = c.to_ascii_lowercase().to_string();
-            vec![(lower.clone(), lower)]
-        } else {
-            continue;
-        };
-        let mut next = Vec::with_capacity((keys.len() * parts.len()).min(MAX));
-        'outer: for (full, ini) in &keys {
-            for (f, i) in &parts {
-                if next.len() >= MAX {
-                    break 'outer;
-                }
-                next.push((format!("{full}{f}"), format!("{ini}{i}")));
-            }
-        }
-        keys = next;
-    }
-    if han { keys } else { Vec::new() }
-}
-
-impl AppEntry {
-    fn new(name: String, path: Vec<u16>, loose: bool) -> Self {
-        let lower = name.to_lowercase();
-        let initials: String = lower.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).collect();
-        let pinyin = pinyin_keys(&name);
-        let path_str = wstr(&path);
-        let is_store = path_str.starts_with("shell:");
-        let is_group = path_str.starts_with(GROUP);
-        let group = group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, is_store, is_group, loose, group }
-    }
-}
-
-static APPS: Mutex<Vec<AppEntry>> = Mutex::new(Vec::new()); // Start menu shortcuts + precomputed search keys
-static APPS_GEN: AtomicU64 = AtomicU64::new(0);
-static LAST_APPS_LOAD: AtomicU64 = AtomicU64::new(0);
-static APPS_LOADING: AtomicBool = AtomicBool::new(false);
-static START_HW: AtomicIsize = AtomicIsize::new(0); // current open Start HWND for background worker notifications
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
@@ -192,23 +120,10 @@ const RADIOS_CHANGED: u32 = WM_APP + 4;
 const BT_CHANGED: u32 = WM_APP + 5;
 static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
-/// The names apps go by in the Start menu, once load_apps has read it: by exe path and by store app id (both lower case).
-pub(crate) static APP_NAMES: Mutex<Option<(std::collections::HashMap<String, String>, std::collections::HashMap<String, String>)>> = Mutex::new(None);
-/// Shortcuts already opened for APP_NAMES: (target exe, has arguments), by .lnk path.
-static LNK_SEEN: Mutex<Option<std::collections::HashMap<Vec<u16>, (String, bool)>>> = Mutex::new(None);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const WM_APP_APPS: u32 = WM_APP + 21;
-const ICON_CACHE_CAP: usize = 1024; // every Start entry is pre-warmed now: the cache must hold the whole list
-
-struct IconQueue {
-    fifo: VecDeque<(Vec<u16>, i32)>,
-    queued: HashSet<Vec<u16>>,
-}
-
-static ICON_WORK: OnceLock<(Mutex<IconQueue>, Condvar)> = OnceLock::new();
-static ICON_DONE: Mutex<Vec<(Vec<u16>, isize)>> = Mutex::new(Vec::new());
 
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
@@ -3104,38 +3019,3 @@ mod flyout_pos_tests {
     }
 }
 
-#[cfg(test)]
-mod pinyin_tests {
-    use super::*;
-
-    fn has(name: &str, full: &str, ini: &str) -> bool {
-        pinyin_keys(name).iter().any(|(f, i)| f == full && i == ini)
-    }
-
-    #[test]
-    fn han_names_get_full_pinyin_and_initials() {
-        let keys = pinyin_keys("微信");
-        assert_eq!(keys[0], ("weixin".to_string(), "wx".to_string())); // the common reading comes first
-        assert!(keys.contains(&("weixin".to_string(), "wx".to_string())));
-        assert!(has("音乐", "yinyue", "yy"));
-        assert!(has("音乐", "yinle", "yl"));
-        assert!(has("重庆", "chongqing", "cq"));
-        assert!(has("银行", "yinhang", "yh"));
-        assert!(has("QQ音乐", "qqyinyue", "qqyy"));
-        assert!(has("WPS 文字", "wpswenzi", "wpswz"));
-    }
-
-    #[test]
-    fn names_without_han_get_no_pinyin_keys() {
-        assert!(pinyin_keys("Visual Studio Code").is_empty());
-        assert!(pinyin_keys("7-Zip").is_empty());
-    }
-
-    #[test]
-    fn pinyin_matches_by_score_pre() {
-        let (full, ini) = &pinyin_keys("微信")[0];
-        assert_eq!(score_pre(full, ini, "weixin", 6), Some(0));
-        assert_eq!(score_pre(full, ini, "wx", 2), Some(2));
-        assert_eq!(score_pre(full, ini, "xin", 3), Some(3));
-    }
-}
