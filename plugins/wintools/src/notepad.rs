@@ -128,6 +128,7 @@ struct Doc {
     path: Option<PathBuf>,
     enc: Enc,
     lf: bool, // the file used bare \n
+    disk: Option<Vec<u8>>, // the file's bytes when it was last opened or saved here
 }
 
 thread_local! {
@@ -309,7 +310,7 @@ fn new_tab() {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     set_kind(tab, KIND_TAB);
-    DOCS.with_borrow_mut(|d| d.push(Doc { edit: e as isize, tab: tab as isize, path: None, enc: Enc::Utf8, lf: false }));
+    DOCS.with_borrow_mut(|d| d.push(Doc { edit: e as isize, tab: tab as isize, path: None, enc: Enc::Utf8, lf: false, disk: None }));
     layout();
     switch(DOCS.with_borrow(Vec::len) - 1);
 }
@@ -359,13 +360,278 @@ fn close_all() {
     unsafe { DestroyWindow(main_h()) };
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Choice {
+    Reload,
+    Compare,
+    SaveAs,
+    Cancel,
+}
+
+thread_local! {
+    static ASK: Cell<i32> = const { Cell::new(0) }; // 0 open, else the picked button id
+    static ASK_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The file changed outside Notepad: a themed window with the four choices. Esc = cancel, Enter = reload.
+const ASK_COMPARE: i32 = 100;
+const ASK_SAVE_AS: i32 = 101;
+
+unsafe extern "system" fn ask_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_COMMAND if lp != 0 && ((wp >> 16) as u32) == BN_CLICKED => {
+            let id = (wp & 0xffff) as i32;
+            if id == IDOK || id == IDCANCEL || id == ASK_COMPARE || id == ASK_SAVE_AS {
+                ASK.set(id);
+            }
+            0
+        }
+        WM_CLOSE => {
+            ASK.set(IDCANCEL);
+            0
+        }
+        WM_PAINT => {
+            let p = pal();
+            let content = ASK_TEXT.with_borrow(Clone::clone);
+            draw::paint(h, |dc, r| {
+                draw::fill(dc, &r, p.bg);
+                let heading_font = draw::Font::new(theme::ui_face(), 12, 600);
+                let body_font = draw::Font::new(theme::ui_face(), 9, 400);
+                let heading = t!("Файл изменён вне Блокнота", "The file changed outside Notepad", tw: "檔案已在記事本外變更");
+                draw::text(dc, heading, RECT { left: px(20), top: px(18), right: r.right - px(20), bottom: px(44) }, p.text, &heading_font, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+                draw::text(dc, &content, RECT { left: px(20), top: px(52), right: r.right - px(20), bottom: r.bottom - px(64) }, p.dim, &body_font, DT_LEFT | DT_WORDBREAK);
+            });
+            0
+        }
+        _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
+    }
+}
+
+/// The file changed on disk: ask what to do with the open tab.
+fn external_choice(owner: HWND, name: &str) -> Choice {
+    let title = t!("Блокнот", "Notepad", tw: "記事本");
+    let content = tf!(
+        "«{name}» изменён на диске. Загрузить его, сравнить или сохранить в другой файл?",
+        "'{name}' changed on disk. Reload it, compare, or save to another file?",
+        tw: "「{name}」已在磁碟上變更。要重新載入、比較，或另存到其他檔案嗎？"
+    );
+    ASK_TEXT.with_borrow_mut(|c| *c = content);
+    let h = window("wintools-ask", title, 540, 210, ask_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
+    let reload = ctl(h, "BUTTON", t!("Загрузить с диска", "Reload from disk", tw: "從磁碟重新載入"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
+    let compare = ctl(h, "BUTTON", t!("Сравнить", "Compare", tw: "比較"), WS_TABSTOP, 0, ASK_COMPARE as usize);
+    let save_as = ctl(h, "BUTTON", t!("Сохранить как…", "Save as…", tw: "另存新檔…"), WS_TABSTOP, 0, ASK_SAVE_AS as usize);
+    let cancel = ctl(h, "BUTTON", t!("Отмена", "Cancel", tw: "取消"), WS_TABSTOP, 0, IDCANCEL as usize);
+    set_kind(reload, KIND_ACCENT);
+    let (cx, cy) = client(h);
+    let (y, bh) = (cy - px(42), px(30));
+    let mut right = cx - px(16);
+    for (b, w) in [(cancel, 92), (save_as, 108), (compare, 96), (reload, 148)] {
+        place(b, right - px(w), y, px(w), bh);
+        right -= px(w + 8);
+    }
+    theme::attach(h);
+    ASK.set(0);
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        GetWindowRect(owner, &mut r);
+        SetWindowPos(h, std::ptr::null_mut(), r.left + px(100), r.top + px(120), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        EnableWindow(owner, 0);
+        crate::anim::open(h);
+        ShowWindow(h, SW_SHOW);
+        SetFocus(reload);
+        let mut m: MSG = std::mem::zeroed();
+        while ASK.get() == 0 && GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+            if IsDialogMessageW(h, &m) == 0 {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        let picked = ASK.get();
+        EnableWindow(owner, 1);
+        DestroyWindow(h);
+        SetForegroundWindow(owner);
+        match picked {
+            id if id == IDOK => Choice::Reload,
+            ASK_COMPARE => Choice::Compare,
+            ASK_SAVE_AS => Choice::SaveAs,
+            _ => Choice::Cancel,
+        }
+    }
+}
+
+/// Puts the file's current bytes into the tab and clears the edited state. true = the tab matches the disk again.
+fn reload(d: &mut Doc, bytes: Vec<u8>) -> bool {
+    let Some((s, enc)) = decode(&bytes) else {
+        info(main_h(), &tf!("{}: это не текстовый файл", "{}: not a text file", tw: "{}: 這不是文字檔案", name(d)));
+        return false;
+    };
+    let e = d.edit as HWND;
+    let lf = s.contains('\n') && !s.contains("\r\n");
+    set_text(e, &s);
+    send(e, EM_EMPTYUNDOBUFFER, 0, 0);
+    send(e, EM_SETMODIFY, 0, 0);
+    (d.enc, d.lf, d.disk) = (enc, lf, Some(bytes));
+    let updated = d.clone();
+    DOCS.with_borrow_mut(|all| all[CUR.get()] = updated);
+    titles();
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Change {
+    Same,
+    Disk,
+    Editor,
+}
+
+/// Line diff for the compare view: disk lines that differ come before the editor's replacement lines.
+/// None when the two sides are too large for a line-by-line table.
+fn diff(disk: &str, editor: &str) -> Option<Vec<(Change, String)>> {
+    let a: Vec<&str> = disk.split('\n').collect();
+    let b: Vec<&str> = editor.split('\n').collect();
+    let (mut start, mut end_a, mut end_b) = (0, a.len(), b.len());
+    while start < end_a && start < end_b && a[start] == b[start] {
+        start += 1;
+    }
+    while end_a > start && end_b > start && a[end_a - 1] == b[end_b - 1] {
+        end_a -= 1;
+        end_b -= 1;
+    }
+    let (mid_a, mid_b) = (&a[start..end_a], &b[start..end_b]);
+    let (n, m) = (mid_a.len(), mid_b.len());
+    if n.saturating_mul(m) > 4_000_000 {
+        return None;
+    }
+    let mut out: Vec<(Change, String)> = a[..start].iter().map(|l| (Change::Same, (*l).to_string())).collect();
+    let mut dp = vec![0u32; (n + 1) * (m + 1)];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i * (m + 1) + j] = if mid_a[i] == mid_b[j] {
+                dp[(i + 1) * (m + 1) + j + 1] + 1
+            } else {
+                dp[(i + 1) * (m + 1) + j].max(dp[i * (m + 1) + j + 1])
+            };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if mid_a[i] == mid_b[j] {
+            out.push((Change::Same, mid_a[i].to_string()));
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1] {
+            out.push((Change::Disk, mid_a[i].to_string()));
+            i += 1;
+        } else {
+            out.push((Change::Editor, mid_b[j].to_string()));
+            j += 1;
+        }
+    }
+    out.extend(mid_a[i..].iter().map(|l| (Change::Disk, (*l).to_string())));
+    out.extend(mid_b[j..].iter().map(|l| (Change::Editor, (*l).to_string())));
+    out.extend(a[end_a..].iter().map(|l| (Change::Same, (*l).to_string())));
+    Some(out)
+}
+
+thread_local!(static VIEW: Cell<i32> = const { Cell::new(0) }); // 0 open, 1 closed
+
+unsafe extern "system" fn compare_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_COMMAND if (wp & 0xffff) == IDOK as usize || (wp & 0xffff) == IDCANCEL as usize => {
+            VIEW.set(1);
+            0
+        }
+        WM_CLOSE => {
+            VIEW.set(1);
+            0
+        }
+        _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
+    }
+}
+
+/// Side window with the line diff: `-` lines are only on disk, `+` lines only in Notepad.
+fn compare_view(owner: HWND, file: &str, disk: &str, editor: &str) {
+    let Some(lines) = diff(disk, editor) else {
+        info(owner, t!("Файл слишком велик для построчного сравнения.", "The file is too large to compare line by line.", tw: "檔案太大，無法逐行比較。"));
+        return;
+    };
+    let mut body = format!("{}\r\n", t!("- только на диске, + только в Блокноте", "- only on disk, + only in Notepad", tw: "- 僅在磁碟上，+ 僅在記事本中"));
+    for (kind, line) in &lines {
+        let sign = match kind {
+            Change::Same => ' ',
+            Change::Disk => '-',
+            Change::Editor => '+',
+        };
+        body.push_str(&format!("{sign} {line}\r\n"));
+    }
+    let title = tf!("Сравнение — {file}", "Compare — {file}", tw: "比較 — {file}");
+    let h = window("wintools-compare", &title, 760, 540, compare_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
+    let e = ctl(h, "RICHEDIT50W", "", WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, 100);
+    send(e, EM_SETTEXTMODE, TM_PLAINTEXT as usize, 0);
+    send(e, WM_SETFONT, crate::gui::font("Consolas", 10) as usize, 1);
+    crate::theme::colour(e);
+    set_text(e, &body);
+    let close = ctl(h, "BUTTON", t!("Закрыть", "Close", tw: "關閉"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
+    let (cx, cy) = client(h);
+    place(e, px(10), px(10), cx - px(20), cy - px(56));
+    place(close, cx - px(110), cy - px(40), px(96), px(28));
+    theme::attach(h);
+    VIEW.set(0);
+    unsafe {
+        let mut r: RECT = std::mem::zeroed();
+        GetWindowRect(owner, &mut r);
+        SetWindowPos(h, std::ptr::null_mut(), r.left + px(60), r.top + px(60), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        EnableWindow(owner, 0);
+        crate::anim::open(h);
+        ShowWindow(h, SW_SHOW);
+        SetFocus(close);
+        let mut m: MSG = std::mem::zeroed();
+        while VIEW.get() == 0 && GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+            if IsDialogMessageW(h, &m) == 0 {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+        EnableWindow(owner, 1);
+        DestroyWindow(h);
+        SetForegroundWindow(owner);
+    }
+}
+
 fn save(ask: bool) -> bool {
     let main = main_h();
     let mut d = doc();
-    if ask || d.path.is_none() {
+    let picked = ask || d.path.is_none();
+    if picked {
         let initial = d.path.as_ref().map_or(String::new(), |p| p.display().to_string());
         let Some(p) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else { return false };
         d.path = Some(p);
+        d.disk = None;
+    } else if let Some(p) = d.path.clone() {
+        // the file may have changed on disk since it was opened or saved here
+        if let Ok(on_disk) = std::fs::read(&p) {
+            if d.disk.as_deref() != Some(on_disk.as_slice()) {
+                match external_choice(main, &name(&d)) {
+                    Choice::Cancel => return false,
+                    Choice::Reload => return reload(&mut d, on_disk),
+                    Choice::Compare => {
+                        if let Some((old, _)) = decode(&on_disk) {
+                            let norm = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
+                            compare_view(main, &name(&d), &norm(&old), &norm(&text(d.edit as HWND)));
+                        } else {
+                            info(main, &tf!("{}: это не текстовый файл", "{}: not a text file", tw: "{}: 這不是文字檔案", name(&d)));
+                        }
+                        return false;
+                    }
+                    Choice::SaveAs => {
+                        let initial = p.display().to_string();
+                        let Some(np) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else { return false };
+                        d.path = Some(np);
+                        d.disk = None;
+                    }
+                }
+            }
+        }
     }
     let mut s = text(d.edit as HWND).replace("\r\n", "\n").replace('\r', "\n");
     if !d.lf {
@@ -386,6 +652,7 @@ fn save(ask: bool) -> bool {
         info(main, &format!("{}: {e}", p.display()));
         return false;
     }
+    d.disk = Some(bytes);
     let e = d.edit as HWND;
     DOCS.with_borrow_mut(|all| all[CUR.get()] = d);
     send(e, EM_SETMODIFY, 0, 0);
@@ -481,7 +748,7 @@ fn open(p: PathBuf) {
     send(e, EM_SETMODIFY, 0, 0);
     DOCS.with_borrow_mut(|all| {
         let d = &mut all[CUR.get()];
-        (d.path, d.enc, d.lf) = (Some(p), enc, lf);
+        (d.path, d.enc, d.lf, d.disk) = (Some(p), enc, lf, Some(bytes));
     });
     titles();
 }
@@ -782,6 +1049,28 @@ mod tests {
         assert_eq!(same_key(&p), same_key(&p.parent().unwrap().join(".").join(p.file_name().unwrap())));
         let _ = std::fs::remove_file(&p);
         assert_ne!(same_key(&p), same_key(&p.with_extension("md")));
+    }
+
+    #[test]
+    fn diff_marks_lines_from_each_side() {
+        let show = |a: &str, b: &str| -> Vec<String> {
+            diff(a, b)
+                .unwrap()
+                .iter()
+                .map(|(k, l)| {
+                    let sign = match k {
+                        Change::Same => ' ',
+                        Change::Disk => '-',
+                        Change::Editor => '+',
+                    };
+                    format!("{sign} {l}")
+                })
+                .collect()
+        };
+        assert_eq!(show("a\nb\nc", "a\nB\nc\nd"), ["  a", "- b", "+ B", "  c", "+ d"]);
+        assert_eq!(show("same", "same"), ["  same"]);
+        assert_eq!(show("a\nb", "a"), ["  a", "- b"]);
+        assert_eq!(diff(&"x\n".repeat(3000), &"y\n".repeat(3000)), None);
     }
 
     #[test]
