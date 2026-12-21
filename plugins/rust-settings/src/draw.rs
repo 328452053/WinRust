@@ -624,8 +624,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             // the open drop-down list: unfolds away from its row, items fade in, the current value has a check mark
             if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
-                let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
-                let k = k * k * (3.0 - 2.0 * k);
+                let k = if winrust_common::motion::enabled() {
+                    let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
+                    k * k * (3.0 - 2.0 * k)
+                } else {
+                    1.0 // animation effects off: the list is open whole from its first frame
+                };
                 let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
                 let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
                 let rad = rd(12) * 2;

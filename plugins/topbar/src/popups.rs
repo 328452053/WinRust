@@ -145,10 +145,14 @@ pub(super) unsafe fn fly_toggle() {
     TRAY_MENU_OWNER.set(0);
     FHOT.set(-1);
     let (x, y, fw, fh) = fly_layout(w, now_ms());
-    SetLayeredWindowAttributes(w, 0, 0, LWA_ALPHA); // tf_step fades it in
-    SetWindowPos(w, HWND_TOPMOST, x, y + tf_slide(0.0), fw, fh, SWP_SHOWWINDOW);
+    let animate = winrust_common::motion::enabled();
+    SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
+    let slide = if animate { tf_slide(0.0) } else { 0 };
+    SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
-    SetTimer(w, 1, 15, None);
+    if animate {
+        SetTimer(w, 1, 15, None);
+    }
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
 }
 
@@ -225,7 +229,11 @@ pub(super) unsafe fn tf_slide(e: f32) -> i32 {
 }
 
 /// Opening progress 0..1 of the tray flyout, eased, and of its icon `n` (each one starts 25 ms after the previous).
+/// With Windows' animation effects off the flyout is there at once.
 pub(super) unsafe fn tf_progress(n: i32) -> f32 {
+    if !winrust_common::motion::enabled() {
+        return 1.0;
+    }
     let age = now_ms().saturating_sub(TF_ANIM.get().0) as f32;
     ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
 }

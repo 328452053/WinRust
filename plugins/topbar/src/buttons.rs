@@ -355,8 +355,19 @@ pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i3
 }
 
 /// The x to draw `key` at when its slot is at `target`: a step of the glide from where it was; asks for another frame until it arrives.
+/// With Windows' animation effects off it sits at the target at once.
 pub(super) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
     let Some(key) = key else { return target };
+    if !winrust_common::motion::enabled() {
+        SLIDE.with_borrow_mut(|v| {
+            if let Some(i) = v.iter().position(|(k, _)| k == key) {
+                v[i].1 = target as f32;
+            } else {
+                v.push((key.clone(), target as f32));
+            }
+        });
+        return target;
+    }
     SLIDE.with_borrow_mut(|v| {
         let at = match v.iter_mut().find(|(k, _)| k == key) {
             Some(e) => e,

@@ -146,10 +146,14 @@ pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | ch(8) << 8 | ch(16) << 16
 }
 
-/// Eased 0..1 hover value of one element; keeps the painter running while it moves.
+/// Eased 0..1 hover value of one element; keeps the painter running while it moves. With Windows' animation effects
+/// off it is simply the target value (no frames scheduled).
 fn hv(key: i32, on: bool) -> f32 {
-    let t = now();
     let target = if on { 1.0 } else { 0.0 };
+    if !winrust_common::motion::enabled() {
+        return target;
+    }
+    let t = now();
     let v = HV.with_borrow_mut(|m| {
         let e = m.entry(key).or_insert((0.0, t));
         let dt = t.saturating_sub(e.1).min(50) as f32;
@@ -161,8 +165,11 @@ fn hv(key: i32, on: bool) -> f32 {
     ease(v)
 }
 
-/// 1.0 right after a click, easing to 0 over 320 ms.
+/// 1.0 right after a click, easing to 0 over 320 ms. No flash when Windows' animation effects are off.
 fn press_t(key: i32) -> f32 {
+    if !winrust_common::motion::enabled() {
+        return 0.0;
+    }
     let (k, t0) = PRESS.get();
     let t = now().saturating_sub(t0) as f32 / 320.0;
     if k != key || t >= 1.0 { return 0.0; }

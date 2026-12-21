@@ -55,10 +55,13 @@ pub(super) unsafe fn now_ms() -> u64 {
 }
 
 /// Eased 0..1 hover value of one element: glides toward `on` (1) / off (0) instead of jumping. Sets BUSY while it moves,
-/// the painter then schedules another frame.
+/// the painter then schedules another frame. With Windows' animation effects off it is there at once.
 pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
-    let now = now_ms();
     let target = if on { 1.0 } else { 0.0 };
+    if !winrust_common::motion::enabled() {
+        return target;
+    }
+    let now = now_ms();
     let v = HV.with_borrow_mut(|m| {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
@@ -89,8 +92,12 @@ pub(super) unsafe fn press(key: i32) {
     PRESS.set((key, now_ms()));
 }
 
-/// 1.0 right after the click, easing to 0 over 320 ms (keeps the painter running meanwhile).
+/// 1.0 right after the click, easing to 0 over 320 ms (keeps the painter running meanwhile). No flash with Windows'
+/// animation effects off.
 pub(super) unsafe fn press_t(key: i32) -> f32 {
+    if !winrust_common::motion::enabled() {
+        return 0.0;
+    }
     let (k, t0) = PRESS.get();
     let t = now_ms().saturating_sub(t0) as f32 / 320.0;
     if k != key || t >= 1.0 {
@@ -162,6 +169,7 @@ pub(super) unsafe fn edge_watch(hwnd: HWND) {
 }
 
 fn slide_durations() -> (f32, f32) {
+    if !winrust_common::motion::enabled() { return (1.0, 1.0); } // Windows' animation effects off: there at once
     if mac_dock() { (DOCK_SHOW_MS, DOCK_HIDE_MS) } else { (BAR_SHOW_MS, BAR_HIDE_MS) }
 }
 
@@ -239,7 +247,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
     BAR_P.set(p);
     if mac_dock() {
         // lying down or standing up, as far as it has come (before anything is painted: the first frame leans too)
-        liquid::tilt(hwnd, if leans() { lie(p) } else { 0.0 });
+        liquid::tilt(hwnd, if leans() && winrust_common::motion::enabled() { lie(p) } else { 0.0 });
     }
     let shown = p > 0.0 && IsWindowVisible(hwnd) == 0;
     if shown {

@@ -830,10 +830,14 @@ pub fn close() {
         }
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
-        GHOST.set((h, now_ms(), FIN.get()));
-        KillTimer(h, 1);
-        KillTimer(h, 2);
-        SetTimer(h, 3, 15, None);
+        if winrust_common::motion::enabled() {
+            GHOST.set((h, now_ms(), FIN.get()));
+            KillTimer(h, 1);
+            KillTimer(h, 2);
+            SetTimer(h, 3, 15, None);
+        } else {
+            DestroyWindow(h); // with Windows' animation effects off there is no fade-out
+        }
     }
 }
 
@@ -851,6 +855,9 @@ unsafe fn kill_ghost() {
 }
 
 fn opening_opacity(now: u64) -> f32 {
+    if !winrust_common::motion::enabled() {
+        return 1.0; // there at once with Windows' animation effects off
+    }
     let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
     1.0 - (1.0 - t).powi(3)
 }
@@ -867,6 +874,20 @@ unsafe fn anim_step(hw: HWND) {
                 let (x, y) = FIN.get();
                 SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
+            KillTimer(hw, 3);
+        }
+        return;
+    }
+    if !winrust_common::motion::enabled() {
+        // Windows' animation effects off: no fade or rise, a flyout is at its place opaque at once
+        if hw == g {
+            kill_ghost();
+        } else if hw == FH.get() {
+            let (x, y) = FIN.get();
+            SetLayeredWindowAttributes(hw, 0, 255, LWA_ALPHA);
+            SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            KillTimer(hw, 3);
+        } else {
             KillTimer(hw, 3);
         }
         return;
@@ -914,7 +935,7 @@ pub(crate) fn move_over_pill(x: i32) {
     let x = x.min(crate::barmon::left() + crate::barmon::width() - sc(size(Kind::Start).0) - sc(8)).max(crate::barmon::left() + sc(8));
     let y = FIN.get().1;
     FIN.set((x, y));
-    let rise = if crate::mac() { 0 } else { sc(14) };
+    let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
     unsafe { SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
@@ -1020,7 +1041,7 @@ unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !crate::mac() {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
@@ -1194,7 +1215,9 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         // per-monitor aware (the thread's mode when it is made decides): on a monitor with another scale than the primary one
         // it is drawn at that scale (`move_to_bar`), not stretched; on the primary one a pixel is the same either way
         let dpi_ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
-        let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if glass { fy } else { fy + sc(14) }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+        // with Windows' animation effects off the flyout is there opaque at its place at once
+        let animate = !glass && winrust_common::motion::enabled();
+        let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(dpi_ctx);
         if hw.is_null() { return; }
         if quiet {
@@ -1204,7 +1227,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         if glass {
             crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
         } else {
-            SetLayeredWindowAttributes(hw, 0, 0, LWA_ALPHA); // starts invisible, anim_step fades it in
+            SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
         }
         if k == Kind::Start {
             // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
@@ -1253,7 +1276,9 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
-        SetTimer(hw, 3, 15, None);
+        if animate || glass {
+            SetTimer(hw, 3, 15, None);
+        }
     }
 }
 
@@ -1968,6 +1993,9 @@ unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, 
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
         let pulse = JUST.with_borrow(|j| {
+            if !winrust_common::motion::enabled() {
+                return 0.0; // no pulse with animation effects off
+            }
             let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;
             if age < 1.0 && !j.0.is_empty() && app.path == wide(&j.0) { (1.0 - age) * (1.0 - age) } else { 0.0 }
         });

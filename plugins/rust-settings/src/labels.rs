@@ -239,7 +239,9 @@ pub(super) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize) {
     let Some((items, cur)) = choices(op) else { return };
     let top = cur.unwrap_or(0).saturating_sub(PICK_MAX / 2).min(items.len().saturating_sub(PICK_MAX));
     APP.with_borrow_mut(|a| a.pick = Some(Pick { op, row, items, cur, hover: cur, top, t0: std::time::Instant::now() }));
-    unsafe { SetTimer(hwnd, 4, 15, None) }; // animation frames
+    if winrust_common::motion::enabled() {
+        unsafe { SetTimer(hwnd, 4, 15, None) }; // animation frames
+    }
 }
 
 /// Where the open list sits (device px), how many items show, and whether it opens downward from its row.

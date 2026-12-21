@@ -325,10 +325,15 @@ pub(crate) unsafe fn update() {
         if h.is_null() {
             return;
         }
+        let start = if winrust_common::motion::enabled() {
+            (NUB.0 * 0.5, 2.0) // grows in from a dot
+        } else {
+            dims(target(false, false, rest_mode(), false, covered(), false), false, false)
+        };
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
             HWND_ISL.store(h as isize, Relaxed);
-            (s.w, s.h) = (NUB.0 * 0.5, 2.0); // grows in from a dot
+            (s.w, s.h) = start;
         });
     }
     poll_media();
@@ -566,27 +571,34 @@ unsafe fn step(fs: bool) -> bool {
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         let dt = (t.saturating_sub(s.last_frame) as f32 / 1000.0).clamp(0.004, 0.05) * speed();
         s.last_frame = t;
-        (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
-        (s.h, s.vh) = spring(s.h, s.vh, th, dt);
+        let animate = winrust_common::motion::enabled();
         let ta = match size {
             _ if !on() || fs => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
         };
-        s.alpha += (ta - s.alpha) * 0.3;
-        if (s.alpha - ta).abs() < 0.01 {
+        if animate {
+            (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
+            (s.h, s.vh) = spring(s.h, s.vh, th, dt);
+            s.alpha += (ta - s.alpha) * 0.3;
+            if (s.alpha - ta).abs() < 0.01 {
+                s.alpha = ta;
+            }
+            if playing {
+                s.phase += dt;
+            }
+        } else {
+            // with Windows' animation effects off it is there at its new size and opacity at once
+            (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
             s.alpha = ta;
-        }
-        if playing {
-            s.phase += dt;
         }
         let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && s.alpha == ta;
         if settled {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
         }
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || (wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };

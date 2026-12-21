@@ -137,7 +137,13 @@ pub(crate) unsafe fn update() {
     let (v, hwnd) = ST.with_borrow_mut(|s| {
         let dt = if s.v <= 0.0 { 15.0 } else { t.saturating_sub(s.at).min(50) as f32 };
         s.at = t;
-        s.v = out(s.v, p, dt, active);
+        s.v = if winrust_common::motion::enabled() {
+            out(s.v, p, dt, active)
+        } else if active && p <= 0.0 {
+            1.0
+        } else {
+            0.0 // with Windows' animation effects off the notch is there at once
+        };
         (s.v, s.hwnd)
     });
     if v <= 0.0 {
@@ -201,7 +207,7 @@ pub(crate) unsafe fn update() {
             (s.sig, s.look, s.fade) = (sig, t, None);
             if !old.is_empty() && old.len() == (s.w * s.h) as usize && !s.bits.is_null() {
                 let px = std::slice::from_raw_parts_mut(s.bits, old.len());
-                if px[..] != old[..] {
+                if px[..] != old[..] && winrust_common::motion::enabled() {
                     let to = px.to_vec();
                     px.copy_from_slice(&old);
                     s.fade = Some((old, to, t));
@@ -238,6 +244,11 @@ pub(crate) unsafe fn update() {
 /// A step of the notch's way to its new glass: the two pictures mixed and shown where the notch is.
 unsafe fn fade_step() {
     ST.with_borrow_mut(|s| {
+        if !winrust_common::motion::enabled() {
+            s.fade = None;
+            KillTimer(s.hwnd, 2);
+            return;
+        }
         let n = (s.w * s.h) as usize;
         let k = match &s.fade {
             Some((from, to, t0)) if !s.bits.is_null() && from.len() == n => {

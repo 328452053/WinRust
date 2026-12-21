@@ -16,6 +16,7 @@ thread_local! {
 }
 
 /// 0..1 over 260 ms after an icon first appears on the dock: a new window's icon pops in instead of snapping into place.
+/// With Windows' animation effects off it is there at its full size at once.
 unsafe fn appear(key: isize) -> f32 {
     let now = now_ms();
     let t0 = SEEN.with_borrow_mut(|m| {
@@ -24,6 +25,9 @@ unsafe fn appear(key: isize) -> f32 {
         }
         *m.entry(key).or_insert(now)
     });
+    if !winrust_common::motion::enabled() {
+        return 1.0;
+    }
     let t = now.saturating_sub(t0) as f32 / 260.0;
     if t >= 1.0 {
         return 1.0;
@@ -499,9 +503,15 @@ pub(crate) unsafe fn bounce(key: isize, attention: bool) {
 }
 
 /// How high the icon of `key` is in its bounce now (0 = resting). `running`: its window is up, the launch bounce ends
-/// with the hop it is in.
+/// with the hop it is in. With Windows' animation effects off the icon rests, bounce asked for or not.
 unsafe fn hop(key: isize, running: bool, attention: bool) -> f32 {
     const PERIOD: f32 = 420.0;
+    if !winrust_common::motion::enabled() {
+        BOUNCE.with_borrow_mut(|m| {
+            m.remove(&key);
+        });
+        return 0.0;
+    }
     let now = now_ms();
     if attention {
         BOUNCE.with_borrow_mut(|m| {

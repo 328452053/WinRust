@@ -233,7 +233,11 @@ fn target_height(s: &St) -> f32 {
 }
 
 unsafe fn start_anim(h: HWND) {
-    SetTimer(h, T_ANIM, 15, None);
+    if winrust_common::motion::enabled() {
+        SetTimer(h, T_ANIM, 15, None);
+    } else {
+        step(h); // no easing: the new target applies right now, in this call
+    }
 }
 
 const WM_PROGRAMS: u32 = WM_APP + 11;
@@ -285,10 +289,15 @@ unsafe fn show(h: HWND, run: bool) {
         }
         (s.top, s.sel, s.sel_f, s.caret) = (0, 0, 0.0, true);
         s.th = target_height(s);
-        (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
+        if winrust_common::motion::enabled() {
+            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
+        } else {
+            // animation effects off: no fade and no slide, the card is there at its size at once
+            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 1.0, 1.0, 0.0, x, y, None);
+        }
     });
-    let (w, hgt, slide) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32));
-    SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA);
+    let (w, hgt, slide, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32, s.alpha));
+    SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
     SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
@@ -321,10 +330,15 @@ unsafe fn step(h: HWND) {
         let (k, ks) = (1.0 - (-dt * 20.0).exp(), 1.0 - (-dt * 32.0).exp());
         let mut moving = false;
         let want_row = (s.sel - s.top) as f32;
-        ease(&mut s.alpha, s.ta, k, 0.004, &mut moving);
-        ease(&mut s.height, s.th, k, 0.6, &mut moving);
-        ease(&mut s.slide, 0.0, k, 0.6, &mut moving);
-        ease(&mut s.sel_f, want_row, ks, 0.01, &mut moving);
+        if winrust_common::motion::enabled() {
+            ease(&mut s.alpha, s.ta, k, 0.004, &mut moving);
+            ease(&mut s.height, s.th, k, 0.6, &mut moving);
+            ease(&mut s.slide, 0.0, k, 0.6, &mut moving);
+            ease(&mut s.sel_f, want_row, ks, 0.01, &mut moving);
+        } else {
+            // no easing: everything is at its target; a hide still runs through here to hide the window and drop the timers
+            (s.alpha, s.height, s.slide, s.sel_f) = (s.ta, s.th, 0.0, want_row);
+        }
         let gone = s.ta == 0.0 && s.alpha == 0.0;
         (s.alpha, s.x, s.y + s.slide as i32, (W as f32 * s.scale) as i32, s.height.round() as i32, moving, gone, s.round_with_region)
     });
