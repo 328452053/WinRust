@@ -1296,6 +1296,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_DISPLAYCHANGE => {
+            fly::close_now();
             liquid::refresh(hwnd);
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());

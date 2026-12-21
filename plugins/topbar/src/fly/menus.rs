@@ -71,7 +71,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
-    MENU_X.set(if vert() { cx } else { cx - sc(mw()) / 2 }); // along a side bar it holds the anchor y
+    MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
     toggle(Kind::Menu);
 }
 

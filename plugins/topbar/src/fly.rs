@@ -847,11 +847,16 @@ pub(crate) fn typed() -> Option<String> {
 
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
-    let x = x.min(crate::barmon::left() + crate::barmon::width() - sc(size(Kind::Start).0) - sc(8)).max(crate::barmon::left() + sc(8));
-    let y = FIN.get().1;
-    FIN.set((x, y));
-    let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
-    unsafe { SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    unsafe {
+        at_main_bar(|mon, sys_mon| {
+            let x = map_coord(x, sys_mon[0], sys_mon[2], mon[0], mon[2]);
+            let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
+            let y = FIN.get().1;
+            FIN.set((x, y));
+            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        });
+    }
 }
 
 // Re-evaluate visibility after the flyout transition, even if the fullscreen poll is asleep.
@@ -880,6 +885,49 @@ pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
         unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
     }
+}
+
+/// Maps a coordinate from `[from_lo, from_hi)` onto `[to_lo, to_hi)`.
+/// Translates system-DPI coordinates from the main bar into per-monitor-V2 physical pixels after a display-scale change.
+fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i32) -> i32 {
+    let from_span = from_hi - from_lo;
+    let to_span = to_hi - to_lo;
+    if from_span <= 0 || to_span <= 0 || (from_lo == to_lo && from_hi == to_hi) {
+        return v;
+    }
+    to_lo + ((v - from_lo) as f32 * to_span as f32 / from_span as f32).round() as i32
+}
+
+/// Runs `f` in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI, passing its real physical rect and `barmon::rect()`.
+unsafe fn at_main_bar<R>(f: impl FnOnce([i32; 4], [i32; 4]) -> R) -> R {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, MonitorFromWindow};
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+    let sys_mon = crate::barmon::rect();
+    let bar_hw = crate::BAR.load(Relaxed) as HWND;
+    let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
+    let hmon = if !bar_hw.is_null() && IsWindow(bar_hw) != 0 {
+        MonitorFromWindow(bar_hw, MONITOR_DEFAULTTONEAREST)
+    } else {
+        MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
+    };
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let mon = if !hmon.is_null() && GetMonitorInfoW(hmon, &mut mi) != 0 {
+        [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]
+    } else {
+        sys_mon
+    };
+    let (mut dx, mut dy) = (0u32, 0u32);
+    let live_scale = if !hmon.is_null() && GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx > 0 {
+        dx as f32 / 96.0
+    } else {
+        SCALE.get()
+    };
+    let prev_scale = SCALE.replace(live_scale);
+    let out = f(mon, sys_mon);
+    SCALE.set(prev_scale);
+    SetThreadDpiAwarenessContext(ctx);
+    out
 }
 
 /// Runs `f` with the rectangle of `bar` in real pixels (what the panel's window uses) and at its monitor's scale.
@@ -999,13 +1047,18 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
         CAL_MINI.set(false);
         return;
     }
-    let w = sc(size(Kind::Cal).0);
-    let ml = crate::barmon::left();
-    let x = (cx - w / 2).min(ml + crate::barmon::width() - w - sc(8)).max(ml + sc(8));
-    FIN.set((x, top));
-    FIN_TOP.set(true);
-    let rise = if crate::mac() { 0 } else { sc(14) };
-    unsafe { SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    unsafe {
+        at_main_bar(|mon, sys_mon| {
+            let cx = map_coord(cx, sys_mon[0], sys_mon[2], mon[0], mon[2]);
+            let top = map_coord(top, sys_mon[1], sys_mon[3], mon[1], mon[3]);
+            let w = sc(size(Kind::Cal).0);
+            let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
+            FIN.set((x, top));
+            FIN_TOP.set(true);
+            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        });
+    }
 }
 
 /// A standalone preview has no sign-in scan. Prepare the hidden flyout in
@@ -1108,67 +1161,86 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
             }
             _ => {}
         }
-        BAR_ROOM.set(0); // opens next to the main bar; `move_to_bar` moves it to another one
         crate::liquid::note("open: state read");
-        let (w, h) = size(k);
-        let (w, h) = (sc(w), sc(h));
-        let (ml, sw) = (crate::barmon::left(), crate::barmon::width());
-        let x = if vert() {
-            side_x(w)
-        } else {
-            let (bx, bw) = crate::bar_x_w();
-            ml + flyout_x(k, w, sw, bx - ml, bw, i18n::style::start_left() || i18n::style::align_left(), MENU_X.get() - ml, sc(8))
-        };
+        let (sys_bx, sys_bw) = crate::bar_x_w();
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
-        // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
-        // showed on a side bar (#271)
-        let (mt, mh) = (crate::barmon::top(), crate::barmon::height());
-        let fy = if vert() && k == Kind::Menu { (MENU_X.get() - h / 2).min(mt + mh - h - sc(8)).max(mt + sc(8)) } else { pop_y(h) }; // above the bar (below it at the top of the screen)
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = crate::mac();
-        // per-monitor aware (the thread's mode when it is made decides): on a monitor with another scale than the primary one
-        // it is drawn at that scale (`move_to_bar`), not stretched; on the primary one a pixel is the same either way
-        let dpi_ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
         // with Windows' animation effects off the flyout is there opaque at its place at once
         let animate = !glass && winrust_common::motion::enabled();
-        let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
-        windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(dpi_ctx);
+        // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
+        // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
+        // the flyout window itself runs in physical pixels at the new DPI.
+        let hw = at_main_bar(|mon, sys_mon| {
+            let [ml, mt, mr, mb] = mon;
+            let (sw, sh) = (mr - ml, mb - mt);
+            let bh = bar_h();
+            let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
+            let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
+            BAR_ROOM.set(room.max(1));
+            let (w, h) = size(k);
+            let (w, h) = (sc(w), sc(h));
+            let x = if vert() {
+                if i18n::style::side() == i18n::style::Side::Left { ml + bh + sc(8) } else { mr - bh - sc(8) - w }
+            } else {
+                let bx = map_coord(sys_bx, sys_mon[0], sys_mon[2], ml, mr);
+                let br = map_coord(sys_bx + sys_bw, sys_mon[0], sys_mon[2], ml, mr);
+                let bw = (br - bx).max(1);
+                let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
+                ml + flyout_x(k, w, sw, bx - ml, bw, i18n::style::start_left() || i18n::style::align_left(), menu_x - ml, sc(8))
+            };
+            // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
+            // showed on a side bar (#271)
+            let fy = if vert() && k == Kind::Menu {
+                let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
+                (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
+            } else if vert() {
+                (mb - sc(8) - h).max(mt + sc(8))
+            } else if at_top() {
+                mt + bh + sc(8)
+            } else {
+                (bar_top_y - sc(8) - h).max(mt + sc(8))
+            };
+            let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | if glass { 0 } else { WS_EX_LAYERED }, class.as_ptr(), null(), WS_POPUP, x, if animate { fy + sc(14) } else { fy }, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            if hw.is_null() { return null_mut(); }
+            if quiet {
+                // nothing of it is on screen: the pointer and its wheel go to what is under it
+                SetWindowLongPtrW(hw, GWL_EXSTYLE, GetWindowLongPtrW(hw, GWL_EXSTYLE) | (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) as isize);
+            }
+            if glass {
+                crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
+            } else {
+                SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
+            }
+            if k == Kind::Start {
+                // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
+                DragAcceptFiles(hw, 1);
+                for m in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */, WM_COPYDATA] {
+                    ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
+                }
+                START_HW.store(hw as isize, Relaxed);
+                if catalog.is_none() {
+                    drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
+                    enqueue_missing_icons();
+                }
+            }
+            FIN.set((x, fy));
+            FIN_TOP.set(at_top());
+            T0.set(now_ms());
+            ICON_WAIT.set(false);
+            if !glass {
+                SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+            }
+            FH.set(hw);
+            FLY.set(Some(k));
+            if k == Kind::Start {
+                start_changed();
+            }
+            begin_state_reads(hw, k);
+            hw
+        });
         if hw.is_null() { return; }
-        if quiet {
-            // nothing of it is on screen: the pointer and its wheel go to what is under it
-            SetWindowLongPtrW(hw, GWL_EXSTYLE, GetWindowLongPtrW(hw, GWL_EXSTYLE) | (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) as isize);
-        }
-        if glass {
-            crate::mac_glass(hw); // also tells Windows not to round the window: the glass has its own corners
-        } else {
-            SetLayeredWindowAttributes(hw, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // starts invisible, anim_step fades it in
-        }
-        if k == Kind::Start {
-            // accept file drops (an app dragged onto the panel is added to Start); the bar may be elevated, so lift UIPI for them
-            DragAcceptFiles(hw, 1);
-            for m in [WM_DROPFILES, 0x49 /* WM_COPYGLOBALDATA */, WM_COPYDATA] {
-                ChangeWindowMessageFilterEx(hw, m, MSGFLT_ALLOW, null_mut());
-            }
-            START_HW.store(hw as isize, Relaxed);
-            if catalog.is_none() {
-                drain_ready_icons(); // absorb icons pre-warmed at startup before the first paint
-                enqueue_missing_icons();
-            }
-        }
-        FIN.set((x, fy));
-        FIN_TOP.set(at_top());
-        T0.set(now_ms());
-        ICON_WAIT.set(false);
-        if !glass {
-            SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
-        }
-        FH.set(hw);
-        FLY.set(Some(k));
-        if k == Kind::Start {
-            start_changed();
-        }
-        begin_state_reads(hw, k);
         crate::liquid::note("open: window made");
         ShowWindow(hw, SW_SHOW);
         crate::liquid::note("open: shown");
@@ -2508,6 +2580,23 @@ mod flyout_pos_tests {
         // Narrow bar (240 px) and screen narrower than flyout: stays on screen without panicking
         assert_eq!(flyout_x(Kind::Quick, 360, 1920, 840, 240, false, 0, 8), 720);
         assert_eq!(flyout_x(Kind::Start, 520, 400, 0, 400, false, 0, 8), 8);
+    }
+
+    #[test]
+    fn map_coord_translates_virtualized_coords_after_scale_change() {
+        use super::map_coord;
+        // Scale unchanged: identity
+        assert_eq!(map_coord(640, 0, 1920, 0, 1920), 640);
+        // Scale increased 100% -> 150%: 1920x1080 virtualized to 1280x720
+        assert_eq!(map_coord(0, 0, 1280, 0, 1920), 0);
+        assert_eq!(map_coord(640, 0, 1280, 0, 1920), 960);
+        assert_eq!(map_coord(1280, 0, 1280, 0, 1920), 1920);
+        // Scale decreased 150% -> 100%: 1920x1080 virtualized to 2880x1620
+        assert_eq!(map_coord(1440, 0, 2880, 0, 1920), 960);
+        // Non-zero origin monitor
+        assert_eq!(map_coord(2560, 1920, 3200, 1920, 3840), 2880);
+        // Degenerate span: safe fallback
+        assert_eq!(map_coord(100, 0, 0, 0, 1920), 100);
     }
 }
 

@@ -333,7 +333,8 @@ fn favorites_now() -> Vec<usize> {
     });
     // the rows the settings ask for, more when the pins need them; the most opened apps fill up what the pins leave.
     // Never so many that the list under them has no room for three apps.
-    let room = (unsafe { pop_room() } as f32 / SCALE.get()) as i32;
+    let px = match BAR_ROOM.get() { 0 => unsafe { pop_room() }, other => other };
+    let room = (px as f32 / SCALE.get()) as i32;
     let fit = ((room - fav_y() - FAV_H - CAP_H - row_h() * 3 - foot()) / FAV_ROW + 1).max(1) as usize;
     let want = (i18n::style::glass_cfg().rows as usize).max(kept_pins.div_ceil(FAV_N));
     v.truncate(want.clamp(1, FAV_ROWS.min(fit)) * FAV_N);
