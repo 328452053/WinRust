@@ -22,6 +22,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 #[path = "emoji_data.rs"]
 mod emoji_data;
 use emoji_data::EMOJIS;
+#[path = "emoji_tw.rs"]
+mod emoji_tw;
+use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
+
+fn labels_tw(sym_mode: bool) -> &'static [(&'static str, &'static str, &'static str)] {
+    if sym_mode { SYMBOLS_TW } else { EMOJIS_TW }
+}
 
 const W_DP: i32 = 340;
 const H_DP: i32 = 428;
@@ -177,13 +184,19 @@ fn push_mru(v: &mut Vec<&'static str>, ch: &'static str) {
 }
 
 fn filter_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str]) -> Vec<&'static str> {
+    filter_localized(sym_mode, cat, query, mru, lang!() == winrust_common::Lang::ZhTw)
+}
+
+fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Vec<&'static str> {
     let q = query.trim().to_ascii_lowercase();
     let pool = if sym_mode { SYMBOLS } else { EMOJIS };
     if !q.is_empty() {
         return pool
             .iter()
-            .filter(|e| e.name.contains(&q) || e.kw.contains(&q))
-            .map(|e| e.ch)
+            .enumerate()
+            .filter(|(i, e)| e.name.contains(&q) || e.kw.contains(&q) ||
+                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(&q) || kw.contains(&q))))
+            .map(|(_, e)| e.ch)
             .collect();
     }
     if sym_mode {
@@ -281,6 +294,9 @@ unsafe fn pick_char(ch: &'static str) {
 }
 
 fn entry_name(sym_mode: bool, ch: &str) -> &'static str {
+    if lang!() == winrust_common::Lang::ZhTw {
+        return labels_tw(sym_mode).iter().find(|e| e.0 == ch).map(|e| e.1).unwrap_or("");
+    }
     let pool = if sym_mode { SYMBOLS } else { EMOJIS };
     pool.iter().find(|e| e.ch == ch).map(|e| e.name).unwrap_or("")
 }
@@ -379,9 +395,9 @@ unsafe fn paint(hw: HWND) {
             let icon_r = RECT { left: r.left + sc(14), top: r.top, right: r.left + sc(34), bottom: r.bottom - sc(2) };
             let txt_r = RECT { left: r.left + sc(36), top: r.top, right: r.right - sc(8), bottom: r.bottom - sc(2) };
             color_draws.push(("😊", icon_r, true, col));
-            text(mem, "Emoji", txt_r, col, DT_LEFT);
+            text(mem, t!("Emoji", "Emoji", tw: "表情符號"), txt_r, col, DT_LEFT);
         } else {
-            text(mem, "Ω  Symbols", r, col, DT_CENTER);
+            text(mem, t!("Ω  Symbols", "Ω  Symbols", tw: "Ω  符號"), r, col, DT_CENTER);
         }
         if active {
             let pill = RECT { left: (r.left + r.right) / 2 - sc(10), top: r.bottom - sc(3), right: (r.left + r.right) / 2 + sc(10), bottom: r.bottom };
@@ -403,7 +419,7 @@ unsafe fn paint(hw: HWND) {
         let caret_top = sr.top + sc(6);
         let caret_bot = sr.bottom - sc(7);
         if q.is_empty() {
-            let ph = if sym_mode { "Search symbols" } else { "Search emoji" };
+            let ph = if sym_mode { t!("Search symbols", "Search symbols", tw: "搜尋符號") } else { t!("Search emoji", "Search emoji", tw: "搜尋表情符號") };
             text(mem, ph, txt_r, p.dim, DT_LEFT);
             fill(mem, RECT { left: txt_r.left, top: caret_top, right: txt_r.left + sc(1).max(1), bottom: caret_bot }, p.text, 0);
         } else {
@@ -432,7 +448,7 @@ unsafe fn paint(hw: HWND) {
 
     if !sym_mode && query_empty && cat != 0 {
         SelectObject(mem, f_sec as _);
-        text(mem, "Most recently used", RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
+        text(mem, t!("Most recently used", "Most recently used", tw: "最近使用"), RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
         y += sc(20);
         MRU.with_borrow(|mru| {
             for (i, ch) in mru.iter().take(COLS).enumerate() {
@@ -449,11 +465,12 @@ unsafe fn paint(hw: HWND) {
     }
 
     let sec_title = if !query_empty {
-        "Search results"
+        t!("Search results", "Search results", tw: "搜尋結果")
     } else if sym_mode {
-        "General punctuation & symbols"
+        t!("General punctuation & symbols", "General punctuation & symbols", tw: "常用標點與符號")
     } else {
-        CATS[cat as usize].1
+        let category = CATS[cat as usize].1;
+        winrust_common::tables::extra(category, category)
     };
     SelectObject(mem, f_sec as _);
     text(mem, sec_title, RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
@@ -466,7 +483,7 @@ unsafe fn paint(hw: HWND) {
     SelectObject(mem, if sym_mode { f_sym } else { f_emoji } as _);
     if items.is_empty() {
         SelectObject(mem, f_ui as _);
-        text(mem, "No results", RECT { left: pad_x, top: y + sc(16), right: w - pad_x, bottom: y + sc(44) }, p.dim, DT_CENTER);
+        text(mem, t!("No results", "No results", tw: "找不到符合的項目"), RECT { left: pad_x, top: y + sc(16), right: w - pad_x, bottom: y + sc(44) }, p.dim, DT_CENTER);
     } else {
         for (slot, ch) in items.iter().skip(start_idx).take(max_rows * COLS).enumerate() {
             let idx = start_idx + slot;
@@ -802,6 +819,21 @@ mod tests {
         assert_eq!(r, vec!["🦀"]);
         assert_eq!(filter_items(false, 0, "", &mru), vec!["🔥", "👍"]);
         assert!(filter_items(true, 0, "arrow", &mru).contains(&"→"));
+    }
+
+    #[test]
+    fn traditional_chinese_labels_match_and_keep_english_search() {
+        for (items, labels) in [(EMOJIS, EMOJIS_TW), (SYMBOLS, SYMBOLS_TW)] {
+            assert_eq!(items.len(), labels.len());
+            for (item, label) in items.iter().zip(labels) {
+                assert_eq!(item.ch, label.0);
+                assert!(!label.1.is_empty());
+            }
+        }
+        assert!(filter_localized(false, 0, "螃蟹", &[], true).contains(&"🦀"));
+        assert!(filter_localized(false, 0, "crab", &[], true).contains(&"🦀"));
+        assert!(filter_localized(false, 0, "螃蟹", &[], false).is_empty());
+        assert!(filter_localized(true, 0, "箭頭", &[], true).contains(&"→"));
     }
 
     #[test]

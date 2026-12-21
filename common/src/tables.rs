@@ -7,6 +7,14 @@ pub fn extra(en: &str, or: &'static str) -> &'static str {
     text(crate::lang!(), en).unwrap_or(or)
 }
 
+/// Localize a WinRust Start menu shortcut without changing its path or pin identity.
+pub fn start_name(stem: &str) -> &str {
+    if stem.starts_with("WinRust ") && crate::lang!() == Lang::ZhTw {
+        return text(Lang::ZhTw, stem).unwrap_or(stem);
+    }
+    stem
+}
+
 pub fn text(l: Lang, en: &str) -> Option<&'static str> {
     Some(match l {
         Lang::Es => match en {
@@ -352,11 +360,24 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             _ => return None,
         },
         Lang::ZhTw => match en {
+            "Text file" => "文字檔",
+            "Media file" => "媒體檔案",
+            "Most recently used" => "最近使用",
+            "Smileys & emotion" => "笑臉與心情",
+            "People & body" => "人物與身體",
+            "Animals & nature" => "動物與自然",
+            "Food & drink" => "食物與飲料",
+            "Travel & places" => "旅行與地點",
+            "Activities" => "活動",
+            "Objects" => "物品",
+            "Symbols" => "符號",
+            "Flags" => "旗幟",
+            "Open search" => "開啟搜尋",
             "Fast NTFS file search (Alt+Space). Replaces Windows Search: the WSearch service is disabled and SearchHost is blocked." => "基於 NTFS 的快速檔案搜尋（Alt+Space）。取代 Windows 搜尋：停用 WSearch 服務並封鎖 SearchHost。",
             "The Windows Search service (WSearch) will be DISABLED, SearchHost.exe blocked and the taskbar search box hidden: search in Start, Explorer and Outlook will stop working." => "Windows 搜尋服務（WSearch）將被停用，SearchHost.exe 將被封鎖，工作列搜尋方塊也會隱藏：開始功能表、檔案總管與 Outlook 中的搜尋將無法使用。",
             "A task manager in Rust. Replaces the stock one: Ctrl+Shift+Esc and launching taskmgr.exe open it." => "用 Rust 開發的工作管理員。取代系統內建工具：按下 Ctrl+Shift+Esc 或執行 taskmgr.exe 都會開啟它。",
             "The stock Task Manager will be REPLACED: any launch of taskmgr.exe opens rtaskmgr-win32." => "系統內建的工作管理員將被取代：任何啟動 taskmgr.exe 的操作都會開啟 rtaskmgr-win32。",
-            "A Windows 11-style bottom bar instead of the taskbar: windows, clock, menus. The stock taskbar is hidden. Desktop hotkeys (Win+1/2/3, Win+`) are installed with it." => "取代工作列的 Windows 11 風格底部工作列：視窗、時鐘、選單。系統工作列將被隱藏。同時安裝虛擬桌面快速鍵（Win+1/2/3、Win+`）。",
+            "A Windows 11-style bottom bar instead of the taskbar: windows, clock, menus. The stock taskbar is hidden. Desktop hotkeys (Win+1/2/3, Win+`) are installed with it." => "隱藏原有工作列，改用 Windows 11 風格的工作列，在螢幕下方顯示視窗、時鐘和功能表。可用 Win+Ctrl+1/2/3、Win+` 切換虛擬桌面。",
             "The Windows taskbar will be HIDDEN and replaced by a bar at the bottom of the screen. Uninstalling the plugin brings it back." => "Windows 工作列將被隱藏，並由螢幕底部的工具列取代。解除安裝此元件即可還原。",
             "A Rust file manager instead of Explorer: folders and drives open in it (Win+E too), and it draws the desktop itself. The regular explorer.exe as the shell is DISABLED. Requires topbar." => "取代檔案總管的 Rust 檔案管理器：資料夾與磁碟機（含 Win+E）皆由此開啟，桌面也由它繪製。作為外殼的傳統 explorer.exe 將被停用。需要 topbar。",
             "The REGULAR Explorer will be DISABLED: after install, topbar and rust-explorer provide the taskbar, the desktop and folder windows. Install topbar first, without it there will be no bar. To save RAM the InventorySvc service is also disabled, DoSvc is set to manual, and svchost services are merged (fully after a reboot); uninstalling the plugin restores them. If something goes wrong: Ctrl+Alt+Del, Task Manager, Run new task, explorer.exe; then uninstall the plugin." => "傳統檔案總管將被停用：安裝後，工作列、桌面與資料夾視窗皆由 topbar 與 rust-explorer 提供。請先安裝 topbar，否則將沒有工作列。為了節省記憶體，系統也會停用 InventorySvc 服務、將 DoSvc 設為手動，並合併 svchost 服務（重新開機後完全生效）；解除安裝元件時會將它們還原。若發生問題：請按 Ctrl+Alt+Del → 工作管理員 → 執行新工作 → 輸入 explorer.exe，再解除安裝此元件。",

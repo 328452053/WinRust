@@ -18,7 +18,7 @@ fn main() {
             0
         }
         _ => {
-            eprintln!("usage: reshell saver on|off | hotkeys (default)");
+            eprintln!("{}", winrust_common::t!("usage: reshell saver on|off | hotkeys (default)", "usage: reshell saver on|off | hotkeys (default)", tw: "用法：reshell saver on|off | hotkeys（預設）"));
             2
         }
     };

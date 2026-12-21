@@ -194,7 +194,8 @@ fn labels(path: &str) -> (String, String) {
     }
     let (dir, file) = path.rsplit_once('\\').unwrap_or(("", path));
     if is_app(path) {
-        (file.trim_end_matches(".lnk").trim_end_matches(".LNK").to_string(), application())
+        let stem = file.trim_end_matches(".lnk").trim_end_matches(".LNK");
+        (winrust_common::tables::start_name(stem).to_owned(), application())
     } else {
         (file.to_string(), dir.to_string())
     }
@@ -2440,7 +2441,7 @@ fn main() {
         });
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide("rs launcher").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
-            let msg = wide(&format!("cannot create window (error {})", GetLastError()));
+            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", tw: "無法建立視窗（錯誤 {}）", GetLastError()));
             MessageBoxW(null_mut(), msg.as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
             return;
         }
