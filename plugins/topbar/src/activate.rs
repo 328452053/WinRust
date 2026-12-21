@@ -263,6 +263,11 @@ pub(super) unsafe fn activate_here(aumid: &str) -> bool {
         .is_ok()
 }
 
+/// A Store app's id is `family!app`.
+fn packaged(aumid: &str) -> bool {
+    aumid.contains('!')
+}
+
 /// Opens a file, shortcut, URI or program with the desktop user's normal token: the bar itself may run elevated (see the
 /// launcher), and everything started from it must not inherit that.
 pub(super) unsafe fn open(path: &[u16]) {
@@ -287,8 +292,17 @@ pub(super) unsafe fn open(path: &[u16]) {
     // Store (MSIX) apps: by app id through the activation manager. A path into the protected package folder ("no app
     // associated") and shell:AppsFolder via explorer ("class not registered" when Explorer is not the shell) both fail.
     let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { Some(p[r"shell:appsfolder\".len()..].to_string()) } else { msix_app_id(&p) };
-    if aumid.is_some_and(|id| activate_app(&id)) {
-        return;
+    // A desktop program listed in the Apps folder (Remote Desktop, Control Panel) has no package: the activation manager
+    // cannot start it, and only an Explorer with the user's token opens its shell address (#1244).
+    if let Some(id) = aumid {
+        if !packaged(&id) {
+            let explorer = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("explorer.exe");
+            if winrust_common::launch::executable_args(&explorer, &[&p]) {
+                return;
+            }
+        } else if activate_app(&id) {
+            return;
+        }
     }
     // A program is a path to Explorer, and Explorer is not the shell on a WinRust machine: `explorer.exe wt.exe` only
     // opens a folder window, so the Win+X "Terminal" item showed the file manager and a task manager never started.
@@ -309,6 +323,12 @@ pub(super) unsafe fn open(path: &[u16]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_packaged_ids_go_to_the_activation_manager() {
+        assert!(packaged("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
+        assert!(!packaged("Microsoft.Windows.RemoteDesktop"));
+    }
 
     #[test]
     fn the_helper_gets_the_app_id_after_its_flag() {

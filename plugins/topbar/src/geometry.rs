@@ -136,12 +136,13 @@ pub(super) unsafe fn pop_room() -> i32 {
 }
 
 pub(super) fn display_scale() -> f32 {
-    let s = SCALE.get();
-    if (s - 1.0).abs() > 0.001 {
-        s
-    } else {
-        f32::from_bits(SCALE_BITS.load(Relaxed))
-    }
+    pick_scale(SCALE.get(), f32::from_bits(SCALE_BITS.load(Relaxed)))
+}
+
+/// This thread's scale; a thread that never set one (a worker, 0.0) takes the main bar's. A monitor at 100% is a scale
+/// too: taking it for "not set" drew its bar at the primary monitor's scale (#1267).
+fn pick_scale(own: f32, shared: f32) -> f32 {
+    if own > 0.0 { own } else { shared }
 }
 
 pub(super) fn sc(v: i32) -> i32 {
@@ -214,4 +215,14 @@ pub(super) fn clock_cell_w(tw: i32, dw: i32) -> i32 {
 /// Screen y of the bar's top edge when it is in place (bottom of its monitor, or its top in the tiling style).
 pub(super) unsafe fn bar_top() -> i32 {
     if at_top() { barmon::top() } else { barmon::top() + barmon::height() - bar_h() - dock_gap() }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    #[test]
+    fn a_monitor_at_100_percent_keeps_its_own_scale() {
+        assert_eq!(super::pick_scale(1.0, 1.5), 1.0);
+        assert_eq!(super::pick_scale(2.0, 1.5), 2.0);
+        assert_eq!(super::pick_scale(0.0, 1.5), 1.5);
+    }
 }
