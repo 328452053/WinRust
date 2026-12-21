@@ -321,9 +321,21 @@ fn path_inside(path: &Path, base: &Path) -> bool {
     true
 }
 
+/// Whether `to` is `src` or lies under it, comparing both lexical spellings and canonical targets (junctions, mapped
+/// drives, UNC aliases, `\\?\` prefixes).
+fn same_or_inside(to: &Path, src: &Path) -> bool {
+    if path_inside(to, src) {
+        return true;
+    }
+    fs::canonicalize(to)
+        .ok()
+        .zip(fs::canonicalize(src).ok())
+        .is_some_and(|(to_c, src_c)| path_inside(&to_c, &src_c))
+}
+
 /// Plain paths on a drive (not shell items like a phone or a library), and the destination not inside a source.
 pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
-    to.is_dir() && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !path_inside(to, p))
+    to.is_dir() && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !same_or_inside(to, p))
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
@@ -561,6 +573,15 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     let mut entries = vec![];
     let mut tops = Vec::new();
     let mut taken = std::collections::HashSet::new();
+    if then_delete {
+        let to_c = fs::canonicalize(to).map_err(|e| format!("{}: {e}", to.display()))?;
+        for src in from {
+            let src_c = fs::canonicalize(src).map_err(|e| format!("{}: {e}", src.display()))?;
+            if path_inside(&to_c, &src_c) {
+                return Err(tf!("Нельзя переместить {} в себя или свою подпапку", "Cannot move {} into itself or its subfolder", ja: "{} を自身またはサブフォルダーに移動できません", pt: "Não é possível mover {} para dentro de si mesmo ou de uma subpasta", zh: "无法将 {} 移动到其自身或其子文件夹中", es: "No se puede mover {} dentro de sí mismo o de una subcarpeta", de: "{} kann nicht in sich selbst oder einen Unterordner verschoben werden", fr: "Impossible de déplacer {} dans lui-même ou un sous-dossier", tr: "{} kendisinin veya alt klasörünün içine taşınamaz", tw: "無法將 {} 移動至其自身或其子資料夾中", src.display()));
+            }
+        }
+    }
     for src in from {
         if !p.wait() { return Ok(Copied::Cancelled); }
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
@@ -977,6 +998,41 @@ mod tests {
         assert!(can_fast_copy(&[d.join("src")], &d.join("other")), "a real destination");
         assert!(path_inside(Path::new(r"c:\Data\Sub"), Path::new(r"C:\data")));
         assert!(!path_inside(Path::new(r"C:\database"), Path::new(r"C:\data")));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_folder_cannot_be_moved_into_itself_through_a_junction_or_verbatim_prefix() {
+        let d = tmp("inside-alias");
+        let src = d.join("src");
+        let sub = src.join("sub");
+        let other = d.join("other");
+        let alias = d.join("alias");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(src.join("keep.txt"), "safe").unwrap();
+        let ok = std::process::Command::new("cmd")
+            .creation_flags(0x0800_0000)
+            .args(["/c", "mklink", "/J"])
+            .arg(&alias)
+            .arg(&src)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "mklink /J");
+
+        assert!(!can_fast_copy(std::slice::from_ref(&src), &alias.join("sub")), "junction alias to subfolder");
+        assert!(!can_fast_copy(std::slice::from_ref(&alias), &sub), "source is junction alias of destination parent");
+        let verbatim_sub = fs::canonicalize(&sub).unwrap();
+        assert!(!can_fast_copy(std::slice::from_ref(&src), &verbatim_sub), "verbatim prefix spelling");
+        assert!(can_fast_copy(std::slice::from_ref(&src), &other), "sibling folder remains allowed");
+
+        let err = copy_now(std::slice::from_ref(&src), &alias.join("sub"), true, &Progress::new(String::new())).unwrap_err();
+        assert!(!err.1, "move refused before modifying anything");
+        assert_eq!(fs::read_to_string(src.join("keep.txt")).unwrap(), "safe");
+
+        let _ = fs::remove_dir(&alias);
         let _ = fs::remove_dir_all(&d);
     }
 
