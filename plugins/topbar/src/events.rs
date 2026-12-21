@@ -97,7 +97,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
                 let target = fly::current_hwnd()
                     .or_else(|| (!launcher.is_null() && IsWindowVisible(launcher) != 0).then_some(launcher))
                     .or_else(|| valid_prev.then_some(prev));
-                if let Some(target) = target && target != w {
+                if let Some(target) = target.filter(|&t| t != w) {
                     crate::run::allow_fg(target);
                     force_fg(target);
                 }
