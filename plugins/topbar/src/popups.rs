@@ -14,6 +14,7 @@ thread_local! {
     pub(super) static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
     pub(super) static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
     pub(super) static FHOT: Cell<i32> = const { Cell::new(-1) };
 }
 
@@ -48,20 +49,51 @@ pub(super) fn fly_dimensions(count: usize, hint_h: i32, cell: i32, pad: i32) -> 
     (cols, w, cell * rows + 2 * pad + hint_h)
 }
 
-/// (columns, window width, window height) for the current number of icons.
+/// Only the overflow scales down when the grid plus its wrapped hint would leave the screen.
+pub(super) fn fly_px(v: i32) -> i32 {
+    ((v as f32 * FLY_SCALE.get()) as i32).max(1)
+}
+
 pub(super) fn fly_size() -> (usize, i32, i32) {
-    let count = over_idx().len();
-    let (cell, pad) = (sc(FCELL), sc(8));
+    let width = barmon::width() - sc(16) - if vert() { bar_h() } else { 0 };
+    fit_fly(over_idx().len(), width, unsafe { pop_room() }, display_scale())
+}
+
+fn fit_fly(count: usize, width: i32, height: i32, mut scale: f32) -> (usize, i32, i32) {
+    loop {
+        FLY_SCALE.set(scale);
+        let (cols, w, h) = measure_fly(count);
+        if (w <= width && h <= height) || scale <= 1.0 / FCELL as f32 {
+            return (cols, w, h);
+        }
+        // Re-measure after rounding: the hint can wrap to a different number of lines.
+        scale *= (width as f32 / w as f32).min(height as f32 / h as f32).clamp(0.0, 0.98);
+    }
+}
+
+#[test]
+fn overflow_fits_both_axes_and_recovers_its_scale() {
+    for (width, height) in [(450, 1600), (1600, 300), (1600, 1600)] {
+        let (cols, w, h) = fit_fly(25, width, height, 3.0);
+        assert!(w <= width && h <= height);
+        let last = tray::overflow_icon_bounds(24, cols);
+        assert!(last.right <= w && last.bottom <= h);
+    }
+    assert_eq!(fly_px(FCELL), FCELL * 3);
+}
+
+fn measure_fly(count: usize) -> (usize, i32, i32) {
+    let (cell, pad) = (fly_px(FCELL), fly_px(8));
     let w = fly_width(fly_cols(count), cell, pad);
     let hint_h = unsafe {
         let dc = CreateCompatibleDC(null_mut());
-        let f = tip_font();
+        let f = hint_font(fly_px(12));
         let of = SelectObject(dc, f);
-        let (_, bh) = winrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * sc(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+        let (_, bh) = winrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * fly_px(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
         SelectObject(dc, of);
         DeleteObject(f);
         DeleteDC(dc);
-        bh + sc(4) // the wrapped hint plus the gap under the icon grid the painter leaves
+        bh + fly_px(4) // the wrapped hint plus the gap under the icon grid the painter leaves
     };
     fly_dimensions(count, hint_h, cell, pad)
 }
@@ -78,7 +110,16 @@ pub(super) unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
     }
 }
 
-/// After an icon moves between the bar and the overflow: redraw both, and resize the open flyout.
+unsafe fn fly_layout(w: HWND, start: u64) -> (i32, i32, i32, i32) {
+    let (_, fw, fh) = fly_size();
+    let (x, y) = fly_pos(fw, fh);
+    TF_ANIM.set((start, x, y));
+    let radius = rr(12).min(fly_px(12));
+    SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, radius, radius), 1);
+    (x, y, fw, fh)
+}
+
+/// Redraw the bar and resize the open flyout after tray or display changes.
 pub(super) unsafe fn fly_refresh() {
     let bar = BAR.load(Relaxed) as HWND;
     InvalidateRect(bar, null(), 0);
@@ -90,10 +131,7 @@ pub(super) unsafe fn fly_refresh() {
         hide_tray_flyout(w); // the last hidden icon moved to the bar: the flyout and its chevron are gone
         return;
     }
-    let (_, fw, fh) = fly_size();
-    let (x, y) = fly_pos(fw, fh);
-    TF_ANIM.set((TF_ANIM.get().0, x, y));
-    SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, rr(12), rr(12)), 1);
+    let (x, y, fw, fh) = fly_layout(w, TF_ANIM.get().0);
     SetWindowPos(w, null_mut(), x, y, fw, fh, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(w, null(), 0);
 }
@@ -105,11 +143,8 @@ pub(super) unsafe fn fly_toggle() {
         return;
     }
     TRAY_MENU_OWNER.set(0);
-    let (_, fw, fh) = fly_size();
     FHOT.set(-1);
-    let (x, y) = fly_pos(fw, fh);
-    TF_ANIM.set((now_ms(), x, y));
-    SetWindowRgn(w, CreateRoundRectRgn(0, 0, fw + 1, fh + 1, rr(12), rr(12)), 1);
+    let (x, y, fw, fh) = fly_layout(w, now_ms());
     SetLayeredWindowAttributes(w, 0, 0, LWA_ALPHA); // tf_step fades it in
     SetWindowPos(w, HWND_TOPMOST, x, y + tf_slide(0.0), fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
@@ -196,14 +231,17 @@ pub(super) unsafe fn tf_progress(n: i32) -> f32 {
 }
 
 pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE) && IsWindowVisible(hwnd) != 0 {
+        fly_refresh();
+    }
     let cell_at = |lp: LPARAM| -> i32 {
-        let (x, y) = ((lp & 0xffff) as i16 as i32 - sc(8), ((lp >> 16) & 0xffff) as i16 as i32 - sc(8));
+        let (x, y) = ((lp & 0xffff) as i16 as i32 - fly_px(8), ((lp >> 16) & 0xffff) as i16 as i32 - fly_px(8));
         let n = over_idx().len();
         let cols = fly_cols(n);
-        if x < 0 || y < 0 || x >= sc(FCELL) * cols as i32 {
+        if x < 0 || y < 0 || x >= fly_px(FCELL) * cols as i32 {
             return -1;
         }
-        let i = (y / sc(FCELL)) * cols as i32 + x / sc(FCELL);
+        let i = (y / fly_px(FCELL)) * cols as i32 + x / fly_px(FCELL);
         if i < n as i32 { i } else { -1 }
     };
     match msg {
@@ -215,19 +253,19 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             // drawn off screen first: painting every animation frame straight to the window flickered (#199)
             let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, r.right, r.bottom));
             let screen_bmp = SelectObject(dc, bmp);
-            fill(dc, r, pal().line, sc(12));
-            fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, sc(12));
+            fill(dc, r, pal().line, fly_px(12));
+            fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, fly_px(12));
             let over = over_idx();
             let cols = fly_cols(over.len());
-            let f = tip_font();
+            let f = hint_font(fly_px(12));
             let of = SelectObject(dc, f);
             SetBkMode(dc, TRANSPARENT as i32);
             let mut tip = String::new();
             TAPPS.with_borrow(|t| {
                 for (n, ti) in over.iter().map(|&i| &t[i]).enumerate() {
-                    let (x, y) = (sc(8) + (n % cols) as i32 * sc(FCELL), sc(8) + (n / cols) as i32 * sc(FCELL));
+                    let (x, y) = (fly_px(8) + (n % cols) as i32 * fly_px(FCELL), fly_px(8) + (n / cols) as i32 * fly_px(FCELL));
                     if FHOT.get() == n as i32 {
-                        fill(dc, RECT { left: x, top: y, right: x + sc(FCELL), bottom: y + sc(FCELL) }, pal().hover, sc(6));
+                        fill(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, pal().hover, fly_px(6));
                         tip = ti.tip.clone();
                     }
                     if !ti.icon.is_null() {
@@ -243,9 +281,9 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             }
             // the same footer band fly_size measured the hint wrapped into: below the icon grid (plus its pad gap), above the bottom pad (#677)
             let tr = if over.is_empty() {
-                RECT { left: sc(10), top: sc(4), right: r.right - sc(10), bottom: r.bottom - sc(4) }
+                RECT { left: fly_px(10), top: fly_px(4), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             } else {
-                RECT { left: sc(10), top: sc(8) + over.len().div_ceil(cols) as i32 * sc(FCELL) + sc(8), right: r.right - sc(10), bottom: r.bottom - sc(4) }
+                RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             };
             winrust_common::dwrite::draw_text(dc, &tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
             SelectObject(dc, of);
@@ -313,7 +351,11 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
 }
 
 pub(super) unsafe fn tip_font() -> HFONT {
-    CreateFontW(-sc(12), 0, 0, 0, if mac() { 500 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
+    hint_font(sc(12))
+}
+
+unsafe fn hint_font(height: i32) -> HFONT {
+    CreateFontW(-height, 0, 0, 0, if mac() { 500 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
 }
 
 pub(crate) fn request_vol_osd() {

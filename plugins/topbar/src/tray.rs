@@ -419,9 +419,9 @@ pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
 }
 
 pub(super) fn overflow_icon_bounds(slot: usize, cols: usize) -> RECT {
-    let size = sc(tray_px());
-    let left = sc(8) + (slot % cols) as i32 * sc(FCELL) + sc(19) - size / 2;
-    let top = sc(8) + (slot / cols) as i32 * sc(FCELL) + sc(18) - size / 2;
+    let size = fly_px(tray_px());
+    let left = fly_px(8) + (slot % cols) as i32 * fly_px(FCELL) + fly_px(19) - size / 2;
+    let top = fly_px(8) + (slot / cols) as i32 * fly_px(FCELL) + fly_px(18) - size / 2;
     RECT { left, top, right: left + size, bottom: top + size }
 }
 
@@ -521,7 +521,11 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             second::invalidate(); // the icons kept on the other monitors' bars
             if changed {
                 let bar = BAR.load(Relaxed) as HWND;
-                if !bar.is_null() { super::repaint_if_changed(bar, false); }
+                if IsWindowVisible(TRAYFLY.get()) != 0 {
+                    fly_refresh(); // startup apps can add another row while the overflow is open
+                } else if !bar.is_null() {
+                    super::repaint_if_changed(bar, false);
+                }
             }
             return 1;
         }
