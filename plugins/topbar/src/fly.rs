@@ -12,6 +12,8 @@ mod admin;
 pub(super) use admin::{Launcher, start_admin_key};
 mod draw;
 mod ime;
+mod reads;
+use reads::ReadSlot;
 pub(crate) use appicons::*;
 pub(crate) use start::*;
 use radio::*;
@@ -26,7 +28,7 @@ use draw::paint; // ours, not the bar's of the same name
 use super::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{
-    Condvar, Mutex, OnceLock, mpsc,
+    Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::{Acquire, Relaxed, Release}},
 };
 
@@ -271,56 +273,6 @@ thread_local! {
     static BT_READ: RefCell<ReadSlot<BtSnapshot>> = const { RefCell::new(ReadSlot::new()) };
 }
 
-/// One in-flight query per data source. Opening again or polling while it runs coalesces
-/// into one pending read; the UI alone applies replies.
-struct ReadSlot<T> {
-    requested: bool,
-    revision: u64,
-    job: Option<ReadJob<T>>,
-}
-
-struct ReadJob<T> {
-    generation: u64,
-    revision: u64,
-    rx: mpsc::Receiver<T>,
-}
-
-impl<T: Send + 'static> ReadSlot<T> {
-    const fn new() -> Self {
-        Self { requested: false, revision: 0, job: None }
-    }
-
-    fn invalidate(&mut self) {
-        self.revision += 1;
-    }
-
-    fn take(&mut self, generation: u64) -> Option<T> {
-        let job = self.job.as_ref()?;
-        let reply = job.rx.try_recv();
-        if matches!(reply, Err(mpsc::TryRecvError::Empty)) {
-            return None;
-        }
-        let current = job.generation == generation && job.revision == self.revision;
-        self.job = None;
-        if current { reply.ok() } else { None }
-    }
-
-    fn start(&mut self, generation: u64, read: impl FnOnce() -> T + Send + 'static) -> bool {
-        if self.job.is_some() || !self.requested {
-            return false;
-        }
-        self.requested = false;
-        let (tx, rx) = mpsc::channel();
-        self.job = Some(ReadJob { generation, revision: self.revision, rx });
-        thread::spawn(move || {
-            if tx.send(read()).is_ok() {
-                wake_reads(READS_READY);
-            }
-        });
-        true
-    }
-}
-
 fn wake_reads(msg: u32) {
     let hw = READ_TARGET.load(Relaxed) as HWND;
     if !hw.is_null() {
@@ -329,26 +281,17 @@ fn wake_reads(msg: u32) {
 }
 
 fn quick_changed() {
-    QUICK_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    QUICK_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
 fn networks_changed() {
-    NET_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    NET_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
 fn bt_devices_changed() {
-    BT_READ.with_borrow_mut(|slot| {
-        slot.invalidate();
-        slot.requested = true;
-    });
+    BT_READ.with_borrow_mut(ReadSlot::refresh);
     wake_reads(READS_READY);
 }
 
@@ -415,20 +358,21 @@ unsafe fn deliver_reads(hw: HWND, k: Kind) {
         InvalidateRect(hw, null(), 0);
     }
 
+    let wake = || wake_reads(READS_READY);
     if k == Kind::Quick {
-        QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read));
+        QUICK_READ.with_borrow_mut(|slot| slot.start(generation, QuickState::read, wake));
         if DRAG.get() != 2 {
-            BRIGHT_READ.with_borrow_mut(|slot| slot.start(generation, read_brightness));
+            BRIGHT_READ.with_borrow_mut(|slot| slot.start(generation, read_brightness, wake));
         }
     }
     if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
         let scan = SCAN_NETWORKS.get();
-        if NET_READ.with_borrow_mut(|slot| slot.start(generation, move || unsafe { read_nets(scan) })) {
+        if NET_READ.with_borrow_mut(|slot| slot.start(generation, move || unsafe { read_nets(scan) }, wake)) {
             SCAN_NETWORKS.set(false);
         }
     }
     if k == Kind::Bt {
-        BT_READ.with_borrow_mut(|slot| slot.start(generation, read_bt));
+        BT_READ.with_borrow_mut(|slot| slot.start(generation, read_bt, wake));
     }
 }
 
@@ -1085,10 +1029,10 @@ unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     READ_GENERATION.set(READ_GENERATION.get() + 1);
     READ_TARGET.store(hw as isize, Relaxed);
     SCAN_NETWORKS.set(k == Kind::Wifi);
-    NET_READ.with_borrow_mut(|slot| slot.requested = matches!(k, Kind::Quick | Kind::Wifi));
-    QUICK_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Quick);
-    BRIGHT_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Quick);
-    BT_READ.with_borrow_mut(|slot| slot.requested = k == Kind::Bt);
+    NET_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Wifi)));
+    QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
+    BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
+    BT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Bt));
     deliver_reads(hw, k);
 }
 
@@ -1443,7 +1387,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::WifiScan => {
             SCAN_SPIN.set(now_ms());
             SCAN_NETWORKS.set(true);
-            NET_READ.with_borrow_mut(|slot| slot.requested = true);
+            NET_READ.with_borrow_mut(ReadSlot::request);
             deliver_reads(FH.get(), Kind::Wifi); // the 1 s timer then shows what the scan finds
             InvalidateRect(FH.get(), null(), 0);
         }
@@ -2295,10 +2239,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
         BT_CHANGED if k == Kind::Bt => bt_devices_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
-            BRIGHT_READ.with_borrow_mut(|slot| {
-                slot.invalidate();
-                slot.requested = true;
-            });
+            BRIGHT_READ.with_borrow_mut(ReadSlot::refresh);
             deliver_reads(hw, k);
         }
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt) => {
@@ -2388,13 +2329,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 crate::notif::refresh();
             }
             if k == Kind::Quick {
-                QUICK_READ.with_borrow_mut(|slot| slot.requested = true);
+                QUICK_READ.with_borrow_mut(ReadSlot::request);
             }
             if k == Kind::Wifi && PASS.with_borrow(|p| p.is_none()) {
-                NET_READ.with_borrow_mut(|slot| slot.requested = true);
+                NET_READ.with_borrow_mut(ReadSlot::request);
             }
             if k == Kind::Bt {
-                BT_READ.with_borrow_mut(|slot| slot.requested = true);
+                BT_READ.with_borrow_mut(ReadSlot::request);
             }
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt) {
                 deliver_reads(hw, k);
@@ -2806,37 +2747,6 @@ mod group_tests {
         assert_eq!(super::apps_folder_target("electron.app.Bitwarden"), None);
         let win = std::env::var("SystemRoot").unwrap().to_lowercase();
         assert_eq!(super::apps_folder_target(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cmd.exe"), Some(format!(r"{win}\system32\cmd.exe")));
-    }
-}
-
-#[cfg(test)]
-mod state_read_tests {
-    use super::*;
-
-    #[test]
-    fn only_replies_for_this_opening_and_revision_are_accepted() {
-        let ready = |generation, revision| {
-            let (tx, rx) = mpsc::channel();
-            tx.send(42).unwrap();
-            ReadSlot { job: Some(ReadJob { generation, revision, rx }), revision: 3, ..ReadSlot::new() }
-        };
-        assert_eq!(ready(6, 3).take(7), None);
-        assert_eq!(ready(7, 2).take(7), None);
-        assert_eq!(ready(7, 3).take(7), Some(42));
-    }
-
-    #[test]
-    fn a_refresh_can_wait_behind_an_in_flight_read() {
-        let (tx, rx) = mpsc::channel();
-        let mut slot = ReadSlot { job: Some(ReadJob { generation: 1, revision: 0, rx }), ..ReadSlot::new() };
-        slot.requested = true;
-        assert_eq!(slot.take(2), None); // the previous opening is still reading
-        assert!(!slot.start(2, || 9));
-        assert!(slot.requested);
-        tx.send(1).unwrap();
-        assert_eq!(slot.take(2), None); // old reply is discarded and frees the worker slot
-        assert!(slot.start(2, || 9));
-        assert!(!slot.requested);
     }
 }
 
