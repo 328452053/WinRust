@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicU32, Ordering::Relaxed},
     },
     time::Instant,
 };
@@ -104,6 +104,13 @@ pub fn status_text() -> Option<String> {
 
 pub fn busy() -> bool {
     RUNNING.load(Relaxed)
+}
+
+/// Puts a job thread into background mode: its disk I/O gets the lowest priority and its CPU priority is lowered, so a
+/// long copy or delete yields to the window, the taskbar and other programs instead of starving them.
+fn background_io() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
@@ -239,6 +246,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
         }
     });
     std::thread::spawn(move || {
+        background_io(); // the whole job (walking, copying, deleting) stays friendly to the UI and other apps
         let r = f(&p);
         let last = snapshot_of(&p, false);
         LAST_CANCELLED.store(p.cancelled(), Relaxed);
@@ -400,6 +408,18 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 // ---------- copying ----------
 
 static SEEK_CACHE: [AtomicU8; 26] = [const { AtomicU8::new(0) }; 26]; // 0 unknown, 1 SSD, 2 spinning HDD
+static DEVICE_CACHE: [AtomicU32; 26] = [const { AtomicU32::new(u32::MAX) }; 26]; // physical disk number per drive letter
+
+/// Opens `\\.\X:` for a device query (no read/write access needed).
+fn open_volume(slot: usize) -> Option<windows_sys::Win32::Foundation::HANDLE> {
+    use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
+    let letter = (b'A' + slot as u8) as char;
+    let dev: Vec<u16> = format!(r"\\.\{letter}:").encode_utf16().chain([0]).collect();
+    unsafe {
+        let h = CreateFileW(dev.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+        (h != INVALID_HANDLE_VALUE).then_some(h)
+    }
+}
 
 fn drive_slot(p: &Path) -> Option<usize> {
     use std::path::{Component, Prefix};
@@ -419,42 +439,94 @@ pub(crate) fn clear_seek_cache() {
     for c in &SEEK_CACHE {
         c.store(0, Relaxed);
     }
+    for c in &DEVICE_CACHE {
+        c.store(u32::MAX, Relaxed);
+    }
+}
+
+/// Whether the volume is spinning: Some(true) HDD, Some(false) SSD, None when the probe could not tell
+/// (not a drive letter, or the device query was refused).
+fn seek_probe(p: &Path) -> Option<bool> {
+    use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::*};
+    let slot = drive_slot(p)?;
+    match SEEK_CACHE[slot].load(Relaxed) {
+        1 => return Some(false),
+        2 => return Some(true),
+        _ => {}
+    }
+    let h = open_volume(slot)?;
+    let q = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
+    let mut d: DEVICE_SEEK_PENALTY_DESCRIPTOR = unsafe { std::mem::zeroed() };
+    let mut n = 0u32;
+    let ok = unsafe {
+        DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q as *const _ as _, size_of::<STORAGE_PROPERTY_QUERY>() as u32, &mut d as *mut _ as _, size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32, &mut n, std::ptr::null_mut()) != 0
+    };
+    unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
+    if !ok {
+        return None;
+    }
+    SEEK_CACHE[slot].store(if d.IncursSeekPenalty { 2 } else { 1 }, Relaxed);
+    Some(d.IncursSeekPenalty)
 }
 
 /// Whether the volume of `p` is a spinning disk (seeking costs time: avoid parallel I/O and background tree walks).
 pub(crate) fn seek_penalty(p: &Path) -> bool {
-    use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
-    let Some(slot) = drive_slot(p) else { return false };
-    match SEEK_CACHE[slot].load(Relaxed) {
-        1 => return false,
-        2 => return true,
-        _ => {}
+    seek_probe(p) == Some(true)
+}
+
+/// The physical disk behind the drive letter of `p` (two partitions of one disk share their bandwidth).
+fn physical_disk(p: &Path) -> Option<u32> {
+    use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::*};
+    let slot = drive_slot(p)?;
+    let cached = DEVICE_CACHE[slot].load(Relaxed);
+    if cached != u32::MAX {
+        return Some(cached);
     }
-    let letter = (b'A' + slot as u8) as char;
-    let dev: Vec<u16> = format!(r"\\.\{letter}:").encode_utf16().chain([0]).collect();
-    unsafe {
-        let h = CreateFileW(dev.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
-        if h == INVALID_HANDLE_VALUE {
-            return false;
-        }
-        let q = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceSeekPenaltyProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
-        let mut d: DEVICE_SEEK_PENALTY_DESCRIPTOR = std::mem::zeroed();
-        let mut n = 0u32;
-        let ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q as *const _ as _, size_of::<STORAGE_PROPERTY_QUERY>() as u32, &mut d as *mut _ as _, size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32, &mut n, std::ptr::null_mut()) != 0;
-        CloseHandle(h);
-        if ok {
-            SEEK_CACHE[slot].store(if d.IncursSeekPenalty { 2 } else { 1 }, Relaxed);
-            d.IncursSeekPenalty
-        } else {
-            false
+    let h = open_volume(slot)?;
+    let mut d: STORAGE_DEVICE_NUMBER = unsafe { std::mem::zeroed() };
+    let mut n = 0u32;
+    let ok = unsafe {
+        DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, std::ptr::null(), 0, &mut d as *mut _ as _, size_of::<STORAGE_DEVICE_NUMBER>() as u32, &mut n, std::ptr::null_mut()) != 0
+    };
+    unsafe { windows_sys::Win32::Foundation::CloseHandle(h) };
+    if !ok {
+        return None;
+    }
+    DEVICE_CACHE[slot].store(d.DeviceNumber, Relaxed);
+    Some(d.DeviceNumber)
+}
+
+/// How many copy/delete threads the disks can take without starving the rest of the machine: one at a time on a
+/// spinning disk (or between two partitions of one physical disk), two when a probe could not tell, and the usual
+/// up-to-8 only when both ends are separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
+/// streams, which is what made moving a big folder freeze the window and the taskbar.
+fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
+    let probes: Vec<Option<bool>> = from.iter().map(|p| seek_probe(p)).collect();
+    let dest = to.map(seek_probe);
+    if probes.contains(&Some(true)) || dest == Some(Some(true)) {
+        return 1;
+    }
+    if probes.iter().any(Option::is_none) || matches!(dest, Some(None)) {
+        return 2;
+    }
+    if let Some(to) = to {
+        // both ends are known SSDs: are they the same physical disk anyway?
+        let (Some(a), Some(b)) = (from.first().and_then(|p| physical_disk(p)), physical_disk(to)) else { return 2 };
+        if a == b {
+            return 1;
         }
     }
+    // two separate SSDs: eight parallel streams, as before, at the background priority set on each worker
+    8
 }
 
 const BIG: u64 = 256 << 20;
 
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
-fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result<()> {
+/// Only on separate SSDs (`unbuffered`): on a spinning disk unbuffered I/O makes the head seek between the small
+/// alternating reads of the source and writes of the copy, cutting a same-disk copy to ~58 MB/s where the cached
+/// copy reaches ~120 MB/s (and a read-a-big-block-then-write-it loop ~140 MB/s).
+fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) -> std::io::Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_NO_BUFFERING, CopyFileExW};
     unsafe extern "system" fn cb(_total: i64, done: i64, _st: i64, _sd: i64, _id: u32, _r: u32, _s: *mut core::ffi::c_void, _d: *mut core::ffi::c_void, data: *const core::ffi::c_void) -> u32 {
         let (prog, last) = unsafe { &mut *(data as *mut (&Progress, u64)) };
@@ -470,11 +542,12 @@ fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result
     };
     let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
     let mut state: (&Progress, u64) = (p, 0);
-    let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if size >= BIG { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
+    let raw = unbuffered && size >= BIG;
+    let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if raw { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
     // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
     // error): retry the same file with the system cache (#1015). Never retry when the destination exists
     // (ERROR_FILE_EXISTS 80 or ERROR_ALREADY_EXISTS 183): removing it would delete someone else's file.
-    if size >= BIG && !existed && result.as_ref().is_err_and(|e| !matches!(e.raw_os_error(), Some(80 | 183)) && !p.cancelled()) {
+    if raw && !existed && result.as_ref().is_err_and(|e| !matches!(e.raw_os_error(), Some(80 | 183)) && !p.cancelled()) {
         p.bytes.fetch_sub(state.1, Relaxed); // the first attempt's callback progress is counted again below
         let _ = fs::remove_file(dst); // no half file from the failed unbuffered attempt
         state = (p, 0);
@@ -643,18 +716,20 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     }
     let mut files: Vec<&Entry> = entries.iter().filter(|e| e.2.is_some()).collect();
     files.sort_by_key(|e| std::cmp::Reverse(e.2)); // big ones first: the small ones fill the gaps at the end
-    let threads = if seek_penalty(&from[0]) || seek_penalty(to) { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8) };
+    let threads = io_threads(from, Some(to));
+    let separate_ssds = threads == 8; // io_threads gives 8 only when both ends are different SSDs
     let next = AtomicU64::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
+                background_io(); // the copy threads themselves, not only the job thread, must yield the disks
                 while p.wait() {
                     let Some(e) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
                     if !p.wait() { break; }
                     p.set_current(&e.1);
                     let dst = to.join(&e.1);
-                    match copy_file(&e.0, &dst, e.2.unwrap(), p) {
+                    match copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p) {
                         Ok(()) => {
                             mutated.store(true, Relaxed);
                             _ = p.files.fetch_add(1, Relaxed);
@@ -718,12 +793,13 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         let folders: Vec<PathBuf> = entries.iter().filter(|e| e.2.is_none()).map(|e| e.0.clone()).collect();
         p.total_files.store(files.len() as u64, Relaxed);
         p.total_bytes.store(files.iter().filter_map(|p| fs::symlink_metadata(p).ok().map(|m| m.len())).sum(), Relaxed);
-        let threads = if from.first().is_some_and(|p| seek_penalty(p)) { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8) };
+        let threads = io_threads(&from, None);
         let next = AtomicU64::new(0);
         let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
         std::thread::scope(|s| {
             for _ in 0..threads {
                 s.spawn(|| {
+                    background_io();
                     while p.wait() {
                         let Some(path) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
                         if !p.wait() { break; }
@@ -1124,7 +1200,7 @@ mod tests {
         fs::write(&src, b"new").unwrap();
         fs::write(&dst, b"old").unwrap();
         let p = Progress::new(String::new());
-        assert!(copy_file(&src, &dst, BIG, &p).is_err());
+        assert!(copy_file(&src, &dst, BIG, true, &p).is_err());
         assert_eq!(fs::read(&dst).unwrap(), b"old", "the existing destination must stay untouched");
         let _ = fs::remove_dir_all(&d);
     }
