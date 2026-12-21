@@ -585,8 +585,7 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
             }
             if i == 0 {
-                // the main bar's logo, at the Icons size: fixed 10 px tiles drew it twice as large on a bar at 50 %
-                crate::paint::start_logo(dc, (r.left + r.right) / 2, mid, icon_sc(8));
+                crate::paint::start_logo(dc, r, 0.0, 0.0);
                 continue;
             }
             let ic = match b.pin {

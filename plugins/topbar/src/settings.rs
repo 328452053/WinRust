@@ -938,6 +938,9 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
             let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动").to_string())];
             app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
+            let mut nav_icons = app_icons.clone();
+            nav_icons[0].1 = t!("Как у значков", "Use Icons", ja: "連動", pt: "Seguir ícones", zh: "跟随原设置", es: "Usar iconos", de: "Wie Symbole", fr: "Selon les icônes", tr: "Simgeler gibi", tw: "跟隨原設定", ko: "아이콘 기준").to_string();
+            let nav = crate::opt(Opt::NavigationIconPx);
             let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
             // room around the app icons (SPACING_AIR), narrowest first
             let spacings: Vec<(u32, String)> = [
@@ -979,11 +982,21 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 choice(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘"), &icons, st::icon_size(), |v| {
                     st::set_icon_size(v);
                     reload_icons();
+                    second::invalidate();
                     relook(false);
                 }),
+                choice(t!("Значки кнопок панели", "Taskbar button icons", ja: "タスク バーのボタン アイコン", pt: "Ícones dos botões", zh: "任务栏按钮图标", es: "Iconos de los botones", de: "Taskleistensymbole", fr: "Icônes des boutons", tr: "Görev çubuğu düğmeleri", tw: "工作列按鈕圖示", ko: "작업 표시줄 단추 아이콘"),
+                    &nav_icons, if crate::APP_ICON_SIZES.contains(&nav) { nav } else { 0 }, |v| {
+                        crate::set_opt(Opt::NavigationIconPx, v);
+                        second::invalidate();
+                        relook(false);
+                    }),
                 choice(t!("Значки трея", "Tray icons", ja: "トレイ アイコン", pt: "Ícones da bandeja", zh: "托盘图标", es: "Iconos de la bandeja", de: "Infobereichsymbole", fr: "Icônes de notification", tr: "Sistem tepsisi simgeleri", tw: "系統匣圖示", ko: "트레이 아이콘"), &[(0u32, "16".to_string()), (18, "18".to_string()), (20, "20".to_string()), (22, "22".to_string())], crate::opt(Opt::TrayIconPx), |v| {
                     crate::set_opt(Opt::TrayIconPx, v);
-                    relook(true);
+                    second::invalidate();
+                    let popup = TRAYFLY.get();
+                    if !popup.is_null() { InvalidateRect(popup, null(), 0); }
+                    relook(false);
                 }),
                 choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标"), &app_icons, crate::opt(Opt::AppIconPx), |v| {
                     crate::set_opt(Opt::AppIconPx, v);
@@ -2311,6 +2324,14 @@ mod tests {
         for s in 0..sections().len() {
             assert!(unsafe { rows(s) }.iter().any(Row::live), "section {s} has nothing to change");
         }
+    }
+
+    #[test]
+    fn navigation_icons_have_a_separate_size_picker() {
+        let page = unsafe { rows(2) };
+        let row = page.iter().find(|r| r.label == "Значки кнопок панели").expect("navigation icon size picker");
+        let Kind::Choice(values, _) = &row.kind else { panic!("expected size choices") };
+        assert_eq!(values, &["Как у значков", "16 px", "20 px", "24 px", "28 px", "32 px"]);
     }
 
     #[test]

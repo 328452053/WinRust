@@ -263,13 +263,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
             }
             if i == 0 {
-                let t = ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * tp)) as i32;
-                let g = sc(1).max(1);
-                let tint = [mix(pal().accent, pal().text, 0.35), mix(pal().accent, pal().text, 0.15), mix(pal().accent, pal().text, 0.15), pal().accent];
-                for (k, (dx, dy)) in [(-1, -1), (0, -1), (-1, 0), (0, 0)].into_iter().enumerate() {
-                    let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
-                    fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, tint[k], sc(3));
-                }
+                start_logo(dc, r, th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -625,7 +619,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
-                start_logo(dc, (r.left + r.right) / 2, mid, ((icon_sc(8) as f32) * (1.0 + 0.12 * th) * (1.0 - 0.2 * tp)) as i32);
+                start_logo(dc, r, th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -774,10 +768,20 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     EndPaint(hwnd, &ps);
 }
 
-/// The Windows logo of the Start button: four `t`-px tiles around (`cx`, `mid`), lit from the top left. Every bar draws
-/// it this way, so it follows the Icons size on each monitor alike.
-pub(super) unsafe fn start_logo(dc: HDC, cx: i32, mid: i32, t: i32) {
+/// Use the same scaled size on each bar without changing hit targets.
+pub(super) fn navigation_px(r: RECT) -> Option<i32> {
+    app_icon::navigation_px(opt(Opt::NavigationIconPx), display_scale(), (r.right - r.left).min(r.bottom - r.top))
+}
+
+pub(super) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+    let (cx, mid) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     let g = sc(1).max(1);
+    let size = navigation_px(r);
+    let tile = app_icon::start_tile(size, g, icon_sc(8));
+    let mut t = (tile as f32 * (1.0 + 0.12 * hover) * (1.0 - 0.2 * press)) as i32;
+    if size.is_some() {
+        t = t.clamp(1, ((r.right - r.left).min(r.bottom - r.top) / 2 - g).max(1));
+    }
     let tint = [mix(pal().accent, pal().text, 0.35), mix(pal().accent, pal().text, 0.15), mix(pal().accent, pal().text, 0.15), pal().accent];
     for (k, (dx, dy)) in [(-1, -1), (0, -1), (-1, 0), (0, 0)].into_iter().enumerate() {
         let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });

@@ -408,7 +408,7 @@ pub(super) fn tray_px() -> i32 {
 }
 
 pub(super) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
-    let size = icon_sc(tray_px());
+    let size = sc(tray_px());
     let offset = (sc(24) - size) / 2;
     let (left, top) = if vert() {
         (client.right / 2 - size / 2, along + offset)
