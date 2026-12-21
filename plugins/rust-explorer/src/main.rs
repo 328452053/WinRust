@@ -3082,6 +3082,16 @@ fn main() {
                     continue;
                 }
             }
+            // ` opens Terminal in the folder shown; WM_CHAR already accounts for Shift and the layout, edit boxes are left alone
+            if msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null() {
+                let list = ST.with_borrow(|st| st.list);
+                let root = GetAncestor(list, GA_ROOT);
+                let dir = cur_dir();
+                if (msg.hwnd == list || desk() && msg.hwnd == root) && dir.is_absolute() && !this_pc(&dir) && !sh::is_portable(&dir) {
+                    if msg.lParam & (1 << 30) == 0 { open_term(root, &dir); } // once per press
+                    continue;
+                }
+            }
             // Ctrl+wheel over the folder area (items, empty space and margins): bigger or smaller, as in Explorer
             if msg.message == WM_MOUSEWHEEL && msg.wParam & 0x0008 != 0 { // 8 = MK_CONTROL
                 let list = ST.with_borrow(|st| st.list);
