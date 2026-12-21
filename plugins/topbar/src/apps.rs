@@ -65,6 +65,38 @@ pub(super) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
 /// Shared with `winrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
 pub(super) use winrust_common::window_list::app_style;
 
+/// A hidden top-level window of `exe` that can stand for the app. `collect` only lists visible windows, so a pinned
+/// app hidden to the tray (or hidden by ShowWindow) looks "not running"; a click would launch a second instance,
+/// which a single-instance app forwards to the hidden one and exits, and nothing appears.
+pub(super) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
+    struct Find { exe: String, found: Option<HWND> }
+    unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
+        let f = &mut *(lp as *mut Find);
+        if f.found.is_some() {
+            return 0;
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
+        let skipped = SKIP.with_borrow(|s| s.contains(&h));
+        if IsWindowVisible(h) == 0
+            && winrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex)
+            && cloaked == 0
+            && !skipped
+            && app_style(ex)
+            && (GetWindowTextLengthW(h) > 0 || ex & WS_EX_APPWINDOW != 0)
+            && exe_of(h) == f.exe
+        {
+            f.found = Some(h);
+            return 0;
+        }
+        1
+    }
+    let mut f = Find { exe: exe.to_string(), found: None };
+    EnumWindows(Some(find), &mut f as *mut _ as LPARAM);
+    f.found
+}
+
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).
 /// A Run-box command ("cmd", "%appdata%", "control") as a real path the shell can draw an icon for: environment
 /// variables expanded, a bare name looked up on PATH like Win+R does. Anything else comes back as it was.
