@@ -157,6 +157,11 @@ fn visible_pin_count(query_empty: bool) -> usize {
     crate::start_pins::visible_pin_count(crate::opt(crate::Opt::NoStartPins), query_empty, pin_count)
 }
 
+/// Apps listed under an expanded Start folder shift right by half an app icon, so the folder reads as their parent.
+fn folder_indent() -> i32 {
+    (crate::app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), crate::opt(crate::Opt::AppIconPx)) / 2).max(1)
+}
+
 pub(super) fn letter_bucket(name: &str) -> String {
     match name.trim_start().chars().next() {
         Some(c) if c.is_alphabetic() => c.to_uppercase().to_string(),
@@ -289,11 +294,14 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
     } else if query_empty {
         let apps = lock_apps();
         let open_folder = lock_open_group().clone();
+        let indent = folder_indent();
         let mut last_bucket: Option<String> = None;
         for (idx, &ai) in f.iter().enumerate().skip(recent_count) {
+            let mut left = 12;
             if let Some(app) = apps.get(ai) {
-                let is_folder_child = !app.is_group && !open_folder.is_empty() && group_of(&app.path_str) == Some(open_folder.as_str());
-                if !is_folder_child {
+                if is_open_folder_child(app, &open_folder) {
+                    left += indent;
+                } else {
                     let bucket = letter_bucket(&app.name);
                     if last_bucket.as_deref() != Some(bucket.as_str()) {
                         nodes.push(StartNode::LetterHeader { label: bucket.clone(), top: y, bottom: y + LETTER_H });
@@ -302,7 +310,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
                     }
                 }
             }
-            nodes.push(StartNode::AppRow { idx, left: 12, top: y, right: w - 12, bottom: y + LIST_H, tile: false });
+            nodes.push(StartNode::AppRow { idx, left, top: y, right: w - 12, bottom: y + LIST_H, tile: false });
             y += LIST_H;
         }
     } else {
