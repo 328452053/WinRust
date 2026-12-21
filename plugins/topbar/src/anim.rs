@@ -50,8 +50,13 @@ pub(super) fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+static CLOCK_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+const CLOCK_BASE_MS: u64 = 1_000_000;
+
+/// Monotonic millisecond clock with 1 ms resolution (backed by QueryPerformanceCounter via Instant).
+/// Starts above zero so zero-initialized timestamp sentinels never look recent at startup.
 pub(super) unsafe fn now_ms() -> u64 {
-    GetTickCount64()
+    CLOCK_BASE_MS + CLOCK_EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
 /// Eased 0..1 hover value of one element: glides toward `on` (1) / off (0) instead of jumping. Sets BUSY while it moves,
@@ -311,5 +316,13 @@ mod tests {
         let dock_out = BarSlide { t0: 2000, p0: 1.0, target: 0.0, show_ms: 200.0, hide_ms: 150.0, last_pos: None };
         assert!((dock_out.progress(2075) - 0.5).abs() < 0.01);
         assert_eq!(dock_out.progress(2150), 0.0);
+    }
+
+    #[test]
+    fn now_ms_is_monotonic_and_non_zero() {
+        let a = unsafe { now_ms() };
+        let b = unsafe { now_ms() };
+        assert!(a >= CLOCK_BASE_MS);
+        assert!(b >= a);
     }
 }

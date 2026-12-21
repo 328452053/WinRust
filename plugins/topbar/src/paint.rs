@@ -7,6 +7,21 @@ thread_local! {
     // the running-app mark's own colour per app, by exe path (lower case): "path\tRRGGBB" lines
     pub(super) static MARK_COLORS: RefCell<Option<HashMap<String, u32>>> = const { RefCell::new(None) };
     pub(super) static BG: Cell<(HDC, HBITMAP, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) }; // cached background layer and its key
+    static FRAME: Cell<FrameBuf> = const { Cell::new(FrameBuf::EMPTY) }; // reusable offscreen back buffer
+}
+
+#[derive(Copy, Clone)]
+struct FrameBuf {
+    dc: HDC,
+    bmp: HBITMAP,
+    bits: *mut u32,
+    w: i32,
+    h: i32,
+    dib: bool,
+}
+
+impl FrameBuf {
+    const EMPTY: Self = Self { dc: null_mut(), bmp: null_mut(), bits: null_mut(), w: 0, h: 0, dib: false };
 }
 
 /// Fills `r` (right / bottom exclusive) in colour `c`; `rad` > 0 rounds the corners (rad = corner diameter), anti-aliased
@@ -291,7 +306,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let has_chevron = tray::chevron_shown();
     if has_chevron {
         glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
-        let turn = ease(hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0));
+        let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
         chevron(dc, cx, l.apps.0 + sc(12), icon_sc(5), if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     }
     SelectObject(dc, f_txt);
@@ -476,6 +491,30 @@ pub(crate) unsafe fn back_buffer(wdc: HDC, w: i32, h: i32, per_pixel: bool) -> (
     (bmp, bits as *mut u32)
 }
 
+/// Reuses the bar's offscreen back buffer across paints, reallocating only when size or alpha mode changes.
+unsafe fn frame_buffer(slot: &Cell<FrameBuf>, wdc: HDC, w: i32, h: i32, dib: bool) -> (HDC, *mut u32) {
+    let (w, h) = (w.max(1), h.max(1));
+    let mut f = slot.get();
+    if !f.dc.is_null() && !f.bmp.is_null() && f.w == w && f.h == h && f.dib == dib {
+        return (f.dc, f.bits);
+    }
+    if f.dc.is_null() {
+        f.dc = CreateCompatibleDC(wdc);
+        if f.dc.is_null() {
+            return (null_mut(), null_mut());
+        }
+        slot.set(f);
+    }
+    let (next_bmp, next_bits) = back_buffer(wdc, w, h, dib);
+    if next_bmp.is_null() {
+        return (null_mut(), null_mut());
+    }
+    f.bmp = replace_dc_bitmap(f.dc, f.bmp, next_bmp);
+    (f.bits, f.w, f.h, f.dib) = (next_bits, w, h, dib);
+    slot.set(f);
+    (f.dc, f.bits)
+}
+
 /// The background alone, taken before anything is drawn over it; empty without per-pixel alpha.
 pub(crate) unsafe fn background(bits: *mut u32, w: i32, h: i32) -> Vec<u32> {
     if bits.is_null() {
@@ -534,12 +573,21 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
+    if cr.right <= 0 || h <= 0 {
+        EndPaint(hwnd, &ps);
+        return;
+    }
     BUSY.set(false);
     let alpha = bar_alpha();
-    let dc = CreateCompatibleDC(wdc);
-    // glass: a DIB whose alpha the mask of solid shapes fills in before it is shown (mac.rs)
-    let (bmp, bits) = if style().glass() { mac::dib(wdc, cr.right, h) } else { back_buffer(wdc, cr.right, h, alpha < 255) };
-    let old = SelectObject(dc, bmp);
+    let dib = style().glass() || alpha < 255;
+    let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
+    if dc.is_null() {
+        EndPaint(hwnd, &ps);
+        return;
+    }
+    if style().glass() && !bits.is_null() {
+        std::slice::from_raw_parts_mut(bits, (cr.right * h) as usize).fill(0);
+    }
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
     let bg = if style().glass() {
         let _b = liquid::Span::new("  bar-base");
@@ -668,7 +716,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-        let turn = ease(hv(TF_KEY, open_tf)); // the chevron turns over as the flyout opens, and back
+        let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
         chevron(dc, (cc.left + cc.right) / 2, mid, icon_sc(5), if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(pal().text, pal().accent, turn));
     }
@@ -750,9 +798,6 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         present(hwnd, wdc, dc, bits, &bg, cr, alpha);
     }
     SelectObject(dc, of);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     if BUSY.get() {
         SetTimer(hwnd, 4, 16, None); // next animation frame
     } else {
@@ -791,7 +836,8 @@ pub(super) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::replace_dc_bitmap;
+    use super::{FrameBuf, frame_buffer, replace_dc_bitmap};
+    use std::cell::Cell;
     use std::ptr::null_mut;
     use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetCurrentObject, GetDC, OBJ_BITMAP, ReleaseDC, SelectObject};
 
@@ -816,6 +862,39 @@ mod tests {
             SelectObject(dc, stock);
             DeleteObject(second);
             DeleteDC(dc);
+        }
+    }
+
+    #[test]
+    fn frame_buffer_reuses_same_size_and_reallocates_on_change() {
+        unsafe {
+            let scr = GetDC(null_mut());
+            let slot = Cell::new(FrameBuf::EMPTY);
+
+            let (dc1, bits1) = frame_buffer(&slot, scr, 64, 24, false);
+            assert!(!dc1.is_null() && bits1.is_null());
+            let bmp1 = slot.get().bmp;
+
+            let (dc2, bits2) = frame_buffer(&slot, scr, 64, 24, false);
+            assert_eq!(dc2, dc1);
+            assert!(bits2.is_null());
+            assert_eq!(slot.get().bmp, bmp1);
+
+            let (dc3, bits3) = frame_buffer(&slot, scr, 64, 24, true);
+            assert_eq!(dc3, dc1);
+            assert!(!bits3.is_null());
+            let bmp3 = slot.get().bmp;
+            assert_ne!(bmp3, bmp1);
+
+            let (dc4, bits4) = frame_buffer(&slot, scr, 96, 24, true);
+            assert_eq!(dc4, dc1);
+            assert!(!bits4.is_null());
+            assert_ne!(slot.get().bmp, bmp3);
+
+            let final_buf = slot.get();
+            DeleteDC(final_buf.dc);
+            DeleteObject(final_buf.bmp);
+            ReleaseDC(null_mut(), scr);
         }
     }
 }
