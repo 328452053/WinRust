@@ -163,11 +163,11 @@ pub(super) fn path_text(paths: &[PathBuf]) -> String {
 
 pub(super) fn open_label() -> &'static str { t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기") }
 
-pub(super) fn copy_path_label() -> &'static str { t!("Копировать как путь", "Copy as path", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès") }
+pub(super) fn copy_path_label() -> &'static str { t!("Копировать как путь", "Copy as path", pt: "Copiar como caminho", zh: "复制文件地址", es: "Copiar como ruta", de: "Als Pfad kopieren", fr: "Copier en tant que chemin d’accès", tw: "複製為路徑") }
 
 pub(super) fn properties_label() -> &'static str { t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容") }
 
-pub(super) fn more_label() -> &'static str { t!("Дополнительные параметры", "Show more options", pt: "Mostrar mais opções", zh: "显示更多选项", es: "Mostrar más opciones", de: "Weitere Optionen anzeigen", fr: "Afficher plus d’options") }
+pub(super) fn more_label() -> &'static str { t!("Дополнительные параметры", "Show more options", pt: "Mostrar mais opções", zh: "显示更多选项", es: "Mostrar más opciones", de: "Weitere Optionen anzeigen", fr: "Afficher plus d’options", tw: "顯示其他選項") }
 
 pub(super) fn cmd_label() -> &'static str { t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元") }
 
@@ -192,14 +192,14 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         }
         reuse(MENU_OPEN_TAB, "\u{E8A7}");
         if single && paths[0].is_file() {
-            add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…"));
+            add(MENU_OPEN_WITH, "\u{E7AC}", t!("Открыть с помощью…", "Open with…", pt: "Abrir com…", zh: "打开方式…", es: "Abrir con…", de: "Öffnen mit…", fr: "Ouvrir avec…", tw: "開啟檔案…"));
         }
         reuse(MENU_WALLPAPER, "\u{E7F4}");
         if single && link_target(&paths[0]).is_some() {
-            add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier"));
+            add(MENU_LOCATION, "\u{E838}", t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tw: "開啟檔案位置"));
         }
         menu::sep(m);
-        add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper"));
+        add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         let share_entries = share::append_submenu(m, paths);
@@ -334,7 +334,7 @@ pub(super) fn move_pin(h: HWND, path: &Path, to: usize) {
 /// After a change of the Quick access list: this pane and every other window show the new list, or the error.
 fn pins_saved(h: HWND, saved: std::io::Result<()>) {
     if let Err(e) = saved {
-        warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", e));
+        warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", tw: "無法儲存快速存取：{}", e));
         return;
     }
     ui::nav_refresh_pins();
@@ -403,7 +403,7 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),
         Ok(sh::MenuChoice::Custom(c @ (MENU_HIDE_ONEDRIVE | MENU_SHOW_ONEDRIVE))) => {
             if let Err(e) = ui::set_onedrive_hidden(c == MENU_HIDE_ONEDRIVE) {
-                warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", e));
+                warn(h, &tf!("Не удалось сохранить быстрый доступ: {}", "Couldn't save Quick access: {}", ja: "クイック アクセスを保存できませんでした: {}", pt: "Não foi possível salvar o Acesso rápido: {}", zh: "无法保存快速访问：{}", tw: "無法儲存快速存取：{}", e));
             }
             let message = pins::changed_msg(); // other windows rebuild their pane now, not only when activated
             if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }

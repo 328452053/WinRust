@@ -143,14 +143,14 @@ pub(super) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
         Some(m) => {
             SelectObject(dc, f_semi);
             let named = !m.artist.is_empty();
-            let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题") } else { m.title.as_str() };
+            let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题", tw: "未命名") } else { m.title.as_str() };
             text(dc, title, if named { tr } else { RECT { top: mc.top, bottom: mc.bottom, ..tr } }, pal().text, DT_LEFT);
             SelectObject(dc, f_small);
             text(dc, &m.artist, RECT { top: tr.bottom, bottom: tr.bottom + sc(18), ..tr }, pal().dim, DT_LEFT);
         }
         None => {
             SelectObject(dc, f_txt);
-            text(dc, t!("Ничего не воспроизводится", "Nothing playing", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容"), RECT { top: mc.top, bottom: mc.bottom, ..tr }, pal().dim, DT_LEFT);
+            text(dc, t!("Ничего не воспроизводится", "Nothing playing", ja: "再生中のメディアはありません", pt: "Nada em reprodução", zh: "没有正在播放的内容", tw: "目前沒有播放任何內容"), RECT { top: mc.top, bottom: mc.bottom, ..tr }, pal().dim, DT_LEFT);
         }
     }
     SelectObject(dc, f_glyph);
@@ -196,7 +196,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     let q = QUERY.with_borrow(|q| q.clone());
     let field = r(58, 18, w - 64, 58);
     if !ime::paint(dc, &q, field) {
-        text(dc, t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
+        text(dc, t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", tw: "搜尋應用程式"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
     }
     SelectObject(dc, f_txt);
     DeleteObject(big);
@@ -217,16 +217,16 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
         SelectObject(dc, f_glyph);
         text(dc, "\u{E719}", tile, white, DT_CENTER);
         SelectObject(dc, f_semi);
-        text(dc, t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店"), RECT { left: sr.left + sc(50), top: sr.top, right: sr.right - sc(30), bottom: (sr.top + sr.bottom) / 2 + sc(1) }, pal().text, DT_LEFT);
+        text(dc, t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", tw: "模組商店"), RECT { left: sr.left + sc(50), top: sr.top, right: sr.right - sc(30), bottom: (sr.top + sr.bottom) / 2 + sc(1) }, pal().text, DT_LEFT);
         SelectObject(dc, f_small);
-        text(dc, t!("Фишки от сообщества", "Features from the community", ja: "コミュニティ製の機能", pt: "Recursos da comunidade", zh: "社区制作的功能"), RECT { left: sr.left + sc(50), top: (sr.top + sr.bottom) / 2 - sc(1), right: sr.right - sc(30), bottom: sr.bottom }, pal().dim, DT_LEFT);
+        text(dc, t!("Фишки от сообщества", "Features from the community", ja: "コミュニティ製の機能", pt: "Recursos da comunidade", zh: "社区制作的功能", tw: "社群製作的功能"), RECT { left: sr.left + sc(50), top: (sr.top + sr.bottom) / 2 - sc(1), right: sr.right - sc(30), bottom: sr.bottom }, pal().dim, DT_LEFT);
         SelectObject(dc, f_gs);
         text(dc, "\u{E76C}", RECT { left: sr.right - sc(30), right: sr.right - sc(8), ..sr }, pal().dim, DT_CENTER);
     }
     let f = filtered();
     SelectObject(dc, f_txt);
     if f.is_empty() {
-        let msg = if q.is_empty() { t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有") } else { t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用") };
+        let msg = if q.is_empty() { t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", tw: "這裡目前沒有任何項目") } else { t!("Приложения не найдены", "No apps found", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", tw: "找不到應用程式") };
         text(dc, msg, r(24, list_y() + 4, w - 24, list_y() + 40), pal().dim, DT_LEFT);
     }
     // quick access: the favourites as tiles, a hairline under them
@@ -256,11 +256,11 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     let top = SCROLL.get();
     if cap_h() > 0 && !f.is_empty() {
         let cap = if top < seg.at {
-            t!("Закреплённые", "Pinned")
+            t!("Закреплённые", "Pinned", tw: "已釘選")
         } else if top < seg.at + seg.n {
-            t!("Недавние", "Recent")
+            t!("Недавние", "Recent", tw: "最近使用")
         } else {
-            t!("Все приложения", "All apps")
+            t!("Все приложения", "All apps", tw: "所有應用程式")
         };
         SelectObject(dc, f_small);
         text(dc, cap, r(24, list_y() - cap_h() + 4, w - 24, list_y() - 2), pal().dim, DT_LEFT);
@@ -278,7 +278,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
             SelectObject(dc, f_link);
             text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
-            text(dc, t!(ru, en), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, i18n::tables::extra(en, t!(ru, en)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
         SelectObject(dc, f_txt);
         DeleteObject(f_link);
@@ -328,7 +328,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
             }
         }
         // at the right: what Enter does, or that the app is new; the name has the rest of the row
-        let kind = if chosen { "↵" } else if fresh { t!("Новое", "New") } else { "" };
+        let kind = if chosen { "↵" } else if fresh { t!("Новое", "New", tw: "新增") } else { "" };
         let tag = if kind.is_empty() { sc(14) } else { sc(58) };
         SelectObject(dc, f_txt);
         text(dc, &app.name, RECT { left: rc.left + sc(46), top: rc.top, right: rc.right - tag, bottom: rc.bottom }, ink(pal().text), DT_LEFT | DT_END_ELLIPSIS);
@@ -358,15 +358,15 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = match CONFIRM.get() {
-        2 if update => t!("Нажмите ещё раз: обновить и перезагрузить", "Click again to update and restart").to_string(),
-        3 if update => t!("Нажмите ещё раз: обновить и выключить", "Click again to update and shut down").to_string(),
-        2 => t!("Нажмите ещё раз для перезагрузки", "Click again to restart", ja: "もう一度クリックで再起動", pt: "Clique de novo para reiniciar", zh: "再次点击以重启").to_string(),
-        3 => t!("Нажмите ещё раз для выключения", "Click again to shut down", ja: "もう一度クリックでシャットダウン", pt: "Clique de novo para desligar", zh: "再次点击以关机").to_string(),
+        2 if update => t!("Нажмите ещё раз: обновить и перезагрузить", "Click again to update and restart", tw: "再按一下即可更新並重新啟動").to_string(),
+        3 if update => t!("Нажмите ещё раз: обновить и выключить", "Click again to update and shut down", tw: "再按一下即可更新並關機").to_string(),
+        2 => t!("Нажмите ещё раз для перезагрузки", "Click again to restart", ja: "もう一度クリックで再起動", pt: "Clique de novo para reiniciar", zh: "再次点击以重启", tw: "再按一下即可重新啟動").to_string(),
+        3 => t!("Нажмите ещё раз для выключения", "Click again to shut down", ja: "もう一度クリックでシャットダウン", pt: "Clique de novo para desligar", zh: "再次点击以关机", tw: "再按一下即可關機").to_string(),
         _ if !note.is_empty() => note,
         // the buttons are bare icons: the one under the pointer says what it does
         _ => match rs.iter().find_map(|(_, a)| if let Act::Power(p) = *a { hot(*a).then_some(p) } else { None }) {
-            Some(2) if update => t!("Обновить и перезагрузить", "Update and restart").to_string(),
-            Some(3) if update => t!("Обновить и выключить", "Update and shut down").to_string(),
+            Some(2) if update => t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動").to_string(),
+            Some(3) if update => t!("Обновить и выключить", "Update and shut down", tw: "更新並關機").to_string(),
             Some(p) => power_face(p).1.to_string(),
             None => String::new(),
         },

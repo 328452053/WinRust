@@ -560,7 +560,7 @@ unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
             names.push(name);
         }
     }
-    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组");
+    let base = t!("Группа", "Group", ja: "グループ", pt: "Grupo", zh: "组", tw: "群組");
     if names.is_empty() {
         format!("{base} ({})", members.len())
     } else if names.len() == 1 {

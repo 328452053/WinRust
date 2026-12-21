@@ -83,7 +83,7 @@ pub(super) fn network_rows() -> Vec<Row> {
         let state = if v.on { t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線") } else { t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線") };
         rows.push(Row::Item(v.name.clone(), state.into(), Cmd::Vpn(v)));
     }
-    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理").into()));
+    rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ja: "プロキシ", pt: "Proxy", zh: "代理", tw: "Proxy").into()));
     rows.push(toggle_row(t!("Использовать прокси-сервер", "Use a proxy server", ja: "プロキシ サーバーを使う", pt: "Usar um servidor proxy", zh: "使用代理服务器", es: "Usar un servidor proxy", de: "Proxyserver verwenden", fr: "Utiliser un serveur proxy", tr: "Proxy sunucusu kullan", tw: "使用 Proxy 伺服器"), ext::INET, "ProxyEnable", 1, 0));
     rows.push(Row::Cycle(t!("Адрес прокси-сервера", "Proxy address", ja: "プロキシ アドレス", pt: "Endereço do proxy", zh: "代理地址", es: "Dirección del proxy", de: "Proxyadresse", fr: "Adresse du proxy", tr: "Proxy adresi", tw: "Proxy 位址").into(), ext::proxy_text, Op::Proxy));
     rows.push(Row::Cycle(t!("Скрипт настройки (PAC)", "Setup script (PAC)", ja: "セットアップ スクリプト (PAC)", pt: "Script de configuração (PAC)", zh: "设置脚本 (PAC)", es: "Script de configuración (PAC)", de: "Konfigurationsskript (PAC)", fr: "Script de configuration (PAC)", tr: "Kurulum betiği (PAC)", tw: "設定指令碼 (PAC)").into(), ext::pac_text, Op::Pac));
@@ -109,7 +109,7 @@ pub(super) fn display_rows() -> Vec<Row> {
         Row::Cycle(t!("Частота обновления", "Refresh rate", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", es: "Frecuencia de actualización", de: "Bildwiederholrate", fr: "Fréquence de rafraîchissement", tr: "Yenileme hızı", tw: "重新整理率", ko: "새로 고침 빈도").into(), hz_text, Op::Hz),
         Row::Cycle(t!("Масштаб", "Scale", ja: "拡大縮小", pt: "Escala", zh: "缩放", es: "Escala", de: "Skalierung", fr: "Échelle", tr: "Ölçek", tw: "縮放比例", ko: "배율").into(), scale_text, Op::Scale),
         Row::Cycle(t!("Ориентация", "Orientation", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향").into(), orient_text, Op::Orient),
-        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR").into(), hdr_on, Op::Hdr),
+        Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", tw: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if display::layout().len() > 1 && topbar_installed() {
@@ -245,7 +245,7 @@ pub(super) fn wu_rows() -> Vec<Row> {
         (_, Some(_)) if wu::available(&found) == 0 => t!("Всё установлено", "Up to date", ja: "最新の状態です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新狀態").into(),
         (_, Some(_)) => tf!("Доступно обновлений: {}", "Updates available: {}", ja: "利用可能な更新プログラム: {}", pt: "Atualizações disponíveis: {}", zh: "可用更新：{}", es: "Actualizaciones disponibles: {}", de: "Verfügbare Updates: {}", fr: "Mises à jour disponibles\u{00a0}: {}", tr: "Mevcut güncellemeler: {}", tw: "有可用更新：{}", wu::available(&found)),
     };
-    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新").into()), Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態").into(), status)];
+    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", tw: "Windows Update").into()), Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態").into(), status)];
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果").into(), s.note.clone()));
     }
@@ -261,7 +261,7 @@ pub(super) fn wu_rows() -> Vec<Row> {
     }
     // the optional ones, as the Settings app's "Optional updates": nothing is picked until the user picks it
     let group = |driver: bool| found.iter().filter(move |f| f.optional && f.driver == driver);
-    for (driver, name) in [(true, t!("Обновления драйверов", "Driver updates", ja: "ドライバー更新プログラム", pt: "Atualizações de driver", zh: "驱动程序更新")), (false, t!("Другие обновления", "Other updates", ja: "その他の更新プログラム", pt: "Outras atualizações", zh: "其他更新"))] {
+    for (driver, name) in [(true, t!("Обновления драйверов", "Driver updates", ja: "ドライバー更新プログラム", pt: "Atualizações de driver", zh: "驱动程序更新", tw: "驅動程式更新")), (false, t!("Другие обновления", "Other updates", ja: "その他の更新プログラム", pt: "Outras atualizações", zh: "其他更新", tw: "其他更新"))] {
         let n = group(driver).count();
         if n > 0 {
             rows.push(Row::Header(format!("{name} ({n})")));
@@ -270,11 +270,11 @@ pub(super) fn wu_rows() -> Vec<Row> {
     }
     if idle && found.iter().any(|f| f.optional) {
         let picked = s.picked.len();
-        let label = t!("Установить выбранные", "Install selected", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新");
+        let label = t!("Установить выбранные", "Install selected", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", tw: "安裝所選項目");
         rows.push(if picked == 0 {
-            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新").into())
+            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", tw: "勾選您要安裝的更新").into())
         } else {
-            Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", picked), Cmd::InstallPicked)
+            Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", tw: "已選取：{}", picked), Cmd::InstallPicked)
         });
     }
     rows
@@ -295,25 +295,25 @@ pub(super) fn shortcuts_rows() -> Vec<Row> {
     let installed = sc::tool_exe().is_some();
     let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
     let status = if custom == 0 {
-        t!("По умолчанию", "Defaults", ja: "既定", pt: "Padrão", zh: "默认").into()
+        t!("По умолчанию", "Defaults", ja: "既定", pt: "Padrão", zh: "默认", tw: "預設").into()
     } else {
-        tf!("Изменено: {}", "Modified: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", custom)
+        tf!("Изменено: {}", "Modified: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", tw: "已修改：{}", custom)
     };
     let action_label = if installed {
-        t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…")
+        t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…", tw: "開啟 WinRust 快速鍵…")
     } else {
-        t!("Открыть shortcuts.txt в Блокноте…", "Edit shortcuts.txt in Notepad…", ja: "メモ帳で shortcuts.txt を編集…", pt: "Editar shortcuts.txt no Bloco de Notas…", zh: "用记事本编辑 shortcuts.txt…")
+        t!("Открыть shortcuts.txt в Блокноте…", "Edit shortcuts.txt in Notepad…", ja: "メモ帳で shortcuts.txt を編集…", pt: "Editar shortcuts.txt no Bloco de Notas…", zh: "用记事本编辑 shortcuts.txt…", tw: "以記事本編輯 shortcuts.txt…")
     };
     let mut rows = vec![
         Row::Item(action_label.into(), status, Cmd::OpenShortcuts(None)),
         Row::Info(
-            t!("Когда подействует", "Takes effect", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间").into(),
-            t!("сразу в запущенных инструментах, перезапуск не нужен", "immediately in running tools, no restart needed", ja: "実行中のツールに即座に反映（再起動不要）", pt: "imediatamente nas ferramentas abertas, sem reiniciar", zh: "在运行中的工具里立即生效，无需重启").into(),
+            t!("Когда подействует", "Takes effect", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", tw: "生效時機").into(),
+            t!("сразу в запущенных инструментах, перезапуск не нужен", "immediately in running tools, no restart needed", ja: "実行中のツールに即座に反映（再起動不要）", pt: "imediatamente nas ferramentas abertas, sem reiniciar", zh: "在运行中的工具里立即生效，无需重启", tw: "立即套用至執行中的工具，無需重新啟動").into(),
         ),
     ];
     let tools: Vec<_> = TOOLS.into_iter().filter(|t| t.is_installed()).collect();
     if tools.is_empty() {
-        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具").into(), t!("Не найдены", "None found", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到").into()));
+        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具", tw: "已安裝的工具").into(), t!("Не найдены", "None found", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到", tw: "找不到項目").into()));
         return rows;
     }
     for tool in tools {
@@ -436,7 +436,7 @@ pub(super) fn pages() -> Vec<Page> {
         Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크").into(), rows: network_rows() },
         Page { title: "Bluetooth".into(), rows: bt_rows() },
         Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", es: "Aplicaciones", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱").into(), rows: vec![] }, // read when the page opens
-        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", ko: "Windows 업데이트").into(), rows: wu_rows() },
+        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", ko: "Windows 업데이트", tw: "Windows Update").into(), rows: wu_rows() },
         Page {
             title: t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", es: "Personalización", de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme", tw: "個人化", ko: "개인 설정").into(),
             rows: {
@@ -458,7 +458,7 @@ pub(super) fn pages() -> Vec<Page> {
                 toggle_row(t!("Эффекты прозрачности", "Transparency effects", ja: "透明効果", pt: "Efeitos de transparência", zh: "透明效果", es: "Efectos de transparencia", de: "Transparenzeffekte", fr: "Effets de transparence", tr: "Saydamlık efektleri", tw: "透明效果", ko: "투명 효과"), PERSONALIZE, "EnableTransparency", 1, 1),
                 toggle_row(t!("Акцентный цвет на заголовках окон", "Accent color on title bars", ja: "タイトル バーにアクセント カラーを表示", pt: "Cor de destaque nas barras de título", zh: "标题栏上的强调色", es: "Color de énfasis en las barras de título", de: "Akzentfarbe auf Titelleisten", fr: "Couleur d’accentuation des barres de titre", tr: "Başlık çubuklarında vurgu rengi", tw: "標題列上的輔色"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
                 Row::Item(t!("Шрифт интерфейса…", "UI font…", ja: "UI フォント…", pt: "Fonte da interface…", zh: "界面字体…", es: "Fuente de la interfaz…", de: "UI-Schriftart …", fr: "Police de l’interface…", tr: "Arayüz yazı tipi…", tw: "介面字型…", ko: "UI 글꼴…").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
-                Row::Item(t!("Сбросить шрифт интерфейса", "Reset UI font", ja: "UI フォントをリセット", pt: "Redefinir fonte da interface", zh: "重置界面字体", es: "Restablecer fuente de la interfaz", de: "UI-Schriftart zurücksetzen", fr: "Réinitialiser la police de l’interface", tr: "Arayüz yazı tipini sıfırla", tw: "重設介面字型", ko: "UI 글꼴 재설정").into(), t!("По умолчанию", "Default").into(), Cmd::ResetUiFont),
+                Row::Item(t!("Сбросить шрифт интерфейса", "Reset UI font", ja: "UI フォントをリセット", pt: "Redefinir fonte da interface", zh: "重置界面字体", es: "Restablecer fuente de la interfaz", de: "UI-Schriftart zurücksetzen", fr: "Réinitialiser la police de l’interface", tr: "Arayüz yazı tipini sıfırla", tw: "重設介面字型", ko: "UI 글꼴 재설정").into(), t!("По умолчанию", "Default", tw: "預設").into(), Cmd::ResetUiFont),
                     head(t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", es: "Idioma", de: "Sprache", fr: "Langue", tr: "Dil", tw: "語言", ko: "언어")),
                 Row::Cycle(t!("Язык интерфейса", "Interface language", ja: "表示言語", pt: "Idioma da interface", zh: "界面语言", es: "Idioma de la interfaz", de: "Sprache der Oberfläche", fr: "Langue de l’interface", tr: "Arayüz dili", tw: "介面語言", ko: "인터페이스 언어").into(), lang_text, Op::UiLang),
                 ]);
@@ -468,7 +468,7 @@ pub(super) fn pages() -> Vec<Page> {
         },
         Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴").into(), rows: menu_rows() },
         Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안").into(), rows: security::rows() },
-        Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键").into(), rows: shortcuts_rows() },
+        Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", tw: "快速鍵").into(), rows: shortcuts_rows() },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보").into(),
             rows: {
@@ -486,7 +486,7 @@ pub(super) fn pages() -> Vec<Page> {
                     Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建").into(), reg("CurrentBuild")),
                     head("WinRust"),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本").into(), winrust_version()),
-                    Row::Switch(t!("Автообновление", "Auto-update", ja: "自動更新", pt: "Atualização automática", zh: "自动更新").into(), winrust_autoupdate_on, Op::WinRustAutoUpdate),
+                    Row::Switch(t!("Автообновление", "Auto-update", ja: "自動更新", pt: "Atualização automática", zh: "自动更新", tw: "自動更新").into(), winrust_autoupdate_on, Op::WinRustAutoUpdate),
                     Row::Item(t!("Проверить обновления WinRust", "Check for WinRust updates", ja: "WinRust の更新を確認", pt: "Procurar atualizações do WinRust", zh: "检查 WinRust 更新", es: "Buscar actualizaciones de WinRust", de: "Nach WinRust-Updates suchen", fr: "Rechercher des mises à jour de WinRust", tr: "WinRust güncellemelerini denetle", tw: "檢查 WinRust 更新", ko: "WinRust 업데이트 확인").into(), t!("нужны права администратора", "needs administrator rights", ja: "管理者権限が必要です", pt: "requer direitos de administrador", zh: "需要管理员权限", es: "necesita permisos de administrador", de: "erfordert Administratorrechte", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限").into(), Cmd::WinRustUpdate),
                 ]);
                 rows

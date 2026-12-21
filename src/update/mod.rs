@@ -131,10 +131,10 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
 /// Only the version explicitly approved by the user may override the scheduled update preference.
 pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     if approved.is_none() && !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用").into());
+        return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", tw: "自動更新：已停用").into());
     }
     let Some(_lock) = UpdateLock::acquire() else {
-        return Ok(t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行").into());
+        return Ok(t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", tw: "自動更新：正在執行中").into());
     };
     sweep();
     // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
@@ -265,7 +265,7 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     if on {
         enable()?;
-        let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新").to_string();
+        let msg = t!("автообновление включено", "automatic updates enabled", ja: "自動更新を有効にしました", pt: "atualizações automáticas ativadas", zh: "已启用自动更新", tw: "已啟用自動更新").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     } else {
@@ -273,7 +273,7 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
             log(&format!("autoupdate: disable task: {e}"));
             return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}"));
         }
-        let msg = t!("автообновление отключено", "automatic updates disabled", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新").to_string();
+        let msg = t!("автообновление отключено", "automatic updates disabled", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新", tw: "已停用自動更新").to_string();
         log(&format!("autoupdate: {msg}"));
         Ok(msg)
     }

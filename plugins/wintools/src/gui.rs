@@ -120,7 +120,7 @@ fn store(h: HWND) -> Option<windows::Win32::UI::Shell::PropertiesSystem::IProper
 fn set_identity(h: HWND) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed);
     let Some(&(tool, ru, en)) = TOOLS.get(id.wrapping_sub(1)) else { return };
-    let name = winrust_common::t!(ru, en);
+    let name = winrust_common::tables::extra(en, winrust_common::t!(ru, en));
     if let Some(s) = store(h) {
         unsafe {
             set_prop(&s, 5, &format!("WinRust.{tool}"));
@@ -332,7 +332,7 @@ pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
     let edit = ctl(h, "EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 100);
     send(edit, EM_SETLIMITTEXT, 0x10000, 0);
     let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
-    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel"), WS_TABSTOP, 0, IDCANCEL as usize);
+    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", tw: "取消"), WS_TABSTOP, 0, IDCANCEL as usize);
     let (cx, cy) = client(h);
     place(edit, px(12), px(16), cx - px(24), px(24));
     place(ok, cx - px(196), cy - px(40), px(90), px(28));

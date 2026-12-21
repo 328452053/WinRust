@@ -106,25 +106,25 @@ fn argb(c: u32, alpha: u8) -> u32 {
 
 fn top_item_meta(act: TopAction) -> (&'static str, &'static str) {
     match act {
-        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region")),
-        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window")),
-        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full")),
+        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", tw: "區域")),
+        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", tw: "視窗")),
+        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", tw: "全螢幕")),
         TopAction::Close => ("\u{E8BB}", ""),
     }
 }
 
 fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
     match act {
-        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen")),
-        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box")),
-        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow")),
-        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur")),
+        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", tw: "畫筆")),
+        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", tw: "方框")),
+        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭")),
+        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊")),
         SelAction::Undo => ("\u{E7A7}", ""),
-        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin")),
-        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit")),
-        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save")),
+        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選")),
+        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", tw: "編輯")),
+        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", tw: "儲存")),
         SelAction::Text => ("\u{E8D2}", t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字")),
-        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy")),
+        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", tw: "複製")),
         SelAction::Clear => ("\u{E8BB}", ""),
     }
 }

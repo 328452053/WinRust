@@ -241,8 +241,8 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     // Portable programs ship node_modules next to package.json too and cannot be told from a project: never picked by default.
     let (node, target): (Vec<_>, Vec<_>) = projects(recs, tot, drive).into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("node_modules")));
     for (risk, list, label, note) in [
-        (Risk::Rebuild, target, t!("Папки сборки Rust (target)", "Rust build folders (target)"), t!("Пересоберутся при следующей сборке.", "They are rebuilt on the next build.")),
-        (Risk::Ask, node, t!("Папки node_modules", "node_modules folders"), t!("Проекты восстановят их через npm install, а переносные программы с такими папками перестанут работать.", "Projects get them back with npm install, portable programs that carry such folders stop working.")),
+        (Risk::Rebuild, target, t!("Папки сборки Rust (target)", "Rust build folders (target)", tw: "Rust 建置資料夾 (target)"), t!("Пересоберутся при следующей сборке.", "They are rebuilt on the next build.", tw: "下次建置時會自動重新產生。")),
+        (Risk::Ask, node, t!("Папки node_modules", "node_modules folders", tw: "node_modules 資料夾"), t!("Проекты восстановят их через npm install, а переносные программы с такими папками перестанут работать.", "Projects get them back with npm install, portable programs that carry such folders stop working.", tw: "專案可透過 npm install 還原，但內含此資料夾的可攜式程式將會無法運作。")),
     ] {
         items.push(Item { risk, how: How::Remove, label: label.into(), note, bytes: list.iter().map(|x| x.1).sum(), paths: list.into_iter().map(|x| x.0).collect() });
     }

@@ -404,7 +404,7 @@ impl Data {
                     net: self.net.get(&pid).copied().unwrap_or(0.0),
                     gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                     reasons: reasons.get(&pid).cloned().unwrap_or_default(),
-                    user: user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM").into())).clone(),
+                    user: user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", tw: "SYSTEM").into())).clone(),
                     title: match &titles {
                         Some(t) => t.get(&pid).cloned(),
                         None => old_titles.get(&pid).cloned(),

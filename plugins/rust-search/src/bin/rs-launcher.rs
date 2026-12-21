@@ -800,7 +800,7 @@ unsafe fn reload_hotkeys(h: HWND) {
         if !ok {
             let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen).display();
             std::thread::spawn(move || {
-                let text = winrust_common::tf!("Горячая клавиша {} занята другой программой", "Shortcut {} is already in use by another program", ja: "ショートカット {} は他のプログラムで使用中です", pt: "O atalho {} já está em uso por outro programa", zh: "快捷键 {} 已被其他程序占用", key);
+                let text = winrust_common::tf!("Горячая клавиша {} занята другой программой", "Shortcut {} is already in use by another program", ja: "ショートカット {} は他のプログラムで使用中です", pt: "O atalho {} já está em uso por outro programa", zh: "快捷键 {} 已被其他程序占用", tw: "快速鍵 {} 已被其他程式使用", key);
                 MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
             });
         }
@@ -2438,7 +2438,7 @@ fn main() {
 
         if sync_hotkeys(main, true) == Some(false) {
             let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen).display();
-            let text = winrust_common::tf!("{} занят (запускатель уже работает?)", "{} is taken (is the launcher already running?)", ja: "{} は使用中です（ランチャーが既に実行中では？）", pt: "{} está em uso (o iniciador já está em execução?)", zh: "{} 已被占用（启动器是否已在运行？）", key);
+            let text = winrust_common::tf!("{} занят (запускатель уже работает?)", "{} is taken (is the launcher already running?)", ja: "{} は使用中です（ランチャーが既に実行中では？）", pt: "{} está em uso (o iniciador já está em execução?)", zh: "{} 已被占用（启动器是否已在运行？）", tw: "{} 已被佔用（啟動器是否已在執行中？）", key);
             MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
             return;
         }

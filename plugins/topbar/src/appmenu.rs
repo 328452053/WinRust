@@ -163,9 +163,9 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         items.push((fly::MItem::new(if s { t!("Убрать из Пуска", "Remove from Start", ja: "スタートから削除", pt: "Remover do Iniciar", zh: "从开始菜单移除", es: "Quitar de Inicio", de: "Aus Start entfernen", fr: "Retirer de Démarrer", tr: "Başlat'tan kaldır", tw: "從開始功能表移除") } else { t!("Добавить в Пуск", "Add to Start", ja: "スタートに追加", pt: "Adicionar ao Iniciar", zh: "添加到开始菜单", es: "Agregar a Inicio", de: "Zu Start hinzufügen", fr: "Ajouter à Démarrer", tr: "Başlat'a ekle", tw: "新增至開始功能表", ko: "시작 메뉴에 추가") }), A::Start));
     }
     if !exe.is_empty() && opt(Opt::IndicatorStyle) < 3 {
-        items.push((fly::MItem::new(t!("Цвет метки…", "Mark colour…", ja: "印の色…", pt: "Cor da marca…", zh: "标记颜色…")), A::Color));
+        items.push((fly::MItem::new(t!("Цвет метки…", "Mark colour…", ja: "印の色…", pt: "Cor da marca…", zh: "标记颜色…", tw: "標記色彩…")), A::Color));
         if mark_colors(|m| m.contains_key(&exe)) {
-            items.push((fly::MItem::new(t!("Обычный цвет метки", "Default mark colour", ja: "印の色を既定に戻す", pt: "Cor padrão da marca", zh: "默认标记颜色")), A::NoColor));
+            items.push((fly::MItem::new(t!("Обычный цвет метки", "Default mark colour", ja: "印の色を既定に戻す", pt: "Cor padrão da marca", zh: "默认标记颜色", tw: "預設標記色彩")), A::NoColor));
         }
     }
     if !wins.is_empty() {

@@ -431,7 +431,7 @@ fn open(h: HWND, p: PathBuf) {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
     load_subs(h, &p.with_extension("srt"));
-    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player")));
+    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", tw: "媒體播放器")));
     WAIT.set(1);
 }
 
@@ -467,7 +467,7 @@ fn open_all(h: HWND, mut files: Vec<PathBuf>) {
         files = read_text(&files[0]).map(|t| m3u(&t, &dir)).unwrap_or_default();
         files.retain(|f| is_media(f));
         if files.is_empty() {
-            return info(h, t!("В списке нет файлов", "The list has no files"));
+            return info(h, t!("В списке нет файлов", "The list has no files", tw: "播放清單中沒有檔案"));
         }
     } else if files.len() < 2 {
         set_list(vec![]);
@@ -685,7 +685,7 @@ fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)"));
+                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)"));
             }
         }
     } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {
@@ -764,10 +764,10 @@ fn hit(g: &Geom, x: i32, y: i32) -> Part {
 /// The drop-downs of the top bar; drawn by theme.rs like the old native menu items.
 fn make_menus() {
     let defs: Vec<(String, Vec<(usize, String)>)> = vec![
-        (t!("Файл", "File").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…").to_string())]),
-        (t!("Вид", "View").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL").to_string())]),
-        (t!("Скорость", "Speed").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
-        (t!("Субтитры", "Subtitles").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…").to_string()), (24, t!("Выключить", "Off").to_string())]),
+        (t!("Файл", "File", tw: "檔案").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…", tw: "儲存播放清單…").to_string())]),
+        (t!("Вид", "View", tw: "檢視").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11", tw: "全螢幕\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL", tw: "播放清單\tL").to_string())]),
+        (t!("Скорость", "Speed", tw: "速度").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
+        (t!("Субтитры", "Subtitles", tw: "字幕").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…", tw: "載入 .srt…").to_string()), (24, t!("Выключить", "Off", tw: "關閉").to_string())]),
     ];
     unsafe {
         for (title, sub) in defs {
@@ -1338,7 +1338,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 if let Some(p) = open_file(h, "*.srt|*.srt|") {
                     load_subs(h, &p);
                     if SUBS.with_borrow(Vec::is_empty) {
-                        info(h, t!("В файле нет субтитров", "No subtitles in that file"));
+                        info(h, t!("В файле нет субтитров", "No subtitles in that file", tw: "該檔案中沒有字幕"));
                     }
                 }
             }
@@ -1385,7 +1385,7 @@ pub fn run(path: Option<PathBuf>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     g::start();
-    let h = window("wintools-player", t!("Плеер", "Player"), 900, 580, proc, MAIN, 0);
+    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
     }

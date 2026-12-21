@@ -163,7 +163,7 @@ pub(super) unsafe fn run_exe(h: HWND, exe: &str, file: &Path) {
 }
 
 pub(super) fn cant_start(h: HWND, what: &str) {
-    warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", what));
+    warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", tw: "無法啟動 {}", what));
 }
 
 /// "Open with…" for one file. Windows' picker first (it works when Explorer is the shell); without Explorer our own list at the pointer.
