@@ -968,6 +968,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         },
         CPU_METER => widgets::cpu_tip(),
         VOL_I => vol_tip(),
+        DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
         BAT_I => match BAT.get() {
             (p, ac) if p >= 0 => format!("Battery {p}%{}", if ac { " · plugged in" } else { "" }),
             _ => String::new(),
