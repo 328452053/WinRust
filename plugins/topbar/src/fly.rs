@@ -62,7 +62,7 @@ enum Act {
     BtDev(usize),
     BtOff(usize),
     Net(usize),
-    NetOff, // the connected network's Disconnect button (shown on hover)
+    NetOff(usize), // Disconnect of network i (shown on the connected row's hover)
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
     Menu(u8),
@@ -101,6 +101,12 @@ struct Net {
     connected: bool,
     auth: i32,
     g: windows_sys::core::GUID, // the adapter that sees it
+}
+
+/// The adapter to disconnect for the Disconnect action on network `i`: only that network's adapter,
+/// never every Wi-Fi adapter (a second adapter may carry another connection, #1335).
+fn disconnect_target(nets: &[Net], i: usize) -> Option<windows_sys::core::GUID> {
+    nets.get(i).map(|n| n.g)
 }
 
 struct Conn {
@@ -525,7 +531,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             if let Some(i) = NETS.with_borrow(|n| n.iter().position(|n| n.connected)) {
                 let (t, b) = rows[i];
-                v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff));
+                v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
             }
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
             if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
@@ -1615,8 +1621,11 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 close();
             }
         }
-        Act::NetOff => {
-            for_each_wlan(|h, g| _ = WlanDisconnect(h, g, null()));
+        Act::NetOff(i) => {
+            // only the clicked network's adapter: a second adapter keeps its connection (#1335)
+            if let Some(g) = NETS.with_borrow(|n| disconnect_target(n, i)) {
+                with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
+            }
             CONNECTING.set(None);
             NOTE.set(t!("Отключено", "Disconnected", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線").into());
             networks_changed();
@@ -1629,7 +1638,11 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                         run_act(Act::Net(i), rect, x);
                     }
                 }
-                Some(1) => run_act(Act::NetOff, rect, x),
+                Some(1) => {
+                    if let Some(i) = NETS.with_borrow(|n| n.iter().position(|n| n.ssid == ssid)) {
+                        run_act(Act::NetOff(i), rect, x);
+                    }
+                }
                 Some(2) => forget(&ssid),
                 Some(3) => {
                     open(&wide("ms-settings:network-wifisettings"));
@@ -1989,8 +2002,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     crate::restart_menu(if vert() { at.y } else { at.x });
                     return 0;
                 }
-                (Kind::Wifi, Some((_, Act::Net(_) | Act::NetOff))) if PASS.with_borrow(|p| p.is_none()) => {
-                    let i = if let Some((_, Act::Net(i))) = act_at(k, x, y) { i } else { NETS.with_borrow(|n| n.iter().position(|n| n.connected)).unwrap_or(0) };
+                (Kind::Wifi, Some((_, Act::Net(_) | Act::NetOff(_)))) if PASS.with_borrow(|p| p.is_none()) => {
+                    let i = if let Some((_, Act::Net(i) | Act::NetOff(i))) = act_at(k, x, y) { i } else { NETS.with_borrow(|n| n.iter().position(|n| n.connected)).unwrap_or(0) };
                     if let Some(ssid) = NETS.with_borrow(|n| n.get(i).map(|n| n.ssid.clone())) {
                         // keep the menu inside the panel
                         let (pw, ph) = (sc(size(k).0), sc(size(k).1));
@@ -2663,3 +2676,22 @@ mod flyout_pos_tests {
     }
 }
 
+#[cfg(test)]
+mod disconnect_tests {
+    use super::*;
+
+    fn net(ssid: &str, connected: bool, g: u128) -> Net {
+        Net { ssid: ssid.into(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g) }
+    }
+
+    #[test]
+    fn disconnect_targets_only_the_clicked_network() {
+        let a = 0x1111_1111_1111_1111_1111_1111_1111_1111u128;
+        let b = 0x2222_2222_2222_2222_2222_2222_2222_2222u128;
+        let nets = [net("hotspot", true, a), net("work", true, b)];
+        // GUID has no PartialEq/Debug here: compare its first field
+        assert_eq!(disconnect_target(&nets, 0).map(|g| g.data1), Some(0x1111_1111));
+        assert_eq!(disconnect_target(&nets, 1).map(|g| g.data1), Some(0x2222_2222));
+        assert_eq!(disconnect_target(&nets, 2).map(|g| g.data1), None);
+    }
+}
