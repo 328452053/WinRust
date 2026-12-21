@@ -108,7 +108,7 @@ pub fn catalog() -> Option<Vec<Entry>> {
 pub fn local_in(folder: &std::path::Path, known: &[Entry]) -> Vec<Entry> {
     let mut v: Vec<Entry> = std::fs::read_dir(folder).into_iter().flatten().flatten()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|f| safe_file(f) && !known.iter().any(|k| k.file == *f))
+        .filter(|f| safe_file(f) && !known.iter().any(|k| k.file.eq_ignore_ascii_case(f)))
         .map(|f| Entry { name: f.rsplit_once('.').map_or(f.clone(), |(n, _)| n.to_string()), desc: crate::t!("Локальный мод", "Local mod").to_string(), author: String::new(), file: f })
         .collect();
     v.sort_by(|a, b| a.file.cmp(&b.file));
@@ -123,16 +123,55 @@ pub fn installed(file: &str) -> bool {
     safe_file(file) && dir().is_some_and(|d| d.join(file).is_file())
 }
 
-/// Saves a downloaded mod. A command mod is refused when it has no line a mod can use (a 404 page, a typo); a script mod
-/// is checked by the caller (it compiles it) before this.
-pub fn install(file: &str, text: &str) -> Result<Vec<Mod>, String> {
+pub const WIDGETS_FILE: &str = "widgets.txt";
+pub const MAX_WIDGETS: usize = 6;
+pub const MAX_WIDGET_CHARS: usize = 40;
+
+/// %LOCALAPPDATA%\WinRust\widgets.txt, shared between rs-launcher (writer) and topbar (reader).
+pub fn widgets_file() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join("WinRust").join(WIDGETS_FILE))
+}
+
+/// Keeps the first non-empty trimmed line of each item, capped to `MAX_WIDGET_CHARS` characters and `MAX_WIDGETS` entries.
+pub fn format_widgets<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
+    let mut out = String::new();
+    for item in items.into_iter().filter_map(|s| s.lines().map(str::trim).find(|l| !l.is_empty())).take(MAX_WIDGETS) {
+        out.extend(item.chars().take(MAX_WIDGET_CHARS));
+        out.push('\n');
+    }
+    out
+}
+
+/// Reads up to `MAX_WIDGETS` non-empty trimmed lines, each capped to `MAX_WIDGET_CHARS` characters.
+pub fn parse_widgets(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(MAX_WIDGET_CHARS).collect()).take(MAX_WIDGETS).collect()
+}
+
+pub fn write_widgets_in(dir: &std::path::Path, text: &str) -> std::io::Result<()> {
+    crate::style::write_atomic(dir, WIDGETS_FILE, text)
+}
+
+pub fn write_widgets(text: &str) -> std::io::Result<()> {
+    let f = widgets_file().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA"))?;
+    let dir = f.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, WIDGETS_FILE))?;
+    write_widgets_in(dir, text)
+}
+
+/// Saves a mod file into `dir` atomically. A command mod is refused when it has no line a mod can use (a 404 page, a typo);
+/// a script mod is checked by the caller (it compiles it) before this.
+pub fn install_in(dir: &std::path::Path, file: &str, text: &str) -> Result<Vec<Mod>, String> {
     let mods = parse(text);
     if !safe_file(file) || (mods.is_empty() && !file.ends_with(".rhai")) {
         return Err(format!("{file}: not a mod"));
     }
-    let d = dir().ok_or("no APPDATA")?;
-    std::fs::create_dir_all(&d).and_then(|_| std::fs::write(d.join(file), text)).map_err(|e| e.to_string())?;
+    crate::style::write_atomic(dir, file, text).map_err(|e| e.to_string())?;
     Ok(mods)
+}
+
+/// Saves a downloaded mod into `%APPDATA%\WinRust\mods`.
+pub fn install(file: &str, text: &str) -> Result<Vec<Mod>, String> {
+    let d = dir().ok_or("no APPDATA")?;
+    install_in(&d, file, text)
 }
 
 pub fn remove(file: &str) -> Result<(), String> {
@@ -184,14 +223,52 @@ mod tests {
     #[test]
     fn a_mod_added_by_hand_gets_a_row() {
         let d = std::env::temp_dir().join(format!("winrust-local-mods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        for f in ["mine.txt", "listed.rhai", "notes.md", "bad name.txt"] {
+        for f in ["mine.txt", "Listed.rhai", "notes.md", "bad name.txt"] {
             std::fs::write(d.join(f), "x").unwrap();
         }
         let known = [Entry { file: "listed.rhai".into(), ..Default::default() }];
         let rows = local_in(&d, &known);
         std::fs::remove_dir_all(&d).unwrap();
         assert_eq!(rows.iter().map(|e| (e.file.as_str(), e.name.as_str())).collect::<Vec<_>>(), [("mine.txt", "mine")]);
+    }
+
+    #[test]
+    fn widgets_format_and_parse_enforce_caps_and_skip_blanks() {
+        let items = ["", "   ", "\n  first  \nsecond", "  CPU 5%  ", "line1\nline2", "3", "4", "5", "6", "7"];
+        let formatted = format_widgets(items);
+        let parsed = parse_widgets(&formatted);
+        assert_eq!(parsed, vec!["first", "CPU 5%", "line1", "3", "4", "5"]);
+        let long = "é".repeat(MAX_WIDGET_CHARS + 10);
+        let capped = format_widgets([long.as_str()]);
+        assert_eq!(parse_widgets(&capped)[0].chars().count(), MAX_WIDGET_CHARS);
+    }
+
+    #[test]
+    fn install_and_write_widgets_are_atomic_and_reject_bad_mods() {
+        let d = std::env::temp_dir().join(format!("winrust-mods-publish-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(install_in(&d, "../evil.txt", "command A = b.exe").is_err());
+        assert!(install_in(&d, "empty.txt", "# no commands\n").is_err());
+        let first = install_in(&d, "quick.txt", "command One = one.exe\n").unwrap();
+        assert_eq!(first.len(), 1);
+        let second = install_in(&d, "quick.txt", "command Two = two.exe\n").unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(std::fs::read_to_string(d.join("quick.txt")).unwrap(), "command Two = two.exe\n");
+        assert!(install_in(&d, "script.rhai", "// valid").is_ok());
+
+        write_widgets_in(&d, "CPU 5%\n").unwrap();
+        write_widgets_in(&d, "RAM 40%\n").unwrap();
+        assert_eq!(parse_widgets(&std::fs::read_to_string(d.join(WIDGETS_FILE)).unwrap()), vec!["RAM 40%"]);
+
+        let leftovers: Vec<_> = std::fs::read_dir(&d)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
     }
 
     #[test]

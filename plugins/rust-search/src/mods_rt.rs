@@ -73,21 +73,13 @@ fn fire(sc: Arc<Script>, f: rhai::FnPtr, args: impl rhai::FuncArgs + Send + 'sta
     });
 }
 
-pub fn widgets_file() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|a| std::path::PathBuf::from(a).join(r"WinRust\widgets.txt"))
-}
-
 fn write_widgets() {
     static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap();
     let mut w = WIDGETS.lock().unwrap().clone();
     w.sort_by_key(|x| (x.0, x.1));
-    let body: String = w.iter().filter(|x| !x.2.trim().is_empty()).map(|x| format!("{}\n", x.2.lines().next().unwrap_or("").chars().take(40).collect::<String>())).collect();
-    let mut last = LAST.lock().unwrap();
-    if *last != body {
-        if let Some(f) = widgets_file() {
-            let _ = fs::create_dir_all(f.parent().unwrap());
-            let _ = fs::write(f, &body);
-        }
+    let body = winrust_common::mods::format_widgets(w.iter().map(|x| x.2.as_str()));
+    if *last != body && winrust_common::mods::write_widgets(&body).is_ok() {
         *last = body;
     }
 }

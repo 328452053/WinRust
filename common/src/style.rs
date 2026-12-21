@@ -79,40 +79,68 @@ fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+#[cfg(windows)]
+fn keep_tmp_on_replace_error(err: &io::Error) -> bool {
+    use windows_sys::Win32::Foundation::{ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2};
+    // With lpBackupFileName = null, 1176 leaves tmp as the only copy and 1177 leaves the original under a temp name.
+    matches!(err.raw_os_error().map(|c| c as u32), Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT | ERROR_UNABLE_TO_MOVE_REPLACEMENT_2))
+}
+
+fn write_tmp(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     use std::io::Write;
     static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    if let Err(e) = f.write_all(bytes) {
+        drop(f);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(tmp)
+}
+
+fn rename_or_cleanup(tmp: &Path, target: &Path) -> io::Result<()> {
+    let res = std::fs::rename(tmp, target);
+    if res.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    res
+}
+
+/// Writes `text` to `dir/name` via a unique sibling temp file and replaces it atomically with `rename`.
+pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let tmp = write_tmp(dir, name, text.as_bytes())?;
+    rename_or_cleanup(&tmp, &dir.join(name))
+}
+
+fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
-    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
-    let write_tmp = || -> io::Result<()> {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        f.write_all(text.as_bytes())
-    };
-    let res = write_tmp().and_then(|()| {
+    let res = write_tmp(dir, name, text.as_bytes()).and_then(|tmp| {
         #[cfg(windows)]
-        if target.exists() {
+        {
             // Preserve the target file's existing per-file ACL when replacing a shared file.
-            return match replace_preserving_acl(&target, &tmp) {
+            match replace_preserving_acl(&target, &tmp) {
                 Ok(()) => Ok(()),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(&tmp, &target),
-                Err(e) => Err(e),
-            };
+                Err(e) if e.kind() == io::ErrorKind::NotFound => rename_or_cleanup(&tmp, &target),
+                Err(e) => {
+                    if !keep_tmp_on_replace_error(&e) {
+                        let _ = std::fs::remove_file(&tmp);
+                    }
+                    Err(e)
+                }
+            }
         }
-        std::fs::rename(&tmp, &target)
+        #[cfg(not(windows))]
+        rename_or_cleanup(&tmp, &target)
     });
     match res {
         Ok(()) => Ok(()),
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
-            if e.kind() == io::ErrorKind::PermissionDenied {
-                std::fs::write(&target, text)
-            } else {
-                Err(e)
-            }
-        }
+        // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::fs::write(&target, text),
+        Err(e) => Err(e),
     }
 }
 
@@ -1647,5 +1675,16 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keep_tmp_only_on_replace_move_errors() {
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED};
+        assert!(keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT as i32)));
+        assert!(keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_REMOVE_REPLACED as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32)));
+        assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32)));
     }
 }

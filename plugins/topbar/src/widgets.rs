@@ -13,7 +13,7 @@ static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
 
 fn file() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join(r"WinRust\widgets.txt"))
+    winrust_common::mods::widgets_file()
 }
 
 static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
@@ -262,7 +262,7 @@ fn poll_mods() -> bool {
 
 /// At most 6 widgets of at most 40 characters: a mod must not push the tray off the bar.
 fn parse(s: &str) -> Vec<String> {
-    s.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(40).collect()).take(6).collect()
+    winrust_common::mods::parse_widgets(s)
 }
 
 const PAD: i32 = 10; // inside a pill, each side
