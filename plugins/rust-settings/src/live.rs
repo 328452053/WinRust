@@ -7,7 +7,7 @@ use winrust_common::live_wallpaper::{Live, displays};
 
 /// Wallpaper Engine's Steam app id.
 const APP_ID: &str = "431960";
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+use winrust_common::startup::RUN_KEY as RUN;
 const RUN_NAME: &str = "WinRustWallpaper";
 const VOLUMES: [u32; 5] = [0, 25, 50, 75, 100];
 const SPEEDS: [u32; 6] = [50, 75, 100, 125, 150, 200];

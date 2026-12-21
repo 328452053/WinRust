@@ -304,7 +304,7 @@ pub fn empty_bin(hwnd: HWND) -> bool {
 // a gamma ramp on every display, kept by a small background process of this exe (`--nightlight`) that follows the setting.
 
 const NIGHT: &str = r"Software\WinRust\NightLight";
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+use winrust_common::startup::RUN_KEY as RUN;
 
 /// The strengths on offer: Kelvin (0 = off).
 pub const NIGHT_STEPS: [u32; 6] = [0, 5500, 4800, 4200, 3600, 2500];

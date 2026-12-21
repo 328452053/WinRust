@@ -70,12 +70,18 @@ fn split_for(path: &str, sid: Option<&str>) -> Option<(windows_sys::Win32::Syste
     Some((root, w(sub)))
 }
 
+/// Writes a registry value natively, creating the key when missing. Returns `Ok(())` or the Win32 error code.
+pub(crate) fn set_value(path: &str, name: &str, ty: u32, data: &[u8]) -> Result<(), u32> {
+    use windows_sys::Win32::{Foundation::ERROR_INVALID_PARAMETER, System::Registry::RegSetKeyValueW};
+    let Some((root, sub)) = split(path) else { return Err(ERROR_INVALID_PARAMETER) };
+    let rc = unsafe { RegSetKeyValueW(root, sub.as_ptr(), w(name).as_ptr(), ty, data.as_ptr().cast(), data.len() as u32) };
+    if rc == 0 { Ok(()) } else { Err(rc) }
+}
+
 /// Writes a REG_DWORD natively, creating the key when missing. true on success.
 pub fn set_dword(path: &str, name: &str, v: u32) -> bool {
-    use windows_sys::Win32::System::Registry::*;
-    let Some((root, sub)) = split(path) else { return false };
-    let b = v.to_le_bytes();
-    unsafe { RegSetKeyValueW(root, sub.as_ptr(), w(name).as_ptr(), REG_DWORD, b.as_ptr().cast(), 4) == 0 }
+    use windows_sys::Win32::System::Registry::REG_DWORD;
+    set_value(path, name, REG_DWORD, &v.to_le_bytes()).is_ok()
 }
 
 /// Deletes a value natively. true when it is gone (also when it never existed).
@@ -134,7 +140,7 @@ pub fn user_path(path: &str) -> String {
     user_args(&[path]).remove(0)
 }
 
-fn raw(path: &str, name: Option<&str>) -> Option<(u32, Vec<u8>)> {
+pub(crate) fn raw(path: &str, name: Option<&str>) -> Option<(u32, Vec<u8>)> {
     use windows_sys::Win32::System::Registry::*;
     let (root, sub) = split(path)?;
     unsafe {

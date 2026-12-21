@@ -13,7 +13,7 @@
 // RunOnce, no startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 use std::{os::windows::process::CommandExt, path::PathBuf, process::Command, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{core::BOOL, Win32::{Foundation::{HWND, LPARAM, RECT}, UI::{Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey}, WindowsAndMessaging::*}}};
-use winrust_common::reg;
+use winrust_common::{reg, startup};
 
 const WINLOGON: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -33,31 +33,18 @@ fn reg(args: &[&str]) -> Option<String> {
 
 type Values = [(String, u32, Vec<u8>)];
 
-/// (value name, command) pairs of a Run key's values (`reg::values`); empty commands are left out.
-fn parse_run_named(vals: &Values) -> Vec<(String, String)> {
-    vals.iter().filter_map(|(n, ty, b)| Some((n.clone(), reg::text(*ty, b)?.trim().to_string())).filter(|(_, v)| !v.is_empty())).collect()
-}
-
-/// Names (lowercase) the user turned off in Task Manager's Startup tab: under StartupApproved each entry is a
-/// REG_BINARY whose first byte is even when enabled (02, 06) and odd when disabled (03, 07). Explorer skips those.
-fn parse_disabled(vals: &Values) -> std::collections::HashSet<String> {
-    vals.iter().filter(|(_, ty, b)| *ty == 3 && b.first().is_some_and(|f| f & 1 == 1)).map(|(n, _, _)| n.to_lowercase()).collect()
-}
-
-const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
-
 /// The command of the rust-settings colour filter's Run entry ("WinRustNightLight"), when the filter is on and the entry is
 /// not turned off in Task Manager.
 fn night_light_cmd(run: &Values, approved: &Values) -> Option<String> {
-    let off = parse_disabled(approved);
-    parse_run_named(run).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("WinRustNightLight") && !off.contains(&n.to_lowercase())).map(|(_, c)| c)
+    let off = startup::parse_disabled(approved);
+    startup::parse_run_values(run).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("WinRustNightLight") && !off.contains(&n.to_lowercase())).map(|(_, c)| c)
 }
 
 /// The colour filter came up some 30 s after sign-in, with the rest of the Run keys once the bar and the desktop are up (or
 /// never, when Explorer crashes before it gets to them): the screen was bright until then. The overlay starts it itself, at
 /// once; the helper allows one copy per session (a mutex), so the start from the Run key later quits at once.
 fn start_night_light() {
-    let Some(c) = night_light_cmd(&reg::values(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"), &reg::values(&format!(r"HKCU\{APPROVED}\Run"))) else { return };
+    let Some(c) = night_light_cmd(&reg::values(&format!(r"HKCU\{}", startup::RUN_KEY)), &reg::values(&startup::Scope::HkcuRun.approved_path())) else { return };
     let Some((exe, args)) = split_exe_command(&c) else { return };
     log(&format!("night light spawn -> {:?}", quiet(exe).raw_arg(&args).creation_flags(NO_WINDOW).spawn().map(|p| p.id())));
 }
@@ -122,33 +109,21 @@ fn exe_exists(p: &str) -> bool {
 /// Everything the shell should start at logon (Run commands and Startup folder entries).
 fn autostart() -> Vec<String> {
     let mut v = vec![];
-    let off = |key: String| parse_disabled(&reg::values(&key));
-    // each Run key with the StartupApproved list Task Manager keeps for it; 32-bit programs register under WOW6432Node
-    let runs = [
-        (r"HKLM\Software\Microsoft\Windows\CurrentVersion\Run", format!(r"HKLM\{APPROVED}\Run")),
-        (r"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", format!(r"HKLM\{APPROVED}\Run32")),
-        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", format!(r"HKCU\{APPROVED}\Run")),
-    ];
-    for (key, approved) in runs {
-        let disabled = off(approved);
-        v.extend(parse_run_named(&reg::values(key)).into_iter().filter(|(n, _)| !disabled.contains(&n.to_lowercase())).map(|(_, c)| c));
+    for scope in [startup::Scope::HklmRun, startup::Scope::HklmRun32, startup::Scope::HkcuRun] {
+        let Some(key) = scope.run_path() else { continue };
+        let disabled = startup::disabled_names(scope);
+        v.extend(startup::parse_run_values(&reg::values(&key)).into_iter().filter(|(n, _)| !disabled.contains(&n.to_lowercase())).map(|(_, c)| c));
     }
-    let dirs = [
-        (std::env::var("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs\Startup")), format!(r"HKCU\{APPROVED}\StartupFolder")),
-        (std::env::var("ProgramData").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs\StartUp")), format!(r"HKLM\{APPROVED}\StartupFolder")),
-    ];
-    for (d, approved) in dirs {
-        let Ok(d) = d else { continue };
-        let disabled = off(approved); // Startup folder items are listed by file name
+    for scope in [startup::Scope::HkcuStartupFolder, startup::Scope::HklmStartupFolder] {
+        let Some(d) = scope.folder_path() else { continue };
+        let disabled = startup::disabled_names(scope); // Startup folder items are listed by file name
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
             if name == "desktop.ini" || disabled.contains(&name) { continue; }
             v.push(format!("\"{}\"", e.path().display()));
         }
     }
-    // the same program in the 64- and 32-bit keys starts once
-    let mut seen = std::collections::HashSet::new();
-    v.retain(|c| seen.insert(c.to_lowercase()));
+    let mut v = startup::dedup_commands(v); // the same program in the 64- and 32-bit keys starts once
     v.retain(|c| !c.to_lowercase().contains("rs-shell")); // never start ourselves twice
     // topbar's own helper (reshell) is started from our folder below, not from the Run entry that points into Program Files
     v.retain(|c| !c.to_lowercase().contains(r"\topbar\"));
@@ -716,7 +691,7 @@ fn main() {
             println!("desktop policy: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1)));
             println!("wallpaper: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper"));
             autostart().iter().for_each(|c| println!("autostart: {c}"));
-            let night = night_light_cmd(&reg::values(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"), &reg::values(&format!(r"HKCU\{APPROVED}\Run")));
+            let night = night_light_cmd(&reg::values(&format!(r"HKCU\{}", startup::RUN_KEY)), &reg::values(&startup::Scope::HkcuRun.approved_path()));
             println!("night light (started by the overlay): {:?}", night.as_deref().and_then(split_exe_command));
             println!("topbar: {} ({})", find_exe("topbar.exe").display(), if find_exe("topbar.exe").exists() { "found" } else { "MISSING" });
             println!("explorer ran this session's autostart: {}", startup_run());
@@ -836,14 +811,6 @@ mod tests {
         assert!(expand_env(r"%NO_SUCH_VAR_12345%foo%windir%").starts_with("%NO_SUCH_VAR_12345%foo"));
     }
     #[test]
-    fn reads_run_values() {
-        let sz = |n: &str, ty: u32, s: &str| (n.to_string(), ty, s.encode_utf16().chain([0]).flat_map(|c| c.to_le_bytes()).collect::<Vec<u8>>());
-        let vals = [sz("Foo", 1, "foo.exe --x"), sz("Bar", 2, "%APPDATA%\\bar.exe"), sz("Empty", 1, " "), ("Bin".into(), 3, vec![1, 2])];
-        let named = super::parse_run_named(&vals);
-        assert_eq!(named.iter().map(|x| x.1.as_str()).collect::<Vec<_>>(), ["foo.exe --x", "%APPDATA%\\bar.exe"]);
-        assert_eq!(super::parse_run_named(&[sz("Steam Client", 1, "\"C:\\s\\steam.exe\" -silent")]), [("Steam Client".to_string(), "\"C:\\s\\steam.exe\" -silent".to_string())]);
-    }
-    #[test]
     fn night_light_entry_only_when_on() {
         let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect::<Vec<u8>>();
         let run = vec![("Steam".to_string(), 1, utf16("x")), ("WinRustNightLight".to_string(), 1, utf16("\"C:\\Program Files\\rust-settings\\rust-settings.exe\" --nightlight"))];
@@ -855,14 +822,6 @@ mod tests {
         assert_eq!(super::night_light_cmd(&empty, &[]), None, "filter off: the value is empty");
     }
 
-    #[test]
-    fn reads_task_managers_disabled_entries() {
-        let b = |n: &str, d: &[u8]| (n.to_string(), 3u32, d.to_vec());
-        let out = [b("Discord", &[3, 0, 0, 0, 0x6A]), b("OneDrive", &[2, 0, 0, 0]), b("Spotify Web", &[7, 0, 0, 0, 0xFF]), b("Odd", &[6]), b("Junk", &[]), ("Sz".into(), 1, vec![3, 0])];
-        let off = super::parse_disabled(&out);
-        assert!(off.contains("discord") && off.contains("spotify web"));
-        assert!(!off.contains("onedrive") && !off.contains("odd") && !off.contains("junk"));
-    }
     #[test]
     fn parses_lnk_target_exe_from_link_info() {
         const CLSID: [u8; 16] = [0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
