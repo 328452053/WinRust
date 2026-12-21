@@ -12,7 +12,7 @@ pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
         fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
     }
     fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
-    fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, rad - 2);
+    fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
 }
 
 /// The hairline edge of a card: the light style draws a line, the dark one lifts the base a little.
@@ -87,10 +87,21 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let wdc = BeginPaint(hw, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hw, &mut cr);
+    if cr.right <= 0 || cr.bottom <= 0 {
+        EndPaint(hw, &ps);
+        return;
+    }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
-    let (bmp, bits) = if matches!(k, Kind::Start | Kind::Menu) || style().glass() { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
+    let (bmp, bits) = if needs_dib { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
     let dc = CreateCompatibleDC(wdc);
+    if dc.is_null() || bmp.is_null() || (needs_dib && bits.is_null()) {
+        if !bmp.is_null() { DeleteObject(bmp); }
+        if !dc.is_null() { DeleteDC(dc); }
+        EndPaint(hw, &ps);
+        return;
+    }
     let old = SelectObject(dc, bmp);
     let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");

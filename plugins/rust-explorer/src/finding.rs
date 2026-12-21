@@ -640,12 +640,17 @@ pub(super) fn remember_size(path: &Path, time: u64, bytes: u64) {
     if let Ok(mut sizes) = sizes().lock() { sizes.insert(path.to_path_buf(), (time, bytes)); }
 }
 
-/// Fills the Size column of the folders in `dir` in the background with four walkers; a new listing stops them.
-/// Shortcut: walks with FindFirstFileEx (no MFT, no cache); a spinning HDD is skipped so navigating folders does
-/// not saturate mechanical disks with recursive seeks. Drive roots (C:\, D:\) are walked like any other folder.
+/// True when `dir` is a local folder where on-demand folder size walks make sense.
+pub(super) fn can_calc_folder_sizes(dir: &Path) -> bool {
+    !desk() && !this_pc(dir) && !sh::is_portable(&dir.to_path_buf())
+        && !dir.to_string_lossy().starts_with(r"\\") && zipx::split_zip(dir).is_none()
+}
+
+/// Fills the Size column of the requested folders in `dir` in the background with four walkers; a new listing stops them.
+/// Shortcut: walks with FindFirstFileEx (no MFT, no cache); a spinning HDD is skipped so walking folders does
+/// not saturate mechanical disks with recursive seeks.
 pub(super) fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
-    if desk() || names.is_empty() || this_pc(&dir) || sh::is_portable(&dir)
-        || dir.to_string_lossy().starts_with(r"\\") { return; }
+    if names.is_empty() || !can_calc_folder_sizes(&dir) { return; }
     type Tx = std::sync::mpsc::Sender<Job>;
     static DIRSIZE_TX: std::sync::OnceLock<Tx> = std::sync::OnceLock::new();
     let tx = DIRSIZE_TX.get_or_init(|| {

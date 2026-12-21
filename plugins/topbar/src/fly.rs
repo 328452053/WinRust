@@ -481,6 +481,8 @@ pub(super) unsafe fn invalidate() {
 }
 
 /// Keeps Start's selection and any open pin interaction in sync with the pinned-page setting.
+pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
+
 pub(crate) unsafe fn pinned_page_option_changed() {
     if !is_open(Kind::Start) || crate::mac() {
         return;
@@ -1360,6 +1362,7 @@ unsafe fn launch(i: usize) -> bool {
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
+    note_windows_recent_launch(&app);
     if app.is_store {
         bump_name(&app.name); // open() counts only .lnk files
     }

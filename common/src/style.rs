@@ -26,7 +26,7 @@ pub enum Style {
 }
 
 pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
-pub const OPACITIES: [u8; 5] = [100, 85, 70, 55, 40];
+pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
 pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
 pub const AUTOHIDES: [AutoHide; 3] = [AutoHide::Off, AutoHide::Smart, AutoHide::Always];
@@ -36,7 +36,7 @@ pub const SHARED_FILES: &[&str] = &[
     "style.txt", "colors.txt", "side.txt", "autohide.txt", "bar-size.txt", "icon-size.txt",
     "bar-opacity.txt", "align-left.txt", "start-left.txt", "floating.txt", "themes.txt",
     "lang.txt", "glass.txt", "dock-apps.txt", "oxid-welcome.txt", "icons.txt",
-    "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt",
+    "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt",
 ];
 
 /// %ProgramData%\WinRust, where shared look and bar settings live.
@@ -57,10 +57,63 @@ pub(crate) fn read_file(name: &str) -> Option<String> {
     read_file_in(data_dir().as_deref(), name)
 }
 
+#[cfg(windows)]
+fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    let to_wide = |p: &Path| -> Vec<u16> {
+        p.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    };
+    let t = to_wide(target);
+    let r = to_wide(tmp);
+    let ok = unsafe {
+        ReplaceFileW(
+            t.as_ptr(),
+            r.as_ptr(),
+            std::ptr::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
 fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(name), text)
+    let target = dir.join(name);
+    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+    let write_tmp = || -> io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())
+    };
+    let res = write_tmp().and_then(|()| {
+        #[cfg(windows)]
+        if target.exists() {
+            // Preserve the target file's existing per-file ACL when replacing a shared file.
+            return match replace_preserving_acl(&target, &tmp) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(&tmp, &target),
+                Err(e) => Err(e),
+            };
+        }
+        std::fs::rename(&tmp, &target)
+    });
+    match res {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            // Non-elevated settings apps may have ACL write access to an existing shared file without directory-create permission.
+            if e.kind() == io::ErrorKind::PermissionDenied {
+                std::fs::write(&target, text)
+            } else {
+                Err(e)
+            }
+        }
+    }
 }
 
 pub(crate) fn write_file(name: &str, text: &str) -> io::Result<()> {
@@ -229,6 +282,38 @@ impl CachedU8 {
     }
 }
 
+/// A structured setting in %ProgramData%\WinRust\<file>, read again at most once a second.
+struct Cached<T> {
+    file: &'static str,
+    val: std::sync::Mutex<T>,
+    at: AtomicU64,
+}
+
+impl<T: Clone> Cached<T> {
+    const fn new(file: &'static str, init: T) -> Cached<T> {
+        Cached { file, val: std::sync::Mutex::new(init), at: AtomicU64::new(0) }
+    }
+    fn get_in(&self, dir: Option<&Path>, parse: impl FnOnce(Option<&str>) -> T) -> T {
+        let mut slot = self.val.lock().unwrap_or_else(|e| e.into_inner());
+        let at = self.at.load(Relaxed);
+        if at == 0 || now_ms().saturating_sub(at) > 1000 {
+            *slot = parse(read_file_in(dir, self.file).as_deref());
+            self.at.store(now_ms().max(1), Relaxed);
+        }
+        slot.clone()
+    }
+    fn get(&self, parse: impl FnOnce(Option<&str>) -> T) -> T {
+        self.get_in(data_dir().as_deref(), parse)
+    }
+    fn store(&self, val: T) {
+        *self.val.lock().unwrap_or_else(|e| e.into_inner()) = val;
+        self.at.store(now_ms().max(1), Relaxed);
+    }
+    fn invalidate(&self) {
+        self.at.store(0, Relaxed);
+    }
+}
+
 /// Reads the file again now (on the "style changed" broadcast).
 pub fn reload() {
     // another program changed something: every cached value is read again, not after its second
@@ -238,12 +323,13 @@ pub fn reload() {
     for c in [&HIDE, &SIDE, &SIZE, &ICON_SIZE, &OPACITY] {
         c.invalidate();
     }
-    GLASS_AT.store(0, Relaxed);
-    DOCK_APPS_AT.store(0, Relaxed);
-    COLORS_AT.store(0, Relaxed);
+    GLASS.invalidate();
+    DOCK_APPS.invalidate();
+    COLORS.invalidate();
+    CUSTOM_FONT.invalidate();
     reload_manual_style();
     if windows_looks::reload() {
-        COLORS_AT.store(0, Relaxed);
+        COLORS.invalidate();
         OPACITY.invalidate();
     }
 }
@@ -709,24 +795,17 @@ pub fn glass_text(c: &GlassCfg) -> String {
     )
 }
 
-static DOCK_APPS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-static DOCK_APPS_AT: AtomicU64 = AtomicU64::new(0);
+static DOCK_APPS: Cached<Vec<String>> = Cached::new("dock-apps.txt", Vec::new());
 
 /// The apps (exe file names, lower case) that do the opposite of `GlassCfg::fill`: %ProgramData%\WinRust\dock-apps.txt,
 /// one a line. Re-read once a second.
 pub fn dock_apps() -> Vec<String> {
-    let mut l = DOCK_APPS.lock().unwrap();
-    if DOCK_APPS_AT.load(Relaxed) == 0 || now_ms().saturating_sub(DOCK_APPS_AT.load(Relaxed)) > 1000 {
-        *l = read_file("dock-apps.txt").map(|t| t.lines().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
-        DOCK_APPS_AT.store(now_ms().max(1), Relaxed);
-    }
-    l.clone()
+    DOCK_APPS.get(|t| t.map(|t| t.lines().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()).unwrap_or_default())
 }
 
 pub fn set_dock_apps(apps: &[String]) {
     if write_file("dock-apps.txt", &apps.join("\n")).is_ok() {
-        *DOCK_APPS.lock().unwrap() = apps.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
-        DOCK_APPS_AT.store(now_ms().max(1), Relaxed);
+        DOCK_APPS.store(apps.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect());
     }
 }
 
@@ -740,8 +819,7 @@ pub fn set_dock_seen(apps: &[(String, String)]) {
     let _ = write_file("dock-seen.txt", &apps.iter().map(|(e, n)| format!("{e}\t{n}")).collect::<Vec<_>>().join("\n"));
 }
 
-static GLASS: std::sync::Mutex<GlassCfg> = std::sync::Mutex::new(GLASS_DEFAULT);
-static GLASS_AT: AtomicU64 = AtomicU64::new(0);
+static GLASS: Cached<GlassCfg> = Cached::new("glass.txt", GLASS_DEFAULT);
 
 /// The macOS style's glass is light (dark text on it): the appearance setting, or Windows' app theme when it follows it.
 pub fn mac_light() -> bool {
@@ -770,18 +848,19 @@ pub const MAC_LIGHT: Pal = Pal { bg: rgb(236, 238, 242), line: rgb(204, 206, 212
 
 /// The macOS style's settings, re-read once a second.
 pub fn glass_cfg() -> GlassCfg {
-    let mut c = GLASS.lock().unwrap();
-    if GLASS_AT.load(Relaxed) == 0 || now_ms().saturating_sub(GLASS_AT.load(Relaxed)) > 1000 {
-        *c = parse_glass(&read_file("glass.txt").unwrap_or_default());
-        GLASS_AT.store(now_ms().max(1), Relaxed);
-    }
-    *c
+    GLASS.get(|t| parse_glass(t.unwrap_or_default()))
+}
+
+/// Writes Oxid's `glass.txt` and refreshes the in-process cache.
+pub fn save_glass(cfg: &GlassCfg) -> io::Result<()> {
+    write_file("glass.txt", &glass_text(cfg))?;
+    GLASS.store(*cfg);
+    Ok(())
 }
 
 pub const COLOR_NAMES: [&str; 7] = ["bg", "line", "hover", "active", "accent", "text", "dim"];
 
-static COLORS: std::sync::Mutex<[u32; 7]> = std::sync::Mutex::new([u32::MAX; 7]); // COLORREF, u32::MAX = the style's own
-static COLORS_AT: AtomicU64 = AtomicU64::new(0);
+static COLORS: Cached<[u32; 7]> = Cached::new("colors.txt", [u32::MAX; 7]); // COLORREF, u32::MAX = the style's own
 
 fn read_colors() -> [u32; 7] {
     parse_colors(&read_file("colors.txt").unwrap_or_default())
@@ -809,12 +888,8 @@ pub fn custom_colors() -> Option<[u32; 7]> {
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let mut c = COLORS.lock().unwrap();
-    if COLORS_AT.load(Relaxed) == 0 || now_ms().saturating_sub(COLORS_AT.load(Relaxed)) > 1000 {
-        *c = read_colors();
-        COLORS_AT.store(now_ms().max(1), Relaxed);
-    }
-    c.iter().any(|v| *v != u32::MAX).then_some(*c)
+    let c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
+    c.iter().any(|v| *v != u32::MAX).then_some(c)
 }
 
 /// Sets colour `i` (COLORREF; None = back to the style's own) and tells the other WinRust windows to repaint.
@@ -845,22 +920,21 @@ fn save_colors(c: [u32; 7]) -> io::Result<()> {
         write_file("colors.txt", &text)?;
     }
     windows_looks::clear();
-    *COLORS.lock().unwrap() = c;
-    COLORS_AT.store(now_ms().max(1), Relaxed);
+    COLORS.store(c);
     broadcast();
     Ok(())
 }
 
 static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);
 
-/// How opaque the topbar is, percent (30..=100). Re-read once a second.
+/// How opaque the topbar's background is, percent (0..=100; 0 = only the icons and texts show). Re-read once a second.
 pub fn bar_opacity() -> u8 {
     if let Some(look) = windows_looks::active() { return look.opacity; }
-    OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.clamp(30, 100)))
+    OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.min(100)))
 }
 
 pub fn try_set_bar_opacity(v: u8) -> io::Result<()> {
-    let v = v.clamp(30, 100);
+    let v = v.min(100);
     OPACITY.set(v, &v.to_string())?;
     windows_looks::clear(); // a manual change ends "Follow Windows"
     Ok(())
@@ -888,7 +962,7 @@ impl Theme {
         let mut f = l.trim_end_matches('\r').splitn(4, '\t');
         let name = f.next().filter(|n| !n.trim().is_empty())?.to_string();
         let style = Style::parse(f.next()?);
-        let opacity = f.next()?.trim().parse::<u8>().ok()?.clamp(30, 100);
+        let opacity = f.next()?.trim().parse::<u8>().ok()?.min(100);
         Some(Theme { name, style, colors: parse_colors(f.next().unwrap_or("")), opacity })
     }
     /// What is on screen now.
@@ -902,6 +976,69 @@ impl Theme {
         let _ = save_colors(self.colors);
         set_style(self.style);
     }
+    /// A single-line code that carries this look, for chat or Discord.
+    pub fn share_code(&self) -> String {
+        format!("{LOOK_CODE_PREFIX}{}", b64url_encode(self.line().as_bytes()))
+    }
+    /// Reads a code made by `share_code`; whitespace and text around it (such as backticks) are ignored.
+    pub fn from_share_code(code: &str) -> Option<Theme> {
+        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let start = compact.find(LOOK_CODE_PREFIX)? + LOOK_CODE_PREFIX.len();
+        let data: String = compact[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=')).collect();
+        let bytes = b64url_decode(&data)?;
+        Theme::parse(std::str::from_utf8(&bytes).ok()?)
+    }
+}
+
+const LOOK_CODE_PREFIX: &str = "WINRUST-LOOK-1:";
+const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn b64url_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = ((chunk[0] as u32) << 16) | ((chunk.get(1).copied().unwrap_or(0) as u32) << 8) | chunk.get(2).copied().unwrap_or(0) as u32;
+        out.push(B64URL[((n >> 18) & 63) as usize] as char);
+        out.push(B64URL[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(B64URL[((n >> 6) & 63) as usize] as char);
+        }
+        if chunk.len() > 2 {
+            out.push(B64URL[(n & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    let val = |b: u8| -> Option<u32> {
+        match b {
+            b'A'..=b'Z' => Some((b - b'A') as u32),
+            b'a'..=b'z' => Some((b - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((b - b'0' + 52) as u32),
+            b'-' | b'+' => Some(62),
+            b'_' | b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let bytes: Vec<u8> = s.bytes().filter(|&b| b != b'=').collect();
+    if bytes.len() % 4 == 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in bytes {
+        acc = ((acc << 6) | val(b)?) & 0x00FF_FFFF;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1u32 << bits) - 1;
+        }
+    }
+    if bits > 0 && acc != 0 {
+        return None; // leftover bits must be zero padding
+    }
+    Some(out)
 }
 
 /// The saved templates, oldest first.
@@ -1063,17 +1200,11 @@ pub fn system_font_substitute() -> Option<&'static str> {
     .as_deref()
 }
 
-static CUSTOM_FONT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-static CUSTOM_FONT_AT: AtomicU64 = AtomicU64::new(0);
+static CUSTOM_FONT: Cached<Option<String>> = Cached::new("ui-font.txt", None);
 
 /// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt), re-read once a second.
 pub fn custom_ui_font() -> Option<String> {
-    let mut slot = CUSTOM_FONT.lock().unwrap();
-    if CUSTOM_FONT_AT.load(Relaxed) == 0 || now_ms().saturating_sub(CUSTOM_FONT_AT.load(Relaxed)) > 1000 {
-        *slot = read_file("ui-font.txt").and_then(|s| parse_font_substitute(&s).map(str::to_string));
-        CUSTOM_FONT_AT.store(now_ms().max(1), Relaxed);
-    }
-    slot.clone()
+    CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)))
 }
 
 fn intern_face(face: &str) -> &'static str {
@@ -1087,68 +1218,46 @@ fn intern_face(face: &str) -> &'static str {
     leaked
 }
 
-/// Registered broadcast message sent whenever the WinRust UI font changes.
-pub fn ui_font_msg() -> u32 {
-    static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    match M.load(Relaxed) {
-        0 => {
-            let n: Vec<u16> = "WinRustUiFontChanged\0".encode_utf16().collect();
-            let m = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(n.as_ptr()) };
-            M.store(m, Relaxed);
-            m
+fn set_custom_ui_font_in(
+    dir: Option<&Path>,
+    font_cache: &Cached<Option<String>>,
+    glass_cache: &Cached<GlassCfg>,
+    face: &str,
+) -> Result<(), String> {
+    let clean = parse_font_substitute(face).map(str::to_string);
+    let mut g = glass_cache.get_in(dir, |t| parse_glass(t.unwrap_or_default()));
+    match &clean {
+        Some(name) => write_file_in(dir, "ui-font.txt", name).map_err(|e| e.to_string())?,
+        None => {
+            if let Some(p) = dir.map(|d| d.join("ui-font.txt")) {
+                match std::fs::remove_file(p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
         }
-        m => m,
     }
-}
-
-/// Drops the 1-second cache so the next `custom_ui_font()` / `glass_cfg()` reads from disk immediately.
-pub fn invalidate_custom_ui_font() {
-    CUSTOM_FONT_AT.store(0, Relaxed);
-    GLASS_AT.store(0, Relaxed);
-}
-
-pub fn notify_ui_font_changed() {
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
-            windows_sys::Win32::UI::WindowsAndMessaging::HWND_BROADCAST,
-            ui_font_msg(),
-            0,
-            0,
-        );
+    let next_font = match (&clean, g.font) {
+        (Some(_), f) if f != 3 => Some(3),
+        (None, 3) => Some(0),
+        _ => None,
+    };
+    if let Some(f) = next_font {
+        g.font = f;
+        if write_file_in(dir, "glass.txt", &glass_text(&g)).is_ok() {
+            glass_cache.store(g);
+        }
     }
+    font_cache.store(clean);
+    Ok(())
 }
 
 /// Sets (or clears when empty) the custom UI font. When setting a custom font, also switches Oxid's font selector
-/// to `3` ("Other") so both settings apps stay in sync, and broadcasts `ui_font_msg()` for instant repaint.
+/// to `3` ("Other") so both settings apps stay in sync, and broadcasts `msg()` for instant repaint.
 pub fn set_custom_ui_font(face: &str) -> Result<(), String> {
-    let clean = parse_font_substitute(face).map(str::to_string);
-    match &clean {
-        Some(name) => {
-            write_file("ui-font.txt", name).map_err(|e| e.to_string())?;
-            let mut g = glass_cfg();
-            if g.font != 3 {
-                g.font = 3;
-                let _ = write_file("glass.txt", &glass_text(&g));
-                *GLASS.lock().unwrap() = g;
-                GLASS_AT.store(now_ms().max(1), Relaxed);
-            }
-        }
-        None => {
-            if let Some(p) = data_file("ui-font.txt") {
-                let _ = std::fs::remove_file(p);
-            }
-            let mut g = glass_cfg();
-            if g.font == 3 {
-                g.font = 0;
-                let _ = write_file("glass.txt", &glass_text(&g));
-                *GLASS.lock().unwrap() = g;
-                GLASS_AT.store(now_ms().max(1), Relaxed);
-            }
-        }
-    }
-    *CUSTOM_FONT.lock().unwrap() = clean;
-    CUSTOM_FONT_AT.store(now_ms().max(1), Relaxed);
-    notify_ui_font_changed();
+    set_custom_ui_font_in(data_dir().as_deref(), &CUSTOM_FONT, &GLASS, face)?;
+    broadcast();
     Ok(())
 }
 
@@ -1377,7 +1486,7 @@ mod tests {
         let back = Theme::parse(&t.line()).unwrap();
         assert_eq!(back.name, "Ночь тест");
         assert_eq!((back.style, back.colors, back.opacity), (Style::Ruby, c, 70));
-        assert_eq!(Theme::parse("a\tnormal\t5\t").unwrap().opacity, 30);
+        assert_eq!(Theme::parse("a\tnormal\t150\t").unwrap().opacity, 100);
         assert!(Theme::parse("").is_none() && Theme::parse("x\tnormal").is_none());
         let mut one = [u32::MAX; 7];
         one[0] = rgb(1, 2, 3);
@@ -1398,6 +1507,23 @@ mod tests {
         let marked = format!("\u{FEFF}# my looks\n{text}junk line\n");
         assert_eq!(themes_from_text(&marked), looks);
         assert!(themes_from_text("nothing here").is_empty() && themes_from_text("").is_empty());
+    }
+
+    #[test]
+    fn theme_share_code_round_trips() {
+        let mut c = [u32::MAX; 7];
+        c[0] = rgb(1, 2, 3);
+        c[6] = rgb(200, 100, 50);
+        let t = Theme { name: "Ночь 🌙".into(), style: Style::Mac, colors: c, opacity: 70 };
+        let code = t.share_code();
+        assert!(code.starts_with("WINRUST-LOOK-1:") && !code.contains(char::is_whitespace));
+        let back = Theme::from_share_code(&format!("```text\n{code}\n```\n")).unwrap();
+        assert_eq!(back, t);
+        assert!(Theme::from_share_code("WINRUST-LOOK-1:not-base64!").is_none());
+        assert!(Theme::from_share_code("other").is_none());
+        assert_eq!(b64url_encode(b"hello"), "aGVsbG8");
+        assert_eq!(b64url_decode("aGVsbG8"), Some(b"hello".to_vec()));
+        assert!(b64url_decode("a").is_none() && b64url_decode("a!").is_none());
     }
 
     #[test]
@@ -1426,11 +1552,11 @@ mod tests {
         for &name in SHARED_FILES {
             assert!(seen.insert(name), "duplicate shared file {name}");
         }
-        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt"] {
+        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt"] {
             assert!(seen.contains(required), "missing shared file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));
-        assert!(OPACITIES.iter().all(|&v| (30..=100).contains(&v)));
+        assert!(OPACITIES.iter().all(|&v| v <= 100));
         assert_eq!(SIDES.len(), 4);
         assert_eq!(AUTOHIDES.len(), 3);
     }
@@ -1477,5 +1603,49 @@ mod tests {
         assert_eq!(parse_font_substitute("segoe ui,0"), None);
         assert_eq!(parse_font_substitute("Pacifico"), Some("Pacifico"));
         assert_eq!(parse_font_substitute("  JetBrains Mono, 0 "), Some("JetBrains Mono"));
+    }
+
+    #[test]
+    fn cached_and_custom_ui_font_sync_glass_and_leave_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("winrust-style-font-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let font_cache = Cached::new("ui-font.txt", None);
+        let glass_cache = Cached::new("glass.txt", GLASS_DEFAULT);
+
+        set_custom_ui_font_in(Some(&dir), &font_cache, &glass_cache, "JetBrains Mono").unwrap();
+        assert_eq!(font_cache.get_in(Some(&dir), |t| t.and_then(|s| parse_font_substitute(s).map(str::to_string))).as_deref(), Some("JetBrains Mono"));
+        assert_eq!(glass_cache.get_in(Some(&dir), |t| parse_glass(t.unwrap_or_default())).font, 3);
+        assert_eq!(std::fs::read_to_string(dir.join("ui-font.txt")).unwrap(), "JetBrains Mono");
+
+        // Disk change is cached until invalidated.
+        std::fs::write(dir.join("ui-font.txt"), "Fira Code").unwrap();
+        assert_eq!(font_cache.get_in(Some(&dir), |t| t.and_then(|s| parse_font_substitute(s).map(str::to_string))).as_deref(), Some("JetBrains Mono"));
+        font_cache.invalidate();
+        assert_eq!(font_cache.get_in(Some(&dir), |t| t.and_then(|s| parse_font_substitute(s).map(str::to_string))).as_deref(), Some("Fira Code"));
+
+        // Clearing removes ui-font.txt and resets glass.txt font 3 -> 0.
+        set_custom_ui_font_in(Some(&dir), &font_cache, &glass_cache, "").unwrap();
+        assert!(!dir.join("ui-font.txt").exists());
+        assert_eq!(font_cache.get_in(Some(&dir), |t| t.and_then(|s| parse_font_substitute(s).map(str::to_string))), None);
+        assert_eq!(glass_cache.get_in(Some(&dir), |t| parse_glass(t.unwrap_or_default())).font, 0);
+
+        // Clearing when glass.txt already chose another built-in font (e.g. 1) keeps it intact.
+        let mut custom_g = GLASS_DEFAULT;
+        custom_g.font = 1;
+        write_file_in(Some(&dir), "glass.txt", &glass_text(&custom_g)).unwrap();
+        glass_cache.invalidate();
+        write_file_in(Some(&dir), "ui-font.txt", "Inter").unwrap();
+        set_custom_ui_font_in(Some(&dir), &font_cache, &glass_cache, "").unwrap();
+        assert!(!dir.join("ui-font.txt").exists());
+        assert_eq!(glass_cache.get_in(Some(&dir), |t| parse_glass(t.unwrap_or_default())).font, 1);
+
+        // Atomic writes must leave no sibling .tmp files behind.
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

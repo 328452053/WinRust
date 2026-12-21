@@ -285,22 +285,45 @@ fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicB
 
 /// `name`, or "name (2).ext", "name (3).ext"... the first that does not exist in `dir`.
 pub fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
-    free_name_but(dir, name, is_dir, &[])
+    free_name_beside(dir, name, is_dir, &mut std::collections::HashSet::new())
 }
 
-/// `free_name` that also skips the names already given to other sources of the same job.
-fn free_name_but(dir: &Path, name: &str, is_dir: bool, taken: &[(PathBuf, PathBuf)]) -> PathBuf {
-    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
+/// Like `free_name`, but also skips the names already handed out to this batch (`taken`, lowercased), so pasting two
+/// sources from different folders that share a name never gives both the same destination.
+fn free_name_beside(dir: &Path, name: &str, is_dir: bool, taken: &mut std::collections::HashSet<String>) -> PathBuf {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !is_dir && !s.is_empty() => (s.to_string(), format!(".{e}")),
         _ => (name.to_string(), String::new()),
     };
-    (1..).map(|n| dir.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") })).find(|p| fs::symlink_metadata(p).is_err() && !taken.iter().any(|(_, t)| same(t, p))).unwrap()
+    for n in 1.. {
+        let candidate = if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") };
+        let key = candidate.to_lowercase();
+        if !taken.contains(&key) {
+            let p = dir.join(&candidate);
+            if fs::symlink_metadata(&p).is_err() {
+                taken.insert(key);
+                return p;
+            }
+        }
+    }
+    unreachable!()
+}
+
+/// Whether `path` is `base` or lies under it, comparing components the way Windows does (case aside).
+fn path_inside(path: &Path, base: &Path) -> bool {
+    let mut path = path.components();
+    for b in base.components() {
+        match path.next() {
+            Some(p) if p.as_os_str().to_string_lossy().to_lowercase() == b.as_os_str().to_string_lossy().to_lowercase() => {}
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Plain paths on a drive (not shell items like a phone or a library), and the destination not inside a source.
 pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
-    to.is_dir() && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !to.starts_with(p))
+    to.is_dir() && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !path_inside(to, p))
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
@@ -537,10 +560,11 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     let result = (|| -> Result<Copied, String> {
     let mut entries = vec![];
     let mut tops = Vec::new();
+    let mut taken = std::collections::HashSet::new();
     for src in from {
         if !p.wait() { return Ok(Copied::Cancelled); }
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
-        let top = free_name_but(to, &name, src.is_dir(), &tops);
+        let top = free_name_beside(to, &name, src.is_dir(), &mut taken);
         tops.push((src.clone(), top.clone()));
         walk_in(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel), false).map_err(|e| format!("{}: {e}", src.display()))?;
         if !p.wait() { return Ok(Copied::Cancelled); }
@@ -920,6 +944,39 @@ mod tests {
         copy_now(&from, &d, false, &Progress::new(String::new())).unwrap();
         assert_eq!((fs::read_to_string(d.join("a.txt")).unwrap(), fs::read_to_string(d.join("b.txt")).unwrap()), ("x".into(), "y".into()));
         assert_eq!((fs::read_to_string(d.join("a (2).txt")).unwrap(), fs::read_to_string(d.join("b (2).txt")).unwrap()), ("x".into(), "y".into()));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn same_named_sources_get_separate_destinations() {
+        let (a, b, dst) = (tmp("samename-a"), tmp("samename-b"), tmp("samename-dst"));
+        fs::write(a.join("a.txt"), "first").unwrap();
+        fs::write(b.join("a.txt"), "second").unwrap();
+        fs::write(a.join("Photo.jpg"), "big").unwrap();
+        fs::write(b.join("photo.jpg"), "small").unwrap();
+        fs::create_dir_all(a.join("sub")).unwrap();
+        fs::write(a.join("sub/one.txt"), "one").unwrap();
+        fs::create_dir_all(b.join("sub")).unwrap();
+        fs::write(b.join("sub/two.txt"), "two").unwrap();
+        let from = vec![a.join("a.txt"), b.join("a.txt"), a.join("Photo.jpg"), b.join("photo.jpg"), a.join("sub"), b.join("sub")];
+        copy_now(&from, &dst, false, &Progress::new(String::new())).unwrap();
+        assert_eq!((fs::read_to_string(dst.join("a.txt")).unwrap(), fs::read_to_string(dst.join("a (2).txt")).unwrap()), ("first".into(), "second".into()));
+        // Windows names compare case aside: Photo.jpg and photo.jpg collide too
+        assert_eq!((fs::read_to_string(dst.join("Photo.jpg")).unwrap(), fs::read_to_string(dst.join("photo (2).jpg")).unwrap()), ("big".into(), "small".into()));
+        assert!(dst.join("sub/one.txt").is_file() && dst.join("sub (2)/two.txt").is_file());
+        let _ = (fs::remove_dir_all(&a), fs::remove_dir_all(&b), fs::remove_dir_all(&dst));
+    }
+
+    #[test]
+    fn a_folder_cannot_be_pasted_into_itself_through_another_case() {
+        let d = tmp("inside");
+        fs::create_dir_all(d.join("src/sub")).unwrap();
+        fs::create_dir_all(d.join("other")).unwrap();
+        assert!(!can_fast_copy(&[d.join("src")], &d.join("SRC").join("sub")), "another spelling of the source path is still inside it");
+        assert!(!can_fast_copy(&[d.join("src")], &d.join("SRC")), "the same folder under another case");
+        assert!(can_fast_copy(&[d.join("src")], &d.join("other")), "a real destination");
+        assert!(path_inside(Path::new(r"c:\Data\Sub"), Path::new(r"C:\data")));
+        assert!(!path_inside(Path::new(r"C:\database"), Path::new(r"C:\data")));
         let _ = fs::remove_dir_all(&d);
     }
 

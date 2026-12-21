@@ -281,7 +281,7 @@ pub(crate) unsafe fn sync() {
         SetThreadDpiAwarenessContext(ctx);
         BARS.set(made);
         for (w, _) in bars() {
-            crate::dnd::register(w, true);
+            crate::drop_target::install(w);
         }
     }
     for (w, m) in bars() {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn invalidate() {
 /// Removes the bars and gives their strips back.
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
-        crate::dnd::unregister(w);
+        crate::drop_target::uninstall(w);
         DestroyWindow(w);
     }
     restore_work_areas();
@@ -532,7 +532,7 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
     slots(r.right, &list, n_icons).iter().enumerate().find(|&(_, &(sx, sw))| x >= sx && x < sx + sw).map_or(NONE, |(idx, _)| list[idx] as i32)
 }
 
-/// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (dnd.rs).
+/// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).
 pub(super) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
     at_monitor(hwnd, || {
         let mut p = POINT { x: 0, y: 0 };
@@ -746,7 +746,7 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let x = (lp & 0xffff) as i16 as i32;
-    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { dnd::bar_press(msg == WM_LBUTTONDOWN); }
+    if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
     let over = || at_monitor(hwnd, || hit(hwnd, x));
     match msg {

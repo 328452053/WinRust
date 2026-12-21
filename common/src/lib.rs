@@ -164,7 +164,7 @@ impl Lang {
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`; `zh-CN` and `zh_CN` work too).
     pub fn parse(s: &str) -> Lang {
-        let s = s.trim().to_ascii_lowercase().replace('_', "-");
+        let s = s.strip_prefix('\u{feff}').unwrap_or(s).trim().to_ascii_lowercase().replace('_', "-");
         if ["zh-tw", "zh-hk", "zh-mo", "zh-hant"].iter().any(|p| s.starts_with(p)) {
             return Lang::ZhTw;
         }
@@ -240,6 +240,14 @@ fn lang_of_langid(id: u16) -> Lang {
         0x12 => Lang::Ko,
         _ => Lang::En,
     }
+}
+
+#[test]
+fn language_file_accepts_utf8_bom_without_losing_chinese() {
+    assert_eq!(Lang::parse(std::str::from_utf8(b"\xef\xbb\xbfzh").unwrap()), Lang::Zh);
+    assert_eq!(Lang::parse(std::str::from_utf8(b"\xef\xbb\xbfzh-TW\r\n").unwrap()), Lang::ZhTw);
+    assert_eq!(Lang::parse(" zh_CN\r\n"), Lang::Zh);
+    assert_eq!(Lang::parse("zh-Hant"), Lang::ZhTw);
 }
 
 #[test]

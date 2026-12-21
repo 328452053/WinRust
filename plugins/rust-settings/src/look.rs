@@ -148,7 +148,7 @@ fn color_name(i: usize) -> &'static str {
 pub(super) unsafe fn card(dc: HDC, r: RECT, i: usize, font: isize, t: &Theme, dpi: i32) {
     let Some(&s) = ALL.get(i) else { return };
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
-    let pal = &PALS[i];
+    let pal = if s == st::Style::Mac && st::mac_light() { &st::MAC_LIGHT } else { &PALS[i] };
     let corner = |v: i32| if s.square() { 0 } else { p(v) * 2 };
     let inset = |r: RECT, d: i32| RECT { left: r.left + d, top: r.top + d, right: r.right - d, bottom: r.bottom - d };
     let view = RECT { left: r.left + p(8), top: r.top + p(8), right: r.right - p(8), bottom: r.top + p(76) };

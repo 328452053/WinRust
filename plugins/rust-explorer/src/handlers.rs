@@ -175,18 +175,18 @@ unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Pa
     let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
     let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
     let retype = ext(old) != ext(new);
-    let ok = ST.with_borrow_mut(|st| {
+    let known_size = ST.with_borrow_mut(|st| {
         let r = st.rows.get_mut(i)?;
         r.name = stored.clone();
         r.icon = -1; // another extension is another file type: ask for its icon again
         if retype || r.thumb == -1 { r.thumb = -2; } // a picture asked for under the old path has to be asked for again
         if let Some(l) = st.labels.get_mut(i) { l.clear(); }
-        Some(())
+        Some((r.time, r.size))
     });
-    if ok.is_none() { return; }
+    let Some((time, size)) = known_size else { return };
     SEEN_CHANGE.set(changed_at(dir)); // the folder's own change is this rename: do not reload and re-sort for it
     ABSORB_POLLS.set(2); // the folder's write time can land after the rename returns: take it late without a reload
-    if is_dir { folder_sizes(h, dir.to_path_buf(), vec![stored.clone()]); }
+    if is_dir && size != SIZE_UNKNOWN { remember_size(&dir.join(&stored), time, size); }
     let payload = Box::into_raw(Box::new((i, stored)));
     if PostMessageW(h, WM_RENAMED, payload as usize, 0) == 0 { show_renamed(*Box::from_raw(payload)); }
 }
@@ -210,6 +210,17 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
 thread_local! {
     /// The folder and name the open name box belongs to.
     static EDITING: std::cell::RefCell<Option<(PathBuf, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Number of UTF-16 code units of `s` that fit in `limit` without splitting a surrogate pair.
+fn utf16_prefix_len(s: &str, limit: usize) -> usize {
+    let mut n = 0;
+    for ch in s.chars() {
+        let need = ch.len_utf16();
+        if n + need > limit { break; }
+        n += need;
+    }
+    n
 }
 
 pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
@@ -263,7 +274,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &shown_name(&r.name, false)); }
                                 labels[i].clone()
                             }, 0 => shown_name(&r.name, desk()), 1 => date_text(r.time), 2 => type_text(&r.name, r.dir), _ if r.size == SIZE_UNKNOWN => String::new(), _ => size_text(r.size) } };
-                        let u: Vec<u16> = s.encode_utf16().take(it.cchTextMax as usize - 1).collect();
+                        let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
                     }
@@ -356,6 +367,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if !search_live() { reset_thumbs(); }
                 if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
+                if c == 3 && !desk() { calc_dir_folder_sizes(h, true); }
             }
             LVN_BEGINDRAG => {
                 let (_, _, paths) = selected();
@@ -747,5 +759,18 @@ mod tests {
         assert!(super::allow_fullscreen_key(true, MOD_ALT, b'F' as u32));
         assert!(!super::allow_fullscreen_key(true, 0, b'F' as u32)); // bare letter blocked while typing
         assert!(super::allow_fullscreen_key(false, 0, b'F' as u32));
+    }
+
+    #[test]
+    fn utf16_prefix_len_never_splits_surrogate_pairs() {
+        let s = "中𠀀"; // 1 BMP code unit + 2 supplementary Han code units = 3 total
+        assert_eq!(super::utf16_prefix_len(s, 0), 0);
+        assert_eq!(super::utf16_prefix_len(s, 1), 1);
+        assert_eq!(super::utf16_prefix_len(s, 2), 1); // leave out the half surrogate
+        assert_eq!(super::utf16_prefix_len(s, 3), 3);
+        let decoded = String::from_utf16(&s.encode_utf16().take(super::utf16_prefix_len(s, 2)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(decoded, "中");
+        let full = String::from_utf16(&s.encode_utf16().take(super::utf16_prefix_len(s, 3)).collect::<Vec<_>>()).unwrap();
+        assert_eq!(full, s);
     }
 }

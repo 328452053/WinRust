@@ -144,12 +144,15 @@ impl Hist {
 
 // list: the active list (details / plain icon view, or glist when grouped icons are on); main_list: the virtual list;
 // glist: the grouped icon view (non-virtual, so the system list view can draw and fold its date groups)
-struct Tab { dir: PathBuf, details_top: Option<i32> }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabScroll { DetailsTop(i32), IconY(i32) }
+
+struct Tab { dir: PathBuf, scroll: Option<TabScroll> }
 impl Tab {
-    fn new(dir: PathBuf) -> Self { Self { dir, details_top: None } }
+    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None } }
 
     fn set_dir(&mut self, dir: PathBuf) {
-        if self.dir != dir { self.details_top = None; }
+        if self.dir != dir { self.scroll = None; }
         self.dir = dir;
     }
 }
@@ -2543,9 +2546,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
         if style_changed || windows_changed {
-            // the topbar switched the WinRust style: take it now (the desktop's list keeps its see-through colours)
+            // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { winrust_common::style::reload(); }
-            if desk() { InvalidateRect(h, ptr::null(), 1); } else { ui::restyle(h); winrust_common::icons::apply(h, 1); }
+            if desk() {
+                desk_alpha::clear_label_cache();
+                let list = ST.with_borrow(|st| st.list);
+                if !list.is_null() {
+                    InvalidateRect(list, ptr::null(), 1);
+                }
+                InvalidateRect(h, ptr::null(), 1);
+            } else {
+                ui::restyle(h);
+                winrust_common::icons::apply(h, 1);
+            }
             return 0;
         }
         if m == winrust_common::shortcuts::msg() {
@@ -2573,18 +2586,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     GetClientRect(h, &mut client);
                     ui::layout_children(client.right, client.bottom);
                 }
-                0
-            }
-            m if m == winrust_common::style::ui_font_msg() => {
-                winrust_common::style::invalidate_custom_ui_font();
-                if desk() {
-                    desk_alpha::clear_label_cache();
-                    let list = ST.with_borrow(|st| st.list);
-                    if !list.is_null() {
-                        InvalidateRect(list, ptr::null(), 1);
-                    }
-                }
-                InvalidateRect(h, ptr::null(), 1);
                 0
             }
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
@@ -3336,12 +3337,20 @@ mod tests {
     }
 
     #[test]
-    fn desktop_rows_show_file_names_without_shortcut_extensions() {
+    fn rows_hide_shortcut_extensions_everywhere_and_desktop_trims_paths() {
         assert_eq!(shown_name(r"C:\Users\Public\Desktop\Steam.lnk", true), "Steam");
         assert_eq!(shown_name("Notes.txt", true), "Notes.txt");
         assert_eq!(shown_name(super::BIN, true), "Корзина");
         assert_eq!(shown_name(r"C:\x\Game.URL", true), "Game");
-        assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam.lnk");
+        assert_eq!(shown_name("Steam.lnk", false), "Steam");
+        assert_eq!(shown_name("Game.URL", false), "Game");
+        assert_eq!(shown_name("Legacy.pif", false), "Legacy");
+        assert_eq!(shown_name("Notes.txt", false), "Notes.txt");
+        assert_eq!(shown_name(r"C:\x\Steam.lnk", false), r"C:\x\Steam");
+        assert_eq!(shown_name(".lnk", false), ".lnk");
+        assert_eq!(shown_name(r"C:\x\.lnk", false), r"C:\x\.lnk");
+        assert_eq!(shown_name("日本語.lnk", false), "日本語");
+        assert_eq!(shown_name("日本語", false), "日本語");
     }
 
     #[test]

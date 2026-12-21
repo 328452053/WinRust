@@ -165,14 +165,20 @@ pub(super) fn tab_text(tab: HWND, _i: usize, _text: &str, _insert: bool) {
     if !tab.is_null() { unsafe { InvalidateRect(tab, ptr::null(), 0) }; }
 }
 
-/// The text of a desktop row. Rows from the public desktop carry absolute paths: only the file name is shown, and shortcuts
-/// lose their ".lnk" / ".url" like in Explorer. Other windows show the row as it is.
+/// Strips a Windows shortcut extension (`.lnk` / `.url` / `.pif`) when a non-empty stem precedes it.
+fn strip_link_ext(name: &str) -> &str {
+    let Some(i) = name.len().checked_sub(4).filter(|&i| i > 0 && name.is_char_boundary(i)) else { return name };
+    let (stem, ext) = name.split_at(i);
+    if !stem.ends_with(['\\', '/']) && [".lnk", ".url", ".pif"].iter().any(|x| ext.eq_ignore_ascii_case(x)) { stem } else { name }
+}
+
+/// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
+/// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
 pub(super) fn shown_name(name: &str, desktop: bool) -> String {
-    if !desktop { return name.to_string(); }
+    if !desktop { return strip_link_ext(name).to_string(); }
     if name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").to_string(); }
     let file = std::path::Path::new(name).file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned());
-    let lower = file.to_lowercase();
-    if lower.ends_with(".lnk") || lower.ends_with(".url") { file[..file.len() - 4].to_string() } else { file }
+    strip_link_ext(&file).to_string()
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
@@ -222,18 +228,26 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
     put(list, LVM_INSERTCOLUMNW, i as usize, &c as *const _ as isize);
 }
 
-fn details_list() -> Option<HWND> {
+fn active_list() -> Option<HWND> {
     if desk() || ui::searching() { return None; }
     let list = ST.with_borrow(|st| st.list);
-    (!list.is_null() && put(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize).then_some(list)
+    (!list.is_null()).then_some(list)
 }
 
-fn details_top() -> Option<i32> {
-    details_list().map(|list| put(list, LVM_GETTOPINDEX, 0, 0) as i32)
+fn tab_scroll() -> Option<TabScroll> {
+    let list = active_list()?;
+    match put(list, LVM_GETVIEW, 0, 0) as u32 {
+        LV_VIEW_DETAILS => Some(TabScroll::DetailsTop(put(list, LVM_GETTOPINDEX, 0, 0) as i32)),
+        LV_VIEW_ICON => {
+            let mut origin = POINT { x: 0, y: 0 };
+            (put(list, LVM_GETORIGIN, 0, &mut origin as *mut _ as isize) != 0).then_some(TabScroll::IconY(origin.y))
+        }
+        _ => None,
+    }
 }
 
-fn save_details_top(st: &mut State, top: Option<i32>) {
-    if let (Some(tab), Some(top)) = (st.tabs.get_mut(st.active), top) { tab.details_top = Some(top); }
+fn save_tab_scroll(st: &mut State, scroll: Option<TabScroll>) {
+    if let (Some(tab), Some(scroll)) = (st.tabs.get_mut(st.active), scroll) { tab.scroll = Some(scroll); }
 }
 
 fn restore_details_top(list: HWND, target: i32) {
@@ -250,22 +264,39 @@ fn restore_details_top(list: HWND, target: i32) {
     put(list, LVM_ENSUREVISIBLE, last as usize, 0);
 }
 
+fn restore_icon_y(list: HWND, target_y: i32) {
+    let mut now = POINT { x: 0, y: 0 };
+    if put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize) == 0 { return; }
+    // Under ComCtl32 v6 (rust-explorer's manifest), LVM_GETORIGIN grows positively as the view scrolls down.
+    let dy = target_y.saturating_sub(now.y);
+    if dy != 0 { put(list, LVM_SCROLL, 0, dy as isize); }
+}
+
+fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
+    let view = put(list, LVM_GETVIEW, 0, 0) as u32;
+    match (view, scroll) {
+        (LV_VIEW_DETAILS, TabScroll::DetailsTop(top)) => restore_details_top(list, top),
+        (LV_VIEW_ICON, TabScroll::IconY(y)) => restore_icon_y(list, y),
+        _ => {}
+    }
+}
+
 fn load_tab(h: HWND, i: usize) -> bool {
-    let (dir, details_top) = ST.with_borrow(|st| (st.tabs[i].dir.clone(), st.tabs[i].details_top));
+    let (dir, scroll) = ST.with_borrow(|st| (st.tabs[i].dir.clone(), st.tabs[i].scroll));
     load(h, dir.clone());
     if cur_dir() != dir { return false; }
-    if let (Some(list), Some(top)) = (details_list(), details_top) {
-        restore_details_top(list, top);
+    if let (Some(list), Some(scroll)) = (active_list(), scroll) {
+        restore_tab_scroll(list, scroll);
     }
     true
 }
 
 /// Opens a new tab on the current folder.
 pub(super) fn tab_new() {
-    let details_top = details_top();
+    let scroll = tab_scroll();
     let tab = ST.with_borrow_mut(|st| {
-        save_details_top(st, details_top);
-        st.tabs.push(Tab { dir: st.dir.clone(), details_top });
+        save_tab_scroll(st, scroll);
+        st.tabs.push(Tab { dir: st.dir.clone(), scroll });
         st.active = st.tabs.len() - 1;
         st.tab
     });
@@ -281,9 +312,9 @@ pub(super) fn tab_open(dir: PathBuf) {
 pub(super) fn tab_select(h: HWND, i: usize) {
     let before = ST.with_borrow(|st| st.active);
     if before == i { return; }
-    let top = details_top();
+    let scroll = tab_scroll();
     ST.with_borrow_mut(|st| {
-        save_details_top(st, top);
+        save_tab_scroll(st, scroll);
         st.active = i;
     });
     if !load_tab(h, i) {
@@ -336,6 +367,42 @@ fn details_view_restores_exact_top_row_in_both_directions() {
             restore_details_top(list, row);
             assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
         }
+    }
+}
+
+#[test]
+fn icon_view_restores_vertical_origin() {
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+        let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 300, 220, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+        assert!(!host.is_null());
+        struct Window(HWND);
+        impl Drop for Window {
+            fn drop(&mut self) { unsafe { DestroyWindow(self.0); } }
+        }
+        let _host = Window(host);
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_OWNERDATA | LVS_AUTOARRANGE, 0, 0, 280, 200, host, ptr::null_mut(), inst, ptr::null());
+        assert!(!list.is_null());
+        put(list, LVM_SETICONSPACING, 0, ((80isize) << 16) | 80);
+        put(list, LVM_SETITEMCOUNT, 120, 0);
+        put(list, LVM_ENSUREVISIBLE, 100, 0);
+        let mut down = POINT { x: 0, y: 0 };
+        assert_ne!(put(list, LVM_GETORIGIN, 0, &mut down as *mut _ as isize), 0);
+        assert!(down.y > 0, "scrolled icon view should report a positive vertical origin, got {}", down.y);
+
+        // Simulate tab switch resetting origin to top, then restore downward and upward.
+        put(list, LVM_ENSUREVISIBLE, 0, 0);
+        restore_icon_y(list, down.y);
+        let mut after = POINT { x: 0, y: 0 };
+        assert_ne!(put(list, LVM_GETORIGIN, 0, &mut after as *mut _ as isize), 0);
+        assert_eq!(after.y, down.y);
+
+        let mid = down.y / 2;
+        restore_icon_y(list, mid);
+        let mut after_up = POINT { x: 0, y: 0 };
+        assert_ne!(put(list, LVM_GETORIGIN, 0, &mut after_up as *mut _ as isize), 0);
+        assert_eq!(after_up.y, mid);
     }
 }
 
