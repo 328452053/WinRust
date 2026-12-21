@@ -180,7 +180,7 @@ const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const WM_JOB: u32 = WM_APP + 5; // jobs.rs worker finished: wp = Box<jobs::JobDone> (the error and optional undo record)
 const WM_LABEL_FULL: u32 = WM_APP + 40; // rename box in the thumbnail view: lp = Box<(Vec<u16>, usize)> whole name + stem length
 const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(path, reached)> (#23)
-const WM_LOOK: u32 = WM_APP + 44; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
+const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
 const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
 const WM_TAB_DRAG: u32 = WM_APP + 43; // a tab dragged from another explorer is over this window: wp = screen x, lp = screen y; result = insert slot + 1, or 0
 const WM_TAB_DRAG_LEAVE: u32 = WM_APP + 44; // that drag left this window

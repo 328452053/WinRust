@@ -175,6 +175,13 @@ unsafe fn reset_section(h: HWND, s: usize) {
             i18n::reload_lang();
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
         }
+        // the Bar menu section: its order, lock and hints, nothing else
+        9 => {
+            _ = std::fs::remove_file(crate::barmenu::file());
+            _ = std::fs::remove_file(crate::arrange::lock_file());
+            crate::arrange::LOCK.store(0xFF, Relaxed);
+            off!(Opt::NoMenuHints);
+        }
         // the Reset section: everything at once, the way its own row does
         _ => {
             i18n::style::reset_all();
