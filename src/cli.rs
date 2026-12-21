@@ -162,22 +162,30 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["update", n] => match plugin_index(n) {
             None => return { say(&tf!("неизвестный плагин: {n}", "unknown plugin: {n}", ja: "不明なプラグイン: {n}", pt: "plugin desconhecido: {n}", zh: "未知插件：{n}", es: "plugin desconocido: {n}", de: "unbekanntes Plugin: {n}", fr: "composant inconnu : {n}", tr: "bilinmeyen plugin(sanırım): {n}", tw: "未知的外掛程式：{n}")); 2 },
             Some(i) if !(PLUGINS[i].installed)() => return { say(&tf!("{n} не установлен (используйте install)", "{n} is not installed (use install)", ja: "{n} はインストールされていません (install を使用してください)", pt: "{n} não está instalado (use install)", zh: "{n} 未安装（请使用 install）", es: "{n} no está instalado (usa install)", de: "{n} ist nicht installiert (install verwenden)", fr: "{n} n’est pas installé (utilisez install)", tr: "{n} inik değil (indirmeyi kullansana :( )", tw: "{n} 尚未安裝（請使用 install）")); 2 },
-            Some(i) if update_needs_yes(PLUGINS[i].bulk) && !yes => {
-                say(&format!("{}: {}", PLUGINS[i].name, PLUGINS[i].warn.get()));
-                return { say(t!("Ничего не изменено. Повторите с --yes, чтобы обновить.", "Nothing changed. Repeat with --yes to update.", ja: "何も変更していません。--yes を付けてやり直してください。", pt: "Nada foi alterado. Repita com --yes para atualizar.", zh: "没有任何更改。请加上 --yes 重新执行以更新。", es: "No se cambió nada. Repite con --yes para actualizar.", de: "Nichts geändert. Zum Aktualisieren mit --yes wiederholen.", fr: "Aucune modification. Relancez avec --yes pour mettre à jour.", tr: "Hiçbir şey değiştirilmedi. Güncellemek için --yes ile tekrar deneyin.", tw: "沒有任何變更。請加上 --yes 重新執行以更新。")); 2 };
-            }
-            Some(i) => install_plugin(i),
+            Some(i) => match update_action(n, PLUGINS[i].bulk, yes) {
+                UpdateAction::Confirm => {
+                    say(&format!("{}: {}", PLUGINS[i].name, PLUGINS[i].warn.get()));
+                    return { say(t!("Ничего не изменено. Повторите с --yes, чтобы обновить.", "Nothing changed. Repeat with --yes to update.", ja: "何も変更していません。--yes を付けてやり直してください。", pt: "Nada foi alterado. Repita com --yes para atualizar.", zh: "没有任何更改。请加上 --yes 重新执行以更新。", es: "No se cambió nada. Repite con --yes para actualizar.", de: "Nichts geändert. Zum Aktualisieren mit --yes wiederholen.", fr: "Aucune modification. Relancez avec --yes pour mettre à jour.", tr: "Hiçbir şey değiştirilmedi. Güncellemek için --yes ile tekrar deneyin.", tw: "沒有任何變更。請加上 --yes 重新執行以更新。")); 2 };
+                }
+                UpdateAction::RefreshPurge => tool_install("purge.exe", &pu_dir(), None).map(|_| n.to_string()),
+                UpdateAction::RefreshDebloat => tool_install("debloat.exe", &db_dir(), None).map(|_| n.to_string()),
+                UpdateAction::Install => install_plugin(i),
+            },
         },
         ["uninstall", n] => match plugin_index(n) {
             None => return { say(&tf!("неизвестный плагин: {n}", "unknown plugin: {n}", ja: "不明なプラグイン: {n}", pt: "plugin desconhecido: {n}", zh: "未知插件：{n}", es: "plugin desconocido: {n}", de: "unbekanntes Plugin: {n}", fr: "composant inconnu : {n}", tr: "bilinmeyen plugin(sanırım): {n}", tw: "未知的外掛程式：{n}")); 2 },
             Some(i) if !(PLUGINS[i].installed)() && !leftovers(n) => return { say(&tf!("{n} не установлен", "{n} is not installed", ja: "{n} はインストールされていません", pt: "{n} não está instalado", zh: "{n} 未安装", es: "{n} no está instalado", de: "{n} ist nicht installiert", fr: "{n} n’est pas installé", tr: "{n} inik değil", tw: "{n} 尚未安裝")); 0 },
             Some(i) => uninstall_plugin(i),
         },
-        ["autoupdate"] => autoupdate(false),
+        ["autoupdate"] => autoupdate(None),
         ["autoupdate", "apply"] => autoupdate_apply(),
         // Settings > About > Check for updates: the answer in a box, the caller has no console
         ["autoupdate", "now"] => {
-            let r = autoupdate(true);
+            let r = manual_check(|new| {
+                let old = current();
+                let prompt = tf!("Установить WinRust {new} вместо {old}? Локальные изменения будут заменены.", "Install WinRust {new} over {old}? This replaces local builds.", tw: "要將 WinRust 從 {old} 更新到 {new} 嗎？更新會覆蓋目前的客製版本。");
+                unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
+            });
             let text = match &r {
                 Ok(m) if m.is_empty() => t!("Всё актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다").to_string(),
                 Ok(m) | Err(m) => m.clone(),

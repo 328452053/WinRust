@@ -9,7 +9,7 @@ use crate::*;
 mod engine;
 mod manifest;
 mod swap;
-use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, combine_outcomes, latest_newer_version, needs_update};
+use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, combine_outcomes, available_version, needs_update};
 use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
 use manifest::{marker_outdated, sha256_hex, ver};
 
@@ -128,9 +128,9 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
 }
 
 /// `autoupdate`: one check. Each file is on its own: a failed download leaves the others updated and itself as it was.
-/// `now`: a person asked, so the switch that turns the daily check off does not apply.
-pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
-    if !now && !autoupdate_enabled() {
+/// Only the version explicitly approved by the user may override the scheduled update preference.
+pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
+    if approved.is_none() && !autoupdate_enabled() {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用").into());
     }
     let Some(_lock) = UpdateLock::acquire() else {
@@ -147,7 +147,7 @@ pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
     let work = home().join(format!("update-{}", std::process::id())); // under Program Files: a normal user cannot swap a file between check and copy
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let r = check(&work);
+    let r = check(&work, approved);
     let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
     if swapped_self {
         if let Ok(v) = fs::read_to_string(version_file()) {
@@ -155,7 +155,7 @@ pub(crate) fn autoupdate(now: bool) -> Result<String, String> {
         }
     }
     // a new WinRust.exe was swapped in: run it synchronously to apply its bundled plugins right now, even when AutoUpdate is off
-    let own = if swapped_self { run_self_apply() } else { from_self(&work) };
+    let own = if swapped_self { run_self_apply() } else if approved.is_some() && r.is_err() { Ok(String::new()) } else { from_self(&work) };
     let _ = fs::remove_dir_all(&work);
     for r in [&r, &own] {
         match r {
@@ -219,19 +219,33 @@ pub(crate) fn current() -> &'static str {
 
 /// Asks GitHub for the latest signed manifest (only to compare versions, nothing is installed); remembers a newer one in `NEWER`.
 pub(crate) fn look_for_update() -> Option<String> {
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let work = env::temp_dir().join(format!("winrust-vercheck-{}-{nonce}", std::process::id()));
-    fs::create_dir(&work).ok()?;
-    let r = latest_newer_version(BASE, &work, KEY, current(), &CurlTransport);
-    let _ = fs::remove_dir_all(&work);
+    let r = probe().ok().flatten();
     *NEWER.lock().unwrap() = r.clone();
     r
 }
 
-fn check(work: &Path) -> Result<String, String> {
+fn probe() -> Result<Option<String>, String> {
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let work = env::temp_dir().join(format!("winrust-vercheck-{}-{nonce}", std::process::id()));
+    fs::create_dir(&work).map_err(|e| e.to_string())?;
+    let r = available_version(BASE, &work, KEY, current(), &CurlTransport);
+    let _ = fs::remove_dir_all(&work);
+    r
+}
+
+pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String, String> {
+    let result = probe();
+    let available = matches!(result, Ok(Some(_)));
+    let applied = engine::manual_update(result, confirm, |v| autoupdate(Some(v)))?;
+    Ok(applied.unwrap_or_else(|| if available {
+        t!("Обновление отменено", "Update canceled", tw: "已取消更新").into()
+    } else { String::new() }))
+}
+
+fn check(work: &Path, approved: Option<&str>) -> Result<String, String> {
     let running = env::current_exe().ok().and_then(|p| p.canonicalize().ok()).zip(self_exe().canonicalize().ok());
     let running_own = running.is_some_and(|(running, own)| running == own).then(|| ver(current())).flatten();
-    let cfg = ReleaseConfig { base: BASE, work, home: &home(), running_own: running_own.as_deref(), key: KEY };
+    let cfg = ReleaseConfig { base: BASE, approved, work, home: &home(), running_own: running_own.as_deref(), key: KEY };
     check_release(&cfg, &CurlTransport, &targets, &put)
 }
 
@@ -257,6 +271,7 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     } else {
         if let Err(e) = crate::task::set_enabled(TASK, false) {
             log(&format!("autoupdate: disable task: {e}"));
+            return Err(tf!("Проверка отключена, но задача не отключена: {e}", "Checks disabled, but could not disable the task: {e}", tw: "已關閉自動更新，但無法停用排程工作：{e}"));
         }
         let msg = t!("автообновление отключено", "automatic updates disabled", ja: "自動更新を無効にしました", pt: "atualizações automáticas desativadas", zh: "已禁用自动更新").to_string();
         log(&format!("autoupdate: {msg}"));
@@ -289,8 +304,7 @@ fn enable() -> Result<(), String> {
         sync_arp_version(v); // the loop above wrote this older copy's version
     }
     if !autoupdate_enabled() {
-        let _ = crate::task::set_enabled(TASK, false);
-        return Ok(());
+        return crate::task::set_enabled(TASK, false);
     }
     // SYSTEM: writes Program Files without asking. At boot (after 5 min: the network is up) and daily at a random time.
     crate::task::Task { name: TASK, exe: &self_exe(), args: "autoupdate", user: None, highest: true, when: crate::task::When::BootAndDaily }.register()

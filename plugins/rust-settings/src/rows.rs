@@ -520,11 +520,12 @@ pub(super) fn run_winrust(args: &'static str) {
     }
     std::thread::spawn(move || {
         use windows_sys::Win32::{
-            System::Threading::{INFINITE, WaitForSingleObject},
+            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
             UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
         };
         let verb = wide("runas");
         let file = wide(&exe.to_string_lossy());
+        let toggle = matches!(args, "autoupdate on" | "autoupdate off");
         let args = wide(args);
         let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
         sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -533,11 +534,21 @@ pub(super) fn run_winrust(args: &'static str) {
         sei.lpFile = file.as_ptr();
         sei.lpParameters = args.as_ptr();
         sei.nShow = SW_HIDE;
-        if unsafe { ShellExecuteExW(&mut sei) } != 0 && !sei.hProcess.is_null() {
-            unsafe {
+        let notice = if unsafe { ShellExecuteExW(&mut sei) } == 0 || sei.hProcess.is_null() {
+            Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。"))
+        } else {
+            let mut code = 1;
+            let ok = unsafe {
                 WaitForSingleObject(sei.hProcess, INFINITE);
+                let read = GetExitCodeProcess(sei.hProcess, &mut code);
                 CloseHandle(sei.hProcess);
-            }
+                read != 0 && code == 0
+            };
+            // Manual checks show their own result. A toggle runs without a console.
+            (toggle && !ok).then(|| t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。"))
+        };
+        if let Some(msg) = notice {
+            unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING) };
         }
         ping();
     });

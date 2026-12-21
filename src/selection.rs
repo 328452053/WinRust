@@ -52,6 +52,19 @@ pub(crate) fn update_needs_yes(bulk: bool) -> bool {
     !bulk
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum UpdateAction { Confirm, RefreshPurge, RefreshDebloat, Install }
+
+pub(crate) fn update_action(name: &str, bulk: bool, yes: bool) -> UpdateAction {
+    if update_needs_yes(bulk) && !yes { return UpdateAction::Confirm; }
+    // These installers invoke --apply. An update may replace the tool but must not run it.
+    match name {
+        "purge" => UpdateAction::RefreshPurge,
+        "debloat" => UpdateAction::RefreshDebloat,
+        _ => UpdateAction::Install,
+    }
+}
+
 /// The window's "Recommended" choice: the tools that replace nothing. (the ones to add, true when all of them are
 /// already there and the list is the installed ones instead).
 pub(crate) fn safe_plan<'a>(components: impl IntoIterator<Item = (usize, &'a str, bool)>) -> (Vec<usize>, bool) {
@@ -123,6 +136,18 @@ mod tests {
         assert_eq!(plan(&[]), (vec![4, 5, 6], false));
         assert_eq!(plan(&[0, 1, 2, 3, 4, 7, 8]), (vec![5, 6], false));
         assert_eq!(plan(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), (vec![4, 5, 6], true));
+    }
+
+    #[test]
+    fn explicit_cleanup_updates_never_apply_cleanup() {
+        use UpdateAction::*;
+        for (name, action) in [("purge", RefreshPurge), ("debloat", RefreshDebloat)] {
+            assert_eq!(update_action(name, false, false), Confirm);
+            assert_eq!(update_action(name, false, true), action);
+        }
+        assert_eq!(update_action("topbar", true, false), Install);
+        assert_eq!(update_action("extra", false, false), Confirm);
+        assert_eq!(update_action("extra", false, true), Install);
     }
 
     #[test]
