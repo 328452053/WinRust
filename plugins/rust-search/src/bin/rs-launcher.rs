@@ -272,9 +272,7 @@ unsafe fn show(h: HWND, run: bool) {
         (mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top) / 5)
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
-    if !run {
-        winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
-    }
+    winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
         s.text.clear();
         s.pending_input = None;
@@ -471,8 +469,8 @@ unsafe fn open(h: HWND, reveal: bool) {
         // an app started from here counts like one started from Start: both rank by it
         std::thread::spawn(move || winrust_common::usage::bump(&name));
     }
-    if let Some(id) = winrust_common::apps::id_of(&p) {
-        return open_app(id.to_string(), p); // no file: nothing to show in a folder, nothing for the recent files
+    if winrust_common::apps::id_of(&p).is_some() {
+        return open_path(p); // no file: nothing to show in a folder, nothing for the recent files
     }
     recent::remember(&p); // history of opened files, shown while the search box is empty
     if reveal {
@@ -482,27 +480,23 @@ unsafe fn open(h: HWND, reveal: bool) {
     }
 }
 
-/// Starts an Apps folder row off the UI thread: a Store app by its app id through the activation manager (handing
-/// `shell:AppsFolder\<id>` to the shell fails with "class not registered" when Explorer is not the shell), a desktop app
-/// by the program its id names, anything else through the shell.
-fn open_app(id: String, row: String) {
-    std::thread::spawn(move || {
-        if winrust_common::apps::activate(&id) {
-            return;
-        }
-        open_path(winrust_common::apps::program_path(&id).unwrap_or(row));
-    });
-}
-
 /// Opens a search result. Without Explorer as the shell its folder verb hung for 30 s and ended in "class not registered"
 /// (#255): folders go to rust-explorer, the rest off the UI thread.
 fn open_path(p: String) {
+    std::thread::spawn(move || launch_row(p));
+}
+
+fn launch_row(mut p: String) -> bool {
     use windows_sys::Win32::{System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx}, UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW}};
-    std::thread::spawn(move || unsafe {
+    if let Some(id) = winrust_common::apps::id_of(&p) {
+        if winrust_common::apps::activate(id) { return true; }
+        p = winrust_common::apps::program_path(id).unwrap_or(p);
+    }
+    unsafe {
         if let Some(rx) = winrust_common::file_manager().filter(|_| std::path::Path::new(&p).is_dir())
             && std::process::Command::new(rx).arg(&p).spawn().is_ok()
         {
-            return;
+            return true;
         }
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         let file = wide(&p);
@@ -511,8 +505,8 @@ fn open_path(p: String) {
         ei.fMask = SEE_MASK_NOASYNC; // this thread ends right after
         ei.lpFile = file.as_ptr();
         ei.nShow = SW_SHOWNORMAL;
-        ShellExecuteExW(&mut ei);
-    });
+        ShellExecuteExW(&mut ei) != 0
+    }
 }
 
 /// Run mode: starts the selected row (the typed text unless another row was picked), from the user's folder
@@ -522,7 +516,7 @@ unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
     if admin && !run::can_admin(&file) { return; }
     AllowSetForegroundWindow(u32::MAX);
     hide(h);
-    if start_cmd(file, args, admin) {
+    if start_cmd(file, args, admin, Some(line)) {
         run::remember(line);
     }
 }
@@ -531,8 +525,8 @@ fn command_parts(line: &str) -> (String, String) {
     run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists())
 }
 
-/// Starts a command line from the user's folder like the Windows Run box; false (after telling why) if it did not start.
-unsafe fn start_cmd(file: String, args: String, admin: bool) -> bool {
+/// Only interactive Run supplies a line to try as an app name if the shell cannot find the command.
+unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
         return true;
@@ -565,9 +559,24 @@ unsafe fn start_cmd(file: String, args: String, admin: bool) -> bool {
     if error != ERROR_CANCELLED && admin {
         note(&format!("{file}\n{}", std::io::Error::from_raw_os_error(error as i32)), MB_ICONERROR);
     } else if error != ERROR_CANCELLED {
-        note(&winrust_common::tf!("Не удалось найти «{}». Проверьте имя и попробуйте ещё раз.", "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.", ja: "Windows が '{}' を見つけられません。名前が正しいか確認して、もう一度お試しください。", pt: "O Windows não encontrou '{}'. Verifique se digitou o nome corretamente e tente novamente.", zh: "Windows 找不到“{}”。请检查名称拼写是否正确，然后重试。", es: "Windows no encuentra «{}». Asegúrate de que escribiste bien el nombre y vuelve a intentarlo.", de: "Windows kann „{}“ nicht finden. Stellen Sie sicher, dass Sie den Namen richtig eingegeben haben, und versuchen Sie es erneut.", fr: "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez.", tr: "Windows '{}' öğesini bulamıyor. Adı doğru yazdığından emin olup tekrar dene.", tw: "Windows 找不到「{}」。請確定您輸入的名稱正確，然後再試一次。", file), MB_ICONERROR);
+        if let Some(line) = line.filter(|_| error == ERROR_FILE_NOT_FOUND) {
+            let line = line.to_string();
+            std::thread::spawn(move || {
+                if run::app_row(&line, &winrust_common::apps::catalog()).is_some_and(launch_row) {
+                    run::remember(&line);
+                } else {
+                    not_found(&file);
+                }
+            });
+            return false;
+        }
+        not_found(&file);
     }
     false
+}
+
+fn not_found(file: &str) {
+    note(&winrust_common::tf!("Не удалось найти «{}». Проверьте имя и попробуйте ещё раз.", "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.", ja: "Windows が '{}' を見つけられません。名前が正しいか確認して、もう一度お試しください。", pt: "O Windows não encontrou '{}'. Verifique se digitou o nome corretamente e tente novamente.", zh: "Windows 找不到“{}”。请检查名称拼写是否正确，然后重试。", es: "Windows no encuentra «{}». Asegúrate de que escribiste bien el nombre y vuelve a intentarlo.", de: "Windows kann „{}“ nicht finden. Stellen Sie sicher, dass Sie den Namen richtig eingegeben haben, und versuchen Sie es erneut.", fr: "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez.", tr: "Windows '{}' öğesini bulamıyor. Adı doğru yazdığından emin olup tekrar dene.", tw: "Windows 找不到「{}」。請確定您輸入的名稱正確，然後再試一次。", file), MB_ICONERROR);
 }
 
 // What the moderator signed: file → SHA-256 of the checked copy (filled by store_catalog, read when installing).
@@ -663,7 +672,7 @@ unsafe fn run_startups(mods: &[winrust_common::mods::Mod]) {
 unsafe fn run_mod_cmd(cmd: &str) {
     let Some(rest) = cmd.strip_prefix(quick::SCRIPT) else {
         let (file, args) = command_parts(cmd);
-        start_cmd(file, args, false);
+        start_cmd(file, args, false, None);
         return;
     };
     let Some((si, which)) = rest.split_once(':') else { return };
@@ -2001,32 +2010,25 @@ unsafe fn draw_purge(dc: HDC, w: i32, v: &View, pv: &PView) {
 
 
 /// A Run-box entry ("cmd", "%appdata%", "control") as a real path the shell has an icon for: %VARIABLES% expanded and a
-/// bare name looked up on PATH like Win+R does. Anything else comes back as it was.
-unsafe fn icon_path(p: &str) -> String {
+/// bare name looked up on PATH and in App Paths before trying an installed app's display name.
+unsafe fn icon_path(p: &str, run: bool) -> String {
     use windows_sys::Win32::Storage::FileSystem::SearchPathW;
-    let mut e = String::new();
-    let mut rest = p;
-    while let Some(a) = rest.find('%') {
-        e.push_str(&rest[..a]);
-        let after = &rest[a + 1..];
-        match after.find('%').and_then(|b| std::env::var(&after[..b]).ok().map(|v| (b, v))) {
-            Some((b, v)) => {
-                e.push_str(&v);
-                rest = &after[b + 1..];
-            }
-            None => {
-                e.push('%');
-                rest = after;
-            }
-        }
-    }
-    e.push_str(rest);
+    let e = run::expand(p);
     if e.contains(['\\', '/', ':']) {
         return e;
     }
     let mut b = [0u16; 520];
     let n = SearchPathW(null(), wide(&e).as_ptr(), wide(".exe").as_ptr(), b.len() as u32, b.as_mut_ptr(), null_mut()) as usize;
-    if n > 0 && n < b.len() { String::from_utf16_lossy(&b[..n]) } else { e }
+    if n > 0 && n < b.len() { return String::from_utf16_lossy(&b[..n]); }
+    if !run { return e; }
+    let ext = if e.as_bytes().last_chunk::<4>().is_some_and(|s| s.eq_ignore_ascii_case(b".exe")) { "" } else { ".exe" };
+    for root in ["HKCU", "HKLM"] {
+        let key = format!(r"{root}\Software\Microsoft\Windows\CurrentVersion\App Paths\{e}{ext}");
+        if let Some(path) = winrust_common::reg::get_text(&key, "") {
+            return run::expand(path.trim_matches('"'));
+        }
+    }
+    run::app_row(p, &winrust_common::apps::catalog()).unwrap_or(e)
 }
 
 // Icons load on a worker thread: SHGetFileInfoW can hang for minutes on a cloud-only file or an offline drive,
@@ -2131,22 +2133,26 @@ unsafe fn ensure_icons(h: HWND) {
     if need.is_empty() {
         return;
     }
+    let run = st(|s| s.run);
     let hw = h as isize;
     std::thread::spawn(move || unsafe {
         use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
         CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
         for p in need {
-            if winrust_common::apps::id_of(&p).is_some() {
-                ICONS_DONE.lock().unwrap().push((p.clone(), shell_item_icon(&p)));
-                PostMessageW(hw as HWND, WM_ICONS, 0, 0);
-                continue;
-            }
+            let path = icon_path(&p, run);
             let mut fi: SHFILEINFOW = zeroed();
-            let path = wide(&icon_path(&p));
-            SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+            if winrust_common::apps::id_of(&path).is_some() {
+                fi.hIcon = shell_item_icon(&path) as _;
+            } else if run {
+                fi.hIcon = run::alias_row(&path).map_or(0, |row| shell_item_icon(&row)) as _;
+            }
             if fi.hIcon.is_null() {
-                // no icon of its own (unregistered type, vanished file): the generic one for that extension
-                SHGetFileInfoW(path.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+                let path = wide(&path);
+                SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+                if fi.hIcon.is_null() {
+                    // no icon of its own (unregistered type, vanished file): the generic one for that extension
+                    SHGetFileInfoW(path.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+                }
             }
             ICONS_DONE.lock().unwrap().push((p, fi.hIcon as isize));
             PostMessageW(hw as HWND, WM_ICONS, 0, 0); // each icon shows as soon as it is ready
