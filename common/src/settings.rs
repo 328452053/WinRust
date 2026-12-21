@@ -367,9 +367,51 @@ fn own_exe() -> Option<std::path::PathBuf> {
     exe.is_file().then_some(exe)
 }
 
+/// `%APPDATA%\winrust-settings-native.txt`: when it exists, Win+I and every `ms-settings:` address open Windows' own
+/// Settings instead of rust-settings (the bar's "Win+I opens" choice).
+fn native_marker() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("winrust-settings-native.txt"))
+}
+
+/// True when Windows' own Settings is chosen over rust-settings.
+pub fn native() -> bool {
+    native_marker().is_some_and(|f| f.exists())
+}
+
+pub fn set_native(on: bool) {
+    if let Some(f) = native_marker() {
+        let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };
+    }
+}
+
+/// The `ms-settings:` address of a rust-settings page: what "Open in Windows Settings" opens for it.
+pub fn native_uri(page: &str) -> &'static str {
+    match page {
+        "display" => "ms-settings:display",
+        "sound" => "ms-settings:sound",
+        "power" => "ms-settings:powersleep",
+        "network" => "ms-settings:network-status",
+        "bluetooth" => "ms-settings:bluetooth",
+        "apps" => "ms-settings:appsfeatures",
+        "update" => "ms-settings:windowsupdate",
+        "personalization" => "ms-settings:personalization",
+        "about" => "ms-settings:about",
+        _ => "ms-settings:",
+    }
+}
+
 /// A second call while the first still waits is harmless.
 pub fn open(uri: &str) {
-    if let (Some(target), Some(exe)) = (own_page(uri), own_exe()) {
+    open_with(uri, !native());
+}
+
+/// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
+pub fn open_native(uri: &str) {
+    open_with(uri, false);
+}
+
+fn open_with(uri: &str, own: bool) {
+    if let (true, Some(target), Some(exe)) = (own, own_page(uri), own_exe()) {
         let mut cmd = Command::new(exe);
         if let Own::Page(page) = target {
             cmd.arg(page);
@@ -442,5 +484,13 @@ mod tests {
         assert_eq!(own_page("ms-settings:shortcuts"), Some(Own::Page("shortcuts")));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
+    }
+
+    #[test]
+    fn every_own_page_has_a_windows_address_that_comes_back_to_it() {
+        for page in ["display", "sound", "power", "network", "bluetooth", "apps", "update", "personalization", "about"] {
+            assert_eq!(own_page(super::native_uri(page)), Some(Own::Page(page)), "{page}");
+        }
+        assert_eq!(super::native_uri("nope"), "ms-settings:");
     }
 }
