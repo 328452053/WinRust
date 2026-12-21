@@ -105,29 +105,58 @@ fn has_word_start(haystack: &str, needle: &str) -> bool {
         .any(|(idx, _)| haystack[..idx].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
 }
 
-fn strip_app_ext(file: &str) -> &str {
-    let without_lnk = file.strip_suffix(".lnk").unwrap_or(file);
-    without_lnk.strip_suffix(".exe").unwrap_or(without_lnk)
+pub fn is_launchable_ext(name: &str) -> bool {
+    name.as_bytes().last_chunk::<4>().is_some_and(|e| {
+        e.eq_ignore_ascii_case(b".lnk")
+            || e.eq_ignore_ascii_case(b".url")
+            || e.eq_ignore_ascii_case(b".exe")
+            || e.eq_ignore_ascii_case(b".bat")
+            || e.eq_ignore_ascii_case(b".cmd")
+    })
+}
+
+/// Expects a file name; strips `.exe.lnk` as one shortcut suffix so `steam.exe.lnk` stays an exact match for `steam`.
+pub fn strip_app_ext(file: &str) -> &str {
+    if file.len() <= 4 || !is_launchable_ext(file) {
+        return file;
+    }
+    let stem = &file[..file.len() - 4];
+    if file.as_bytes().last_chunk::<4>().is_some_and(|e| e.eq_ignore_ascii_case(b".lnk"))
+        && stem.len() > 4
+        && stem.as_bytes().last_chunk::<4>().is_some_and(|e| e.eq_ignore_ascii_case(b".exe"))
+    {
+        &stem[..stem.len() - 4]
+    } else {
+        stem
+    }
+}
+
+/// Expects a lower-case path. Keeps `.url` in tier 2 so web links do not outrank matching `.lnk` apps or exact `.exe` programs.
+pub fn path_tier(lower_path: &str) -> u8 {
+    if lower_path.ends_with(".lnk") {
+        if lower_path.contains(START_MENU) && !lower_path.contains(START_MENU_STARTUP) {
+            0
+        } else if !lower_path.contains("\\windows\\recent\\") {
+            1
+        } else {
+            3
+        }
+    } else if (lower_path.ends_with(".url") && !lower_path.contains("\\windows\\recent\\"))
+        || lower_path.ends_with(".exe")
+        || lower_path.ends_with(".bat")
+        || lower_path.ends_with(".cmd")
+    {
+        2
+    } else {
+        3
+    }
 }
 
 fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize, String) {
     let l = path.to_lowercase();
     let file = l.rsplit('\\').next().unwrap_or(&l);
     let stem = strip_app_ext(file);
-
-    let tier = if l.ends_with(".lnk") {
-        if l.contains(START_MENU) && !l.contains(START_MENU_STARTUP) {
-            0
-        } else if !l.contains("\\windows\\recent\\") {
-            1
-        } else {
-            3
-        }
-    } else if l.ends_with(".exe") {
-        2
-    } else {
-        3
-    };
+    let tier = path_tier(&l);
 
     let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
 
@@ -410,6 +439,58 @@ mod tests {
         assert_eq!(steam_paths[0], r"C:\Users\Alice\Desktop\steam.exe.lnk");
         assert_eq!(steam_paths[1], r"C:\Users\Alice\Desktop\Steam Launcher.lnk");
         assert_eq!(steam_paths[2], r"A:\Games\Steam\steam.exe");
+    }
+
+    #[test]
+    fn url_shortcuts_and_batch_scripts_rank_above_folders() {
+        let mut game_paths = vec![
+            r"D:\NVIDIA\Marvel Rivals".to_string(),
+            r"D:\SteamLibrary\steamapps\common\MarvelRivals\MarvelRivals_Launcher.exe".to_string(),
+            r"C:\Users\Alice\Desktop\Marvel Rivals Tracker.lnk".to_string(),
+            r"C:\Users\Alice\Desktop\Marvel Rivals.url".to_string(),
+            r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\Marvel Rivals.url".to_string(),
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Marvel Rivals.url".to_string(),
+        ];
+        sort_paths(&mut game_paths, "marvel rivals");
+        assert_eq!(game_paths[0], r"C:\Users\Alice\Desktop\Marvel Rivals Tracker.lnk");
+        assert_eq!(game_paths[1], r"C:\Users\Alice\Desktop\Marvel Rivals.url");
+        assert_eq!(game_paths[2], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Marvel Rivals.url");
+        assert_eq!(game_paths[3], r"D:\SteamLibrary\steamapps\common\MarvelRivals\MarvelRivals_Launcher.exe");
+        assert_eq!(game_paths[4], r"D:\NVIDIA\Marvel Rivals");
+        assert_eq!(game_paths[5], r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Recent\Marvel Rivals.url");
+
+        let mut web_link_paths = vec![
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Foo\Visit Foo.url".to_string(),
+            r"D:\Tools\foo.exe".to_string(),
+        ];
+        sort_paths(&mut web_link_paths, "foo");
+        assert_eq!(web_link_paths[0], r"D:\Tools\foo.exe");
+        assert_eq!(web_link_paths[1], r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Foo\Visit Foo.url");
+
+        let mut bat_paths = vec![
+            r"D:\Python\hydra\grammar".to_string(),
+            r"C:\Users\Alice\Desktop\Grammar Correct.bat".to_string(),
+            r"C:\Users\Alice\Desktop\grammar.cmd".to_string(),
+        ];
+        sort_paths(&mut bat_paths, "grammar");
+        assert_eq!(bat_paths[0], r"C:\Users\Alice\Desktop\grammar.cmd");
+        assert_eq!(bat_paths[1], r"C:\Users\Alice\Desktop\Grammar Correct.bat");
+        assert_eq!(bat_paths[2], r"D:\Python\hydra\grammar");
+        assert_eq!(strip_app_ext(".url"), ".url");
+        assert_eq!(strip_app_ext("game.url"), "game");
+        assert_eq!(strip_app_ext("GAME.URL"), "GAME");
+        assert_eq!(strip_app_ext("steam.exe.lnk"), "steam");
+        assert_eq!(strip_app_ext("STEAM.EXE.LNK"), "STEAM");
+        assert_eq!(strip_app_ext(".exe.lnk"), ".exe");
+        assert_eq!(strip_app_ext("游戏.URL"), "游戏");
+        assert_eq!(strip_app_ext("foo.exe.url"), "foo.exe");
+
+        let mut exe_lnk_paths = vec![
+            r"C:\Users\Alice\Desktop\Steam1.lnk".to_string(),
+            r"C:\Users\Alice\Desktop\steam.exe.lnk".to_string(),
+        ];
+        sort_paths(&mut exe_lnk_paths, "steam");
+        assert_eq!(exe_lnk_paths[0], r"C:\Users\Alice\Desktop\steam.exe.lnk");
     }
 
     #[test]

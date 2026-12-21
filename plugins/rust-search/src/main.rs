@@ -18,7 +18,7 @@ use std::{
 mod common;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, parse_excludes};
+use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -474,15 +474,15 @@ fn term_matches(name: &str, t: &str) -> bool {
 /// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
 /// Paths under `rules` (the user's search-exclude.txt) are not hits at all, so they cannot fill the 100 rows.
 fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
-    // Shortcuts (.lnk) are candidates first: Start Menu entries are how apps get found, and a plain
-    // name-length cut could drop "Google Chrome.lnk" behind hundreds of chrome_*.pak files.
+    // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
         }
         let n = n.to_lowercase(); // only for the few hits
-        let rank = if n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
-        Some((!(n.ends_with(".lnk") || n.ends_with(".exe")) as u8, rank, n.len(), rec))
+        let stem = strip_app_ext(&n);
+        let rank = if stem == terms[0] || n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
+        Some((!is_launchable_ext(&n) as u8, rank, stem.len(), rec))
     });
     let total = hits.len();
     // shortcut: ties beyond the best CAND candidates are cut in arbitrary order; raise CAND if that ever shows.
@@ -491,14 +491,13 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
         hits.select_nth_unstable(CAND - 1);
         hits.truncate(CAND);
     }
-    // Order: Start Menu apps, other shortcuts (.lnk), .exe files, everything else; inside a tier by name match rank;
-    // ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
+    // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
     let mut paths: Vec<(u8, u8, u8, usize, String)> = hits
         .into_iter()
         .map(|(_, rank, _, f)| {
             let p = full_path(idx, drive, f);
             let l = p.to_lowercase();
-            let tier = if l.ends_with(".lnk") { if l.contains(START_MENU) { 0 } else { 1 } } else if l.ends_with(".exe") { 2 } else { 3 };
+            let tier = path_tier(&l);
             let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
             (tier, rank, junk, p.len(), p)
         })
@@ -506,8 +505,6 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
     paths.sort_unstable();
     (paths.into_iter().take(SHOW).map(|t| t.4).collect(), total)
 }
-
-const START_MENU: &str = "\\start menu\\programs\\";
 
 const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
@@ -896,7 +893,7 @@ mod tests {
         idx.insert(32, 31, "Programs");
         idx.insert(33, 32, "My Editor.lnk");
         idx.insert(34, 6, "editor"); // exact name match, but not an app shortcut
-        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (e.g. Recent): second tier, after the apps
+        idx.insert(35, 6, "My Editor.lnk"); // .lnk outside the Start Menu (not Recent): second tier, after the apps
         let (p, _) = query(&idx, 'C', &["editor".into()], &[]);
         assert_eq!(p[0], "C:\\ProgramData\\Start Menu\\Programs\\My Editor.lnk");
         assert!(p[1].ends_with("My Editor.lnk") && !p[1].contains("Start Menu"), "other shortcuts come right after the apps");
@@ -995,6 +992,26 @@ mod tests {
         idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
         let (p, _) = query(&idx, 'C', &["tool".into()], &[]);
         assert_eq!(p[0], "C:\\tooling.exe");
+    }
+
+    #[test]
+    fn url_and_bat_files_survive_caps_and_outrank_folders() {
+        let mut idx = Index::new();
+        idx.insert(1, 0, "Users");
+        idx.insert(2, 1, "Desktop");
+        idx.insert(6000, 2, "Marvel Rivals.url");
+        idx.insert(6001, 2, "Grammar Correct.bat");
+        idx.insert(6002, 2, "grammar.cmd");
+        for i in 0..1050u64 {
+            idx.insert(10 + i, 0, &format!("d{i}"));
+            idx.insert(2000 + i, 10 + i, "grammar");
+            idx.insert(4000 + i, 10 + i, "Marvel Rivals");
+        }
+        let (p, _) = query(&idx, 'C', &["grammar".into()], &[]);
+        assert_eq!(p[0], "C:\\Users\\Desktop\\grammar.cmd");
+        assert_eq!(p[1], "C:\\Users\\Desktop\\Grammar Correct.bat");
+        let (p, _) = query(&idx, 'C', &["marvel".into(), "rivals".into()], &[]);
+        assert_eq!(p[0], "C:\\Users\\Desktop\\Marvel Rivals.url");
     }
 
     #[test]
