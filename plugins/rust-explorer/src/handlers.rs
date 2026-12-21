@@ -569,6 +569,7 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
         Action::ExplorerRename,
         Action::ExplorerDelete,
         Action::ExplorerCopyPath,
+        Action::ExplorerPasteShortcut,
         Action::ExplorerNewFolder,
         Action::ExplorerToggleHidden,
         Action::ExplorerRefresh,
@@ -630,6 +631,11 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerCopyPath => if !paths.is_empty() {
                 let _ = sh::clip_text(h, &path_text(&paths));
+            }
+            Action::ExplorerPasteShortcut => if !this_pc(&dir) && !in_zip() {
+                let made = paste_shortcuts(h, &dir);
+                reload(h);
+                if !desk() && !made.is_empty() { select_paths(&made); }
             }
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
@@ -751,6 +757,10 @@ mod tests {
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x43, MOD_CONTROL | MOD_SHIFT, false, false), Some(Action::ExplorerCopyPath));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x2E, 0, true, false), Some(Action::ExplorerDelete));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x43, MOD_CONTROL | MOD_SHIFT, true, false), Some(Action::ExplorerCopyPath));
+        // Ctrl+Shift+V: Paste shortcut, in folders and on the desktop; plain Ctrl+V stays the fixed Paste key
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x56, MOD_CONTROL | MOD_SHIFT, false, false), Some(Action::ExplorerPasteShortcut));
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x56, MOD_CONTROL | MOD_SHIFT, true, false), Some(Action::ExplorerPasteShortcut));
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x56, MOD_CONTROL, false, false), None);
 
         let mut custom = t;
         custom[Action::ExplorerCopyPath as usize] = Shortcut::new(MOD_CONTROL | MOD_SHIFT, 0x50);

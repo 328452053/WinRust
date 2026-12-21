@@ -265,6 +265,28 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     }
 }
 
+/// "Paste shortcut", as in Explorer: a `.lnk` in `dir` for each file or folder on the clipboard ("name - Shortcut",
+/// numbered when taken). The clipboard keeps what it holds, also after a cut. Returns the shortcuts made.
+pub(super) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
+    if zipx::split_zip(dir).is_some() { return Vec::new(); } // an archive is read-only here
+    let Some((paths, _)) = sh::clip_get() else { return Vec::new() };
+    let mut made = Vec::new();
+    for p in &paths {
+        match sh::create_shortcut(p, dir) {
+            Ok(lnk) => made.push(lnk),
+            Err(e) => {
+                warn(h, &e); // one box, not one per item: the rest would fail the same way (a read-only folder)
+                break;
+            }
+        }
+    }
+    made
+}
+
+pub(super) fn paste_shortcut_label() -> &'static str {
+    t!("Вставить ярлык", "Paste shortcut", ja: "ショートカットの貼り付け", pt: "Colar atalho", zh: "粘贴快捷方式", cs: "Vložit zástupce", es: "Pegar acceso directo", de: "Verknüpfung einfügen", fr: "Coller le raccourci", tr: "Kısayol yapıştır", tw: "貼上捷徑", ko: "바로 가기 붙여넣기")
+}
+
 /// A job moved everything that was cut: the clipboard is emptied, unless something else was copied meanwhile.
 pub(super) fn cut_arrived(clipboard: u32) {
     if clear_cut(true, clipboard, clipboard_sequence()) { sh::clip_clear(); }

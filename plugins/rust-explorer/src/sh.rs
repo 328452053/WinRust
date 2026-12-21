@@ -527,6 +527,12 @@ pub fn can_paste() -> bool {
     }
 }
 
+/// Files or folders with paths on the clipboard: what "Paste shortcut" can point shortcuts at. Shell items and virtual
+/// files (a phone's, RDP's) have no path for a `.lnk`, so they leave it greyed out.
+pub fn can_paste_link() -> bool {
+    unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() }
+}
+
 pub fn clip_get() -> Option<(Vec<PathBuf>, bool)> {
     unsafe {
         let o = OleGetClipboard().ok()?;
