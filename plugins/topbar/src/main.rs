@@ -21,6 +21,7 @@ use winrust_common as i18n;
 use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
+mod rec; // screen recording into an MP4 file
 mod icon_contrast;
 mod widgets; // the mods' widgets on the bar
 mod emoji;
@@ -291,8 +292,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx }
-pub(crate) const OPTS: [(Opt, &str); 62] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound }
+pub(crate) const OPTS: [(Opt, &str); 63] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -355,6 +356,7 @@ pub(crate) const OPTS: [(Opt, &str); 62] = [
     (Opt::NoMenuHints, "topbar-no-menu-hints.txt"), // 1: the bar's right-click menu keeps its shortcut hints (Win+D and friends) to itself
     (Opt::DragCancel, "topbar-drag-cancel.txt"), // a drag over the bar is cancelled by: 0 the right button (the default), 1 the middle button, 2 never
     (Opt::NavigationIconPx, "topbar-navigation-icon-px.txt"), // taskbar buttons; 0 follows Icons
+    (Opt::RecNoSound, "topbar-record-no-sound.txt"), // 1: screen recordings are silent
 ];
 
 thread_local! {
@@ -1116,11 +1118,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         SNIP if wp == 4 => upload_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),
         SNIP if wp == 5 => clip::text_notice(hwnd), // OCR of the selection: copied, or why not
+        SNIP if wp == 7 => rec_notice(hwnd),
+        SNIP if wp == 6 && rec::running() => rec::stop(), // Win+Shift+R again
         SNIP => {
             // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
             // everything of ours (the desktop corner would take the selection's first click)
             mac::corner_hide();
-            clip::start();
+            clip::start(wp == 6);
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
@@ -1325,6 +1329,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             argus::release(hwnd); // the readings strip goes back under its taskbar before the bar's children go down
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
+            rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray
             PostQuitMessage(0);
         }
@@ -1366,6 +1371,19 @@ fn main() {
             inp.GdiplusVersion = 1;
             GdiplusStartup(&mut tok, &inp, null_mut());
             screenshot();
+            return;
+        }
+        // `topbar --clip [video]`: the clipper of Win+Shift+S without a bar, until it and a recording it started are done
+        if std::env::args().any(|a| a == "--clip") {
+            SetProcessDPIAware();
+            winrust_common::style::load_private_fonts();
+            let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
+            inp.GdiplusVersion = 1;
+            GdiplusStartup(&mut tok, &inp, null_mut());
+            clip::run(std::env::args().any(|a| a == "video"));
+            while rec::running() {
+                thread::sleep(std::time::Duration::from_millis(50));
+            }
             return;
         }
         // `topbar --preview quick|wifi|start|menu|month|settings`: one flyout (or the settings window) on its own (no bar, no hooks),

@@ -1,5 +1,6 @@
 //! Win+Shift+S: interactive snipping overlay (Region / Window / Full) with inline annotations
 //! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, and Copy.
+//! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
 mod ui;
@@ -17,7 +18,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{
-        Dwm::DwmGetWindowAttribute,
+        Dwm::{DwmFlush, DwmGetWindowAttribute},
         Gdi::*,
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
@@ -52,12 +53,16 @@ struct St {
     h: i32,
     scale: f32,
     mode: Mode,
+    video: bool, // record the selection instead of taking a picture of it
+    mon: Rect,   // the monitor the pointer was on: what Full records (all of them at once would be too much for a video)
+    film: Option<(Rect, isize)>, // record this once the overlay is gone, with this window (0: none) brought forward
     sel: Option<Rect>,
     drag: Option<DragKind>,
     tool: Option<Tool>,
     strokes: Vec<Stroke>,
     active_stroke: Option<Stroke>,
     windows: Vec<Rect>,
+    handles: Vec<isize>, // of `windows`, in the same order
     hover_win: Option<Rect>,
     hover_top: Option<TopAction>,
     hover_sel: Option<SelAction>,
@@ -65,6 +70,7 @@ struct St {
     open_at: Instant,
     sel_bar_at: Option<Instant>,
     mode_anim: Option<(Mode, Instant)>,
+    video_anim: Option<Instant>, // Photo | Video was switched
     tool_anim: Option<(Option<Tool>, Instant)>,
     top_pressed: bool,
     top_press_anim: Option<(f32, f32, Instant)>,
@@ -86,14 +92,19 @@ pub fn running() -> bool {
     BUSY.load(Relaxed)
 }
 
-pub fn start() {
+/// `video`: opened to record (Win+Shift+R).
+pub fn start(video: bool) {
     if BUSY.swap(true, Relaxed) {
         return;
     }
-    std::thread::spawn(|| {
-        unsafe { run() };
+    std::thread::spawn(move || {
+        unsafe { run(video) };
         BUSY.store(false, Relaxed);
     });
+}
+
+fn sound_on() -> bool {
+    super::opt(super::Opt::RecNoSound) == 0
 }
 
 fn to_win_rect(r: Rect) -> RECT {
@@ -106,6 +117,9 @@ fn argb(c: u32, alpha: u8) -> u32 {
 
 fn top_item_meta(act: TopAction) -> (&'static str, &'static str) {
     match act {
+        TopAction::Video(false) => ("\u{E722}", t!("Снимок", "Photo", ja: "静止画", pt: "Foto", zh: "截图", cs: "Snímek", es: "Foto", de: "Foto", fr: "Photo", tr: "Fotoğraf", tw: "截圖", ko: "캡처")),
+        TopAction::Video(true) if crate::rec::running() => ("\u{E71A}", crate::rec::stop_text()),
+        TopAction::Video(true) => ("\u{E714}", t!("Видео", "Video", ja: "動画", pt: "Vídeo", zh: "视频", cs: "Video", es: "Vídeo", de: "Video", fr: "Vidéo", tr: "Video", tw: "影片", ko: "동영상")),
         TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", tw: "區域")),
         TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", tw: "視窗")),
         TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", tw: "全螢幕")),
@@ -126,6 +140,9 @@ fn sel_item_meta(act: SelAction) -> (&'static str, &'static str) {
         SelAction::Text => ("\u{E8D2}", t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文字", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字")),
         SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", tw: "複製")),
         SelAction::Clear => ("\u{E8BB}", ""),
+        SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬")),
+        SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔")),
+        SelAction::Record => ("\u{E7C8}", t!("Записать", "Record", ja: "録画", pt: "Gravar", zh: "录制", cs: "Nahrát", es: "Grabar", de: "Aufnehmen", fr: "Enregistrer", tr: "Kaydet", tw: "錄製", ko: "녹화")),
     }
 }
 
@@ -138,13 +155,13 @@ fn handle_cursor(h: Handle) -> *const u16 {
     }
 }
 
-/// Enumerates visible, non-cloaked top-level window bounds in overlay-local coordinates.
-unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> Vec<Rect> {
+/// Enumerates visible, non-cloaked top-level windows: their bounds in overlay-local coordinates and their handles.
+unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rect>, Vec<isize>) {
     struct Ctx {
         vx: i32,
         vy: i32,
         bounds: Rect,
-        out: Vec<Rect>,
+        out: (Vec<Rect>, Vec<isize>),
     }
     unsafe extern "system" fn cb(w: HWND, lp: LPARAM) -> i32 {
         let ctx = &mut *(lp as *mut Ctx);
@@ -159,7 +176,7 @@ unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> Vec<Rect> {
         let mut class = [0u16; 32];
         let n = GetClassNameW(w, class.as_mut_ptr(), 32).max(0) as usize;
         let cls = String::from_utf16_lossy(&class[..n]);
-        if matches!(cls.as_str(), "Progman" | "WorkerW" | "WinRustClip" | "Shell_TrayWnd") {
+        if matches!(cls.as_str(), "Progman" | "WorkerW" | "WinRustClip" | "Shell_TrayWnd" | "WinRustRec" | "WinRustRecFrame") {
             return 1;
         }
         let mut r: RECT = zeroed();
@@ -168,16 +185,29 @@ unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> Vec<Rect> {
         }
         let local = Rect { left: r.left - ctx.vx, top: r.top - ctx.vy, right: r.right - ctx.vx, bottom: r.bottom - ctx.vy }.clamp_to(ctx.bounds);
         if local.w() >= 32 && local.h() >= 32 {
-            ctx.out.push(local);
+            ctx.out.0.push(local);
+            ctx.out.1.push(w as isize);
         }
         1
     }
-    let mut ctx = Ctx { vx, vy, bounds, out: Vec::new() };
+    let mut ctx = Ctx { vx, vy, bounds, out: Default::default() };
     EnumWindows(Some(cb), &mut ctx as *mut Ctx as LPARAM);
     ctx.out
 }
 
-unsafe fn run() {
+/// The monitor the pointer is on, in overlay-local coordinates.
+unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
+    let mut p = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut p);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut mi);
+    let r = mi.rcMonitor;
+    Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }.offset(-vx, -vy).clamp_to(bounds)
+}
+
+/// The overlay from opening to the end. `topbar --clip` calls it directly.
+pub(crate) unsafe fn run(video: bool) {
     // physical pixels on every monitor: with system awareness a secondary monitor at another scale is cut short (#77)
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
     let (vx, vy, w, h) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
@@ -212,7 +242,7 @@ unsafe fn run() {
 
     let bounds = Rect { left: 0, top: 0, right: w, bottom: h };
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
-    let windows = collect_windows(vx, vy, bounds);
+    let (windows, handles) = collect_windows(vx, vy, bounds);
     let top_bar = ui::top_bar_layout(primary, scale);
     let f_ui = CreateFontW(-((13.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(ui_face()).as_ptr());
     let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, super::wide(icon_face()).as_ptr());
@@ -228,12 +258,16 @@ unsafe fn run() {
         h,
         scale,
         mode: Mode::Region,
+        video,
+        mon: pointer_monitor(vx, vy, bounds),
+        film: None,
         sel: None,
         drag: None,
         tool: None,
         strokes: Vec::new(),
         active_stroke: None,
         windows,
+        handles,
         hover_win: None,
         hover_top: None,
         hover_sel: None,
@@ -241,6 +275,7 @@ unsafe fn run() {
         open_at: Instant::now(),
         sel_bar_at: None,
         mode_anim: None,
+        video_anim: None,
         tool_anim: None,
         top_pressed: false,
         top_press_anim: None,
@@ -276,7 +311,13 @@ unsafe fn run() {
     DeleteObject(orig);
     DeleteObject(dim);
     DeleteObject(dim_sel);
-    ST.set(None);
+    if let Some((r, win)) = ST.take().and_then(|s| s.film) {
+        if win != 0 {
+            super::force_fg(win as HWND);
+        }
+        DwmFlush(); // the overlay is really gone: the first picture is the desktop again
+        crate::rec::start((r.left, r.top, r.right, r.bottom), sound_on());
+    }
 }
 
 unsafe fn draw_rrect_f(dc: HDC, r: RectF, fill_col: u32, border_col: Option<u32>, rad: f32) {
@@ -506,7 +547,7 @@ fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
         return None;
     }
     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), s.scale);
+    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, s.video, !s.strokes.is_empty(), s.scale);
     let dy = if let Some(at) = s.sel_bar_at {
         let elapsed = at.elapsed().as_secs_f32() * 1000.0;
         let dist = (10.0 * s.scale).round() as i32;
@@ -546,7 +587,8 @@ unsafe fn paint(hw: HWND) {
                 BitBlt(hdc, l, t, rr - l, b - t, mem, l, t, SRCCOPY);
                 let clip_rgn = CreateRectRgn(r.left - p.left, r.top - p.top, r.right - p.left, r.bottom - p.top);
                 SelectClipRgn(hdc, clip_rgn);
-                for st in &s.strokes {
+                // a recording has no marks; they are back when the user returns to Photo
+                for st in s.strokes.iter().filter(|_| !s.video) {
                     draw_stroke(hdc, mem, st, 0, 0, s.scale);
                 }
                 if let Some(st) = &s.active_stroke {
@@ -581,19 +623,26 @@ unsafe fn paint(hw: HWND) {
         let bar_rad = (14.0 * s.scale).round() as i32;
         let btn_rad = 10.0 * s.scale;
 
-        // Top segmented capture bar (Region | Window | Full | Close)
+        // Top segmented capture bar (Photo | Video, Region | Window | Full, Close)
         if top_bar.bar.intersects(paint_r) {
             draw_rrect(hdc, top_bar.bar, pal.bg, Some(pal.line), bar_rad);
-            draw_divider(hdc, top_bar.sep_x, top_bar.bar, pal.line, s.scale);
+            for sx in top_bar.seps {
+                draw_divider(hdc, sx, top_bar.bar, pal.line, s.scale);
+            }
             let mode_t = s.mode_anim.map_or(1.0, |(_, at)| (at.elapsed().as_secs_f32() * 1000.0 / MODE_ANIM_MS).clamp(0.0, 1.0));
-            let mode_from = s.mode_anim.and_then(|(m, _)| ui::top_mode_rect(&top_bar, m));
-            let mode_to = ui::top_mode_rect(&top_bar, s.mode);
-            if let (Some(a), Some(b)) = (mode_from.or(mode_to), mode_to) {
-                draw_rrect_f(hdc, ui::lerp_rect(a, b, mode_t), pal.active, Some(pal.line), btn_rad);
+            let mode_from = s.mode_anim.and_then(|(m, _)| ui::top_rect(&top_bar, TopAction::Mode(m)));
+            let mode_to = ui::top_rect(&top_bar, TopAction::Mode(s.mode));
+            let video_t = s.video_anim.map_or(1.0, |at| (at.elapsed().as_secs_f32() * 1000.0 / MODE_ANIM_MS).clamp(0.0, 1.0));
+            let video_to = ui::top_rect(&top_bar, TopAction::Video(s.video));
+            let video_from = if s.video_anim.is_some() { ui::top_rect(&top_bar, TopAction::Video(!s.video)) } else { video_to };
+            for (from, to, t) in [(video_from, video_to, video_t), (mode_from.or(mode_to), mode_to, mode_t)] {
+                if let (Some(a), Some(b)) = (from, to) {
+                    draw_rrect_f(hdc, ui::lerp_rect(a, b, t), pal.active, Some(pal.line), btn_rad);
+                }
             }
             for (act, r) in top_bar.items {
                 let (glyph, label) = top_item_meta(act);
-                let is_active = matches!(act, TopAction::Mode(m) if m == s.mode);
+                let is_active = act == TopAction::Mode(s.mode) || act == TopAction::Video(s.video);
                 let is_hover = s.hover_top == Some(act);
                 let st = if is_active {
                     BtnStyle { fg: pal.text, bg: None }
@@ -604,7 +653,8 @@ unsafe fn paint(hw: HWND) {
                 };
                 draw_btn(hdc, r, glyph, label, s.f_ico, s.f_ui, st, s.scale);
             }
-            if let Some(ind) = ui::indicator_rect(mode_from.or(mode_to), mode_to, mode_t, press_width_scale(s.top_press_anim), s.scale) {
+            let press = press_width_scale(s.top_press_anim);
+            for ind in [ui::indicator_rect(video_from, video_to, video_t, 1.0, s.scale), ui::indicator_rect(mode_from.or(mode_to), mode_to, mode_t, press, s.scale)].into_iter().flatten() {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
         }
@@ -627,7 +677,7 @@ unsafe fn paint(hw: HWND) {
             }
             for &(act, r) in &sb.items {
                 let (glyph, label) = sel_item_meta(act);
-                let is_primary = act == SelAction::Copy;
+                let is_primary = matches!(act, SelAction::Copy | SelAction::Record);
                 let is_active = matches!(act, SelAction::Tool(t) if s.tool == Some(t));
                 let is_hover = s.hover_sel == Some(act);
                 let st = if is_primary {
@@ -897,6 +947,49 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     }
 }
 
+/// What Full selects: every monitor for a picture, one for a recording.
+fn full_rect(s: &St) -> Rect {
+    if s.video { s.mon } else { Rect { left: 0, top: 0, right: s.w, bottom: s.h } }
+}
+
+/// Photo or Video. The selection stays, so a picture can become a recording after all.
+unsafe fn set_video(hw: HWND, video: bool) {
+    ST.with_borrow_mut(|slot| {
+        let Some(s) = slot.as_mut() else { return };
+        if s.video == video {
+            return;
+        }
+        s.video = video;
+        s.video_anim = Some(Instant::now());
+        s.tool = None;
+        s.tool_anim = None;
+        if s.mode == Mode::Full {
+            s.sel = Some(full_rect(s));
+        }
+        if s.sel.is_some() {
+            s.sel_bar_at = Some(Instant::now());
+        }
+    });
+    SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
+    InvalidateRect(hw, null(), 0);
+}
+
+/// Closes the overlay and leaves the selection to be recorded by `run`. Nothing selected yet: nothing happens.
+unsafe fn record(hw: HWND) {
+    let ready = ST.with_borrow_mut(|slot| {
+        let Some(s) = slot.as_mut() else { return false };
+        let Some(sel) = s.sel.filter(|r| s.drag.is_none() && r.w() >= 12 && r.h() >= 12) else { return false };
+        // a window taken as it is comes to the front; after a resize it is just an area
+        let win = if s.mode == Mode::Window { s.windows.iter().position(|w| *w == sel).map_or(0, |i| s.handles[i]) } else { 0 };
+        let r = crate::rec::plan::grow((sel.left, sel.top, sel.right, sel.bottom), (0, 0, s.w, s.h));
+        s.film = Some((Rect { left: r.0, top: r.1, right: r.2, bottom: r.3 }.offset(s.vx, s.vy), win));
+        true
+    });
+    if ready {
+        DestroyWindow(hw);
+    }
+}
+
 unsafe fn set_mode(hw: HWND, mode: Mode) {
     let mut start_anim = false;
     ST.with_borrow_mut(|slot| {
@@ -913,7 +1006,7 @@ unsafe fn set_mode(hw: HWND, mode: Mode) {
         s.strokes.clear();
         s.active_stroke = None;
         s.drag = None;
-        s.sel = if mode == Mode::Full { Some(Rect { left: 0, top: 0, right: s.w, bottom: s.h }) } else { None };
+        s.sel = if mode == Mode::Full { Some(full_rect(s)) } else { None };
         s.sel_bar_at = if s.sel.is_some() {
             start_anim = true;
             Some(Instant::now())
@@ -968,6 +1061,11 @@ unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             });
             InvalidateRect(hw, null(), 0);
         }
+        SelAction::Sound => {
+            super::set_opt(super::Opt::RecNoSound, sound_on() as u32);
+            InvalidateRect(hw, null(), 0);
+        }
+        SelAction::Record => record(hw),
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
@@ -1011,6 +1109,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 if mode_done {
                     s.mode_anim = None;
                 }
+                let video_active = s.video_anim.is_some();
+                let video_done = s.video_anim.is_none_or(|t| t.elapsed().as_secs_f32() * 1000.0 >= MODE_ANIM_MS);
+                if video_done {
+                    s.video_anim = None;
+                }
                 let tool_active = s.tool_anim.is_some();
                 let tool_done = s.tool_anim.is_none_or(|(_, t)| t.elapsed().as_secs_f32() * 1000.0 >= MODE_ANIM_MS);
                 if tool_done {
@@ -1021,7 +1124,7 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 let sel_press_active = s.sel_press_anim.is_some();
                 let sel_press_done = s.sel_press_anim.is_none_or(|(_, _, t)| t.elapsed().as_secs_f32() * 1000.0 >= PRESS_ANIM_MS);
 
-                if !top_done || mode_active || top_press_active {
+                if !top_done || mode_active || video_active || top_press_active {
                     let b = s.top_bar.bar;
                     dirty[0] = Some(RECT { left: b.left - pad, top: (b.top - top_slide).max(0), right: b.right + pad, bottom: b.bottom + pad });
                 }
@@ -1032,11 +1135,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     && sel.h() >= 12
                 {
                     let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-                    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, !s.strokes.is_empty(), s.scale);
+                    let sb = ui::sel_bar_layout(sel, bounds, s.top_bar.bar, s.video, !s.strokes.is_empty(), s.scale);
                     let b = sb.bar;
                     dirty[1] = Some(RECT { left: b.left - pad, top: (b.top - sel_slide).max(0), right: b.right + pad, bottom: b.bottom + sel_slide });
                 }
-                top_done && sel_done && mode_done && tool_done && top_press_done && sel_press_done
+                top_done && sel_done && mode_done && video_done && tool_done && top_press_done && sel_press_done
             });
             if done {
                 KillTimer(hw, ANIM_TIMER);
@@ -1060,6 +1163,11 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             if in_top {
                 if let Some(act) = top_hit {
                     match act {
+                        TopAction::Video(true) if crate::rec::running() => {
+                            crate::rec::stop();
+                            DestroyWindow(hw);
+                        }
+                        TopAction::Video(video) => set_video(hw, video),
                         TopAction::Mode(m) => {
                             ST.with_borrow_mut(|slot| {
                                 if let Some(s) = slot.as_mut() {
@@ -1271,12 +1379,17 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         }
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            let video = ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.video));
             if wp == VK_ESCAPE as usize {
                 let had_sel = ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| s.sel.is_some()));
                 if had_sel {
                     handle_sel_action(hw, SelAction::Clear);
                 } else {
                     DestroyWindow(hw);
+                }
+            } else if video {
+                if wp == VK_RETURN as usize {
+                    record(hw);
                 }
             } else if ctrl && wp == b'Z' as usize {
                 handle_sel_action(hw, SelAction::Undo);

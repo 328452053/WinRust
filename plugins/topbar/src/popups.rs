@@ -491,6 +491,7 @@ fn notice_label(b: shot::NoticeBtn) -> String {
     match b {
         shot::NoticeBtn::Folder => t!("Открыть папку", "Open folder", ja: "フォルダーを開く", pt: "Abrir pasta", zh: "打开文件夹", es: "Abrir carpeta", de: "Ordner öffnen", fr: "Ouvrir le dossier", tr: "Klasörü aç", tw: "開啟資料夾", ko: "폴더 열기").to_string(),
         shot::NoticeBtn::Copy => t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", ko: "복사").to_string(),
+        shot::NoticeBtn::Edit if shot::notice_video() => t!("Открыть", "Open", ja: "開く", pt: "Abrir", zh: "打开", cs: "Otevřít", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기").to_string(),
         shot::NoticeBtn::Edit => t!("Изменить", "Edit", ja: "編集", pt: "Editar", zh: "编辑", es: "Editar", de: "Bearbeiten", fr: "Modifier", tr: "Düzenle", tw: "編輯", ko: "편집").to_string(),
         shot::NoticeBtn::Close => t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", ko: "닫기").to_string(),
         shot::NoticeBtn::Prev | shot::NoticeBtn::Next => String::new(),
@@ -712,7 +713,8 @@ unsafe fn notice_geo(dc: HDC) -> NoticeGeo {
     let (ar_w, ar_h) = (sc(20), sc(34));
     let copy_w = sc(14) + sc(5) + text_w(dc, &notice_label(shot::NoticeBtn::Copy)) + sc(20);
     let edit_w = sc(14) + sc(5) + text_w(dc, &notice_label(shot::NoticeBtn::Edit)) + sc(20);
-    let actions = copy_w + sc(6) + edit_w + sc(6) + icon_w + sc(6) + xbtn;
+    let video = shot::notice_video(); // a recording: nothing to copy, so no Copy button
+    let actions = if video { 0 } else { copy_w + sc(6) } + edit_w + sc(6) + icon_w + sc(6) + xbtn;
     let arrows_w = if n > 1 { ar_w * 2 + sc(10) } else { 0 };
     let fixed = pad + arrows_w + thumb_w + gap + actions + pad;
     // the count ("2/2") rides the title's row after its word; both rows keep their insets (the dot's 14 on
@@ -747,8 +749,10 @@ unsafe fn notice_geo(dc: HDC) -> NoticeGeo {
     rx -= icon_w + sc(6);
     let edit = RECT { left: rx - edit_w, top: (h - btn_h) / 2, right: rx, bottom: (h + btn_h) / 2 };
     rx -= edit_w + sc(6);
-    let copy = RECT { left: rx - copy_w, top: (h - btn_h) / 2, right: rx, bottom: (h + btn_h) / 2 };
-    btns.push((copy, shot::NoticeBtn::Copy));
+    if !video {
+        let copy = RECT { left: rx - copy_w, top: (h - btn_h) / 2, right: rx, bottom: (h + btn_h) / 2 };
+        btns.push((copy, shot::NoticeBtn::Copy));
+    }
     btns.push((edit, shot::NoticeBtn::Edit));
     btns.push((folder, shot::NoticeBtn::Folder));
     btns.push((close, shot::NoticeBtn::Close));

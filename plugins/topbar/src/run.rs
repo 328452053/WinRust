@@ -453,6 +453,14 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
+            // Win+Shift+R: record the screen, or end the recording
+            if crate::snip::records(opt(Opt::NoSnip) != 0, sc::cached(Action::BarRecord), cur, k.vkCode) {
+                if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
+                    eat_win();
+                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 6, 0);
+                }
+                return 1;
+            }
             let capture = crate::snip::owned(
                 opt(Opt::NoSnip) != 0,
                 crate::snip::external_capture_running(),

@@ -79,12 +79,30 @@ pub(crate) fn owned(no_snip: bool, external_capture: bool, explorer_up: bool, al
     }
 }
 
+/// Win+Shift+R (`Action::BarRecord`): opens the clipper to record, or ends the recording. The same switch as for the
+/// capture keys above gives it back to Windows.
+pub(crate) fn records(no_snip: bool, rec: Shortcut, mods: u32, vk: u32) -> bool {
+    !no_snip && rec.matches(mods, vk)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::i18n::shortcuts::{MOD_CONTROL, MOD_SHIFT, MOD_WIN, NONE};
 
     const S: u32 = b'S' as u32;
+
+    #[test]
+    fn recording_follows_its_shortcut_and_the_switch() {
+        let rec = Action::BarRecord.default();
+        assert!(records(false, rec, MOD_WIN | MOD_SHIFT, b'R' as u32));
+        assert!(!records(false, rec, MOD_WIN, b'R' as u32)); // Run
+        assert!(!records(true, rec, MOD_WIN | MOD_SHIFT, b'R' as u32));
+        assert!(!records(false, NONE, MOD_WIN | MOD_SHIFT, b'R' as u32));
+        let own = Shortcut::new(MOD_CONTROL | MOD_ALT, b'V' as u32);
+        assert!(records(false, own, MOD_CONTROL | MOD_ALT, b'V' as u32));
+        assert!(!records(false, own, MOD_WIN | MOD_SHIFT, b'R' as u32));
+    }
 
     #[test]
     fn prtsc_is_ours_only_without_explorer_unless_asked() {

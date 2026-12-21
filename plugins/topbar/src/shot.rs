@@ -262,6 +262,29 @@ fn saved_text(path: &str) -> String {
     }
 }
 
+/// A screen recording ended (how is left in `rec::DONE`): say so above the bar for a moment.
+pub(crate) unsafe fn rec_notice(bar: HWND) {
+    let Some(result) = rec::DONE.lock().ok().and_then(|mut d| d.take()) else { return };
+    match result {
+        Ok((path, why)) => {
+            let n = std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let saved = tf!("Запись сохранена: {n}", "Recording saved: {n}", ja: "録画を保存しました: {n}", pt: "Gravação salva: {n}", zh: "录制已保存：{n}", cs: "Nahrávka uložena: {n}", es: "Grabación guardada: {n}", de: "Aufnahme gespeichert: {n}", fr: "Enregistrement sauvegardé : {n}", tr: "Kayıt kaydedildi: {n}", tw: "錄影已儲存：{n}", ko: "녹화 저장됨: {n}");
+            let text = match why {
+                // it ended by itself: the file holds only what was recorded until then
+                Some(e) => tf!("Запись прервалась: {e}", "The recording broke off: {e}", ja: "録画が中断されました: {e}", pt: "A gravação foi interrompida: {e}", zh: "录制中断：{e}", cs: "Nahrávání se přerušilo: {e}", es: "La grabación se interrumpió: {e}", de: "Die Aufnahme brach ab: {e}", fr: "L’enregistrement s’est interrompu : {e}", tr: "Kayıt yarıda kesildi: {e}", tw: "錄影中斷：{e}", ko: "녹화가 중단됨: {e}") + "\n" + &saved,
+                None => saved,
+            };
+            notice_as(bar, &path, text, true);
+        }
+        Err(e) => say(bar, tf!("Не удалось записать экран:\n{e}", "Could not record the screen:\n{e}", ja: "画面を録画できませんでした:\n{e}", pt: "Não foi possível gravar a tela:\n{e}", zh: "无法录制屏幕：\n{e}", cs: "Obrazovku se nepodařilo nahrát:\n{e}", es: "No se pudo grabar la pantalla:\n{e}", de: "Der Bildschirm konnte nicht aufgenommen werden:\n{e}", fr: "Impossible d’enregistrer l’écran :\n{e}", tr: "Ekran kaydedilemedi:\n{e}", tw: "無法錄製螢幕：\n{e}", ko: "화면을 녹화할 수 없습니다:\n{e}")),
+    }
+}
+
+/// A video only plays; a picture can be edited.
+fn is_video(file: &std::path::Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+}
+
 /// PrtSc pressed (`window`: with Alt): take the screenshot, then say so above the bar for a moment.
 pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
     match if window { window_shot() } else { screenshot() } {
@@ -281,6 +304,8 @@ struct NoticeShot {
     path: PathBuf,
     time: String, // HH:MM:SS when it was saved
     size: String, // "418 KB"
+    title: Option<String>, // a recording's own title ("Recording saved: …"); a picture's is the same for all
+    video: bool,           // a recording: it opens in the player and has no picture to copy
 }
 
 thread_local! {
@@ -301,6 +326,11 @@ pub(crate) enum NoticeBtn { Copy, Edit, Folder, Close, Prev, Next }
 /// opens it for editing, before it is pasted or sent anywhere. Older shots wait behind ‹ ›, and Shift+× takes
 /// them all away at once.
 unsafe fn notice(bar: HWND, path: &str, plain: String) {
+    notice_as(bar, path, plain, false);
+}
+
+/// `notice`, and `video`: a screen recording, whose card is titled `plain` and opens in the video player.
+unsafe fn notice_as(bar: HWND, path: &str, plain: String, video: bool) {
     let file = PathBuf::from(path);
     if path.is_empty() || !file.is_file() {
         hide_tip(bar);
@@ -311,7 +341,7 @@ unsafe fn notice(bar: HWND, path: &str, plain: String) {
     }
     let size = std::fs::metadata(&file).map(|m| size_label(m.len())).unwrap_or_default();
     SHOTS.with_borrow_mut(|s| {
-        s.insert(0, NoticeShot { path: file, time: now_hms(), size });
+        s.insert(0, NoticeShot { path: file, time: now_hms(), size, title: video.then_some(plain), video });
         s.truncate(NOTICE_MAX);
     });
     SEL.set(0);
@@ -342,6 +372,11 @@ pub(crate) fn forget_notice() {
     DEADLINE.set(None);
 }
 
+/// The card the bar shows now is a screen recording: Open in place of Edit, and nothing to copy.
+pub(crate) fn notice_video() -> bool {
+    SHOTS.with_borrow(|s| s.get(SEL.get().min(s.len().saturating_sub(1))).is_some_and(|n| n.video))
+}
+
 /// The picture the bar shows now.
 pub(crate) fn notice_sel_path() -> Option<PathBuf> {
     SHOTS.with_borrow(|s| s.get(SEL.get().min(s.len().saturating_sub(1))).map(|n| n.path.clone()))
@@ -356,6 +391,10 @@ pub(crate) fn notice_data() -> (String, String, String, usize, usize) {
         let n = s.len();
         let i = SEL.get().min(n.saturating_sub(1));
         match s.get(i) {
+            Some(sh) if sh.video => {
+                let open = t!("Нажмите, чтобы открыть", "Click to open", ja: "クリックして開く", pt: "Clique para abrir", zh: "点击打开", cs: "Kliknutím otevřete", es: "Haz clic para abrir", de: "Zum Öffnen klicken", fr: "Cliquez pour ouvrir", tr: "Açmak için tıklayın", tw: "按一下以開啟", ko: "클릭하여 열기");
+                (sh.title.clone().unwrap_or(title), format!("{} · {} · {}", sh.time, sh.size, open), sh.path.to_string_lossy().into_owned(), i + 1, n)
+            }
             Some(sh) => (title, format!("{} · {} · {}", sh.time, sh.size, click), sh.path.to_string_lossy().into_owned(), i + 1, n),
             None => (title, String::new(), String::new(), 0, 0),
         }
@@ -446,6 +485,9 @@ pub(crate) unsafe fn notice_btn(bar: HWND, b: NoticeBtn) {
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("explorer.exe").as_ptr(), wide(&format!("/select,\"{}\"", file.to_string_lossy())).as_ptr(), null(), SW_SHOWNORMAL);
         }
         NoticeBtn::Copy => {
+            if notice_video() {
+                return; // a recording's card has no Copy
+            }
             let Some(file) = notice_sel_path() else { return };
             if copy_image(&file) {
                 take_sel();
@@ -521,11 +563,12 @@ pub(crate) unsafe fn open_editor(file: &std::path::Path) {
 }
 
 /// Opens a picture for editing: in Snipping Tool (its window is made for marking a screenshot up, copying and sharing
-/// it), else in Paint, else in whatever edits or opens such a file. `topbar --edit <file>` does the same.
+/// it), else in Paint, else in whatever edits or opens such a file. A recording opens in the video player. `topbar --edit <file>` does the same.
 pub(crate) unsafe fn edit(file: &std::path::Path) -> bool {
     use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SHELLEXECUTEINFOW};
     let path = wide(&file.to_string_lossy());
-    if let Some(class) = editor_class(&png_apps()) {
+    let video = is_video(file);
+    if let Some(class) = if video { None } else { editor_class(&png_apps()) } {
         let (class, verb) = (wide(&class), wide("open"));
         let mut i: SHELLEXECUTEINFOW = zeroed();
         i.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -538,7 +581,8 @@ pub(crate) unsafe fn edit(file: &std::path::Path) -> bool {
             return true;
         }
     }
-    ["edit", "open"].iter().any(|verb| ShellExecuteW(null_mut(), wide(verb).as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32)
+    let verbs: &[&str] = if video { &["open"] } else { &["edit", "open"] };
+    verbs.iter().any(|verb| ShellExecuteW(null_mut(), wide(verb).as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL) as isize > 32)
 }
 
 /// The apps that offer to open PNG files: the class each is registered under, and its app id.

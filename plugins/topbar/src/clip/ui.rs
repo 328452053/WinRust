@@ -17,9 +17,10 @@ pub(crate) enum Tool {
     Blur,
 }
 
-/// Action on the top capture pill bar (Region | Window | Full | Close).
+/// Action on the top capture pill bar (Photo | Video, Region | Window | Full, Close).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum TopAction {
+    Video(bool), // what the selection becomes: false a picture, true a recording
     Mode(Mode),
     Close,
 }
@@ -35,6 +36,8 @@ pub(crate) enum SelAction {
     Text,
     Copy,
     Clear,
+    Sound, // Video: record what the computer plays too
+    Record,
 }
 
 /// Resize handle around the active crop selection (4 corners + 4 edges).
@@ -132,8 +135,8 @@ pub(crate) enum Stroke {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TopBarLayout {
     pub bar: Rect,
-    pub items: [(TopAction, Rect); 4],
-    pub sep_x: i32,
+    pub items: [(TopAction, Rect); 6],
+    pub seps: [i32; 2],
 }
 
 impl TopBarLayout {
@@ -145,7 +148,7 @@ impl TopBarLayout {
         for (_, r) in &mut items {
             *r = r.offset(0, dy);
         }
-        Self { bar: self.bar.offset(0, dy), items, sep_x: self.sep_x }
+        Self { bar: self.bar.offset(0, dy), items, seps: self.seps }
     }
 }
 
@@ -225,14 +228,21 @@ pub(crate) fn indicator_rect(from: Option<Rect>, to: Option<Rect>, t: f32, width
     Some(RectF { left, top: bot - ih, right: left + w, bottom: bot })
 }
 
-/// Top capture pill bar centered near the top edge of `primary`: Region | Window | Full | Close.
+/// Top capture pill bar centered near the top edge of `primary`: Photo | Video, Region | Window | Full, Close.
 pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
     let sep = px(13, scale);
     let btn_h = px(32, scale);
-    let widths = [px(86, scale), px(90, scale), px(68, scale), px(32, scale)];
-    let total_w = pad * 2 + widths.iter().sum::<i32>() + gap * 2 + sep;
+    let specs = [
+        (TopAction::Video(false), px(86, scale), false),
+        (TopAction::Video(true), px(86, scale), true),
+        (TopAction::Mode(Mode::Region), px(86, scale), false),
+        (TopAction::Mode(Mode::Window), px(90, scale), false),
+        (TopAction::Mode(Mode::Full), px(68, scale), true),
+        (TopAction::Close, px(32, scale), false),
+    ];
+    let total_w = pad * 2 + specs.iter().map(|s| s.1).sum::<i32>() + gap * 3 + sep * 2;
     let total_h = pad * 2 + btn_h;
     let left = primary.left + (primary.w() - total_w) / 2;
     let top = primary.top + px(14, scale);
@@ -240,47 +250,47 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 
     let mut x = left + pad;
     let y = top + pad;
-    let r0 = Rect { left: x, top: y, right: x + widths[0], bottom: y + btn_h };
-    x = r0.right + gap;
-    let r1 = Rect { left: x, top: y, right: x + widths[1], bottom: y + btn_h };
-    x = r1.right + gap;
-    let r2 = Rect { left: x, top: y, right: x + widths[2], bottom: y + btn_h };
-    let sep_x = r2.right + sep / 2;
-    x = r2.right + sep;
-    let r3 = Rect { left: x, top: y, right: x + widths[3], bottom: y + btn_h };
-
-    TopBarLayout {
-        bar,
-        items: [
-            (TopAction::Mode(Mode::Region), r0),
-            (TopAction::Mode(Mode::Window), r1),
-            (TopAction::Mode(Mode::Full), r2),
-            (TopAction::Close, r3),
-        ],
-        sep_x,
+    let mut items = [(TopAction::Close, Rect::default()); 6];
+    let mut seps = [0; 2];
+    let mut sep_i = 0;
+    for (item, (act, w, has_sep)) in items.iter_mut().zip(specs) {
+        let r = Rect { left: x, top: y, right: x + w, bottom: y + btn_h };
+        *item = (act, r);
+        if has_sep {
+            seps[sep_i] = r.right + sep / 2;
+            sep_i += 1;
+        }
+        x = r.right + if has_sep { sep } else { gap };
     }
+    TopBarLayout { bar, items, seps }
 }
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
-pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, has_undo: bool, scale: f32) -> SelBarLayout {
+/// With `video` it offers only what a recording needs: sound on or off, and Record.
+pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32) -> SelBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
     let sep = px(13, scale);
     let btn_h = px(32, scale);
     let mut specs: Vec<(SelAction, i32, bool)> = Vec::with_capacity(10);
-    specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
-    specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
-    specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
-    specs.push((SelAction::Tool(Tool::Blur), px(68, scale), !has_undo));
-    if has_undo {
-        specs.push((SelAction::Undo, px(32, scale), true));
+    if video {
+        specs.push((SelAction::Sound, px(122, scale), true));
+        specs.push((SelAction::Record, px(112, scale), true));
+    } else {
+        specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
+        specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
+        specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
+        specs.push((SelAction::Tool(Tool::Blur), px(68, scale), !has_undo));
+        if has_undo {
+            specs.push((SelAction::Undo, px(32, scale), true));
+        }
+        specs.push((SelAction::Pin, px(62, scale), false));
+        specs.push((SelAction::Edit, px(64, scale), false));
+        specs.push((SelAction::Save, px(70, scale), false));
+        specs.push((SelAction::Text, px(64, scale), false));
+        specs.push((SelAction::Copy, px(76, scale), true));
     }
-    specs.push((SelAction::Pin, px(62, scale), false));
-    specs.push((SelAction::Edit, px(64, scale), false));
-    specs.push((SelAction::Save, px(70, scale), false));
-    specs.push((SelAction::Text, px(64, scale), false));
-    specs.push((SelAction::Copy, px(76, scale), true));
     specs.push((SelAction::Clear, px(32, scale), false));
 
     let mut inner_w = 0;
@@ -377,8 +387,8 @@ pub(crate) fn hit_sel_bar(layout: &SelBarLayout, pt: (i32, i32)) -> Option<SelAc
     layout.items.iter().find(|(_, r)| r.contains(pt)).map(|(a, _)| *a)
 }
 
-pub(crate) fn top_mode_rect(layout: &TopBarLayout, mode: Mode) -> Option<Rect> {
-    layout.items.iter().find(|(a, _)| *a == TopAction::Mode(mode)).map(|(_, r)| *r)
+pub(crate) fn top_rect(layout: &TopBarLayout, act: TopAction) -> Option<Rect> {
+    layout.items.iter().find(|(a, _)| *a == act).map(|(_, r)| *r)
 }
 
 pub(crate) fn sel_tool_rect(layout: &SelBarLayout, tool: Tool) -> Option<Rect> {
@@ -488,6 +498,27 @@ mod tests {
             assert_eq!(hit_top_bar(&tb, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)), Some(act));
         }
         assert_eq!(hit_top_bar(&tb, (0, 0)), None);
+        // nothing overlaps, and each line stands between two buttons
+        assert!(tb.items.windows(2).all(|p| p[0].1.right < p[1].1.left));
+        assert_eq!(tb.items[5].1.right + 6, tb.bar.right);
+        for (sep, i) in tb.seps.into_iter().zip([1, 4]) {
+            assert!(sep > tb.items[i].1.right && sep < tb.items[i + 1].1.left);
+        }
+    }
+
+    #[test]
+    fn video_offers_sound_and_record_only() {
+        let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
+        let tb = top_bar_layout(bounds, 1.0);
+        let sel = Rect { left: 200, top: 200, right: 600, bottom: 400 };
+        // marks drawn before the switch to Video bring no Undo with them
+        for has_undo in [false, true] {
+            let sb = sel_bar_layout(sel, bounds, tb.bar, true, has_undo, 1.0);
+            let acts: Vec<_> = sb.items.iter().map(|(a, _)| *a).collect();
+            assert_eq!(acts, [SelAction::Sound, SelAction::Record, SelAction::Clear]);
+            assert_eq!((sb.bar.right, sb.items[2].1.right + 6), (sel.right, sel.right));
+            assert!(sb.seps[0] > sb.items[0].1.right && sb.seps[0] < sb.items[1].1.left);
+        }
     }
 
     #[test]
@@ -496,8 +527,8 @@ mod tests {
         let tb = top_bar_layout(bounds, 1.0);
 
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
-        let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, 1.0);
-        let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, true, 1.0);
+        let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
+        let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
         assert_eq!(sb_no_undo.items.len(), 10);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert_eq!(sb_with_undo.items.len(), 11);
@@ -508,7 +539,7 @@ mod tests {
         assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
-        let sb_low = sel_bar_layout(low, bounds, tb.bar, true, 1.0);
+        let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);
         assert!(sb_low.bar.bottom <= low.top && sb_low.above);
         assert!(sb_low.bar.left >= bounds.left);
 
