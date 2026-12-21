@@ -369,6 +369,11 @@ pub(super) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
         let Ok(rd) = fs::read_dir(d) else { if n == 0 { return None } else { continue } };
         for e in rd.flatten() {
             let m = e.metadata().ok();
+            let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
+                fs::metadata(e.path()).ok().or(m)
+            } else {
+                m
+            };
             if (desk() || !SHOW_HIDDEN.load(Relaxed)) && m.as_ref().is_some_and(|m| m.file_attributes() & 2 != 0) { continue; } // FILE_ATTRIBUTE_HIDDEN
             let name = if n == 0 { e.file_name().to_string_lossy().into_owned() } else { e.path().to_string_lossy().into_owned() };
             rows.push(row(name, m.as_ref()));

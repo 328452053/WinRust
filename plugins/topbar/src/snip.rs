@@ -60,7 +60,7 @@ pub(crate) fn owned(no_snip: bool, external_capture: bool, explorer_up: bool, al
         return None;
     }
     let prtsc = shot == Action::BarScreenshot.default();
-    let window = |alt: bool| if alt { Snip::Window } else { Snip::Screen };
+    let window = |alt: bool| if alt { Snip::Window } else { Snip::Region };
     if prtsc && vk == VK_SNAPSHOT && !explorer_up {
         return Some(window(mods & MOD_ALT != 0)); // nobody else takes PrtSc here, whatever is held with it
     }
@@ -71,7 +71,7 @@ pub(crate) fn owned(no_snip: bool, external_capture: bool, explorer_up: bool, al
         return None;
     }
     if mods == shot.mods {
-        Some(Snip::Screen)
+        Some(if prtsc { Snip::Region } else { Snip::Screen })
     } else if mods == (shot.mods | MOD_ALT) {
         Some(Snip::Window)
     } else {
@@ -90,11 +90,11 @@ mod tests {
     fn prtsc_is_ours_only_without_explorer_unless_asked() {
         let shot = Action::BarScreenshot.default();
         let snip = Action::BarSnip.default();
-        assert_eq!(owned(false, false, false, false, shot, snip, 0, VK_SNAPSHOT, true), Some(Snip::Screen));
-        assert_eq!(owned(false, false, false, false, shot, snip, 0, VK_SNAPSHOT, false), Some(Snip::Screen)); // the release too
-        assert_eq!(owned(false, false, false, false, shot, snip, MOD_WIN, VK_SNAPSHOT, true), Some(Snip::Screen));
+        assert_eq!(owned(false, false, false, false, shot, snip, 0, VK_SNAPSHOT, true), Some(Snip::Region));
+        assert_eq!(owned(false, false, false, false, shot, snip, 0, VK_SNAPSHOT, false), Some(Snip::Region)); // the release too
+        assert_eq!(owned(false, false, false, false, shot, snip, MOD_WIN, VK_SNAPSHOT, true), Some(Snip::Region));
         assert_eq!(owned(false, false, true, false, shot, snip, 0, VK_SNAPSHOT, true), None);
-        assert_eq!(owned(false, false, true, true, shot, snip, 0, VK_SNAPSHOT, true), Some(Snip::Screen));
+        assert_eq!(owned(false, false, true, true, shot, snip, 0, VK_SNAPSHOT, true), Some(Snip::Region));
         assert_eq!(owned(false, false, true, true, shot, snip, MOD_WIN, VK_SNAPSHOT, true), None); // Windows' own Win+PrtSc
     }
 
