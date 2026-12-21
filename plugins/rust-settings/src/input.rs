@@ -363,6 +363,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             }
                         }
                     }
+                    Cmd::Engine => live::open_engine(),
                     Cmd::LiveOff => {
                         if let Err(e) = live::play(None) {
                             say(e);

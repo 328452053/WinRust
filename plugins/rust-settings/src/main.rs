@@ -170,9 +170,11 @@ enum Cmd {
     PickUpdate(String),
     Wallpaper,
     OpenShortcuts(Option<&'static str>),
-    /// A video from the Workshop: a click plays it.
+    /// A live wallpaper (a video of the user's own, or one of Wallpaper Engine's): a click plays it.
     Video(live::Video),
     LiveOff,
+    /// Wallpaper Engine's own window.
+    Engine,
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     ResetColors,
