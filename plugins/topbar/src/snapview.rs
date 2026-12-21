@@ -145,6 +145,9 @@ pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
         return None;
     }
     let (pt, m, a) = here()?;
+    if crate::resizing(w, pt) {
+        return None; // a window stretched to the screen edge is not dropped there
+    }
     decide(pt, m, a, GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME != 0, IsZoomed(w) != 0)
 }
 

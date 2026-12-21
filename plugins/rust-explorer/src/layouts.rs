@@ -107,7 +107,7 @@ impl Store {
 
     fn current(&self) -> io::Result<Option<String>> {
         let Some(bytes) = read(&self.live)? else { return Ok(None) };
-        if let Ok(s) = std::str::from_utf8(&bytes) && validate(s).is_ok() { return Ok(Some(s.to_owned())); }
+        if let Some(s) = std::str::from_utf8(&bytes).ok().filter(|s| validate(s).is_ok()) { return Ok(Some(s.to_owned())); }
         // Never promote damaged bytes to history. Preserve them before replacing a bad file.
         let path = self.root.join(format!("unreadable-{}.bin", unique()));
         atomic(&path, &bytes)?;
@@ -154,8 +154,11 @@ impl Store {
             let item = item?;
             let name = item.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("save-") && name.ends_with(".layout") &&
-                let Ok(Some(raw)) = read(&item.path()) && let Ok(p) = CopyPoint::decode(&raw) { v.push(p); }
+            if name.starts_with("save-") && name.ends_with(".layout") {
+                if let Ok(Some(raw)) = read(&item.path()) {
+                    if let Ok(p) = CopyPoint::decode(&raw) { v.push(p); }
+                }
+            }
         }
         v.sort_by(|a, b| b.date.cmp(&a.date));
         Ok(v)
@@ -212,8 +215,8 @@ pub fn on_first_fill(list: HWND) {
     static SEEN: AtomicBool = AtomicBool::new(false);
     if SEEN.swap(true, Relaxed) { return; }
     let result = Store::local().and_then(|s| {
-        if let Some(raw) = read(&s.live)? && let Ok(text) = std::str::from_utf8(&raw) && validate(text).is_ok() {
-            s.remember(text)?;
+        if let Some(raw) = read(&s.live)? {
+            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) { s.remember(text)?; }
         }
         Ok(())
     });

@@ -95,7 +95,8 @@ pub fn safe_file(f: &str) -> bool {
 pub fn fetch(url: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
-    let o = std::process::Command::new(curl).args(["-fsSL", "--max-time", "15", "--proto", "=https", url]).creation_flags(0x0800_0000).output().ok()?;
+    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare
+    let o = std::process::Command::new(curl).args(["-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).creation_flags(0x0800_0000).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 

@@ -751,22 +751,32 @@ const APPCOMMAND_MEDIA_PAUSE: u32 = 47;
 
 /// HSHELL_GETMINRECT: a window is minimizing / restoring and asks where its taskbar button is: the shrink animation
 /// flies there instead of to the bottom left corner of the screen.
-unsafe fn min_rect(info: *mut ShellHookInfo, bar: HWND) {
-    let (w, l) = ((*info).hwnd, bar_layout(bar));
+/// `info` comes from any sender (the message is let past UIPI), so it is never dereferenced: Read/WriteProcessMemory on
+/// ourselves fail instead of crashing, and nothing is written unless the struct holds a live window.
+unsafe fn min_rect(info: usize, bar: HWND) -> bool {
+    use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
+    let me = windows_sys::Win32::System::Threading::GetCurrentProcess();
+    let mut got: ShellHookInfo = zeroed();
+    if ReadProcessMemory(me, info as *const _, &mut got as *mut _ as *mut _, size_of::<ShellHookInfo>(), null_mut()) == 0 || IsWindow(got.hwnd) == 0 {
+        return false;
+    }
+    let (w, l) = (got.hwnd, bar_layout(bar));
     let exe = exe_of(w);
     let i = BTNS.with_borrow(|b| b.iter().position(|b| b.wins.contains(&w)).or_else(|| b.iter().position(|b| !exe.is_empty() && b.wins.first().is_some_and(|&x| exe_of(x) == exe))));
     let (x, bw) = match i {
         Some(i) => (l.btn_pos(i as i32), l.btn_width(i as i32)),
         None => ((l.x0 + l.apps.0) / 2, l.bw), // no button (yet): the middle of the bar
     };
-    if vert() {
+    let rc = if vert() {
         let left = bar_x() + sc(4);
         let x = crate::barmon::top() + x;
-        (*info).rc = RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw };
-        return;
-    }
-    let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
-    (*info).rc = RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) };
+        RECT { left, top: x, right: left + bar_h() - sc(8), bottom: x + bw }
+    } else {
+        let (top, x) = (bar_top() + sc(4), x + bar_x_w().0);
+        RECT { left: x, top, right: x + bw, bottom: top + bar_h() - sc(8) }
+    };
+    let to = info.wrapping_add(std::mem::offset_of!(ShellHookInfo, rc));
+    WriteProcessMemory(me, to as *const _, &rc as *const _ as *const _, size_of::<RECT>(), null_mut()) != 0
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -857,8 +867,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
     if msg != 0 && msg == SH_MSG.get() {
         if wp == 5 && lp != 0 {
-            min_rect(lp as *mut ShellHookInfo, hwnd); // HSHELL_GETMINRECT
-            return 1;
+            return min_rect(lp as usize, hwnd) as isize; // HSHELL_GETMINRECT
         }
         // Without Explorer, nobody handles shell-level APPCOMMANDs (media keys, Calculator, Mail, etc., #572).
         if wp == HSHELL_APPCOMMAND as usize && !EXPLORER_UP.load(Relaxed) {

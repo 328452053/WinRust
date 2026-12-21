@@ -14,13 +14,13 @@ Nested `AGENTS.md` files are loaded by most tools when you work in that folder; 
 | `src/install/` | `src/install/AGENTS.md` |
 | adding or changing keyboard shortcuts | `docs/agents/shortcuts.md` |
 | `common/` (texts, style, registry, MFT) | `common/AGENTS.md` |
-| `plugins/topbar`, `plugins/rust-explorer`, `plugins/rust-search`, `plugins/rtaskmgr-win32`, `plugins/rust-settings`, `plugins/wintools`, `plugins/chrome-rs` | the `AGENTS.md` in that folder |
+| `plugins/topbar`, `plugins/rust-explorer`, `plugins/rust-search`, `plugins/rtaskmgr-win32`, `plugins/rust-settings`, `plugins/wintools` | the `AGENTS.md` in that folder |
 | `mods/` | `mods/README.md` |
 
 ## Check every change
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\check.ps1            # clippy (warnings are errors) + tests, all three projects
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1            # clippy (warnings are errors) + tests, both projects
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p topbar  # one workspace package
 powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings out.png   # look at a window
 ```
@@ -29,7 +29,6 @@ powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings o
 - `cargo test` alone tests only the installer's test targets. Use `--workspace`, or `check.ps1`.
 - The installer has `test = false` (its manifest demands admin). A testable installer module gets its own `[[test]]` in `Cargo.toml`.
 - In unit tests texts are always Russian: use `lang!()` / `en!()` there, not `lang()`.
-- One chrome-rs HTTP test (`cookies_redirects_and_methods_over_http`) fails now and then; rerun before blaming your change.
 
 ## Never without a person asking
 
@@ -57,7 +56,7 @@ start the installer through `explorer.exe` (details in `docs/agents/gotchas.md`)
 | `scripts/` | build, check, update and screenshot scripts (PowerShell) |
 | `payload.txt` | the only list of embedded exes |
 
-One Cargo workspace (`target\`), except `plugins/rust-search`, `plugins/chrome-rs` and `vendor/rust-glass`: they need `panic = "unwind"`
+One Cargo workspace (`target\`), except `plugins/rust-search` and `vendor/rust-glass`: they need `panic = "unwind"`
 or are separate projects. More in `docs/agents/gotchas.md`.
 
 Full build: `scripts\build-all.ps1`. Adding a plugin: `docs/agents/build-and-test.md`.

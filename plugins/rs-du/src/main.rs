@@ -35,7 +35,7 @@ fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let val = |f: &str, d: usize| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1)?.parse().ok()).unwrap_or(d);
-    let drive = a.first().filter(|x| x.len() == 2 && x.ends_with(':')).and_then(|x| x.chars().next()).unwrap_or('C').to_ascii_uppercase();
+    let drive = a.iter().find(|x| x.len() == 2 && x.ends_with(':')).and_then(|x| x.chars().next()).unwrap_or('C').to_ascii_uppercase(); // wherever it stands: --clean --apply D:
     let (top, depth, logical, json) = (val("--top", 20), val("--depth", 2), flag("--logical"), flag("--json"));
     if flag("--restore") { return clean::restore(drive); }
     if flag("--purge") { return clean::purge(drive, true); }

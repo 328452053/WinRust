@@ -327,6 +327,9 @@ pub(super) unsafe fn drag_watch(on: bool) {
 
 /// Moves a window to the next monitor, left to right and round again (#314); a maximized one stays maximized.
 pub(super) unsafe fn next_monitor(w: HWND) {
+    if IsHungAppWindow(w) != 0 {
+        return; // moving it would wait for its thread and freeze the bar
+    }
     let mons = monitors();
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;

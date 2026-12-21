@@ -287,7 +287,9 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
     DestroyMenu(m);
     match cmd {
         1 => {
-            if let Some(ai) = app_idx {
+            // by path: the app list may have been reloaded while the menu was open, so the old index can be another app
+            let at = app_idx.and_then(|_| lock_apps().iter().position(|a| a.path_str.eq_ignore_ascii_case(path)));
+            if let Some(ai) = at {
                 run_act(Act::Fav(ai), zeroed(), 0); // opens it and closes Start
             } else {
                 launch_path(path);

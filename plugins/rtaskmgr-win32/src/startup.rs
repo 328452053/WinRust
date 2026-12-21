@@ -163,15 +163,24 @@ pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
     match it.source {
         TASK => return cmd_ok("schtasks.exe", &["/change", "/tn", &it.name, if on { "/enable" } else { "/disable" }]),
         SERVICE => {
-            cmd_ok("sc.exe", &["config", &it.name, "start=", if on { "auto" } else { "demand" }])?;
+            // отложенный автозапуск помним в значении SVC_OFF (2), иначе включение сделало бы его обычным
+            let value = |path: &str, name: &str| -> Option<u32> {
+                let k = open(HKEY_LOCAL_MACHINE, path, KEY_READ)?;
+                let v = dword(k, name);
+                unsafe { RegCloseKey(k) };
+                v
+            };
+            let delayed = if on { value(SVC_OFF, &it.name) == Some(2) } else { value(&format!(r"{SERVICES_KEY}\{}", it.name), "DelayedAutostart") == Some(1) };
+            let start = if !on { "demand" } else if delayed { "delayed-auto" } else { "auto" };
+            cmd_ok("sc.exe", &["config", &it.name, "start=", start])?;
             // отключённая здесь служба остаётся в списке: иначе её не включить обратно
             if let Some(k) = create(HKEY_LOCAL_MACHINE, SVC_OFF) {
                 unsafe {
                     if on {
                         RegDeleteValueW(k, w(&it.name).as_ptr());
                     } else {
-                        let one = 1u32;
-                        RegSetValueExW(k, w(&it.name).as_ptr(), 0, REG_DWORD, &one as *const u32 as *const u8, 4);
+                        let kind = if delayed { 2u32 } else { 1 };
+                        RegSetValueExW(k, w(&it.name).as_ptr(), 0, REG_DWORD, &kind as *const u32 as *const u8, 4);
                     }
                     RegCloseKey(k);
                 }

@@ -296,6 +296,17 @@ pub fn add_and_connect(ssid: &str, raw: &[u8], sec: Sec, key: &str, hidden: bool
     Ok(ssid.to_string())
 }
 
+/// The adapter that has a saved profile of this name, if there is one.
+pub fn saved(profile: &str, iface: Option<&GUID>) -> Option<GUID> {
+    let (c, guid) = pick(iface)?;
+    let mut xml = null_mut();
+    if unsafe { WlanGetProfile(c.0, &guid, wide(profile).as_ptr(), null(), &mut xml, null_mut(), null_mut()) } != 0 {
+        return None;
+    }
+    unsafe { WlanFreeMemory(xml as _) };
+    Some(guid)
+}
+
 /// The handle and the adapter to use: `iface` when it is still there, else the first one.
 fn pick(iface: Option<&GUID>) -> Option<(Client, GUID)> {
     let (c, guids) = open_all()?;

@@ -31,7 +31,6 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `wintools` | `wintools.exe` | Notepad, calculator, registry editor, event viewer and other small tools. `plugins/wintools/AGENTS.md`. |
 | `debloat`, `purge` | `debloat.exe`, `purge.exe` | Turn off / remove Windows junk. `purge` has no undo. |
 | (no entry) | `oxid-settings.exe` | Settings dock for the glass style, installed with topbar. |
-| (separate) | `chrome-rs` | A small browser engine experiment, not shipped in the installer. `plugins/chrome-rs/ARCHITECTURE.md`. |
 
 ## How the pieces connect
 

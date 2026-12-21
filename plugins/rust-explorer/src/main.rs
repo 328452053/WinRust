@@ -887,6 +887,7 @@ mod sh {
     }
 
     const CMIC_MASK_ASYNCOK: u32 = 0x0010_0000;
+    const CMIC_MASK_NOASYNC: u32 = 0x0000_0100;
     const QUERY_TIMEOUT_MS: u64 = 4_000;
 
     #[derive(Clone)]
@@ -1051,10 +1052,11 @@ mod sh {
         }
     }
 
-    unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT) -> Result<()> {
+    /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
+    unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32) -> Result<()> {
         let ci = CMINVOKECOMMANDINFOEX {
             cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
-            fMask: CMIC_MASK_PTINVOKE | CMIC_MASK_ASYNCOK,
+            fMask: CMIC_MASK_PTINVOKE | wait,
             hwnd,
             lpVerb: PCSTR((id - 1) as usize as *const u8),
             nShow: SW_SHOWNORMAL.0,
@@ -1103,7 +1105,7 @@ mod sh {
                         _ => {}
                     }
                 }
-                invoke_shell_verb(&cm, hwnd, id, pt)?;
+                invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK)?;
                 let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
                 return Ok(MenuChoice::Shell { mutates });
             }
@@ -1282,7 +1284,7 @@ mod sh {
                 let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
                 // Release the main UI thread immediately while InvokeCommand runs off-thread.
                 signal(Ok(MenuChoice::Shell { mutates }));
-                let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt);
+                let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC);
                 // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
                 let _ = OleFlushClipboard();
                 let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0));
@@ -1478,7 +1480,7 @@ mod sh {
     }
 
     #[implement(IDropTarget)]
-    struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper> }
+    struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
 
     fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
         DROPEFFECT(super::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -1569,7 +1571,8 @@ mod sh {
                     }
                     Some(DropAt::Folder(to)) => {
                         let link = DROPEFFECT(super::drop_effect::shortcut(k.0, (*e).0));
-                        if link != DROPEFFECT_NONE { link } else { transfer(k, *e, &self.dragged.borrow(), &to) }
+                        if self.virtual_files.get() { DROPEFFECT(DROPEFFECT_COPY.0 & (*e).0) }
+                        else if link != DROPEFFECT_NONE { link } else { transfer(k, *e, &self.dragged.borrow(), &to) }
                     }
                     }
                 }
@@ -1587,6 +1590,7 @@ mod sh {
         fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
             let paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
             self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
+            self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
             *self.dragged.borrow_mut() = paths;
             unsafe {
                 self.offer(k, pt, e);
@@ -1638,6 +1642,18 @@ mod sh {
                 self.notify_drop(&o, pt, DROPEFFECT_NONE);
                 return Ok(());
             };
+            if self.virtual_files.get() {
+                // no files on disk (a mail attachment): the folder's own drop target writes them
+                if let DropAt::Folder(dir) = &to {
+                    let done = paste_data_object(HWND(self.main as *mut c_void), o.ok()?, dir)?;
+                    let eff = if done { DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0) } else { DROPEFFECT_NONE };
+                    unsafe { *e = eff };
+                    self.notify_drop(&o, pt, eff);
+                    if done { super::undo::record_unsupported(); }
+                    unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0)); }
+                    return Ok(());
+                }
+            }
             let paths = hdrop_paths(o.ok()?)?;
             let (to, bin) = match to {
                 DropAt::File(target) => {
@@ -1733,7 +1749,7 @@ mod sh {
 
     pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
         let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-        let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper }.into();
+        let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper, virtual_files: Default::default() }.into();
         unsafe { RegisterDragDrop(HWND(list), &t) }
     }
 
@@ -2234,8 +2250,11 @@ mod desk {
         unsafe {
             SetCapture(h as _);
             let mut m: MSG = std::mem::zeroed();
+            let mut dropped = false;
             while std::ptr::eq(GetCapture(), h) && GetMessageW(&mut m, 0 as _, 0, 0) > 0 {
-                if m.message == WM_LBUTTONUP { break; }
+                if m.message == WM_LBUTTONUP { dropped = true; break; }
+                // Esc or a right click calls the drag off, as in OLE's own drags
+                if m.message == WM_RBUTTONDOWN || (m.message == WM_KEYDOWN && m.wParam == 0x1B) { break; }
                 if m.message == WM_MOUSEMOVE && sys_idx >= 0 {
                     let mut pt: POINT = std::mem::zeroed();
                     GetCursorPos(&mut pt); ScreenToClient(list, &mut pt);
@@ -2245,8 +2264,17 @@ mod desk {
             }
             ReleaseCapture();
             desk_alpha::set_drag_ghost(list, None);
+            if !dropped { DRAG_FROM.set(None); }
         }
         drag_end(h, list);
+    }
+    /// Call right after an OLE drag: with no drop on us, a button still held (or Esc) means it was cancelled, and the
+    /// icons must stay: not moved, and not recycled.
+    pub fn forget_if_cancelled() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
+        // the physical buttons: VK_LBUTTON / VK_RBUTTON, swapped or not
+        if DROP_AT.get().is_none() && (down(0x01) || down(0x02) || down(0x1B)) { DRAG_FROM.set(None); }
     }
     pub fn dragging() -> bool { DRAG_FROM.get().is_some() }
     /// Called by the drop target: the drag ended on the desktop itself at screen point `at`.
@@ -2303,7 +2331,9 @@ mod desk {
             let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(std::path::Path::new(&r.name)))).map(|r| (st.dir.join(&r.name), r.dir)));
             if let Some((t, is_dir)) = target.filter(|_| !paths.is_empty()) {
                 let _ = dir;
+                use winrust_common::shortcuts::{current_mods, MOD_CONTROL};
                 if is_bin(&t) { delete_in_background(h, &paths); } // onto the Recycle Bin icon: into the bin
+                else if is_dir && current_mods() & MOD_CONTROL != 0 { shell_paste(h, false, &paths, &t); } // Ctrl: a copy
                 else if is_dir { move_to(h, &paths, &t); }
                 else {
                     sh::open_with_files(windows::Win32::Foundation::HWND(h), &t, &paths); // onto a file: run it with the dropped files
@@ -2665,6 +2695,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 reload(h);
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING); }
+                if let Some(seq) = done.cut { actions::cut_arrived(seq); }
                 actions::drain_queued(h); // a paste that waited for this job
                 0
             }

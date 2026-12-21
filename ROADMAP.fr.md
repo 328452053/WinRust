@@ -133,7 +133,6 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 4. **Publications** : SHA-256 à côté de l’exécutable, version dans la fenêtre, vérification des mises à jour.
 5. **Signature de code** (supprime l’avertissement SmartScreen et une partie des faux positifs antivirus).
 6. **Profil PowerShell** : installation facultative de rg/fd/bat/eza/zoxide via winget (case à cocher dans les paramètres de topbar).
-7. **chrome-rs** : une véritable installation lorsque le navigateur sera prêt (voir `plugins/chrome-rs/ROADMAP.md`).
 9. **Lecteurs non NTFS** dans rust-search (actuellement ignorés).
 
 ## Limites connues

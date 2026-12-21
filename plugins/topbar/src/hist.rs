@@ -19,6 +19,7 @@ const CF_DIB: u32 = 8;
 const CF_UNICODETEXT: u32 = 13;
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
 
 // Panel layout in logical pixels (scaled by crate::sc).
 const PANEL_W: i32 = 356;
@@ -142,6 +143,16 @@ fn dib_pixel_offset(dib: &[u8]) -> Option<usize> {
     (off < dib.len()).then_some(off)
 }
 
+/// Are all the pixels the header promises really there? Any program can put a header on the clipboard that claims more,
+/// and drawing it would read past the buffer. Only uncompressed and bitfield DIBs are taken.
+fn dib_complete(dib: &[u8]) -> bool {
+    let (Some((w, h)), Some(off)) = (dib_dims(dib), dib_pixel_offset(dib)) else { return false };
+    let bpp = u16::from_le_bytes([dib[14], dib[15]]);
+    let compression = u32::from_le_bytes([dib[16], dib[17], dib[18], dib[19]]);
+    let stride = (w as u64 * bpp as u64).div_ceil(32) * 4;
+    matches!(bpp, 1 | 4 | 8 | 16 | 24 | 32) && matches!(compression, 0 | 3) && stride.saturating_mul(h as u64) <= (dib.len() - off) as u64
+}
+
 /// Microsoft's `CanIncludeInClipboardHistory` format carries a DWORD: 0 forbids saving, non-zero allows it.
 fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
     match dword_bytes {
@@ -239,8 +250,8 @@ pub unsafe fn on_update(bar: HWND) {
         if !h.is_null() {
             let p = GlobalLock(h as _) as *const u16;
             if !p.is_null() {
-                let n = (0..GlobalSize(h as _) / 2).take_while(|&i| *p.add(i) != 0).count();
-                let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+                let n = (0..(GlobalSize(h as _) / 2).min(MAX_TEXT_UNITS + 1)).take_while(|&i| *p.add(i) != 0).count();
+                let s = if n <= MAX_TEXT_UNITS { String::from_utf16_lossy(std::slice::from_raw_parts(p, n)) } else { String::new() };
                 GlobalUnlock(h as _);
                 if !s.trim().is_empty() {
                     captured = Some(Content::Text(s));
@@ -257,7 +268,7 @@ pub unsafe fn on_update(bar: HWND) {
                 if !p.is_null() {
                     let bytes = std::slice::from_raw_parts(p, len).to_vec();
                     GlobalUnlock(h as _);
-                    if let Some((w, h)) = dib_dims(&bytes) {
+                    if let Some((w, h)) = dib_dims(&bytes).filter(|_| dib_complete(&bytes)) {
                         captured = Some(Content::Image { dib: bytes, w, h });
                     }
                 }
@@ -1032,6 +1043,14 @@ mod tests {
         assert_eq!(v[0].content, Content::Text("39".into()));
         assert_eq!(preview_text("x\n  y\tz"), "x\ny z");
         assert!(preview_text(&"й".repeat(300)).ends_with('…'));
+    }
+
+    #[test]
+    fn dib_must_hold_the_pixels_it_claims() {
+        assert!(dib_complete(&fake_dib(2, -3, 1))); // 24 bytes of pixels after the header
+        assert!(!dib_complete(&fake_dib(10000, 10000, 1)));
+        assert!(!dib_complete(&fake_dib(2, 4, 1)));
+        assert!(!dib_complete(&[0u8; 10]));
     }
 
     #[test]

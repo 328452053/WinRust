@@ -181,10 +181,11 @@ impl App {
         }
         g.hline(lay.header.l, lay.header.r, lay.header.b - 1, th.border);
         // граница, под которой курсор (или которую тянут): тонкая линия акцентом
-        if let Hit::ColResize(i) = ui.hit
-            && i < lay.col_x.len() {
+        if let Hit::ColResize(i) = ui.hit {
+            if i < lay.col_x.len() {
                 g.vline(lay.col_x[i] - 1, lay.header.t, lay.header.b, th.accent);
             }
+        }
 
         // строки
         let row_h = g.px(ROW_H);

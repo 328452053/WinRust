@@ -21,7 +21,7 @@ Issues and discussion in English or Russian are welcome.
 
 ## Development setup
 
-WinRust is developed for Windows x64 and requires stable Rust 1.85 or later with the MSVC toolchain. The root `Cargo.toml` defines the main workspace. `plugins/rust-search` and `plugins/chrome-rs` are separate Cargo projects because they use a different panic strategy.
+WinRust is developed for Windows x64 and requires stable Rust 1.85 or later with the MSVC toolchain. The root `Cargo.toml` defines the main workspace. `plugins/rust-search` is a separate Cargo project because it uses a different panic strategy.
 
 From the repository root, build the plugins and installer with:
 

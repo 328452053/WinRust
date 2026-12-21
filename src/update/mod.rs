@@ -268,7 +268,9 @@ fn enable() -> Result<(), String> {
     let me = env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(home()).map_err(|e| e.to_string())?;
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
-    if !same {
+    // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
+    let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
+    if !same && newer.is_none() {
         put(&me, &self_exe())?;
         // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
         let marker = version_file();
@@ -282,6 +284,9 @@ fn enable() -> Result<(), String> {
     let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
     for (name, kind, data) in vals {
         soft(t!("нет записи в «Установленных приложениях»", "no entry in Installed apps", ja: "インストール済みアプリに登録されませんでした", pt: "sem entrada em Aplicativos instalados", zh: "未添加到“已安装的应用”", es: "no hay entrada en Aplicaciones instaladas", de: "kein Eintrag unter „Installierte Apps“", fr: "aucune entrée dans les applications installées", tr: "Yüklü uygulamalar listesinde kayıt yok", tw: "「已安裝的應用程式」中沒有項目"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
+    }
+    if let Some(v) = &newer {
+        sync_arp_version(v); // the loop above wrote this older copy's version
     }
     if !autoupdate_enabled() {
         let _ = crate::task::set_enabled(TASK, false);

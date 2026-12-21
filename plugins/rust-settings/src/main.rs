@@ -573,6 +573,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_KEYDOWN => on_keydown(hwnd, wp),
             WM_DESTROY => {
+                // closed during the countdown: nobody confirmed the new display settings
+                if APP.with_borrow(|a| a.pending > 0) {
+                    display::revert();
+                }
                 PostQuitMessage(0);
                 0
             }
@@ -596,8 +600,10 @@ fn main() {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
     // the bar's quick settings tile switches the same filter as the Display page
-    if let [_, cmd, k] = &args[..] && cmd == "--nightset" {
-        return ext::set_night(k.parse().unwrap_or(0));
+    if let [_, cmd, k] = &args[..] {
+        if cmd == "--nightset" {
+            return ext::set_night(k.parse().unwrap_or(0));
+        }
     }
     audio::init();
     unsafe {

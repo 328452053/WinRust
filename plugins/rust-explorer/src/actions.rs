@@ -198,10 +198,11 @@ pub(super) fn finish_move(h: HWND) {
 }
 
 /// Pastes that arrived while a job was running: one job at a time (see `paste`).
-struct Queued { paths: Vec<PathBuf>, dir: PathBuf, cut: bool }
+struct Queued { paths: Vec<PathBuf>, dir: PathBuf, cut: Option<u32> }
 
 thread_local! {
     static QUEUED: RefCell<Vec<Queued>> = const { RefCell::new(Vec::new()) };
+    static CUT_PENDING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Our own copier can take `paths` into `dir` directly: no name clash other than the items themselves, and writable.
@@ -216,6 +217,8 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     if zipx::split_zip(dir).is_some() { return; } // an archive is read-only here
     let clipboard = clipboard_sequence();
     if MOVING.with_borrow(|m| m.as_ref().is_some_and(|job| job.clipboard == clipboard)) { return; }
+    // this cut is already on its way (the clipboard keeps it until it has arrived)
+    if clipboard != 0 && CUT_PENDING.get() == clipboard && (jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty())) { return; }
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
         match sh::paste_items(h, dir) {
@@ -235,16 +238,22 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
     // A copy into the folder the file is already in is not a clash: our copier makes "name (2)" instead of the shell's
     // "source and destination names are the same" box.
     let fast = direct_copy(&paths, dir, cut);
+    let seq = cut.then_some(clipboard);
     if fast && !jobs::busy() {
-        jobs::copy(h as isize, paths, dir.clone(), cut);
+        if jobs::copy(h as isize, paths, dir.clone(), seq) { CUT_PENDING.set(seq.unwrap_or(0)); }
     } else if fast {
         // One job runs at a time: hold this paste until the running one finishes. Falling through to the shell would
         // start a second copy of the same folder onto itself — "the destination folder is the same as the source folder".
-        QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir: dir.clone(), cut }));
-    } else {
-        shell_paste(h, cut, &paths, dir);
+        QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir: dir.clone(), cut: seq }));
+        CUT_PENDING.set(seq.unwrap_or(0));
+    } else if shell_paste(h, cut, &paths, dir) && clear_cut(cut, clipboard, clipboard_sequence()) {
+        sh::clip_clear();
     }
-    if cut { sh::clip_clear(); }
+}
+
+/// A job moved everything that was cut: the clipboard is emptied, unless something else was copied meanwhile.
+pub(super) fn cut_arrived(clipboard: u32) {
+    if clear_cut(true, clipboard, clipboard_sequence()) { sh::clip_clear(); }
 }
 
 /// Starts pastes held while another job was running (see `paste`); called when a job finishes.
@@ -252,10 +261,12 @@ pub(super) fn drain_queued(h: HWND) {
     if jobs::busy() { return; }
     while let Some(Queued { paths, dir, cut }) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
         // The disk may have changed while it waited (a name appeared, a source went away): judge it again as a fresh paste.
-        if direct_copy(&paths, &dir, cut) {
+        if direct_copy(&paths, &dir, cut.is_some()) {
             if jobs::copy(h as isize, paths, dir, cut) { return; }
         } else {
-            shell_paste(h, cut, &paths, &dir);
+            if shell_paste(h, cut.is_some(), &paths, &dir) {
+                if let Some(seq) = cut { cut_arrived(seq); }
+            }
             if jobs::busy() { return; }
         }
     }
@@ -287,13 +298,34 @@ pub(super) fn materialize(arc: &Path, names: &[String]) -> Result<Vec<PathBuf>, 
     static N: AtomicUsize = AtomicUsize::new(0);
     let root = env::temp_dir().join("WinRust-zip");
     for e in fs::read_dir(&root).into_iter().flatten().flatten() {
-        if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(86_400)) {
-            let _ = fs::remove_dir_all(e.path());
+        if e.path().is_dir() && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(86_400)) {
+            // a folder somebody has worked in stays: those edits exist nowhere else
+            let marker = e.path().with_extension("done");
+            let since = fs::metadata(&marker).and_then(|m| m.modified())
+                .or_else(|_| e.metadata().and_then(|m| m.created()).map(|t| t + std::time::Duration::from_secs(60)));
+            if since.is_ok_and(|since| !changed_after(&e.path(), since)) {
+                let _ = fs::remove_dir_all(e.path());
+                let _ = fs::remove_file(marker);
+            }
         }
     }
-    let out = root.join(format!("{}-{}", std::process::id(), N.fetch_add(1, Relaxed)));
+    // never into a folder an earlier run (same process id) left behind
+    let out = loop {
+        let out = root.join(format!("{}-{}", std::process::id(), N.fetch_add(1, Relaxed)));
+        if !out.exists() { break out; }
+    };
     zipx::extract_some(arc, names, &out)?;
+    let _ = fs::write(out.with_extension("done"), ""); // newer than anything just taken out
     Ok(names.iter().map(|n| out.join(n.rsplit('/').next().unwrap_or(n))).collect())
+}
+
+/// Some file under `dir` was written after `since`.
+fn changed_after(dir: &Path, since: std::time::SystemTime) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => changed_after(&e.path(), since),
+        Ok(m) => m.modified().is_ok_and(|t| t > since),
+        Err(_) => true,
+    })
 }
 
 /// `paths` as files on disk: unchanged, or taken out of the archive they are in first.
@@ -405,6 +437,18 @@ mod new_entry_tests {
         assert!(d.join(&folder).is_dir());
         fs::write(d.join("New text document (2).txt"), "").unwrap();
         assert_eq!(new_entry(&d, "New text document.txt", false).unwrap(), "New text document (3).txt");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_edited_temp_folder_is_noticed() {
+        let d = temp_dir("edited");
+        fs::create_dir(d.join("sub")).unwrap();
+        fs::write(d.join("sub/a.txt"), "a").unwrap();
+        let now = std::time::SystemTime::now();
+        let hour = std::time::Duration::from_secs(3600);
+        assert!(!changed_after(&d, now + hour));
+        assert!(changed_after(&d, now - hour));
         let _ = fs::remove_dir_all(&d);
     }
 

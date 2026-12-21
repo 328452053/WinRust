@@ -339,10 +339,23 @@ pub fn set_efficiency(pid: u32, on: bool) -> bool {
         control: u32,
         state: u32,
     }
-    with_proc(pid, PROCESS_SET_INFORMATION, |h| unsafe {
-        let t = Throttle { version: 1, control: 1 /*EXECUTION_SPEED*/, state: on as u32 };
+    // приоритет до включения режима: его и возвращаем
+    static BEFORE: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+    with_proc(pid, PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
+        // control = 0 при выключении: троттлинг снова решает Windows (control = 1, state = 0 запретил бы его)
+        let t = Throttle { version: 1, control: on as u32 /*EXECUTION_SPEED*/, state: on as u32 };
         let a = SetProcessInformation(h, 4 /*ProcessPowerThrottling*/, &t as *const _ as *const _, std::mem::size_of::<Throttle>() as u32) != 0;
-        let b = SetPriorityClass(h, if on { IDLE_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS }) != 0;
+        let mut before = BEFORE.lock().unwrap();
+        let found = before.iter().position(|b| b.0 == pid);
+        let old = found.map(|i| before.swap_remove(i).1);
+        let class = if on {
+            let now = old.unwrap_or_else(|| GetPriorityClass(h));
+            before.push((pid, now));
+            IDLE_PRIORITY_CLASS
+        } else {
+            old.filter(|&c| c != 0).unwrap_or(NORMAL_PRIORITY_CLASS)
+        };
+        let b = SetPriorityClass(h, class) != 0;
         a || b
     })
     .unwrap_or(false)

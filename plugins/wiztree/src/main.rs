@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::{IsUserAnAdmin, ShellExecuteW}, WindowsAndMessaging::*},
 };
 
-const WM_DONE: u32 = WM_APP + 1; // lparam = Box<Result<Tree, String>>
+const WM_DONE: u32 = WM_APP + 1; // lparam = Box<Result<Tree, String>>, wparam = the scan it answers
 const DRIVE_FIXED: u32 = 3;
 const MAX_CELLS: usize = 300;
 
@@ -53,6 +53,7 @@ struct App {
     hot: Option<usize>,
     dpi: i32,
     font: isize,
+    scan: usize, // the newest scan: an older one that finishes later is dropped
 }
 thread_local! { static APP: RefCell<App> = RefCell::new(App { drive: 'C', cur: ROOT, dpi: 96, ..Default::default() }) }
 
@@ -127,15 +128,17 @@ fn fixed_drives() -> Vec<char> {
 }
 
 fn rescan(hwnd: HWND, drive: char) {
-    APP.with_borrow_mut(|a| {
+    let n = APP.with_borrow_mut(|a| {
         (a.tree, a.drive, a.cur, a.hot, a.cells) = (None, drive, ROOT, None, vec![]);
         a.status = tf!("Чтение MFT диска {drive}: ...", "Reading the MFT of {drive}: ...", ja: "ドライブ {drive}: の MFT を読み込んでいます...", pt: "Lendo a MFT de {drive}: ...", zh: "正在读取 {drive}: 的 MFT…", es: "Leyendo la MFT de {drive}: ...", de: "MFT von {drive} wird gelesen: ...", fr: "Lecture de la MFT de {drive}…", tr: "{drive} sürücüsünün MFT'si okunuyor: ...", tw: "正在讀取 {drive}: 的 MFT…");
+        a.scan += 1;
+        a.scan
     });
     unsafe { InvalidateRect(hwnd, null(), 0) };
     let h = hwnd as isize;
     std::thread::spawn(move || {
         let r: Result<Tree, String> = scan(drive).map(build);
-        unsafe { PostMessageW(h as HWND, WM_DONE, 0, Box::into_raw(Box::new(r)) as isize) };
+        unsafe { PostMessageW(h as HWND, WM_DONE, n, Box::into_raw(Box::new(r)) as isize) };
     });
 }
 
@@ -197,7 +200,7 @@ unsafe fn paint(hwnd: HWND) {
                         text(&format!("{}\n{}", rec.name, human(t.tot[id])), r, rgb(255, 255, 255), DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                     }
                 }
-                let size = if a.cur == ROOT { t.tot.values().max().copied().unwrap_or(0) } else { t.tot.get(&a.cur).copied().unwrap_or(0) };
+                let size = t.tot.get(&a.cur).copied().unwrap_or(0); // ROOT has its total too: no walk on every repaint
                 head = format!("{head}    {}", human(size));
                 foot = match a.hot.and_then(|n| a.cells.get(n)) {
                     Some((_, id)) => format!("{}    {}", path_of(&t.recs, *id, a.drive).0, human(t.tot[id])),
@@ -268,7 +271,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_ERASEBKGND => 1,
             WM_DONE => {
-                match *Box::from_raw(lp as *mut Result<Tree, String>) {
+                let r = *Box::from_raw(lp as *mut Result<Tree, String>);
+                if wp != APP.with_borrow(|a| a.scan) {
+                    return 0;
+                }
+                match r {
                     Ok(t) => APP.with_borrow_mut(|a| {
                         a.status = String::new();
                         a.tree = Some(t);
@@ -411,11 +418,13 @@ fn main() {
                 MessageBoxW(null_mut(), wide(msg).as_ptr(), wide("WinRust Disk").as_ptr(), MB_ICONWARNING);
                 return;
             }
-            if elevation() != 3 && !has("--via-shell") && explorer_is_shell() && let Some(note) = note_path() {
+            if elevation() != 3 && !has("--via-shell") && explorer_is_shell() {
                 // a token UAC cannot raise: Explorer starts a copy with its own, and that one asks
-                let _ = note.parent().map(std::fs::create_dir_all);
-                if std::fs::write(&note, format!("{mode} --via-shell")).is_ok() && std::process::Command::new("explorer.exe").arg(&exe).spawn().is_ok() {
-                    return;
+                if let Some(note) = note_path() {
+                    let _ = note.parent().map(std::fs::create_dir_all);
+                    if std::fs::write(&note, format!("{mode} --via-shell")).is_ok() && std::process::Command::new("explorer.exe").arg(&exe).spawn().is_ok() {
+                        return;
+                    }
                 }
             }
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe).as_ptr(), wide(&format!("{mode} --elevated")).as_ptr(), null(), SW_SHOWNORMAL);

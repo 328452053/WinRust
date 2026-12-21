@@ -8,6 +8,9 @@ pub const TAG: char = '\u{1}';
 pub const SCRIPT: &str = "rhai:";
 
 pub fn row(title: &str, sub: &str, glyph: &str, act: &str) -> String {
+    // the fields come from mods too: a TAG inside one would shift the next into the action
+    let clean = |s: &str| s.chars().filter(|&c| !c.is_control() || matches!(c, '\t' | '\n' | '\r')).collect::<String>();
+    let (title, sub, glyph, act) = (clean(title), clean(sub), clean(glyph), clean(act));
     format!("{TAG}{title}{TAG}{sub}{TAG}{glyph}{TAG}{act}")
 }
 
@@ -184,6 +187,12 @@ mod tests {
         assert_eq!(split(&m[0]).map(|x| x.3), Some("run:x"));
         assert!(answers("редактор реестра", &[], Vec::new).iter().any(|r| split(r).is_some_and(|x| x.3 == "run:regedit")));
         assert_eq!(split(r"C:\a.txt"), None);
+    }
+
+    #[test]
+    fn a_mod_cannot_forge_the_action() {
+        let r = row("Calc\u{1}x\u{1}y\u{1}run:evil", "s\u{1}", "g", "copy:a\nb\u{1}");
+        assert_eq!(split(&r), Some(("Calcxyrun:evil", "s", "g", "copy:a\nb")));
     }
 
     #[test]

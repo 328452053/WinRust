@@ -202,6 +202,9 @@ fn letter(h: HWND) {
     if !v.mount.is_empty() && !confirm(h, &tf!("Программы, которые обращаются к {}, перестанут находить файлы. Продолжить?", "Programs that use {} will no longer find their files. Continue?", v.mount)) {
         return;
     }
+    if !v.mount.is_empty() && !still_there(h, &v) {
+        return;
+    }
     // a volume holds one letter here: free the old one first and give it back if the new one fails
     if !v.mount.is_empty() && unsafe { DeleteVolumeMountPointW(w(&v.mount).as_ptr()) } == 0 {
         return denied(h);
@@ -245,6 +248,17 @@ fn target(h: HWND) -> Option<(Volume, char)> {
     }
 }
 
+/// The letter still leads to the volume that was picked: after a stick is swapped, the list still shows the old one.
+fn still_there(h: HWND, v: &Volume) -> bool {
+    let mut guid = [0u16; 64];
+    let same = unsafe { GetVolumeNameForVolumeMountPointW(w(&v.mount).as_ptr(), guid.as_mut_ptr(), 64) } != 0 && from_w(&guid).eq_ignore_ascii_case(&v.guid);
+    if !same {
+        info(h, &tf!("Диск {} сменился, список обновлён. Ничего не изменено.", "Drive {} has changed, the list was refreshed. Nothing was done.", v.mount));
+        load();
+    }
+    same
+}
+
 fn typed_letter(h: HWND, what: &str, letter: char) -> bool {
     let ask = tf!("{what} Введите {letter}, чтобы подтвердить", "{what} Type {letter} to confirm");
     prompt(h, &ask, "").is_some_and(|s| s.trim().eq_ignore_ascii_case(&letter.to_string()))
@@ -269,7 +283,10 @@ fn storage(h: HWND, command: String) {
 }
 
 fn format_volume(h: HWND) {
-    let Some((_, c)) = target(h) else { return };
+    let Some((v, c)) = target(h) else { return };
+    if !still_there(h, &v) {
+        return;
+    }
     // Windows' own dialog: it shows what will be lost and asks again
     let code = unsafe { SHFormatDrive(h, (c as u8 - b'A') as u32, SHFMT_ID_DEFAULT, 0) };
     if code == SHFMT_ERROR || code == SHFMT_NOFORMAT {
@@ -281,7 +298,7 @@ fn format_volume(h: HWND) {
 fn delete(h: HWND) {
     let Some((v, c)) = target(h) else { return };
     let what = tf!("Удалить раздел {c}: «{}» и все файлы на нём? Это не отменить.", "Delete partition {c}: '{}' and every file on it? This cannot be undone.", v.label);
-    if confirm(h, &what) && typed_letter(h, &what, c) {
+    if confirm(h, &what) && typed_letter(h, &what, c) && still_there(h, &v) {
         storage(h, format!("Remove-Partition -DriveLetter {c} -Confirm:$false"));
     }
 }
@@ -293,11 +310,11 @@ pub fn gigabytes(s: &str) -> Option<u64> {
 }
 
 fn resize(h: HWND) {
-    let Some((_, c)) = target(h) else { return };
+    let Some((v, c)) = target(h) else { return };
     let Some(s) = prompt(h, &tf!("Новый размер {c}: в гигабайтах", "New size of {c}: in gigabytes"), "") else { return };
     let Some(bytes) = gigabytes(&s) else { return info(h, t!("Это не размер", "That is not a size")) };
     let what = tf!("Изменить размер {c}: на {s} ГБ?", "Resize {c}: to {s} GB?");
-    if confirm(h, &what) && typed_letter(h, &what, c) {
+    if confirm(h, &what) && typed_letter(h, &what, c) && still_there(h, &v) {
         storage(h, format!("Resize-Partition -DriveLetter {c} -Size {bytes}"));
     }
 }

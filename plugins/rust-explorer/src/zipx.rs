@@ -1239,23 +1239,28 @@ pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl F
 /// Only the entries under the given archive paths (files or folders, '/' separated): each lands in `out` under its own name,
 /// with the path above it cut off. Used to take a few things out of an archive that is browsed like a folder.
 pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), String> {
-    let pick = |n: &str| {
+    extract_some_with(archive, names, out, |_| {}, |_| true)
+}
+
+/// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
+pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
+    let pick = |n: &str| -> Option<String> {
         let n = n.replace('\\', "/");
         let n = n.trim_start_matches('/');
-        names.iter().find_map(|sel| {
-            let sel = sel.trim_matches('/');
-            let cut = sel.rfind('/').map_or(0, |i| i + 1);
-            (n.trim_end_matches('/') == sel || n.starts_with(&format!("{sel}/"))).then(|| n[cut..].to_string())
-        })
+        let entry = n.trim_end_matches('/');
+        // the entry itself or a folder above it was chosen: look up each of its prefixes
+        let end = entry.match_indices('/').map(|(i, _)| i).chain([entry.len()]).find(|&end| chosen.contains(&entry[..end]))?;
+        Some(n[entry[..end].rfind('/').map_or(0, |i| i + 1)..].to_string())
     };
-    extract_where(archive, out, pick, |_| {}, |_| true)
+    extract_where(archive, out, pick, total, step)
 }
 
 fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    total(entries.iter().map(|e| e.usize).sum());
+    total(entries.iter().filter(|e| pick(&e.name).is_some()).map(|e| e.usize).sum());
     let mut dirs = vec![];
     for e in entries {
         let Some(rel) = pick(&e.name) else { continue };
@@ -1278,6 +1283,11 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         if let Some(d) = path.parent() {
             fs::create_dir_all(d).map_err(ctx)?;
         }
+        // entries that differ only in case (or repeat) must not overwrite each other
+        let path = match (path.parent(), path.file_name()) {
+            (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
+            _ => path,
+        };
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {

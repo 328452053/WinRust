@@ -404,11 +404,18 @@ unsafe fn app_processes(wins: &[HWND]) -> (usize, Vec<u32>) {
     (roots.len(), out)
 }
 
+unsafe fn confirm_end(n: usize) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
+    let text = tf!("Завершить все процессы приложения и всё, что они запустили ({})? Несохранённые данные пропадут.", "End all processes of this app and everything they started ({})? Unsaved data will be lost.", ja: "このアプリと、そこから起動されたすべてのプロセス ({}) を終了しますか? 保存していないデータは失われます。", pt: "Finalizar todos os processos deste app e tudo o que eles iniciaram ({})? Dados não salvos serão perdidos.", zh: "结束此应用及其启动的所有进程（{}）？未保存的数据将丢失。", es: "¿Finalizar todos los procesos de esta app y todo lo que iniciaron ({})? Se perderán los datos sin guardar.", de: "Alle Prozesse dieser App und alles, was sie gestartet haben ({}), beenden? Nicht gespeicherte Daten gehen verloren.", fr: "Terminer tous les processus de cette application et tout ce qu’ils ont lancé ({}) ? Les données non enregistrées seront perdues.", tr: "Bu uygulamanın tüm işlemleri ve başlattıkları her şey ({}) sonlandırılsın mı? Kaydedilmemiş veriler kaybolur.", tw: "結束此應用程式及其啟動的所有處理程序（{}）？未儲存的資料將遺失。", n);
+    MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
+}
+
 /// "End process": ends every process of the app (see app_processes). `dry`: only says which, in the trace.
 pub(super) unsafe fn end_app(wins: &[HWND], dry: bool) {
     let (own, pids) = app_processes(wins);
     liquid::note(&format!("end app: {own} own the windows, all: {pids:?}"));
-    if dry {
+    // more than the window's own processes (helpers, everything they started): say how many and ask first
+    if dry || (pids.len() > own && !confirm_end(pids.len())) {
         return;
     }
     for (i, pid) in pids.into_iter().enumerate() {

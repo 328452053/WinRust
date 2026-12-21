@@ -308,6 +308,15 @@ fn defender_exclusions() -> Result<Vec<String>, String> {
     Ok(out.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect())
 }
 
+/// hosts may be in any code page: read and written one char per byte, so nothing of the user's is lost.
+fn read_hosts(path: &Path) -> io::Result<String> {
+    Ok(fs::read(path)?.into_iter().map(char::from).collect())
+}
+
+fn write_hosts(path: &Path, text: &str) -> io::Result<()> {
+    fs::write(path, text.chars().map(|c| c as u8).collect::<Vec<u8>>())
+}
+
 fn hosts_block() -> String {
     let mut s = format!("{HOSTS_BEGIN}\r\n");
     for d in BLOCK {
@@ -457,10 +466,17 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
         println!("{}", tf!("пропуск {WINGET_TASK}: уже есть", "skip   {WINGET_TASK}: already there", ja: "スキップ {WINGET_TASK}: すでにあります", pt: "ignorar {WINGET_TASK}: já existe", zh: "跳过   {WINGET_TASK}：已存在", es: "omite  {WINGET_TASK}: ya existe", de: "überspr. {WINGET_TASK}: bereits vorhanden", fr: "ignoré   {WINGET_TASK} : déjà présent", tr: "atla   {WINGET_TASK}: zaten var"));
     } else {
         log.line(&format!("newtask|{WINGET_TASK}"))?;
-        // as the signed-in user (winget is a per-user app), elevated so installers do not ask; no window (conhost --headless)
+        // as the signed-in user (winget is a per-user app), elevated so installers do not ask; no window (conhost --headless).
+        // Nothing is looked up in folders the user can write (PATH, the WindowsApps alias, their PowerShell modules): a planted
+        // winget.cmd there would run as administrator. winget.exe is taken from the installed package itself.
         let user = env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)).map_or("([Security.Principal.WindowsIdentity]::GetCurrent().Name)".to_string(), |s| psq(&s));
+        let system32 = format!(r"{}\System32", env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
+        let upgrade = r"$env:PSModulePath=$PSHOME+'\Modules'; $p=Get-AppxPackage Microsoft.DesktopAppInstaller | Where-Object {$_.PackageFamilyName -eq 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'} | Select-Object -First 1; & ($p.InstallLocation+'\winget.exe') upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity";
+        let conhost = psq(&format!(r"{system32}\conhost.exe"));
+        let argument = psq(&format!(r#"--headless {system32}\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command "{upgrade}""#));
+        let dir = psq(&system32);
         let script = format!(
-            "$a=New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless cmd.exe /c winget upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity'; \
+            "$a=New-ScheduledTaskAction -Execute {conhost} -WorkingDirectory {dir} -Argument {argument}; \
              $t=New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 12:00; \
              $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2); \
              $p=New-ScheduledTaskPrincipal -UserId {user} -LogonType Interactive -RunLevel Highest; \
@@ -504,14 +520,18 @@ fn apply_defender(log: &mut Log) -> Result<u32, String> {
 
 fn apply_dns(log: &mut Log) -> Result<u32, String> {
     let path = hosts_path();
-    let text = fs::read_to_string(&path).unwrap_or_default();
+    let text = match read_hosts(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())), // unreadable is not empty: writing would wipe it
+    };
     if text.contains(HOSTS_BEGIN) {
         println!("{}", t!("пропуск hosts: блок уже на месте", "skip   hosts: the block is already there", ja: "スキップ hosts: ブロックはすでにあります", pt: "ignorar hosts: o bloco já está lá", zh: "跳过   hosts：该区块已存在", es: "omite  hosts: el bloque ya está", de: "überspr. hosts: Der Block ist bereits vorhanden", fr: "ignoré   hosts : le blocage est déjà en place", tr: "atla   hosts: engelleme zaten var"));
         return Ok(0);
     }
     log.line("hosts|block")?;
     let new = format!("{}\r\n\r\n{}", text.trim_end_matches(['\r', '\n']), hosts_block());
-    let ok = fs::write(&path, new.trim_start_matches(['\r', '\n'])).is_ok();
+    let ok = write_hosts(&path, new.trim_start_matches(['\r', '\n'])).is_ok();
     let _ = run("ipconfig.exe", &["/flushdns"]);
     println!("{}", tf!("{0}  hosts: заблокировано доменов: {1}", "{0}  hosts: {1} domains blocked", ja: "{0}  hosts: {1} 個のドメインをブロックしました", pt: "{0}  hosts: {1} domínios bloqueados", zh: "{0}  hosts：已拦截 {1} 个域名", es: "{0}  hosts: {1} dominios bloqueados", de: "{0}  hosts: {1} Domains blockiert", fr: "{0}  hosts : {1} domaines bloqués", tr: "{0}  hosts: {1} alan adı engellendi", done(ok), BLOCK.len()));
     Ok(!ok as u32)
@@ -520,7 +540,15 @@ fn apply_dns(log: &mut Log) -> Result<u32, String> {
 fn apply(g: Group) -> Result<(), String> {
     let path = undo_path(g);
     let dir = path.parent().unwrap();
+    // a junction put there by another user must not be followed (and re-permissioned below)
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        let _ = fs::remove_dir(dir);
+    }
     fs::create_dir_all(dir).map_err(|e| tf!("не удалось создать {}: {e} (запустите от администратора)", "cannot create {}: {e} (run as admin)", ja: "{} を作成できません: {e} (管理者として実行してください)", pt: "não foi possível criar {}: {e} (execute como administrador)", zh: "无法创建 {}：{e}（请以管理员身份运行）", es: "no se puede crear {}: {e} (ejecuta como administrador)", de: "{} kann nicht erstellt werden: {e} (als Administrator ausführen)", fr: "impossible de créer {} : {e} (exécutez en tant qu’administrateur)", tr: "{} oluşturulamadı: {e} (yönetici olarak aç)", dir.display()))?;
+    // only administrators may write here: the undo files are replayed elevated
+    let d = dir.display().to_string();
+    let _ = run("icacls.exe", &[&d, "/setowner", "*S-1-5-32-544", "/Q"]);
+    let _ = run("icacls.exe", &[&d, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]);
     let f = OpenOptions::new().create(true).append(true).open(&path).map_err(|e| tf!("{}: {e}", "{}: {e}", ja: "{}: {e}", pt: "{}: {e}", zh: "{}: {e}", fr: "{} : {e}", path.display()))?;
     let mut log = Log(f);
     let result = (|| Ok::<u32, String>(match g {
@@ -641,7 +669,21 @@ fn restore_defender_exclusion(
     )))
 }
 
+/// An undo file sits in ProgramData, where another user could have planted one: only what debloat itself changes is put back.
+fn known(entry: &UndoEntry<'_>) -> bool {
+    match *entry {
+        UndoEntry::Service { name, .. } => services().iter().chain(&upd_services()).any(|s| s.0.eq_ignore_ascii_case(name)),
+        UndoEntry::Registry { key, value, .. } => regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).any(|r| r.0.eq_ignore_ascii_case(key) && r.1.eq_ignore_ascii_case(value)),
+        UndoEntry::EnableTask(name) => UPD_TASKS.iter().any(|p| name.to_lowercase().starts_with(&p.to_lowercase())),
+        UndoEntry::DeleteTask(name) => name == WINGET_TASK,
+        UndoEntry::DefenderExclusion { .. } | UndoEntry::HostsBlock => true,
+    }
+}
+
 fn restore_entry(entry: UndoEntry<'_>) -> bool {
+    if !known(&entry) {
+        return false;
+    }
     match entry {
         UndoEntry::Service { name, mode } => winrust_common::svc::set_start(name, mode),
         UndoEntry::Registry { key, value, previous: "-" } => delete_saved_value(key, value),
@@ -662,7 +704,7 @@ fn restore_entry(entry: UndoEntry<'_>) -> bool {
         UndoEntry::DefenderExclusion { kind, value } => restore_defender_exclusion(kind, value, ps),
         UndoEntry::HostsBlock => {
             let path = hosts_path();
-            let ok = fs::read_to_string(&path).is_ok_and(|text| fs::write(&path, strip_block(&text)).is_ok());
+            let ok = read_hosts(&path).is_ok_and(|text| write_hosts(&path, &strip_block(&text)).is_ok());
             let _ = run("ipconfig.exe", &["/flushdns"]);
             ok
         }
@@ -885,6 +927,25 @@ mod tests {
     fn steam_library_paths() {
         let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}";
         assert_eq!(parse_vdf_paths(vdf), vec![r"C:\Program Files (x86)\Steam", r"D:\SteamLibrary"]);
+    }
+
+    #[test]
+    fn undo_refuses_what_debloat_never_changes() {
+        for ours in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
+            assert!(known(&parse_undo_line(ours).unwrap()), "{ours}");
+        }
+        for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
+            assert!(!known(&parse_undo_line(planted).unwrap()), "{planted}");
+        }
+    }
+
+    #[test]
+    fn hosts_keeps_bytes_that_are_not_utf8() {
+        let path = env::temp_dir().join(format!("winrust-hosts-{}", std::process::id()));
+        fs::write(&path, b"# \xcf\xf0\r\n").unwrap();
+        write_hosts(&path, &read_hosts(&path).unwrap()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"# \xcf\xf0\r\n");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

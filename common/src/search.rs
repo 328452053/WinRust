@@ -3,11 +3,16 @@
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read, Write},
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
     thread,
     time::Duration,
 };
-use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+use windows_sys::Win32::{
+    Foundation::LocalFree,
+    Security::{Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT}, IsWellKnownSid, OWNER_SECURITY_INFORMATION, WinBuiltinAdministratorsSid, WinLocalSystemSid},
+    Storage::FileSystem::{GetLogicalDrives, SECURITY_IDENTIFICATION},
+};
 
 const ERROR_PIPE_BUSY: i32 = 231;
 const PIPE_RETRY_ATTEMPTS: usize = 25;
@@ -41,7 +46,8 @@ pub fn ask(d: char, q: &str) -> Option<io::Result<String>> {
     let name = pipe_name(d);
     let mut attempt = 0;
     let mut p = loop {
-        match OpenOptions::new().read(true).write(true).open(&name) {
+        // identification only: whoever holds the pipe must not act as the (maybe elevated) caller
+        match OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION).open(&name) {
             Ok(p) => break p,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempt < PIPE_RETRY_ATTEMPTS => {
@@ -51,6 +57,10 @@ pub fn ask(d: char, q: &str) -> Option<io::Result<String>> {
             Err(e) => return Some(Err(e)),
         }
     };
+    // any user can create a pipe of this name: one that is not the service's counts as no service
+    if !trusted(&p) {
+        return None;
+    }
     Some((|| {
         p.write_all(q.as_bytes())?;
         let (mut out, mut chunk) = (Vec::new(), [0u8; 1 << 16]);
@@ -63,8 +73,27 @@ pub fn ask(d: char, q: &str) -> Option<io::Result<String>> {
                 Err(e) => return Err(e),
             }
         }
-        Ok(String::from_utf8_lossy(&out).into_owned())
+        Ok(paths_only(&String::from_utf8_lossy(&out)))
     })())
+}
+
+/// The service runs elevated (SYSTEM task, or `rs --serve` from an admin shell), so its pipe belongs to SYSTEM or
+/// Administrators; a normal user's process cannot give a pipe either owner.
+fn trusted(p: &fs::File) -> bool {
+    unsafe {
+        let (mut owner, mut sd) = (std::ptr::null_mut(), std::ptr::null_mut());
+        if GetSecurityInfo(p.as_raw_handle() as _, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), &mut sd) != 0 {
+            return false;
+        }
+        let ok = IsWellKnownSid(owner, WinLocalSystemSid) != 0 || IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0;
+        LocalFree(sd as _);
+        ok
+    }
+}
+
+/// No file name holds U+0001: such a line would be taken for an instant row with an action of its own.
+fn paths_only(reply: &str) -> String {
+    reply.split_inclusive('\n').filter(|l| !l.starts_with('\u{1}')).collect()
 }
 
 fn has_word_start(haystack: &str, needle: &str) -> bool {
@@ -437,6 +466,12 @@ mod tests {
         ];
         sort_paths(&mut cn, "edge");
         assert_eq!(cn[0], r"D:\docs\文档 edge.txt");
+    }
+
+    #[test]
+    fn instant_rows_never_come_from_a_service() {
+        assert_eq!(paths_only("C:\\a\n\u{1}x\u{1}\u{1}\u{1}run:calc\nC:\\b\n"), "C:\\a\nC:\\b\n");
+        assert_eq!(paths_only("\u{2}ok\nC:\\a"), "\u{2}ok\nC:\\a");
     }
 
     fn rules(t: &str) -> Vec<Exclude> {

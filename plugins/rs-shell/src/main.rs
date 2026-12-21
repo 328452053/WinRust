@@ -333,7 +333,7 @@ fn supervise() {
             if starts > 3 || quiet(find_exe("topbar.exe")).spawn().is_err() {
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                let _ = quiet("explorer.exe").spawn();
+                start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }
             misses = 0;
@@ -606,6 +606,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let (mut starts, mut misses, mut dmiss, mut stable, mut killed) = (0, 0, 0, 0, false);
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
+    let mut since = began; // the first of the bar restarts being counted
     // newer builds write no markers: watch for the autostart programs themselves instead of always waiting the full grace
     let (expected, untracked) = if replace { expected_autostart(&autostart()) } else { (vec![], 0) };
     if replace { log(&format!("autostart to wait for: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked)); }
@@ -655,6 +656,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if bar_up() { misses = 0; continue; }
         misses += 1;
         if misses < 2 { continue; }
+        if since.elapsed() > Duration::from_secs(120) { (starts, since) = (0, Instant::now()); } // as in supervise: rare crashes do not add up
         starts += 1;
         if starts > 3 || quiet(find_exe("topbar.exe")).spawn().is_err() {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop

@@ -61,6 +61,18 @@ pub(crate) fn set_stick(on: bool) {
     let _ = std::fs::write(stick_file(), if on { "1" } else { "0" });
 }
 
+/// Is the drag a resize: the size changed and the pointer is on the frame's border (or beyond it)? A maximized or
+/// snapped window dragged by its caption changes size too, but the pointer is well inside it.
+pub(crate) unsafe fn resizing(w: HWND, pt: POINT) -> bool {
+    let r = frame(w);
+    DRAG_SIZE.get() != (r.right - r.left, r.bottom - r.top) && on_border(pt, r)
+}
+
+fn on_border(pt: POINT, r: RECT) -> bool {
+    const B: i32 = 12; // physical pixels
+    pt.x - r.left <= B || r.right - pt.x <= B || pt.y - r.top <= B || r.bottom - pt.y <= B
+}
+
 /// Would the edge snap above take this drop (the pointer on a screen edge)?
 pub(super) unsafe fn edge_snap(w: HWND) -> bool {
     snapview::edge_target(w).is_some()

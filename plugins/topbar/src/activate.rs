@@ -33,6 +33,14 @@ pub(super) unsafe fn note_minimize(w: HWND) {
 /// step. Restoring first and activating after made a fullscreen game get the foreground, lose it to the previous window and
 /// get it again; it then gave up on fullscreen (stayed black).
 pub(crate) unsafe fn bring(w: HWND) {
+    // the calls below wait for the window's thread: a hung one would freeze the bar, so only ask and move on
+    if IsHungAppWindow(w) != 0 {
+        if IsIconic(w) != 0 {
+            ShowWindowAsync(w, SW_RESTORE);
+        }
+        SetForegroundWindow(w);
+        return;
+    }
     // WPF_RESTORETOMAXIMIZED: the window was maximized before it was minimized, so it must come back maximized.
     const RESTORE_TO_MAX: u32 = 0x0002;
     let mut wp: WINDOWPLACEMENT = zeroed();

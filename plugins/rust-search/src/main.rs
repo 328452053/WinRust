@@ -6,7 +6,7 @@
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufWriter, Read, Write},
+    io::{self, Read, Write},
     mem::{size_of, ManuallyDrop},
     os::windows::io::FromRawHandle,
     path::PathBuf,
@@ -384,20 +384,23 @@ fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
 /// Writes the snapshot (temp file + rename, so a crash never leaves a torn file) if anything changed.
 fn save(drive: char, sh: &Mutex<Shared>) {
     let Some(path) = index_path(drive) else { return };
-    let mut g = sh.lock().unwrap();
-    if !g.dirty {
-        return;
+    // a copy in memory under the lock, the disk write outside it: searches do not wait for the disk
+    let mut copy = Vec::new();
+    {
+        let mut g = sh.lock().unwrap();
+        if !g.dirty || g.idx.write_to(&mut copy, g.jid, g.usn).is_err() {
+            return;
+        }
+        g.dirty = false;
     }
     let tmp = path.with_extension("tmp");
     let r = fs::create_dir_all(path.parent().unwrap()).and_then(|_| {
-        let mut w = BufWriter::new(File::create(&tmp)?);
-        g.idx.write_to(&mut w, g.jid, g.usn)?;
-        w.flush()?;
+        fs::write(&tmp, &copy)?;
         fs::rename(&tmp, &path)
     });
-    match r {
-        Ok(()) => g.dirty = false,
-        Err(e) => eprintln!("cannot save index to {}: {e}", path.display()),
+    if let Err(e) = r {
+        sh.lock().unwrap().dirty = true;
+        eprintln!("cannot save index to {}: {e}", path.display());
     }
 }
 
@@ -575,12 +578,30 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
 
     let name: Vec<u16> = pipe_name(drive).encode_utf16().chain([0]).collect();
     // the index names every file on the drive, other users' too: it is answered on this PC only, never over the network
-    let pipe = unsafe {
-        CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
-    };
-    if pipe == INVALID_HANDLE_VALUE {
-        return Err(format!("cannot create pipe (error {}); is a server already running?", unsafe { GetLastError() }));
+    // All instances are made at once and never closed: with the maximum reached, nobody who may write to the pipe (which
+    // includes making instances) can add one of their own. Several, so a client that connects and says nothing holds up only one.
+    const INSTANCES: u32 = 8;
+    let mut pipes = Vec::new();
+    for i in 0..INSTANCES {
+        let first = if i == 0 { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+        let pipe = unsafe {
+            CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, INSTANCES, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
+        };
+        if pipe == INVALID_HANDLE_VALUE {
+            return Err(format!("cannot create pipe (error {}); is a server already running?", unsafe { GetLastError() }));
+        }
+        pipes.push(pipe as usize);
     }
+    let own = pipes.pop().unwrap_or_default();
+    for pipe in pipes {
+        let idx = idx.clone();
+        thread::spawn(move || answer(pipe as HANDLE, drive, &idx));
+    }
+    answer(own as HANDLE, drive, &idx)
+}
+
+/// One pipe instance: a client at a time, for ever.
+fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
     loop {
         let ok = unsafe { ConnectNamedPipe(pipe, ptr::null_mut()) };
         if ok != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED {

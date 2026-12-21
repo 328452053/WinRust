@@ -12,6 +12,17 @@ pub(super) fn key_line(k: &(String, String)) -> String {
     format!("{}|{}", k.0, k.1)
 }
 
+/// The bar runs elevated and the folders under %APPDATA% are the user's to change: it deletes there only when no part
+/// of the path below %APPDATA% is a junction or a symlink.
+fn real_dir(dir: &std::path::Path) -> bool {
+    let Some(mut p) = std::env::var_os("APPDATA").map(PathBuf::from) else { return false };
+    let Ok(rest) = dir.strip_prefix(&p) else { return false };
+    rest.components().all(|c| {
+        p.push(c);
+        std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir())
+    })
+}
+
 /// Windows keeps every taskbar pin, in order, as serialized shortcuts in `Taskband\FavoritesResolve` (also those with no
 /// .lnk in the TaskBar folder: Steam, Chrome app shortcuts, #93). Each one is written out as a .lnk of our own, named by
 /// target and arguments so the name stays the same between runs. Returns (key = target + args, file) in the taskbar's order.
@@ -32,6 +43,9 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
     let dir = appdata_file("topbar-taskband");
     let _ = std::fs::create_dir_all(&dir);
     // copies from an earlier run: a pin removed in Windows since must not linger
+    if !real_dir(&dir) {
+        return vec![];
+    }
     std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"))).for_each(|e| {
         let _ = std::fs::remove_file(e.path());
     });
@@ -210,7 +224,10 @@ pub(super) unsafe fn unpin(i: usize) {
         let _ = std::fs::create_dir_all(appdata_file("topbar-taskband"));
         let _ = std::fs::write(unpinned_file(), t);
     }
-    let _ = std::fs::remove_file(String::from_utf16_lossy(&p.lnk[..n]));
+    let lnk = PathBuf::from(String::from_utf16_lossy(&p.lnk[..n]));
+    if lnk.parent().is_some_and(real_dir) {
+        let _ = std::fs::remove_file(lnk);
+    }
     DestroyIcon(p.icon);
 }
 

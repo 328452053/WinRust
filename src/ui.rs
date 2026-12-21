@@ -287,9 +287,11 @@ pub(crate) fn lang_box(_w: f32) -> Box4 {
 const LANG_ITEM_H: f32 = 26.0; // one item of the open list
 const LANG_LIST: &str = "WinRustLangList";
 
-/// Dialog panel and its (cancel, ok) buttons.
+/// Dialog panel and its (cancel, ok) buttons. Grows with the text: warnings must not end in "...".
 pub(crate) fn dialog_boxes(w: f32) -> (Box4, Box4, Box4) {
-    panel_boxes(w, 440.0)
+    // shortcut: lines are estimated from the length (wide scripts count double); measure the text if it still gets cut
+    let lines: usize = DIALOG.with_borrow(|d| d.as_ref().map_or(0, |d| d.text.lines().map(|l| l.chars().map(|c| if c >= '\u{2E80}' { 2 } else { 1 }).sum::<usize>().div_ceil(66).max(1)).sum()));
+    panel_boxes(w, (lines as f32 * 17.5 + 150.0).clamp(440.0, WIN_H - 16.0))
 }
 
 /// The settings panel (one switch) and its (unused, done) buttons: a dialog's, shorter.
@@ -1069,7 +1071,9 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
                 text.push_str(&tf!("Будет удалено: {} (вернутся стандартные части Windows).", "To be removed: {} (the stock Windows parts come back).", ja: "削除されるもの: {} (Windows 標準の部品が元に戻ります)。", pt: "Serão removidos: {} (as partes originais do Windows voltam).", zh: "将移除：{}（系统自带的 Windows 部件会恢复）。", es: "Se quitará: {} (vuelven las partes originales de Windows).", de: "Wird entfernt: {} (die Standardteile von Windows kommen zurück).", fr: "À supprimer : {} (les composants Windows d’origine seront restaurés).", tr: "Kaldırılacak: {} (Windows'un kendi bileşenleri geri gelir).", tw: "將移除：{}（Windows 原廠元件將會還原）。", names(&rm)));
             }
             // what the big ones change gets its own warning
-            for &i in add.iter().filter(|&&i| PLUGINS[i].name == RUST_EXPLORER || !PLUGINS[i].bulk) {
+            let mut big: Vec<usize> = add.iter().copied().filter(|&i| PLUGINS[i].name == RUST_EXPLORER || !PLUGINS[i].bulk).collect();
+            big.sort_by_key(|&i| PLUGINS[i].name != "purge"); // the one that cannot be undone is read first
+            for i in big {
                 text.push_str(&format!("\n\n{}: {}", PLUGINS[i].title.get(), PLUGINS[i].warn.get()));
             }
             if !add.is_empty() {

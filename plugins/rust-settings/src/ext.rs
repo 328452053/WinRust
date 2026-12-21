@@ -345,24 +345,64 @@ pub fn gains(kelvin: u32) -> [f32; 3] {
     [r, g, b].map(|c| (c / 255.0).clamp(0.0, 1.0))
 }
 
-fn ramp(k: u32) -> [[u16; 256]; 3] {
-    ramp_toward(k, 1.0)
+type Ramp = [[u16; 256]; 3];
+
+fn neutral() -> Ramp {
+    std::array::from_fn(|_| std::array::from_fn(|i| i as u16 * 257))
 }
 
-/// `k`'s ramp taken only `share` (0..=1) of the way from neutral.
-fn ramp_toward(k: u32, share: f32) -> [[u16; 256]; 3] {
+/// The display's own ramp `base` (its calibration) with `k`'s colour gains, taken `share` (0..=1) of the way from none.
+fn ramp_toward(base: &Ramp, k: u32, share: f32) -> Ramp {
     let g = if k == 0 { [1.0; 3] } else { gains(k).map(|c| 1.0 - share * (1.0 - c)) };
-    let mut r = [[0u16; 256]; 3];
-    for (c, ch) in r.iter_mut().enumerate() {
-        for (i, v) in ch.iter_mut().enumerate() {
-            *v = (i as f32 * 257.0 * g[c]).round() as u16;
-        }
-    }
-    r
+    std::array::from_fn(|c| std::array::from_fn(|i| (f32::from(base[c][i]) * g[c]).round() as u16))
 }
 
-/// Calls `f` with a device context of each display on the desktop.
-fn each_display(mut f: impl FnMut(windows_sys::Win32::Graphics::Gdi::HDC)) {
+/// The ramps the displays had before the filter, by device name. Kept in a file while the filter is on: a helper that was
+/// killed (or a shutdown) leaves it, and the next one must not take a filtered ramp for the calibration.
+struct Base(Vec<([u16; 32], Ramp)>);
+
+const BASE_ENTRY: usize = 32 + 3 * 256; // u16s
+
+impl Base {
+    fn file() -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\gamma-base.bin"))
+    }
+
+    fn load() -> Base {
+        let bytes = Self::file().and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Base {
+        let words: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        Base(words.chunks_exact(BASE_ENTRY).map(|e| (std::array::from_fn(|i| e[i]), std::array::from_fn(|c| std::array::from_fn(|i| e[32 + c * 256 + i])))).collect())
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|(name, r)| name.iter().chain(r.iter().flatten())).flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// The ramp of a display; one not seen yet is read from the screen (before the filter touches it) and remembered.
+    fn of(&mut self, name: &[u16; 32], dc: windows_sys::Win32::Graphics::Gdi::HDC) -> Ramp {
+        if let Some(e) = self.0.iter().find(|e| e.0 == *name) {
+            return e.1;
+        }
+        let mut r = [[0u16; 256]; 3];
+        let read = unsafe { windows_sys::Win32::UI::ColorSystem::GetDeviceGammaRamp(dc, r.as_mut_ptr() as _) } != 0;
+        if !read || r[0][255] == 0 {
+            r = neutral();
+        }
+        self.0.push((*name, r));
+        if let Some(f) = Self::file() {
+            let _ = f.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(f, self.bytes());
+        }
+        r
+    }
+}
+
+/// Calls `f` with a device context and the device name of each display on the desktop.
+fn each_display(mut f: impl FnMut(windows_sys::Win32::Graphics::Gdi::HDC, &[u16; 32])) {
     use windows_sys::Win32::Graphics::Gdi::*;
     for i in 0.. {
         let mut dd: DISPLAY_DEVICEW = unsafe { std::mem::zeroed() };
@@ -376,17 +416,18 @@ fn each_display(mut f: impl FnMut(windows_sys::Win32::Graphics::Gdi::HDC)) {
         unsafe {
             let dc = CreateDCW(wide("DISPLAY").as_ptr(), dd.DeviceName.as_ptr(), null(), null());
             if !dc.is_null() {
-                f(dc);
+                f(dc, &dd.DeviceName);
                 DeleteDC(dc);
             }
         }
     }
 }
 
-fn apply_ramp(k: u32) {
-    let r = ramp(k);
-    each_display(|dc| unsafe {
+fn apply_ramp(base: &mut Base, k: u32) {
+    each_display(|dc, name| unsafe {
         use windows_sys::Win32::UI::ColorSystem::SetDeviceGammaRamp;
+        let base = base.of(name, dc);
+        let r = ramp_toward(&base, k, 1.0);
         // Windows refuses ramps far from neutral (warmer than about 3600 K) unless
         // HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM GdiIcmGammaRange is 256: then the warmest ramp it
         // takes, found in 7 halvings, instead of none at all
@@ -394,9 +435,9 @@ fn apply_ramp(k: u32) {
             let (mut lo, mut hi) = (0.0f32, 1.0f32);
             for _ in 0..7 {
                 let mid = (lo + hi) / 2.0;
-                if SetDeviceGammaRamp(dc, ramp_toward(k, mid).as_ptr() as _) != 0 { lo = mid } else { hi = mid }
+                if SetDeviceGammaRamp(dc, ramp_toward(&base, k, mid).as_ptr() as _) != 0 { lo = mid } else { hi = mid }
             }
-            SetDeviceGammaRamp(dc, ramp_toward(k, lo).as_ptr() as _);
+            SetDeviceGammaRamp(dc, ramp_toward(&base, k, lo).as_ptr() as _);
         }
     });
 }
@@ -404,7 +445,7 @@ fn apply_ramp(k: u32) {
 /// The ramp each display shows now; zeros for one that cannot be read.
 fn shown_ramps() -> Vec<[[u16; 256]; 3]> {
     let mut v = vec![];
-    each_display(|dc| unsafe {
+    each_display(|dc, _| unsafe {
         let mut r = [[0u16; 256]; 3];
         windows_sys::Win32::UI::ColorSystem::GetDeviceGammaRamp(dc, r.as_mut_ptr() as _);
         v.push(r);
@@ -424,14 +465,17 @@ pub fn night_helper() {
         }
     }
     let (mut on, mut at, mut shown) = (None, std::time::Instant::now(), vec![]);
+    let mut base = Base::load();
     loop {
         let k = night_kelvin();
         if on != Some(k) || at.elapsed() >= Duration::from_secs(3) || shown_ramps() != shown {
-            apply_ramp(k);
+            apply_ramp(&mut base, k);
             // what the displays took, not what was asked: a driver may round it
             (on, at, shown) = (Some(k), std::time::Instant::now(), shown_ramps());
         }
         if k == 0 {
+            // the calibration is back on screen: the next start reads it again
+            let _ = Base::file().map(std::fs::remove_file);
             return;
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -573,16 +617,32 @@ pub fn programs() -> Vec<App> {
     out
 }
 
+/// The exe and the arguments of an uninstall command line: quoted, or a path (spaces allowed) up to ".exe".
+fn split_command(cmd: &str) -> (&str, &str) {
+    let cmd = cmd.trim();
+    if let Some((exe, args)) = cmd.strip_prefix('"').and_then(|rest| rest.split_once('"')) {
+        return (exe, args.trim_start());
+    }
+    let end = cmd.to_ascii_lowercase().find(".exe ").map_or(cmd.len(), |i| i + 4);
+    (&cmd[..end], cmd[end..].trim_start())
+}
+
 /// Starts a program's own uninstaller (the command line it registered, as Windows' own list does).
 pub fn uninstall(cmd: &str) -> bool {
     use windows_sys::Win32::System::Threading::*;
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut line = wide(cmd);
         if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &si, &mut pi) == 0 {
-            return false;
+            if GetLastError() != ERROR_ELEVATION_REQUIRED {
+                return false;
+            }
+            // its manifest asks for administrator rights: only ShellExecute can show the UAC prompt
+            let (exe, args) = split_command(cmd);
+            return ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(exe).as_ptr(), wide(args).as_ptr(), null(), SW_SHOWNORMAL) as usize > 32;
         }
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -603,7 +663,26 @@ mod tests {
     }
 
     #[test]
+    fn uninstall_commands_split_into_exe_and_arguments() {
+        assert_eq!(split_command(r#""C:\Program Files\A\un.exe" /S"#), (r"C:\Program Files\A\un.exe", "/S"));
+        assert_eq!(split_command(r"C:\Program Files\A\Un.EXE /S /x"), (r"C:\Program Files\A\Un.EXE", "/S /x"));
+        assert_eq!(split_command("MsiExec.exe /X{1}"), ("MsiExec.exe", "/X{1}"));
+        assert_eq!(split_command(r"C:\a\un.exe"), (r"C:\a\un.exe", ""));
+    }
+
+    #[test]
+    fn night_light_keeps_the_calibration() {
+        let mut r = neutral();
+        r[2][255] = 60000;
+        assert_eq!(ramp_toward(&r, 0, 1.0), r);
+        assert!(ramp_toward(&r, 2500, 1.0)[2][255] < 60000);
+        let back = Base::parse(&Base(vec![([7; 32], r)]).bytes());
+        assert!(back.0.len() == 1 && back.0[0] == ([7; 32], r));
+    }
+
+    #[test]
     fn warmer_light_cuts_blue_first() {
+        let ramp = |k| ramp_toward(&neutral(), k, 1.0);
         let (w, n) = (gains(6500), gains(3600));
         assert!(w.iter().all(|&g| g > 0.95));
         assert!(n[0] > 0.99 && n[2] < n[1] && n[1] < n[0] && n[2] > 0.4); // never so dark that Windows refuses the ramp
@@ -613,10 +692,10 @@ mod tests {
         assert!(r[2][255] < r[0][255]);
         assert_eq!(ramp(0)[2][255], 65535);
         // part of the way: between neutral and the full filter
-        let (full, half) = (ramp(2500)[2][255], ramp_toward(2500, 0.5)[2][255]);
+        let (full, half) = (ramp(2500)[2][255], ramp_toward(&neutral(), 2500, 0.5)[2][255]);
         assert!(full < half && half < 65535);
-        assert_eq!(ramp_toward(2500, 0.0)[2][255], 65535);
-        assert_eq!(ramp_toward(2500, 1.0), ramp(2500));
+        assert_eq!(ramp_toward(&neutral(), 2500, 0.0)[2][255], 65535);
+        assert_eq!(ramp_toward(&neutral(), 2500, 1.0), ramp(2500));
     }
 
     #[test]

@@ -68,7 +68,7 @@ impl Drop for BarProcess {
 #[derive(Debug, PartialEq, Eq)]
 enum Act {
     Nothing,
-    /// The user ended the bar: bring the taskbar back and leave the bar closed.
+    /// The user ended the bar, or it keeps dying: bring the taskbar back and leave the bar closed.
     Restore,
     /// Bring the taskbar back, then start the bar again.
     Recover,
@@ -94,9 +94,12 @@ impl Guard {
             self.strikes = 0;
             return Act::Restore; // uses no try: nothing is started
         }
-        if self.strikes == 2 && self.restarts < MAX_RESTARTS {
-            self.restarts += 1;
+        if self.strikes == 2 {
             self.strikes = 0;
+            if self.restarts >= MAX_RESTARTS {
+                return Act::Restore; // given up on the bar, never on the taskbar
+            }
+            self.restarts += 1;
             return Act::Recover;
         }
         Act::Nothing
@@ -195,6 +198,8 @@ mod tests {
             }
         }
         assert_eq!(recovered, MAX_RESTARTS);
+        g.step(false, true, false);
+        assert_eq!(g.step(false, true, false), Act::Restore, "the taskbar still comes back");
     }
 
     #[test]

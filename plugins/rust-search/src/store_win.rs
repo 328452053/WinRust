@@ -233,7 +233,7 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
             continue; // a local mod has nothing to install, remove or update from the store
         }
         v.push((button_rect(r), Hit::Button(k)));
-        if let Some(c) = tools_of(k) {
+        if let Some(c) = tools_of(rows[k]) {
             v.push((tool_rect(r, 0), Hit::Logs(k)));
             if c.settings_file().exists() {
                 v.push((tool_rect(r, 1), Hit::Settings(k)));
@@ -246,9 +246,9 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
     v
 }
 
-/// The installed script mod of visible card `k`, if it is one: it gets the log / settings buttons.
-fn tools_of(k: usize) -> Option<script::Ctx> {
-    let Row::Mod(i) = *shown().get(k)? else { return None };
+/// The installed script mod of a visible card, if it is one: it gets the log / settings buttons.
+fn tools_of(row: Row) -> Option<script::Ctx> {
+    let Row::Mod(i) = row else { return None };
     let file = ss(|s| s.list.as_ref()?.as_ref()?.get(i).map(|e| e.0.file.clone()))?;
     mods::installed(&file).then(|| ctx_of(&file)).flatten()
 }
@@ -440,12 +440,12 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::Logs(k)) => {
-            if let Some(c) = tools_of(k) {
+            if let Some(c) = shown().get(k).copied().and_then(tools_of) {
                 edit(&c.log_file(), "");
             }
         }
         Some(Hit::Settings(k)) => {
-            if let Some(c) = tools_of(k) {
+            if let Some(c) = shown().get(k).copied().and_then(tools_of) {
                 edit(&c.settings_file(), "");
             }
         }
@@ -581,7 +581,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         let by = if e.author.is_empty() { kind.to_string() } else { tf!("{kind}  ·  {}", "{kind}  ·  {}", ja: "{kind}  ·  {}", pt: "{kind}  ·  {}", zh: "{kind}  ·  {}", tr: "{kind} · {}", e.author) };
         text(dc, fonts[F_SMALL], dim, rect((r.0 + 86, r.1 + 46, r.2 - 18, r.1 + 68)), &by, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         text(dc, fonts[F_BODY], mix(dim, txt, 0.25), rect((r.0 + 18, r.1 + 82, r.2 - 18, b.1 - 6)), &e.desc, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
-        let tools = if inst { tools_of(k) } else { None };
+        let tools = if inst { tools_of(*row) } else { None };
         let mut free = b.0 - 10;
         if let Some(c) = &tools {
             for (n, (glyph, hit, show)) in [("\u{E9D9}", Hit::Logs(k), true), ("\u{E713}", Hit::Settings(k), c.settings_file().exists())].into_iter().enumerate() {

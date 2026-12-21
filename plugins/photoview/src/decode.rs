@@ -11,6 +11,8 @@ pub struct Img {
     pub bgra: Vec<u8>,
 }
 
+const MAX_PIXELS: u64 = 250_000_000; // 1 GB of pixels, past any camera; also keeps w * 4 and i32 sizes from overflowing
+
 /// Call once on every thread that decodes.
 pub fn com_init() {
     unsafe {
@@ -56,6 +58,10 @@ pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
         }
         let (mut w, mut h) = (0u32, 0u32);
         src.GetSize(&mut w, &mut h)?;
+        if w as u64 * h as u64 > MAX_PIXELS {
+            // the release build aborts on a failed allocation: refuse instead
+            return Err(Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY));
+        }
         let mut bgra = vec![0u8; w as usize * h as usize * 4];
         src.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
         for p in bgra.as_chunks_mut::<4>().0 {

@@ -46,10 +46,10 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
             Err(e) => warn(h, &e),
         },
         3 => {
-            // next to the archive, in a new folder named after it; no progress yet (shortcut: fire and forget)
+            // next to the archive, in a new folder named after it
             let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };
             let out = jobs::free_name(parent, &stem.to_string_lossy(), true);
-            std::thread::spawn(move || _ = zipx::extract_some(&arc, &names, &out));
+            jobs::extract_names(h as isize, arc, names, out);
         }
         _ => {}
     }

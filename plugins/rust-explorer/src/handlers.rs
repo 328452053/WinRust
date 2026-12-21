@@ -207,6 +207,11 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     put(list, LVM_REDRAWITEMS, i, i as isize);
 }
 
+thread_local! {
+    /// The folder and name the open name box belongs to.
+    static EDITING: std::cell::RefCell<Option<(PathBuf, String)>> = const { std::cell::RefCell::new(None) };
+}
+
 pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
         let nm = &*(lp as *const NMHDR);
         let list = ST.with_borrow(|st| st.list);
@@ -347,7 +352,8 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 SORT_ASC.store(asc, Relaxed);
                 let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
                 ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
-                reset_thumbs();
+                // a new era would also stop a search still streaming in; its list has no pictures to drop
+                if !search_live() { reset_thumbs(); }
                 if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
                 put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
             }
@@ -370,6 +376,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     } else { None };
                     let r = sh::drag(h, list as _, &paths, drag_bmp);
                     drag_log(&format!("drag finished: {r:?}"));
+                    if desk() { desk::forget_if_cancelled(); }
                     // dropped on the desktop itself: the icons were moved (or went into a folder icon), no reload needed
                     let handled = desk() && desk::drag_end(h, list);
                     drag_log(&format!("moved on the desktop: {handled}"));
@@ -381,11 +388,13 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
 
             }
             LVN_BEGINLABELEDITW => {
+                EDITING.take();
                 if showing_drives() { return 1; }
                 let idx = usize::try_from((*(lp as *const NMLVDISPINFOW)).item.iItem).ok();
                 let row = idx.and_then(|i| ST.with_borrow(|st| st.rows.get(i).map(|r| (r.hdr, r.dir, r.name.clone()))));
                 if row.as_ref().is_some_and(|(hdr, _, name)| *hdr || name == BIN) { return 1; } // a heading or the Recycle Bin cannot be renamed
                 let orig = row.as_ref().map(|r| r.2.clone());
+                EDITING.set(orig.clone().map(|name| (cur_dir(), name)));
                 let e = SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND;
                 if e != 0 as HWND {
                     LABEL_OLD.store(SetWindowLongPtrW(e, GWLP_WNDPROC, label_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
@@ -406,23 +415,21 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             LVN_ENDLABELEDITW => {
                 if !desk() { ui::end_rename(list); }
                 let it = &(*(lp as *const NMLVDISPINFOW)).item;
+                // the rows may have shifted under the name box (a reload): go by the name it opened on, never by the index
+                let row = EDITING.take().and_then(|(dir, old)| ST.with_borrow(|st| {
+                    if st.dir != dir { return None; }
+                    let i = st.rows.iter().position(|r| !r.hdr && r.name == old)?;
+                    Some((i, dir, old, st.rows[i].dir))
+                }));
                 if !it.pszText.is_null() {
                     let new = wstr(it.pszText);
                     if !new.is_empty() && ui::has_invalid_name_chars(&new) {
                         // refused (#683): returning FALSE ends this editor, so retry_rename reopens it on the typed text with an explanation; separators alone would also move the item
-                        if let Ok(i) = usize::try_from(it.iItem) {
-                            let orig = ST.with_borrow(|st| st.rows.get(i).map(|r| r.name.clone()));
-                            if let Some(orig) = orig {
-                                RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
-                                PostMessageW(h, WM_RETRY, 0, 0);
-                            }
+                        if let Some((i, _, orig, _)) = row {
+                            RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
+                            PostMessageW(h, WM_RETRY, 0, 0);
                         }
                     } else if !new.is_empty() {
-                        let row = ST.with_borrow(|st| {
-                            let i = usize::try_from(it.iItem).ok()?;
-                            let r = st.rows.get(i)?;
-                            Some((i, st.dir.clone(), r.name.clone(), r.dir))
-                        });
                         if let Some((i, dir, old, is_dir)) = row {
                             let from = dir.join(&old);
                             let new = ui::keep_link_ext(&from, new);

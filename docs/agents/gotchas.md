@@ -45,11 +45,11 @@ Do not drop the error with `let _ =`: log it, or the failure is silent.
 shell disables `explorer.exe`. Running them to "try a change" changes the user's live session. Use the tests and
 `scripts\shot-window.ps1` for the windows that are safe to open.
 
-## Two Cargo projects live outside the workspace
+## One Cargo project lives outside the workspace
 
-`plugins/rust-search` and `plugins/chrome-rs` need `panic = "unwind"` (rust-search's service threads must not take the process
-down, chrome-rs catches panics per page). The workspace profile is `panic = "abort"`. They have their own `target\` and `Cargo.lock`.
-`vendor/rust-glass` is a third project. A workspace-wide `cargo test` does not cover them: use `scripts\check.ps1`.
+`plugins/rust-search` needs `panic = "unwind"` (its service threads must not take the process down). The workspace profile is
+`panic = "abort"`. It has its own `target\` and `Cargo.lock`. `vendor/rust-glass` is another project. A workspace-wide
+`cargo test` does not cover them: use `scripts\check.ps1`.
 
 ## Formatting
 
@@ -60,10 +60,6 @@ code base accepts are listed in `[workspace.lints.clippy]` in the root `Cargo.to
 
 Unit tests expect Russian texts. In code that has tests write `lang!()` / `en!()` instead of `lang()`. New user-visible strings go
 through `t!`/`tf!` with all languages. Without `ja:`/`pt:`/`zh:` and the other tags the English text is shown.
-
-## Flaky test
-
-`cookies_redirects_and_methods_over_http` in chrome-rs fails now and then. Run it again before blaming your change.
 
 ## Documentation exists in many languages
 

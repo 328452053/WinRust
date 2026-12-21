@@ -195,7 +195,8 @@ pub struct App {
 
 fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     static P: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
-    P.get_or_init(|| std::env::var_os("RTASKMGR_LAYOUT_LOG")).as_ref()
+    // only for autotests, and never elevated: the variable names a file to overwrite
+    P.get_or_init(|| std::env::var_os("RTASKMGR_LAYOUT_LOG").filter(|_| !sys::is_admin())).as_ref()
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -606,8 +607,8 @@ impl App {
         ui.mouse = (x, y);
         ui.hover_list = !ui.run && ui.has_table() && ui.lay.as_ref().is_some_and(|l| l.rows_area.contains(x, y));
         // тянем границу колонки: ширина = начальная + сдвиг мыши
-        if let Some((i, x0, w0)) = ui.col_drag
-            && let Some(lay) = ui.lay.clone() {
+        if let Some((i, x0, w0)) = ui.col_drag {
+            if let Some(lay) = ui.lay.clone() {
                 let s = self.scale;
                 let j = i - 1;
                 // не даём колонке уехать за правый край таблицы
@@ -627,11 +628,12 @@ impl App {
                 self.invalidate();
                 return;
             }
+        }
         let hit = self.hit_test(&ui, x, y);
         let mut redraw = hit != ui.hit;
         ui.hit = hit;
-        if let Some((sy, s0)) = ui.drag
-            && let Some(lay) = ui.lay.clone() {
+        if let Some((sy, s0)) = ui.drag {
+            if let Some(lay) = ui.lay.clone() {
                 let (content, area) = if ui.page == Page::Performance {
                     (lay.perf_content_h, lay.perf_main.h() as f64)
                 } else {
@@ -643,17 +645,21 @@ impl App {
                     redraw = true;
                 }
             }
+        }
         // подсказка над ячейкой «Подозрительное»: появляется после короткой паузы
         let mut want_tip: Option<(String, (i32, i32))> = None;
-        if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay)
-            && ui.page == Page::Processes {
+        if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay) {
+            if ui.page == Page::Processes {
                 let last = lay.col_x.len() - 2;
-                if x >= lay.col_x[last] && x < lay.col_x[last + 1]
-                    && let Some(r) = ui.rows.get(i)
-                        && !r.tip.is_empty() {
+                if x >= lay.col_x[last] && x < lay.col_x[last + 1] {
+                    if let Some(r) = ui.rows.get(i) {
+                        if !r.tip.is_empty() {
                             want_tip = Some((r.tip.clone(), (x, y)));
                         }
+                    }
+                }
             }
+        }
         if want_tip.is_none() && ui.tip.is_some() {
             ui.tip = None;
             redraw = true;
@@ -683,7 +689,7 @@ impl App {
     pub fn on_tip_timer(&self, hwnd: HWND) {
         unsafe { KillTimer(hwnd, 77) };
         let Some(tip) = self.pending_tip().borrow_mut().take() else { return };
-        if let Some(log) = std::env::var_os("RTASKMGR_TIP_LOG") {
+        if let Some(log) = std::env::var_os("RTASKMGR_TIP_LOG").filter(|_| !sys::is_admin()) {
             let _ = std::fs::write(log, &tip.0); // только для автотестов: какой текст показала бы подсказка
         }
         self.ui.borrow_mut().tip = Some(tip);
@@ -755,10 +761,11 @@ impl App {
                     if let Some(r) = ui.rows.get(i) {
                         let key = r.key.clone();
                         let now = Instant::now();
-                        if let Some((t, k)) = &ui.last_click
-                            && *k == key && now.duration_since(*t) < Duration::from_millis(450) {
+                        if let Some((t, k)) = &ui.last_click {
+                            if *k == key && now.duration_since(*t) < Duration::from_millis(450) {
                                 dbl = Some(key.clone());
                             }
+                        }
                         ui.last_click = Some((now, key.clone()));
                         ui.sel = Some(key);
                     }
@@ -909,13 +916,14 @@ impl App {
             }
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
-        if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search()
-            && let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0)
-            && let Some(text) = typeahead::typed(&self.search.text(), ch)
-        {
-            self.search.set_text(&text);
-            self.on_search_changed();
-            return;
+        if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
+            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0) {
+                if let Some(text) = typeahead::typed(&self.search.text(), ch) {
+                    self.search.set_text(&text);
+                    self.on_search_changed();
+                    return;
+                }
+            }
         }
         if page == Page::Performance {
             let step = (ROW_H * 2.0 * self.scale).round();
@@ -1031,10 +1039,11 @@ impl App {
         } else {
             ui.hold = None;
         }
-        if let Some(k) = ui.sel.clone()
-            && !rows.iter().any(|r| r.key == k) {
+        if let Some(k) = ui.sel.clone() {
+            if !rows.iter().any(|r| r.key == k) {
                 ui.sel = None;
             }
+        }
         ui.rows = rows;
     }
 
@@ -1174,11 +1183,12 @@ impl App {
         match page {
             Page::Processes | Page::Users | Page::Details => {
                 let mut v = vec![];
-                if let Some(r) = self.selected_row()
-                    && r.expandable {
+                if let Some(r) = self.selected_row() {
+                    if r.expandable {
                         v.push(MI::Item(if r.expanded { t!("Свернуть", "Collapse", ja: "折りたたむ", pt: "Recolher", zh: "折叠", es: "Contraer", de: "Zuklappen", fr: "Réduire", tr: "Daralt", tw: "摺疊") } else { t!("Развернуть", "Expand", ja: "展開", pt: "Expandir", zh: "展开", es: "Expandir", de: "Aufklappen", fr: "Développer", tr: "Genişlet", tw: "展開") }, Act::Toggle));
                         v.push(MI::Sep);
                     }
+                }
                 v.extend([
                     MI::Item(t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作"), Act::EndTask),
                     MI::Item(t!("Завершить дерево процессов", "End process tree", ja: "プロセス ツリーの終了", pt: "Finalizar árvore de processos", zh: "结束进程树", es: "Finalizar árbol de procesos", de: "Prozessstruktur beenden", fr: "Terminer l’arborescence des processus", tr: "İşlem ağacını sonlandır", tw: "結束處理程序樹狀目錄"), Act::EndTree),
@@ -1508,7 +1518,8 @@ impl App {
             }
             Act::EndTree => {
                 let d = self.data.borrow();
-                let parents: HashMap<u32, u32> = d.procs.iter().map(|p| (p.pid, p.ppid)).collect();
+                let start = |p: u32| d.sys.process(sysinfo::Pid::from_u32(p)).map_or(0, |x| x.start_time());
+                let parents = tree_parents(d.procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), start);
                 let all = descendants(&parents, &pids);
                 let ok = all.iter().filter(|&&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
                 drop(d);
@@ -1806,6 +1817,15 @@ impl App {
     }
 }
 
+/// pid -> родитель только для настоящих и не критичных потомков: Windows переиспользует PID, поэтому «родитель»,
+/// стартовавший позже процесса (или с неизвестным временем), ему не родитель. Завершать csrss и т.п. нельзя (BSOD).
+fn tree_parents<'a>(procs: impl Iterator<Item = (u32, u32, &'a str)>, start: impl Fn(u32) -> u64) -> HashMap<u32, u32> {
+    procs
+        .filter(|&(pid, ppid, name)| start(ppid) != 0 && start(pid) >= start(ppid) && !CRITICAL.contains(&name.to_lowercase().as_str()))
+        .map(|(pid, ppid, _)| (pid, ppid))
+        .collect()
+}
+
 /// pid + все его потомки (по таблице pid -> родитель).
 pub fn descendants(parent_of: &HashMap<u32, u32>, roots: &[u32]) -> Vec<u32> {
     let mut out: Vec<u32> = roots.to_vec();
@@ -1962,6 +1982,16 @@ mod tests {
         assert_eq!(priority_rule_name(&procs, &[1, 99]), None);
         assert_eq!(priority_rule_name(&procs, &[4]), None);
         assert_eq!(priority_rule_name(&procs, &[]), None);
+    }
+
+    #[test]
+    fn end_tree_skips_critical_and_reused_parent_pids() {
+        // 2 настоящий ребёнок 1; 3 старше «родителя» (PID переиспользован); 4 критичный, 5 под ним
+        let procs = [(2, 1, "a.exe"), (3, 1, "old.exe"), (4, 1, "CSRSS.EXE"), (5, 4, "b.exe")];
+        let start = |p: u32| match p { 1 => 100, 3 => 50, _ => 200 + p as u64 };
+        let mut got = descendants(&tree_parents(procs.into_iter(), start), &[1]);
+        got.sort();
+        assert_eq!(got, vec![1, 2]);
     }
 
     #[test]

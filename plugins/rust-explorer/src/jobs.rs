@@ -180,9 +180,10 @@ pub fn toggle_pause() -> bool {
 
 /// What a job posts back to the window as WM_JOB: the error (if any), an undo record for a finished file
 /// operation, and whether a failed job already changed the disk (so older undo entries must be blocked).
-pub(super) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool }
+/// `cut`: a cut that fully arrived, with its clipboard sequence number (the clipboard may be emptied now).
+pub(super) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32> }
 
-pub(super) enum JobProduct { Undo(UndoAction), Invalidate, None }
+pub(super) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Invalidate, None }
 
 struct JobError { message: String, invalidate_undo: bool }
 
@@ -193,6 +194,8 @@ impl From<String> for JobError {
 /// Runs `f` on a worker thread; its error and undo record are posted to `h` as WM_JOB (wp = Box<JobDone>).
 fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
     if RUNNING.swap(true, Relaxed) {
+        // one job at a time; a confirmed delete or pack must not just vanish
+        super::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。"));
         return false;
     }
     let p = Progress::new(what);
@@ -216,13 +219,15 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
         *JOB.lock().unwrap() = None;
         RUNNING.store(false, Relaxed);
         let _ = ticker.join();
+        let mut cut = None;
         let (err, undo, invalidate_undo) = match r {
             Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
+            Ok(JobProduct::Moved(undo, seq)) => { cut = Some(seq); (None, Some(undo), false) }
             Ok(JobProduct::Invalidate) => (None, None, true),
             Ok(JobProduct::None) => (None, None, false),
             Err(e) => (Some(e.message), None, e.invalidate_undo),
         };
-        let msg = Box::new(JobDone { err, undo, invalidate_undo });
+        let msg = Box::new(JobDone { err, undo, invalidate_undo, cut });
         let raw = Box::into_raw(msg);
         unsafe {
             if windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(h as _, super::WM_JOB, raw as usize, 0) == 0 {
@@ -249,23 +254,26 @@ fn folder_link_in(dir: &Path) -> Option<PathBuf> {
 
 /// Everything under `src`, folders before their contents. Links and junctions to folders are not followed (no loops).
 fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::Result<()> {
-    walk_in(src, rel, out, None)
+    walk_in(src, rel, out, None, false)
 }
 
 /// Like `walk`, but stops early (returning no error) as soon as `stop` is set, so cancelling a huge tree is quick.
-fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicBool>) -> std::io::Result<()> {
+/// `links`: folder links are listed as folders (never entered), so a delete removes the link itself.
+fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicBool>, links: bool) -> std::io::Result<()> {
     if stop.is_some_and(|s| s.load(Relaxed)) {
         return Ok(());
     }
     let md = fs::symlink_metadata(src)?;
-    if md.is_dir() {
+    if links && is_folder_link(src) {
+        out.push((src.to_path_buf(), rel, None));
+    } else if md.is_dir() {
         out.push((src.to_path_buf(), rel.clone(), None));
         for e in fs::read_dir(src)? {
             let e = e?;
             if stop.is_some_and(|s| s.load(Relaxed)) {
                 break;
             }
-            walk_in(&e.path(), rel.join(e.file_name()), out, stop)?;
+            walk_in(&e.path(), rel.join(e.file_name()), out, stop, links)?;
         }
     } else if md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
         // a directory link: skipped on purpose
@@ -277,11 +285,17 @@ fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicB
 
 /// `name`, or "name (2).ext", "name (3).ext"... the first that does not exist in `dir`.
 pub fn free_name(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+    free_name_but(dir, name, is_dir, &[])
+}
+
+/// `free_name` that also skips the names already given to other sources of the same job.
+fn free_name_but(dir: &Path, name: &str, is_dir: bool, taken: &[(PathBuf, PathBuf)]) -> PathBuf {
+    let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !is_dir && !s.is_empty() => (s.to_string(), format!(".{e}")),
         _ => (name.to_string(), String::new()),
     };
-    (1..).map(|n| dir.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") })).find(|p| fs::symlink_metadata(p).is_err()).unwrap()
+    (1..).map(|n| dir.join(if n == 1 { name.to_string() } else { format!("{stem} ({n}){ext}") })).find(|p| fs::symlink_metadata(p).is_err() && !taken.iter().any(|(_, t)| same(t, p))).unwrap()
 }
 
 /// Plain paths on a drive (not shell items like a phone or a library), and the destination not inside a source.
@@ -411,9 +425,10 @@ fn copy_file(src: &Path, dst: &Path, size: u64, p: &Progress) -> std::io::Result
     }
 }
 
-/// Copies `from` into `to` (names that exist there get " (2)"); `then_delete` = a move across drives: the sources go away
-/// only when every file arrived.
-pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, then_delete: bool) -> bool {
+/// Copies `from` into `to` (names that exist there get " (2)"); `cut` (the clipboard sequence number) = a move across
+/// drives: the sources go away only when every file arrived.
+pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool {
+    let then_delete = cut.is_some();
     let what = if then_delete { t!("Перемещение", "Moving", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動") } else { t!("Копирование", "Copying", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製") }.to_string();
     spawn(h, what, move |p| {
         let pairs = match copy_now(&from, &to, then_delete, p).map_err(|(message, invalidate_undo)| JobError { message, invalidate_undo })? {
@@ -421,7 +436,10 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, then_delete: bool) -> boo
             Copied::Cancelled => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
             Copied::PartiallyMoved(moved) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
         };
-        Ok(JobProduct::Undo(if then_delete { UndoAction::Move(pairs) } else { UndoAction::Copy(pairs) }))
+        Ok(match cut {
+            Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
+            None => JobProduct::Undo(UndoAction::Copy(pairs)),
+        })
     })
 }
 
@@ -446,16 +464,47 @@ fn rollback_tops(tops: &[(PathBuf, PathBuf)]) {
 }
 
 /// Removes the sources of a cross-volume move whose copy phase finished, one top-level item at a time.
+/// Only what was copied is removed: a file that arrived or grew during the copy stays, with its folders.
 /// Cancel (and Pause) are checked before each top-level item, so a move with several items stops at the next item
-/// boundary; a single item's `remove_dir_all` still runs to completion because Windows gives no portable way to stop
-/// it halfway. On cancel the items already removed from the source stay moved at the destination (and are returned
+/// boundary. On cancel the items already removed from the source stay moved at the destination (and are returned
 /// as undoable), while the remaining items stay at their source and the copies made for them at the destination are
 /// removed again, so nothing stays duplicated.
-fn finish_move(tops: &[(PathBuf, PathBuf)], p: &Progress) -> Result<Copied, String> {
-    finish_move_with(tops, p, || p.wait())
+fn finish_move(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress) -> Result<Copied, String> {
+    finish_move_with(tops, entries, p, || p.wait())
 }
 
-fn finish_move_with(tops: &[(PathBuf, PathBuf)], p: &Progress, mut wait: impl FnMut() -> bool) -> Result<Copied, String> {
+/// `remove_file` / `remove_dir` that also takes read-only items.
+#[allow(clippy::permissions_set_readonly_false)] // Windows only: it clears the read-only attribute
+fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
+    let remove = || if dir { fs::remove_dir(p) } else { fs::remove_file(p) };
+    remove().or_else(|e| {
+        if e.kind() != std::io::ErrorKind::PermissionDenied { return Err(e); }
+        let mut perm = fs::symlink_metadata(p)?.permissions();
+        perm.set_readonly(false);
+        fs::set_permissions(p, perm)?;
+        remove()
+    })
+}
+
+/// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
+fn remove_copied(dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
+    let (Some(to), Some(top)) = (dst.parent(), dst.file_name()) else { return };
+    let len = |p: &Path| fs::metadata(p).ok().map(|m| m.len());
+    // reversed: contents before their folders
+    for (src, rel, size) in entries.iter().rev().filter(|e| e.1.starts_with(top)) {
+        let r = if size.is_some() && len(src).is_some_and(|n| Some(n) != len(&to.join(rel))) {
+            Err(std::io::Error::other(t!("файл изменился во время копирования", "the file changed while it was being copied", ja: "コピー中にファイルが変更されました", pt: "o arquivo mudou durante a cópia", zh: "文件在复制过程中发生了变化", es: "el archivo cambió durante la copia", de: "die Datei wurde während des Kopierens geändert", fr: "le fichier a changé pendant la copie", tr: "dosya kopyalanırken değişti", tw: "檔案在複製期間已變更")))
+        } else {
+            remove_entry(src, size.is_none())
+        };
+        if let Err(e) = r {
+            if e.kind() != std::io::ErrorKind::NotFound { left.push((src.clone(), e)); }
+        }
+    }
+}
+
+fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress, mut wait: impl FnMut() -> bool) -> Result<Copied, String> {
+    let mut left = Vec::new();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
@@ -463,11 +512,24 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], p: &Progress, mut wait: impl Fn
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
-        let r = if fs::symlink_metadata(src).is_ok_and(|m| m.is_dir()) { fs::remove_dir_all(src) } else { fs::remove_file(src) };
-        r.map_err(|e| tf!("Скопировано, но не удалось удалить {}: {}", "Copied, but {} could not be removed: {}", ja: "コピーしましたが、{} を削除できませんでした: {}", pt: "Copiado, mas não foi possível remover {}: {}", zh: "已复制，但无法删除 {}：{}", es: "Copiado, pero no se pudo eliminar {}: {}", de: "Kopiert, aber {} konnte nicht entfernt werden: {}", fr: "Copié, mais impossible de supprimer {} : {}", tr: "Kopyalandı, ancak {} kaldırılamadı: {}", tw: "已複製，但無法刪除 {}：{}", src.display(), e))?;
+        remove_copied(dst, entries, &mut left);
         moved.push((src.clone(), dst.clone()));
     }
+    if let Some((path, e)) = left.first() {
+        return Err(tf!("Скопировано, но не удалось удалить {}: {}", "Copied, but {} could not be removed: {}", ja: "コピーしましたが、{} を削除できませんでした: {}", pt: "Copiado, mas não foi possível remover {}: {}", zh: "已复制，但无法删除 {}：{}", es: "Copiado, pero no se pudo eliminar {}: {}", de: "Kopiert, aber {} konnte nicht entfernt werden: {}", fr: "Copié, mais impossible de supprimer {} : {}", tr: "Kopyalandı, ancak {} kaldırılamadı: {}", tw: "已複製，但無法刪除 {}：{}", path.display(), e));
+    }
     Ok(Copied::Done(moved))
+}
+
+fn keep_attributes(src: &Path, dst: &Path) {
+    use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let Ok(m) = fs::metadata(src) else { return };
+    let marks = m.file_attributes() & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+    if marks != 0 {
+        let path: Vec<u16> = dst.as_os_str().encode_wide().chain([0]).collect();
+        unsafe { SetFileAttributesW(path.as_ptr(), marks) };
+    }
 }
 
 fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Result<Copied, (String, bool)> {
@@ -478,9 +540,9 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     for src in from {
         if !p.wait() { return Ok(Copied::Cancelled); }
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
-        let top = free_name(to, &name, src.is_dir());
+        let top = free_name_but(to, &name, src.is_dir(), &tops);
         tops.push((src.clone(), top.clone()));
-        walk_in(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel)).map_err(|e| format!("{}: {e}", src.display()))?;
+        walk_in(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel), false).map_err(|e| format!("{}: {e}", src.display()))?;
         if !p.wait() { return Ok(Copied::Cancelled); }
     }
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
@@ -543,7 +605,13 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
         if let Some(l) = entries.iter().filter(|e| e.2.is_none()).find_map(|e| folder_link_in(&e.0)).or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
             return Err(tf!("Скопировано, но ссылки на папки не переносятся: {}", "Copied, but folder links are not moved: {}", ja: "コピーしましたが、フォルダー リンクは移動されません: {}", pt: "Copiado, mas links de pasta não são movidos: {}", zh: "已复制，但文件夹链接不会移动：{}", es: "Copiado, pero los vínculos a carpetas no se mueven: {}", de: "Kopiert, aber Ordnerverknüpfungen werden nicht verschoben: {}", fr: "Copié, mais les liens de dossier ne sont pas déplacés : {}", tr: "Kopyalandı, ancak klasör bağlantıları taşınmaz: {}", tw: "已複製，但資料夾連結不會移動：{}", l.display()) + t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。"));
         }
-        return finish_move(&tops, p);
+    }
+    // hidden / system / read-only marks of the folders (files keep theirs through CopyFileExW)
+    for (src, rel, _) in entries.iter().filter(|e| e.2.is_none()) {
+        keep_attributes(src, &to.join(rel));
+    }
+    if then_delete {
+        return finish_move(&tops, &entries, p);
     }
     Ok(Copied::Done(tops))
     })();
@@ -559,7 +627,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         let mut entries = vec![];
         for src in &from {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
-            walk_in(src, PathBuf::new(), &mut entries, Some(&p.cancel)).map_err(|e| JobError { message: format!("{}: {e}", src.display()), invalidate_undo: false })?;
+            walk_in(src, PathBuf::new(), &mut entries, Some(&p.cancel), true).map_err(|e| JobError { message: format!("{}: {e}", src.display()), invalidate_undo: false })?;
             if p.cancelled() { return Ok(JobProduct::Invalidate); } // nothing was removed yet
         }
         let files: Vec<PathBuf> = entries.iter().filter(|e| e.2.is_some()).map(|e| e.0.clone()).collect();
@@ -577,7 +645,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
                         if !p.wait() { break; }
                         p.set_current(path);
                         let len = fs::symlink_metadata(path).ok().map(|m| m.len()).unwrap_or(0);
-                        match fs::remove_file(path) {
+                        match remove_entry(path, false) {
                             Ok(()) => {
                                 p.bytes.fetch_add(len, Relaxed);
                                 p.files.fetch_add(1, Relaxed);
@@ -597,7 +665,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         for dir in &folders {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
             p.set_current(dir);
-            if let Err(e) = fs::remove_dir(dir) {
+            if let Err(e) = remove_entry(dir, true) {
                 if e.kind() != std::io::ErrorKind::NotFound {
                     errors.lock().unwrap().push(format!("{}: {e}", dir.display()));
                 }
@@ -748,6 +816,32 @@ pub fn extract(h: isize, archives: Vec<PathBuf>, dir: PathBuf) -> bool {
     })
 }
 
+/// Takes the chosen things of a browsed archive out into `out`, a folder that does not exist yet.
+pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBuf) -> bool {
+    let what = tf!("Распаковка {}", "Extracting {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", archive.file_name().unwrap_or_default().to_string_lossy());
+    spawn(h, what, move |p| {
+        p.set_current(&archive);
+        let r = crate::zipx::extract_some_with(&archive, &names, &out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() });
+        if r.is_err() && p.cancelled() {
+            let _ = fs::remove_dir_all(&out); // made just now, for this
+            return Ok(JobProduct::None);
+        }
+        r.map_err(|e| format!("{}: {e}", archive.display()))?;
+        Ok(JobProduct::Invalidate)
+    })
+}
+
+/// A 7z entry's data that stops when the job is cancelled (and waits while it is paused).
+struct Stoppable<'a>(&'a mut dyn std::io::Read, &'a Progress);
+
+impl std::io::Read for Stoppable<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        // not `Interrupted`: io::copy would just try again
+        if !self.1.wait() { return Err(std::io::Error::other("cancelled")); }
+        self.0.read(buf)
+    }
+}
+
 /// Entry names that would land outside `out` are refused (zip-slip).
 #[cfg(test)]
 fn extract_one(archive: &Path, out: &Path) -> Result<(), String> {
@@ -758,7 +852,12 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消").to_string()); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
-        return sevenz_rust2::decompress_file(archive, out).map_err(|e| e.to_string());
+        let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, path| {
+            if !p.wait() { return Ok(false); }
+            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), path)
+        });
+        if p.cancelled() { return Err("cancelled".into()); }
+        return r.map_err(|e| e.to_string());
     }
     crate::zipx::extract(archive, out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() })
 }
@@ -872,7 +971,10 @@ mod tests {
         let p = Progress::new(String::new());
         // let the first item finish, then cancel before the second
         let mut calls = 0;
-        let outcome = finish_move_with(&tops, &p, || { calls += 1; calls == 1 }).unwrap();
+        let mut entries = vec![];
+        walk(&src1, "src1".into(), &mut entries).unwrap();
+        walk(&src2, "src2".into(), &mut entries).unwrap();
+        let outcome = finish_move_with(&tops, &entries, &p, || { calls += 1; calls == 1 }).unwrap();
         match outcome {
             Copied::PartiallyMoved(moved) => assert_eq!(moved, vec![(src1.clone(), dst.join("src1"))]),
             _ => panic!("expected a partial move"),
@@ -887,11 +989,40 @@ mod tests {
         fs::create_dir_all(dst.join("src1")).unwrap();
         fs::write(dst.join("src1/a.txt"), "a").unwrap();
         let tops = vec![(src1.clone(), dst.join("src1"))];
-        match finish_move_with(&tops, &Progress::new(String::new()), || false).unwrap() {
+        match finish_move_with(&tops, &entries, &Progress::new(String::new()), || false).unwrap() {
             Copied::Cancelled => {}
             _ => panic!("expected a cancelled move"),
         }
         assert!(src1.join("a.txt").is_file() && !dst.join("src1").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_move_keeps_what_arrived_after_the_copy() {
+        let d = tmp("movelate");
+        tree(&d);
+        fs::create_dir_all(d.join("dst")).unwrap();
+        copy_now(&[d.join("src")], &d.join("dst"), false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        walk(&d.join("src"), "src".into(), &mut entries).unwrap();
+        fs::write(d.join("src/a/late.txt"), "late").unwrap();
+        fs::write(d.join("src/one.txt"), "grown since").unwrap();
+        let tops = [(d.join("src"), d.join("dst/src"))];
+        assert!(finish_move_with(&tops, &entries, &Progress::new(String::new()), || true).is_err());
+        assert!(d.join("src/a/late.txt").is_file() && d.join("src/one.txt").is_file());
+        assert!(!d.join("src/a/two.bin").exists() && !d.join("src/a/b").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn same_named_sources_get_their_own_targets() {
+        let d = tmp("samename");
+        for s in ["x", "y", "dst"] { fs::create_dir(d.join(s)).unwrap(); }
+        fs::write(d.join("x/a.txt"), "x").unwrap();
+        fs::write(d.join("y/a.txt"), "y").unwrap();
+        copy_now(&[d.join("x/a.txt"), d.join("y/a.txt")], &d.join("dst"), false, &Progress::new(String::new())).unwrap();
+        assert_eq!(fs::read_to_string(d.join("dst/a.txt")).unwrap(), "x");
+        assert_eq!(fs::read_to_string(d.join("dst/a (2).txt")).unwrap(), "y");
         let _ = fs::remove_dir_all(&d);
     }
 

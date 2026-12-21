@@ -156,10 +156,11 @@ pub fn fmt_net_ru(bps: f64, known: bool) -> String {
 
 /// Описание/имя для отображения: описание файла, если известно, иначе имя без «.exe».
 fn friendly(d: &Data, p: &Proc) -> String {
-    if let Some(r) = p.exe.as_deref().and_then(|e| d.res.get(e))
-        && !r.desc.is_empty() {
+    if let Some(r) = p.exe.as_deref().and_then(|e| d.res.get(e)) {
+        if !r.desc.is_empty() {
             return r.desc;
         }
+    }
     p.name.strip_suffix(".exe").or_else(|| p.name.strip_suffix(".EXE")).unwrap_or(&p.name).to_string()
 }
 
@@ -169,10 +170,11 @@ fn svc_display(d: &Data, pid: u32) -> Option<String> {
 }
 
 fn child_name(d: &Data, p: &Proc) -> String {
-    if p.name.eq_ignore_ascii_case("svchost.exe")
-        && let Some(s) = svc_display(d, p.pid) {
+    if p.name.eq_ignore_ascii_case("svchost.exe") {
+        if let Some(s) = svc_display(d, p.pid) {
             return tf!("Узел службы: {s}", "Service host: {s}", ja: "サービス ホスト: {s}", pt: "Host de serviço: {s}", zh: "服务主机：{s}", es: "Host de servicio: {s}", de: "Dienst-Host: {s}", fr: "Hôte de service : {s}", tr: "Hizmet ana bilgisayarı: {s}", tw: "服務主機：{s}");
         }
+    }
     if let Some(t) = &p.title {
         return t.clone();
     }
@@ -495,9 +497,7 @@ pub fn keep_order(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
         .map(|(i, r)| {
             let rank = if let Some(&p) = pos.get(r.key.as_str()) {
                 p as f64 * 2.0
-            } else if let Some((parent, _)) = r.key.split_once('#')
-                && let Some(&p) = pos.get(parent)
-            {
+            } else if let Some(&p) = r.key.split_once('#').and_then(|(parent, _)| pos.get(parent)) {
                 p as f64 * 2.0 + 1.0
             } else {
                 tail

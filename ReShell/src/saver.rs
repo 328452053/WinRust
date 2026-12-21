@@ -39,9 +39,10 @@ fn find_scheme() -> Option<String> {
     powercfg(&["/l"]).lines().find(|l| l.contains(NAME)).and_then(guid_in)
 }
 
+/// The GUID on a line of powercfg's output, found by its shape: the label before it is translated.
 fn guid_in(s: &str) -> Option<String> {
-    let i = s.find("GUID:")? + 5;
-    s[i..].split_whitespace().next().map(str::to_owned)
+    let guid = |w: &&str| w.len() == 36 && w.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
+    s.split_whitespace().find(guid).map(str::to_owned)
 }
 
 pub fn run(on: bool) -> i32 {
@@ -84,7 +85,10 @@ pub fn run(on: bool) -> i32 {
 mod tests {
     #[test]
     fn parses_guid() {
-        assert_eq!(super::guid_in("Power Scheme GUID: abc-123  (SuperSaver)").as_deref(), Some("abc-123"));
+        let id = "a1841308-3541-4fab-bc81-f71556f20b4a";
+        for line in [format!("Power Scheme GUID: {id}  (SuperSaver)"), format!("GUID схемы питания: {id}  (SuperSaver)")] {
+            assert_eq!(super::guid_in(&line).as_deref(), Some(id));
+        }
         assert_eq!(super::guid_in("nothing"), None);
     }
 }

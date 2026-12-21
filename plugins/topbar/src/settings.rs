@@ -810,14 +810,17 @@ unsafe fn pick_color(i: usize, now: u32) {
 pub(crate) unsafe fn ask_color(owner: HWND, now: u32) -> Option<u32> {
     use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
     static CUST: std::sync::Mutex<[u32; 16]> = std::sync::Mutex::new([0xFFFFFF; 16]);
-    let mut cust = CUST.lock().unwrap();
+    // a copy: the dialog runs a message loop, and a second one opened from the bar meanwhile would wait on the lock forever
+    let mut cust = *CUST.lock().unwrap();
     let mut cc: CHOOSECOLORW = zeroed();
     cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
     cc.hwndOwner = owner;
     cc.rgbResult = now;
     cc.lpCustColors = cust.as_mut_ptr();
     cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-    (ChooseColorW(&mut cc) != 0).then_some(cc.rgbResult)
+    let ok = ChooseColorW(&mut cc) != 0;
+    *CUST.lock().unwrap() = cust;
+    ok.then_some(cc.rgbResult)
 }
 
 /// A file to save the looks to (`save`) or to read them from, the usual save/open dialog; None when cancelled.

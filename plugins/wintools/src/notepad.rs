@@ -101,11 +101,20 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     (out, count)
 }
 
-/// Writes beside the target and renames over it: a failed write leaves the old file whole.
+/// Writes beside the target and swaps it in: a failed write leaves the old file whole. An existing file keeps its
+/// permissions, encryption and streams (ReplaceFileW), a symlink stays a link.
 pub fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use windows_sys::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    let p = &std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let mut tmp = p.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
-    let r = std::fs::write(&tmp, b).and_then(|_| std::fs::rename(&tmp, p));
+    let wide = |s: &std::ffi::OsStr| std::os::windows::ffi::OsStrExt::encode_wide(s).chain([0]).collect::<Vec<u16>>();
+    let r = std::fs::File::create(&tmp).and_then(|mut f| f.write_all(b).and_then(|_| f.sync_all())).and_then(|_| {
+        let swapped = unsafe { ReplaceFileW(wide(p.as_os_str()).as_ptr(), wide(&tmp).as_ptr(), std::ptr::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, std::ptr::null(), std::ptr::null()) } != 0;
+        // a new file, or a file system without ReplaceFileW
+        if swapped { Ok(()) } else { std::fs::rename(&tmp, p) }
+    });
     if r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -327,13 +336,15 @@ fn close_tab() {
         return;
     }
     let d = DOCS.with_borrow_mut(|d| d.remove(CUR.get()));
+    // before the windows go: destroying the focused one sends messages that look the current tab up
+    let cur = CUR.get().min(DOCS.with_borrow(Vec::len) - 1);
+    CUR.set(cur);
     unsafe {
         DestroyWindow(d.edit as HWND);
         DestroyWindow(d.tab as HWND);
     }
-    let last = DOCS.with_borrow(Vec::len) - 1;
     layout();
-    switch(CUR.get().min(last));
+    switch(cur);
 }
 
 fn close_all() {

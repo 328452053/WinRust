@@ -16,6 +16,7 @@ type Scripts = Vec<Option<Arc<Script>>>;
 
 #[derive(Default)]
 struct Rt {
+    names: Vec<String>,                  // the mods' names by script index, to find a timer again after a reload
     every: Vec<(usize, usize, Instant)>,  // (script, block, next run)
     at: Vec<(usize, usize, String)>,      // (script, block, the day it last ran)
     widgets: Vec<(usize, usize, Instant)>,
@@ -26,6 +27,31 @@ struct Rt {
     kb: isize,
 }
 thread_local!(static RT: RefCell<Rt> = RefCell::new(Rt::default()));
+/// (mod, kind, block) of the timer blocks running now.
+static RUNNING: Mutex<Vec<(String, char, usize)>> = Mutex::new(Vec::new());
+
+struct Running((String, char, usize));
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap().retain(|k| *k != self.0);
+    }
+}
+
+/// A worker thread for a timer block, unless its last run has not ended: a slow one must not pile up.
+fn spawn_once(sc: &Script, kind: char, block: usize, job: impl FnOnce() + Send + 'static) {
+    let key = (sc.name.clone(), kind, block);
+    let mut running = RUNNING.lock().unwrap();
+    if running.contains(&key) {
+        return;
+    }
+    running.push(key.clone());
+    drop(running);
+    let done = Running(key);
+    std::thread::spawn(move || {
+        let _done = done;
+        job();
+    });
+}
 fn rt<R>(f: impl FnOnce(&mut Rt) -> R) -> R {
     RT.with(|r| f(&mut r.borrow_mut()))
 }
@@ -87,6 +113,22 @@ pub unsafe fn reset(h: HWND) {
             }
         }
     }
+    // mods are loaded again each time the card opens: a timer goes on where it was, it does not start over
+    let names: Vec<String> = all.iter().map(|s| s.as_ref().map_or_else(String::new, |s| s.name.clone())).collect();
+    rt(|r| {
+        let old = |si: usize, names_old: &[String]| names_old.get(si).cloned().unwrap_or_default();
+        for (si, i, next) in every.iter_mut() {
+            if let Some(o) = r.every.iter().find(|o| o.1 == *i && old(o.0, &r.names) == names[*si]) {
+                *next = o.2.min(*next); // never later than a shortened interval asks
+            }
+        }
+        for (si, i, done) in at.iter_mut() {
+            if let Some(o) = r.at.iter().find(|o| o.1 == *i && old(o.0, &r.names) == names[*si]) {
+                done.clone_from(&o.2);
+            }
+        }
+        r.names = names;
+    });
     WIDGETS.lock().unwrap().retain(|w| widgets.iter().any(|x| x.0 == w.0 && x.1 == w.1));
     write_widgets();
     let timers = !every.is_empty() || !at.is_empty() || !widgets.is_empty() || battery;
@@ -128,7 +170,7 @@ pub unsafe fn tick() {
     let host = script_host::WinHost;
     let hm = script::Host::now(&host);
     let (today, clock) = (hm.get(..10).unwrap_or("").to_string(), hm.get(11..16).unwrap_or("").to_string());
-    let mut runs: Vec<(Arc<Script>, rhai::FnPtr)> = vec![];
+    let mut runs: Vec<(char, usize, Arc<Script>, rhai::FnPtr)> = vec![];
     let mut wjobs: Vec<(usize, usize, Arc<Script>, rhai::FnPtr)> = vec![];
     let mut batt: Option<i64> = None;
     rt(|r| {
@@ -137,7 +179,7 @@ pub unsafe fn tick() {
                 if let Some(sc) = all.get(*si).cloned().flatten() {
                     let (s, f) = sc.every[*i].clone();
                     *next = now + Duration::from_secs_f64(s);
-                    runs.push((sc, f));
+                    runs.push(('e', *i, sc, f));
                 }
             }
         }
@@ -145,7 +187,7 @@ pub unsafe fn tick() {
             if let Some(sc) = all.get(*si).cloned().flatten() {
                 if sc.at[*i].0 == clock && *done != today {
                     *done = today.clone();
-                    runs.push((sc.clone(), sc.at[*i].1.clone()));
+                    runs.push(('a', *i, sc.clone(), sc.at[*i].1.clone()));
                 }
             }
         }
@@ -168,11 +210,13 @@ pub unsafe fn tick() {
             }
         }
     });
-    for (sc, f) in runs {
-        fire(sc, f, ());
+    for (kind, i, sc, f) in runs {
+        spawn_once(&sc.clone(), kind, i, move || {
+            let _ = sc.call(&f, ());
+        });
     }
     for (si, i, sc, f) in wjobs {
-        std::thread::spawn(move || {
+        spawn_once(&sc.clone(), 'w', i, move || {
             let text = match sc.call(&f, ()) {
                 Ok(v) => Script::rows(v).into_iter().next().map(|r| r.0).unwrap_or_default(),
                 Err(_) => "⚠".into(), // the reason is in the mod's log

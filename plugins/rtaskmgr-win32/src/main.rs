@@ -104,10 +104,11 @@ fn bring_running_forward(hidden: bool) -> bool {
 }
 
 fn main() {
-    if let Some(i) = std::env::args().position(|a| a == "--net-selftest")
-        && let Some(out) = std::env::args().nth(i + 1) {
+    if let Some(i) = std::env::args().position(|a| a == "--net-selftest") {
+        if let Some(out) = std::env::args().nth(i + 1) {
             return net_selftest(&out);
         }
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // установщик при удалении: вернуть всё, что включили на странице «Ускорение» (код выхода 1 = что-то не вернулось)
     if args.first().is_some_and(|a| a == "--undo-speed") {
@@ -400,18 +401,20 @@ fn main() {
             E::OnContextMenu if handle == a.tray.handle => {
                 let (x, y) = nwg::GlobalCursor::position();
                 let items = a.tray_menu();
-                if let Some(h) = a.win.handle.hwnd()
-                    && let Some(act) = a.show_menu(h, &items, x, y)
-                {
-                    a.do_act(act);
+                if let Some(h) = a.win.handle.hwnd() {
+                    if let Some(act) = a.show_menu(h, &items, x, y) {
+                        a.do_act(act);
+                    }
                 }
             }
             _ => {}
         }
     });
     // started by a hotkey or another process: Windows may keep it behind the app in front (#272)
-    if app.win.visible() && let Some(h) = app.win.handle.hwnd() {
-        winrust_common::fg::force(h as _);
+    if app.win.visible() {
+        if let Some(h) = app.win.handle.hwnd() {
+            winrust_common::fg::force(h as _);
+        }
     }
 
     // Enter — запустить, Esc — закрыть: клавиши приходят в поле ввода, до окна они не доходят
