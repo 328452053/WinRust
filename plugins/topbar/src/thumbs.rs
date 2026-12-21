@@ -13,6 +13,8 @@ pub(crate) const CARD_H: i32 = 160;
 pub(crate) const GAP: i32 = 10;
 const TITLE: i32 = 28;
 const MEDIA_H: i32 = 34; // bottom transport strip for media-playing apps (#572)
+/// The close box glyph: U+E711 (ChromeClose) from the icon font, see `close_glyph`.
+const CLOSE_GLYPH: &str = "\u{E711}";
 const PV_MEDIA_REFRESH: u32 = WM_APP + 52; // background SMTC read finished while preview is open
 pub(crate) const CARD_ICON_READY: u32 = WM_APP + 53; // the icon worker finished one (sent to either popup)
 const EXE_CARD_CAP: usize = 128; // more programs than anyone has open; past that they are loaded again
@@ -50,6 +52,17 @@ pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (V
 pub(crate) fn close_rect(r: &RECT) -> RECT {
     let s = sc(TITLE) - sc(8);
     RECT { left: r.right - s - sc(4), top: r.top + sc(4), right: r.right - sc(4), bottom: r.top + sc(4) + s }
+}
+
+/// The × of a card's close box. It is drawn from the icon font (Segoe Fluent Icons / MDL2), like every other close
+/// button in the bar: the UI font does not carry the glyph on every system and then shows a hollow box (#1314).
+/// The caller's font is restored before returning.
+unsafe fn close_glyph(mem: HDC, x: RECT, color: u32) {
+    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+    let old = SelectObject(mem, f);
+    text(mem, CLOSE_GLYPH, x, color, DT_CENTER);
+    SelectObject(mem, old);
+    DeleteObject(f);
 }
 
 /// The pointer is on the close box of card `c`.
@@ -295,7 +308,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
                 fill(mem, x, 0x001C_2BC4, sc(4));
                 frame.opaque(x, sc(4));
             }
-            text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+            close_glyph(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
         }
         // Some windows register a thumbnail without supplying pixels. Paint the large icon anyway,
         // entirely under the destination so a frame, when available, covers it without a second icon showing.
@@ -697,7 +710,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                    close_glyph(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 let a = p.thumbs.get(k).and_then(|v| v.first()).and_then(Option::as_ref).map_or_else(|| preview_area_with(c, p.media.get(k).copied().unwrap_or(false)), |thumb| thumb.destination);
                 let s = sc(48).min(a.right - a.left).min(a.bottom - a.top);
@@ -743,7 +756,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                         fill(mem, x, 0x001C_2BC4, sc(4));
                         frame.opaque(x, sc(4));
                     }
-                    text(mem, "\u{2715}", x, if hot { 0x00FF_FFFF } else { pal().text }, DT_CENTER);
+                    close_glyph(mem, x, if hot { 0x00FF_FFFF } else { pal().text });
                 }
                 if let Some(canvas) = group_canvas(c, *work) {
                     let recess = mix(pal().bg, pal().line, 0.35);
