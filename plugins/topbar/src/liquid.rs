@@ -243,22 +243,16 @@ const FADE_STEP_MS: u32 = 30;
 
 /// A step of the way of `hwnd`'s frame to its new glass: the two kept frames mixed and shown, nothing painted.
 unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
-    if !winrust_common::motion::enabled() {
-        KillTimer(hwnd, id);
-        CACHE.with_borrow_mut(|c| {
-            if let Some(e) = c.get_mut(&(hwnd as isize)) {
-                e.fade = None;
-            }
-        });
-        return;
-    }
     let leans = TILT.with_borrow(|t| t.hwnd == hwnd as isize && t.k > 0.0);
     let mut wr: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut wr);
     let step = CACHE.with_borrow_mut(|c| {
         let e = c.get_mut(&(hwnd as isize))?;
         let f = e.fade.as_ref()?;
-        let k = f.k();
+        // Animation effects turned off mid-fade: jump to the final frame instead of
+        // freezing on the half-blended one. `mix(.., 256)` writes exactly `e.last`,
+        // which the tail below presents once before ending the way.
+        let k = if winrust_common::motion::enabled() { f.k() } else { 256 };
         // lying down, or of another size by now (its next paint shows it as it is): the way ends here
         if leans || (f.w, f.h) != (wr.right - wr.left, wr.bottom - wr.top) || e.last.len() != f.from.len() {
             e.fade = None;

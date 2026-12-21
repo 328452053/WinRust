@@ -244,15 +244,17 @@ pub(crate) unsafe fn update() {
 /// A step of the notch's way to its new glass: the two pictures mixed and shown where the notch is.
 unsafe fn fade_step() {
     ST.with_borrow_mut(|s| {
-        if !winrust_common::motion::enabled() {
-            s.fade = None;
-            KillTimer(s.hwnd, 2);
-            return;
-        }
         let n = (s.w * s.h) as usize;
         let k = match &s.fade {
             Some((from, to, t0)) if !s.bits.is_null() && from.len() == n => {
-                let k = crate::fade::part(now_ms().saturating_sub(*t0) as u32, crate::fade::length_ms(i18n::style::glass_cfg().look));
+                // Animation effects turned off mid-fade: jump to the final frame instead
+                // of freezing on the half-blended one. `mix(.., 256)` writes exactly `to`,
+                // which the tail below presents once before ending the way.
+                let k = if winrust_common::motion::enabled() {
+                    crate::fade::part(now_ms().saturating_sub(*t0) as u32, crate::fade::length_ms(i18n::style::glass_cfg().look))
+                } else {
+                    256
+                };
                 crate::fade::mix(from, to, std::slice::from_raw_parts_mut(s.bits, n), k);
                 k
             }
