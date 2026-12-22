@@ -476,9 +476,10 @@ fn excluded(idx: &Index, drive: char, mut rec: u32, rules: &[Exclude]) -> bool {
     rules.iter().any(|r| r.hides(drive, &names))
 }
 
-/// `*.mp3` means the name ends with `.mp3` (#967); any other term is looked for anywhere in the name.
+/// A leading `*` anchors a nonempty suffix to the end of the file name; plain terms match anywhere.
 fn term_matches(name: &str, t: &str) -> bool {
-    match t.strip_prefix('*').filter(|e| e.starts_with('.')) {
+    match t.strip_prefix('*').filter(|e| !e.is_empty()) {
+        Some(e) if !e.is_ascii() => !name.is_ascii() && name.to_lowercase().ends_with(e),
         Some(e) => name.len() >= e.len() && name.as_bytes()[name.len() - e.len()..].eq_ignore_ascii_case(e.as_bytes()),
         None => contains_ci(name, t),
     }
@@ -970,7 +971,12 @@ mod tests {
     }
 
     #[test]
-    fn star_dot_term_is_an_extension() {
+    fn leading_star_matches_a_name_suffix() {
+        assert!(term_matches("report123", "*123"));
+        assert!(!term_matches("report123.xls", "*123"));
+        assert!(term_matches("report123.xls", "123"));
+        assert!(term_matches("RÉSUMÉ", "*mé"));
+        assert!(!term_matches("report123", "*"));
         assert!(term_matches("Song.MP3", "*.mp3"));
         assert!(!term_matches("song.mp3.txt", "*.mp3"));
         assert!(!term_matches("a", "*.mp3"));
