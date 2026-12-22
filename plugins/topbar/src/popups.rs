@@ -157,6 +157,8 @@ pub(super) unsafe fn fly_toggle() {
 }
 
 pub(super) unsafe fn hide_tray_flyout(window: HWND) {
+    tray::hover::leave(window);
+    FHOT.set(-1);
     TRAY_MENU_OWNER.set(0);
     TRAY_MENU_UNTIL.set(0);
     KillTimer(window, 1);
@@ -268,14 +270,13 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let f = hint_font(fly_px(12));
             let of = SelectObject(dc, f);
             SetBkMode(dc, TRANSPARENT as i32);
-            let mut tip = String::new();
+            let tip = fly_hint(over.is_empty());
             TAPPS.with_borrow(|t| {
                 for (n, &ix) in over.iter().enumerate() {
                     let ti = &t[ix];
                     let (x, y) = (fly_px(8) + (n % cols) as i32 * fly_px(FCELL), fly_px(8) + (n / cols) as i32 * fly_px(FCELL));
                     if FHOT.get() == n as i32 {
-                        fill(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, pal().hover, fly_px(6));
-                        tip = ti.tip.clone();
+                        fill(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, tray::hover::color(), fly_px(6));
                     }
                     if !ti.icon.is_null() {
                         // 16 logical px, the small-icon size apps make theirs for: any other size gets resampled and blurs
@@ -286,16 +287,13 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                     }
                 }
             });
-            if tip.is_empty() {
-                tip = fly_hint(over.is_empty()).into();
-            }
             // the same footer band fly_size measured the hint wrapped into: below the icon grid (plus its pad gap), above the bottom pad (#677)
             let tr = if over.is_empty() {
                 RECT { left: fly_px(10), top: fly_px(4), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             } else {
                 RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             };
-            winrust_common::dwrite::draw_text(dc, &tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+            winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
             SelectObject(dc, of);
             DeleteObject(f);
             BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
@@ -309,17 +307,22 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_MOUSEMOVE => {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
-            if FHOT.replace(cell_at(lp)) != cell_at(lp) {
+            let n = cell_at(lp);
+            if FHOT.replace(n) != n {
+                tray::hover::leave(hwnd);
+                if n >= 0 { tray::hover::start(hwnd, over_idx().get(n as usize).copied(), NONE); }
                 InvalidateRect(hwnd, null(), 0);
             }
             0
         }
         WM_MOUSELEAVE => {
+            tray::hover::leave(hwnd);
             FHOT.set(-1);
             InvalidateRect(hwnd, null(), 0);
             0
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+            tray::hover::leave(hwnd);
             let i = cell_at(lp);
             let ti = over_idx().get(i.max(0) as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone()))));
             if let (true, Some((t, key))) = (i >= 0, ti) {
@@ -1032,12 +1035,16 @@ unsafe fn tip_suppressed() -> bool {
 /// notice's bar instead — the picture, its time and size, and Copy / Edit / folder / ×. Returns false when
 /// suppressed or empty.
 pub(super) unsafe fn show_tip(s: String, cx: i32, buttons: bool) -> bool {
-    let osd = VOL_OSD_PENDING.load(Relaxed) && s == vol_tip() && !buttons;
+    show_tip_at(s, cx, buttons, None)
+}
+
+pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Option<POINT>) -> bool {
+    let osd = anchor.is_none() && VOL_OSD_PENDING.load(Relaxed) && s == vol_tip() && !buttons;
     if osd {
         VOL_OSD_PENDING.store(false, Relaxed);
     }
     let tw = TIPWND.get();
-    if tw.is_null() || tip_suppressed() {
+    if tw.is_null() || (anchor.is_none() && tip_suppressed()) || (anchor.is_some() && shot::notice_on()) {
         return false;
     }
     if buttons {
@@ -1094,7 +1101,14 @@ pub(super) unsafe fn show_tip(s: String, cx: i32, buttons: bool) -> bool {
     let (w, h) = (tw_px + sc(16), th_px + sc(10));
     TIP.set(s);
     TIP_BTNS.set(Vec::new());
-    place_tip(tw, w, h, cx, 8);
+    if let Some(pt) = anchor {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as _;
+        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let (x, y) = tray::hover::position(mi.rcMonitor, pt, w, h, sc(22));
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
+        SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else { place_tip(tw, w, h, cx, 8); }
     InvalidateRect(tw, null(), 1);
     true
 }

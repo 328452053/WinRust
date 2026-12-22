@@ -691,7 +691,7 @@ unsafe fn paint(hwnd: HWND) {
             RECT { left, top, right: left + side.cell, bottom: bot }
         };
         if hot == CHEV {
-            fill(dc, cell(0), pal().hover, sc(8));
+            fill(dc, cell(0), tray::hover::color(), sc(8));
         }
         text(dc, if at_top() { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
         let size = sc(crate::tray::tray_px());
@@ -699,7 +699,7 @@ unsafe fn paint(hwnd: HWND) {
             for (k, &i) in kept.iter().enumerate() {
                 let Some(app) = t.get(i) else { continue };
                 if hot == TAPP + k as i32 {
-                    fill(dc, cell(k + 1), pal().hover, sc(8));
+                    fill(dc, cell(k + 1), tray::hover::color(), sc(8));
                 }
                 let bounds = tray_icon_bounds(cr, &side, k, size);
                 icon_contrast::draw(dc, bounds.left, bounds.top, app.icon, size);
@@ -711,7 +711,7 @@ unsafe fn paint(hwnd: HWND) {
     if side.clock {
         let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(6), bottom: bot };
         if hot == CLOCK {
-            fill(dc, cb, pal().hover, sc(8));
+            fill(dc, cb, tray::hover::color(), sc(8));
         }
         let (tm, dt) = clock_texts();
         SelectObject(dc, f_bold);
@@ -818,6 +818,9 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let x = (lp & 0xffff) as i16 as i32;
+    if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
+        tray::hover::leave(hwnd);
+    }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
     let over = || at_monitor(hwnd, || hit(hwnd, x));
@@ -847,6 +850,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             TrackMouseEvent(&mut tme);
             let now = (hwnd, over());
             if HOT.replace(now) != now {
+                tray::hover::leave(hwnd);
+                if (TAPP..TAPP + 64).contains(&now.1) {
+                    tray::hover::start(hwnd, icons(hwnd).get((now.1 - TAPP) as usize).copied(), NONE);
+                } else if matches!(now.1, CLOCK | CHEV) {
+                    tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK });
+                }
                 InvalidateRect(hwnd, null(), 0);
             }
         }

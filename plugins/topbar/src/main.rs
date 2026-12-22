@@ -283,6 +283,7 @@ struct TIcon {
     cb: u32,        // uCallbackMessage
     ver: u32,       // NIM_SETVERSION value; >= 4 means the NOTIFYICON_VERSION_4 message format
     hidden: bool,
+    standard_tip: bool,
     tip: String,
     key: String, // owner exe file name, lower-case: what the "keep on the bar" choice is stored under
 }
@@ -421,7 +422,7 @@ mod tray_flyout_tests {
             TRAYFLY.set(flyout);
             const CALLBACK: u32 = WM_APP + 16;
             TAPPS.set(vec![TIcon { hwnd: owner, uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: CALLBACK,
-                ver: 0, hidden: false, tip: String::new(), key: "tray-test".into() }]);
+                ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: "tray-test".into() }]);
             let at = (sc(18) << 16 | sc(18)) as LPARAM;
             for (click, release) in [(WM_LBUTTONDOWN, WM_LBUTTONUP), (WM_RBUTTONDOWN, WM_RBUTTONUP)] {
                 fly_proc(flyout, click, 0, at);
@@ -1071,6 +1072,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_TIMER if wp == 3 => fs_update(hwnd),
+        WM_TIMER if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         WM_TIMER if wp == 44 => edge_watch(hwnd),
         WM_TIMER if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward
         WM_TIMER if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
@@ -1244,11 +1246,16 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(h) != h {
+                tray::hover::leave(hwnd);
                 // the previews stay: the way up to them leaves the app's button, often across a neighbour's. They
                 // close by themselves a moment after the pointer has left both them and their app (thumbs: timer 1)
                 hide_tip(hwnd);
                 KillTimer(hwnd, 42);
-                if h != NONE {
+                if (TAPP + 1..TAPP + 100).contains(&h) {
+                    tray::hover::start(hwnd, bar_idx().get((h - TAPP - 1) as usize).copied(), NONE);
+                } else if matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
+                    tray::hover::start(hwnd, None, h);
+                } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
                     SetTimer(hwnd, 2, if mac_dock() { 380 } else { 450 }, None);
                 }
@@ -1256,6 +1263,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
         }
         WM_MOUSELEAVE => {
+            tray::hover::leave(hwnd);
             hide_tip(hwnd);
             KillTimer(hwnd, 42); // (not the previews: they are above the dock, and the pointer leaves it to reach them)
             HOT.set(-1);
@@ -1273,6 +1281,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+            tray::hover::leave(hwnd);
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);

@@ -320,7 +320,7 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         }) {
                             j
                         } else {
-                            t.push(TIcon { hwnd: h, uid, guid, pid, icon: null_mut(), cb: 0, ver: 0, hidden: false, tip: String::new(), key: n.to_string() });
+                            t.push(TIcon { hwnd: h, uid, guid, pid, icon: null_mut(), cb: 0, ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: n.to_string() });
                             changed = true;
                             t.len() - 1
                         }
@@ -355,6 +355,9 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         tray_icon::IconFrame::Keep => {}
                     }
                 }
+                if op == 0 || flags & (4 | 0x80) != 0 {
+                    x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
+                }
                 if flags & 4 != 0 {
                     let w: Vec<u16> = d[32..288].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                     let tip = String::from_utf16_lossy(&w);
@@ -375,6 +378,7 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
             _ => true,
         }
     });
+    if changed || op == 4 { hover::refresh(); }
     (ok, changed)
 }
 
@@ -605,6 +609,18 @@ thread_local! {
     static LAST_CLICK: Cell<(usize, u32, u32)> = const { Cell::new((0, 0, 0)) }; // (icon window, icon id, tick) of the last left click
 }
 
+pub(super) mod hover;
+
+unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) {
+    if ver >= 4 {
+        let mut pt: POINT = zeroed();
+        GetCursorPos(&mut pt);
+        PostMessageW(hwnd, cb, ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize, (ev | (uid & 0xffff) << 16) as isize);
+    } else {
+        PostMessageW(hwnd, cb, uid as usize, ev as isize);
+    }
+}
+
 /// Posts the same messages explorer would for a click on the icon; the app shows its own window or menu.
 pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     let (hwnd, uid, cb, ver) = t;
@@ -614,15 +630,7 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, &mut pid);
     AllowSetForegroundWindow(pid); // so the app can bring its popup menu to the front
-    let mut pt: POINT = zeroed();
-    GetCursorPos(&mut pt);
-    let post = |ev: u32| {
-        if ver >= 4 {
-            PostMessageW(hwnd, cb, ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize, (ev | (uid & 0xffff) << 16) as isize);
-        } else {
-            PostMessageW(hwnd, cb, uid as usize, ev as isize);
-        }
-    };
+    let post = |ev| post_icon(hwnd, uid, cb, ver, ev);
     // what Explorer sends: the raw button messages always, plus NIN_SELECT / WM_CONTEXTMENU from version 3 on
     // (Explorer sends these for version 3 icons too, and icons that only show their menu on WM_CONTEXTMENU missed
     // the right click when it was sent only for version 4). Many apps open only on the button-up or the double click
@@ -787,6 +795,7 @@ mod tests {
             cb: 0,
             ver: 0,
             hidden: false,
+            standard_tip: false,
             tip: "DeepSeek Harness".into(),
             key: "deepseek.exe".into(),
         }]);
@@ -854,7 +863,7 @@ mod tests {
                 m
             };
             TAPPS.set(vec![TIcon { hwnd: null_mut(), uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0,
-                hidden: false, tip: String::new(), key: "fixture".into() }]);
+                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into() }]);
             assert_eq!(tray_msg(&message(1, 1, 0)), (true, false), "a callback-only modify changes nothing drawn");
             let icon = LoadIconW(null_mut(), IDI_APPLICATION) as isize;
             assert_eq!(tray_msg(&message(1, 2, icon)), (true, true), "a new icon must reach the bar at once");
@@ -1098,7 +1107,7 @@ mod tests {
             let prior_bar = BAR.swap(bar as isize, Relaxed);
             let prior_fly = TRAYFLY.replace(overflow);
             TAPPS.set(vec![TIcon { hwnd: bar, uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0,
-                hidden: false, tip: String::new(), key: "fixture".into() }]);
+                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into() }]);
             let query = |op: u32| {
                 let mut data = [0; 40];
                 data[4..8].copy_from_slice(&op.to_le_bytes());
