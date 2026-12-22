@@ -265,6 +265,14 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }
+            // a page without a working wheel: Page Up / Page Down scroll it (the rows, the Security cards, the tiles)
+            k @ (VK_PRIOR | VK_NEXT) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
+                let mut rc: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut rc);
+                let page = (rc.bottom * 96 / APP.with_borrow(|a| a.dpi.max(1))).max(1);
+                clamp_scroll(hwnd, if k == VK_PRIOR { -page } else { page });
+                InvalidateRect(hwnd, null(), 0);
+            }
             _ => {}
         }
         0
