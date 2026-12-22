@@ -15,7 +15,7 @@ pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
 pub(super) const TILE_GLIDE_MS: f32 = 220.0;
-pub(super) const CARET_TIMER_ID: usize = 7;
+pub(super) const CARET_TIMER_ID: usize = 9;
 
 #[derive(Clone, Copy)]
 pub(super) struct OpenPinGroup {

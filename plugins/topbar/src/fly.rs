@@ -136,6 +136,7 @@ static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
+const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
 
 /// Start's height below its app list: the gap and the power buttons.
@@ -1970,7 +1971,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 && (crate::run::is_stock_start(GetForegroundWindow()) || now_ms().saturating_sub(T0.get()) < 200)
             {
                 RECLAIM_TRIES.set(8);
-                SetTimer(hw, 7, 15, None);
+                SetTimer(hw, RECLAIM_TIMER, 15, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
@@ -1984,21 +1985,21 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
             }
         }
-        WM_TIMER if wp == 7 => {
+        WM_TIMER if wp == RECLAIM_TIMER => {
             if FLY.get() != Some(k) || FH.get() != hw {
-                KillTimer(hw, 7);
+                KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
                 return 0;
             }
             let fg = GetForegroundWindow();
             if fg == hw {
-                KillTimer(hw, 7);
+                KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
             } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
                 RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
                 force_fg(hw);
             } else {
-                KillTimer(hw, 7);
+                KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
                 DEACT.set((Some(k), now_ms()));
                 close();
@@ -2523,6 +2524,15 @@ mod group_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flyout_timer_ids_are_distinct() {
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
+        ids.sort_unstable();
+        for w in ids.windows(2) {
+            assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
+        }
+    }
+
     #[test]
     fn search_exe_suffix_handles_unicode_paths() {
         for path in ["", "exe", "微", "微信", "游戏库", "文件.gz", "工具.exe备份", "🙂中文"] {
