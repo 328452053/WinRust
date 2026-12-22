@@ -175,10 +175,19 @@ fn strip_link_ext(name: &str) -> &str {
 /// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
 /// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
 pub(super) fn shown_name(name: &str, desktop: bool) -> String {
-    if !desktop { return strip_link_ext(name).to_string(); }
-    if name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").to_string(); }
-    let file = std::path::Path::new(name).file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned());
-    strip_link_ext(&file).to_string()
+    display_label(name, desktop, ui::searching())
+}
+
+/// The text of a row: the file name alone on the desktop and for search results (their rows carry whole paths), the
+/// row's own name otherwise.
+fn display_label(name: &str, desktop: bool, search: bool) -> String {
+    if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통").to_string(); }
+    let shown = if desktop || search {
+        std::path::Path::new(name).file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned())
+    } else {
+        name.to_string()
+    };
+    strip_link_ext(&shown).to_string()
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
@@ -720,5 +729,21 @@ mod imagelist_resize_tests {
             DestroyWindow(lv);
             ImageList_Destroy(new as _);
         }
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::display_label;
+
+    #[test]
+    fn search_results_show_the_file_name_not_the_whole_path() {
+        // search rows carry absolute paths (finding.rs): the column shows the last part
+        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true), "report.txt");
+        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool");
+        // a folder listing keeps its own row names
+        assert_eq!(display_label("report.txt", false, false), "report.txt");
+        // the desktop shortens too
+        assert_eq!(display_label("report.txt", true, false), "report.txt");
     }
 }
