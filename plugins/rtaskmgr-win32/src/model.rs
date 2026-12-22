@@ -515,7 +515,7 @@ pub fn exe_from_command(cmd: &str) -> Option<String> {
     let path = if let Some(rest) = c.strip_prefix('"') {
         rest.split('"').next()?.to_string()
     } else {
-        let l = c.to_lowercase();
+        let l = c.to_ascii_lowercase();
         let end = l.find(".exe").map(|i| i + 4).unwrap_or(c.len());
         c[..end].to_string()
     };
@@ -537,6 +537,12 @@ mod tests {
         let by_pid = procs.iter().map(|p| (p.pid, p)).collect();
         let host = |i: usize| super::host_of(&by_pid, &procs[i]).pid;
         assert_eq!((host(2), host(3), host(4)), (1, 4, 5));
+    }
+
+    #[test]
+    fn exe_from_command_handles_non_ascii_paths_without_panic() {
+        assert_eq!(super::exe_from_command("C:\\Users\\\u{0130}lker\\app.exe --flag").as_deref(), Some("C:\\Users\\\u{0130}lker\\app.exe"));
+        assert_eq!(super::exe_from_command("C:\\Users\\\u{212A}elvin\\tool.EXE /q").as_deref(), Some("C:\\Users\\\u{212A}elvin\\tool.EXE"));
     }
 
     use super::*;
