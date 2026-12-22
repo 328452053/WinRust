@@ -36,8 +36,9 @@ const MORE: i32 = 8; // the folder menu
 const NEW: i32 = 9; // the New button with its drop-down
 const SCOPE: i32 = 20; // search scope chip inside the address pill
 const SIDE: i32 = 16; // the details pane on / off
-const CMD: i32 = 10; // + 0..5: cut, copy, paste, rename, delete (Windows 11 command buttons)
-const CMD_GLYPHS: [&str; 5] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "\u{E74D}"];
+const CMD: i32 = 30; // + 0..7: cut, copy, paste, rename, delete (Windows 11 command buttons), PowerShell, PowerShell as administrator
+const CMD_GLYPHS: [&str; 7] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "\u{E74D}", "\u{E756}", "\u{E7EF}"];
+const CMD_END: i32 = CMD + CMD_GLYPHS.len() as i32;
 const TAB: i32 = 100; // + index
 const CLOSE: i32 = 200; // + index
 const CRUMB: i32 = 400; // + index: a part of the path in the address pill
@@ -1706,7 +1707,7 @@ fn layout(cw: i32, n: usize) -> Layout {
     let start = if can_new { new.right } else { reload.right } + sc(8);
     // command buttons only while the address pill keeps a usable width
     let cmds: Vec<RECT> = if cw >= sc(900) && !drives {
-        (0..5).map(|i| { let l = start + i * (bs + sc(4)); rc(l, by0, l + bs, by1) }).collect()
+        (0..if cw >= sc(980) { CMD_GLYPHS.len() as i32 } else { 5 }).map(|i| { let l = start + i * (bs + sc(4)); rc(l, by0, l + bs, by1) }).collect()
     } else { vec![] };
     let pill = rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1);
     Layout { tabs, close, plus, back: btn(0), fwd: btn(1), up: btn(2), reload, new, pill, search, view, side, more, cmds }
@@ -2193,12 +2194,14 @@ fn tip_text(k: i32) -> &'static str {
         SCOPE => t!("Область поиска (нажмите для смены)", "Search scope (click to switch)", ja: "検索範囲（クリックして切替）", pt: "Escopo da pesquisa (clique para alternar)", zh: "搜索范围（点击切换）", es: "Ámbito de búsqueda (clic para cambiar)", de: "Suchbereich (Klick zum Wechseln)", fr: "Portée de recherche (cliquer pour changer)", tr: "Arama kapsamı (değiştirmek için tıkla)", tw: "搜尋範圍（點擊切換）", ko: "검색 범위 (클릭하여 전환)", uk: "Область пошуку (натисніть для зміни)"),
         SIDE => t!("Панель сведений", "Details pane", ja: "詳細ウィンドウ", pt: "Painel de detalhes", zh: "详细信息窗格", es: "Panel de detalles", de: "Detailbereich", fr: "Volet Détails", tr: "Ayrıntılar bölmesi", tw: "詳細資料窗格", ko: "세부 정보 창", uk: "Панель відомостей"),
         PLUS => t!("Новая вкладка", "New tab", ja: "新しいタブ", pt: "Nova guia", zh: "新建标签页", es: "Nueva pestaña", de: "Neuer Tab", fr: "Nouvel onglet", tr: "Yeni sekme", tw: "新增分頁", uk: "Нова вкладка"),
-        k if (CMD..CMD + 5).contains(&k) => [
+        k if (CMD..CMD_END).contains(&k) => [
             t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати"),
             t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати"),
             t!("Вставить", "Paste", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити"),
             t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати"),
             t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити"),
+            ps_label(),
+            ps_admin_label(),
         ][(k - CMD) as usize],
         _ => "",
     }
@@ -2210,7 +2213,7 @@ fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
         SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
-        k if (CMD..CMD + 5).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
+        k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         _ => None,
     }
 }
@@ -2441,7 +2444,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 SetCapture(h);
             }
             let (act, idx) = match k {
-                k if (CMD..CMD + 5).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
+                k if (CMD..CMD_END).contains(&k) => (k as usize - CMD as usize + 10, 0), NEW => (24, 0), BACK => (4, 0), FWD => (5, 0), UP => (6, 0), RELOAD => (7, 0), SEARCH => (9, 0), VIEW => (8, 0), MORE => (23, 0), SCOPE => (25, 0), SIDE => (26, 0), PLUS => (3, 0),
                 k if k >= CLOSE => (2, (k - CLOSE) as isize),
                 k => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
             };
@@ -3581,6 +3584,8 @@ mod tip_tests {
         assert_eq!(tip_text(CMD + 2), "Вставить");
         assert_eq!(tip_text(CMD + 3), "Переименовать");
         assert_eq!(tip_text(CMD + 4), "Удалить");
+        assert_eq!(tip_text(CMD + 5), "Открыть PowerShell здесь");
+        assert_eq!(tip_text(CMD + 6), "Открыть PowerShell от имени администратора");
         assert_eq!(tip_text(TAB), "");
         assert_eq!(tip_text(CRUMB), "");
         assert_eq!(tip_text(CLOSE), "");
@@ -3608,7 +3613,7 @@ mod tip_tests {
         assert_eq!(box_of(key_rect(&l, MORE)), box_of(Some(l.more)));
         assert_eq!(box_of(key_rect(&l, CMD + 2)), box_of(l.cmds.get(2).copied()));
         assert_eq!(box_of(key_rect(&l, TAB)), None);
-        assert_eq!(box_of(key_rect(&l, CMD + 5)), None);
+        assert_eq!(box_of(key_rect(&l, CMD_END)), None);
     }
 
     /// WCAG 2.x relative luminance of a COLORREF (0x00BBGGRR).
@@ -3652,6 +3657,9 @@ mod new_button_tests {
         assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
         assert!(l.cmds[4].right <= l.pill.left);
         assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
+        let wide = layout(sc(980), 1);
+        assert_eq!(wide.cmds.len(), 7, "the PowerShell buttons need a wider window");
+        assert!(wide.cmds[6].right <= wide.pill.left && wide.pill.right - wide.pill.left >= l.pill.right - l.pill.left);
         let narrow = layout(sc(700), 1);
         assert!(narrow.cmds.is_empty() && narrow.new.right > narrow.new.left);
         assert!(narrow.pill.left >= narrow.new.right);
