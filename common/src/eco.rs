@@ -20,8 +20,8 @@ const KEEP: &[&str] = &[
     "discord.exe", "obs64.exe", "obs32.exe", "streamlabs obs.exe", "teamspeak.exe", "ts3client_win64.exe", "mumble.exe",
 ];
 
-fn profile_file() -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join(r"WinRust\profile.txt"))
+pub(crate) fn profile_file() -> Option<PathBuf> {
+    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\profile.txt"))
 }
 
 /// The "Game" profile is on (rtaskmgr writes `game` as the first line of profile.txt).
