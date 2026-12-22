@@ -3464,8 +3464,19 @@ mod heading_tests {
             SendMessageW(list, LVM_SCROLL, 0, 900);
             let was = origin();
             assert!(was > 0);
+            let mark = |set: Option<isize>| {
+                let mut it: LVITEMW = std::mem::zeroed();
+                (it.mask, it.iItem) = (LVIF_PARAM, 5);
+                if let Some(v) = set { it.lParam = v; SendMessageW(list, LVM_SETITEMW, 0, &it as *const _ as isize); }
+                SendMessageW(list, LVM_GETITEMW, 0, &mut it as *mut _ as isize);
+                it.lParam
+            };
+            mark(Some(7));
             fill_icon_groups(list, true);
-            assert_eq!(origin(), was);
+            assert_eq!((origin(), mark(None)), (was, 7), "the same items stay");
+            ST.with_borrow_mut(|st| st.rows[399].name = "new".into());
+            fill_icon_groups(list, true);
+            assert_eq!((origin(), mark(None)), (was, 0), "a changed folder is filled again, in place");
             fill_icon_groups(list, false);
             assert_eq!(origin(), 0);
             DestroyWindow(h);

@@ -226,6 +226,7 @@ unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Pa
 /// Shows the new name of row `i` after the rename box closed: the grouped icon list keeps its items' text outside
 /// the callback, the rest ask for the text themselves on the repaint caused by `LVM_REDRAWITEMS`.
 pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
+    icon_groups_changed();
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {

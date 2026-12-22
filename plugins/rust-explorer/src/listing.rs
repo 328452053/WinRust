@@ -499,10 +499,19 @@ pub(super) fn sync_group_state() {
     }
 }
 
+/// What the grouped icon list was filled with: the list, the picture size, and each item's label and group.
+type Filled = (isize, i32, Vec<(String, i32)>);
+thread_local! { static FILLED: RefCell<Option<Filled>> = const { RefCell::new(None) }; }
+
+/// An item of the grouped icon list was changed in place: the next load fills it again.
+pub(super) fn icon_groups_changed() { FILLED.set(None); }
+
 /// Fills the grouped icon list (a real, non-virtual list view, so the system draws the date groups and folds them on a
 /// click): one group per date heading present, items in the details order inside each group.
 /// Pictures are asked for as items are painted (LVN_GETDISPINFO), so a big folder does not load them all.
 /// `keep` = the same folder is being reloaded: stay where the user scrolled to.
+/// Filling takes the list view about half a second per thousand items, so a folder opened again with the same items (other
+/// folders use the other list) keeps them, and their places.
 pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
     let (specs, present, collapsed) = ST.with_borrow(|st| {
         let mut present = [false; 8];
@@ -514,10 +523,36 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
         (specs, present, st.collapsed)
     });
     let mut was = POINT { x: 0, y: 0 };
+    if keep { put(list, LVM_GETORIGIN, 0, &mut was as *mut _ as isize); }
+    let fill = Some((list as isize, thumb(), specs));
+    if FILLED.with_borrow(|f| *f != fill) { unsafe { insert_icon_groups(list, &fill.as_ref().unwrap().2, present) }; }
+    FILLED.set(fill);
     unsafe {
-        if keep { put(list, LVM_GETORIGIN, 0, &mut was as *mut _ as isize); }
+        let mut none: LVITEMW = std::mem::zeroed();
+        none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize);
+        for b in 0..8usize {
+            if !present[b] { continue; }
+            let mut g: LVGROUP = std::mem::zeroed();
+            g.cbSize = size_of::<LVGROUP>() as u32;
+            g.mask = LVGF_STATE;
+            g.iGroupId = b as i32 + 1;
+            g.stateMask = LVGS_COLLAPSED;
+            g.state = if collapsed & (1 << b) != 0 { LVGS_COLLAPSIBLE | LVGS_COLLAPSED } else { LVGS_COLLAPSIBLE };
+            put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
+        }
+    }
+    let mut now = POINT { x: 0, y: 0 };
+    put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize);
+    put(list, LVM_SCROLL, 0, (was.y - now.y) as isize);
+}
+
+unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool; 8]) {
+    unsafe {
+        // else the list measures every name again for each of the steps below: seconds in a big folder
+        put(list, WM_SETREDRAW, 0, 0);
         put(list, LVM_DELETEALLITEMS, 0, 0);
-        put(list, LVM_ENABLEGROUPVIEW, 0, 0);
+        put(list, LVM_ENABLEGROUPVIEW, 1, 0);
         for b in 0..8usize { put(list, LVM_REMOVEGROUP, b + 1, 0); }
         for b in 0..8usize {
             if !present[b] { continue; }
@@ -543,23 +578,8 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
             it.iImage = -1; // I_IMAGECALLBACK
             put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
         }
-        put(list, LVM_ENABLEGROUPVIEW, 1, 0);
+        put(list, WM_SETREDRAW, 1, 0);
         ui::fit_group_metrics(list); // every heading row (folded or not) is one ROW_H tall
-        for b in 0..8usize {
-            if collapsed & (1 << b) == 0 { continue; }
-            let mut g: LVGROUP = std::mem::zeroed();
-            g.cbSize = size_of::<LVGROUP>() as u32;
-            g.mask = LVGF_STATE;
-            g.iGroupId = b as i32 + 1;
-            g.stateMask = LVGS_COLLAPSED;
-            g.state = LVGS_COLLAPSIBLE | LVGS_COLLAPSED;
-            put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
-        }
-    }
-    if keep {
-        let mut now = POINT { x: 0, y: 0 };
-        put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize);
-        put(list, LVM_SCROLL, 0, (was.y - now.y) as isize);
     }
 }
 
