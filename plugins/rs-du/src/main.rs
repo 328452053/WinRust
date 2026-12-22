@@ -30,13 +30,34 @@ fn wipe(p: &Path) {
     }
 }
 
+fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize, usize)> {
+    let mut args = args.into_iter();
+    let (mut drive, mut top, mut depth) = (None, None, None);
+    while let Some(arg) = args.next() {
+        match arg {
+            "--top" | "--depth" => {
+                let value = args.next()?.parse().ok()?;
+                (if arg == "--top" { &mut top } else { &mut depth }).get_or_insert(value);
+            }
+            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" => {}
+            _ => match arg.as_bytes() {
+                [c, b':'] | [c, b':', b'\\' | b'/'] if c.is_ascii_alphabetic() && drive.is_none() => drive = Some(c.to_ascii_uppercase() as char),
+                _ => return None,
+            },
+        }
+    }
+    Some((drive.unwrap_or('C'), top.unwrap_or(20), depth.unwrap_or(2)))
+}
+
 fn main() {
     winrust_common::utf8_console();
     let a: Vec<String> = env::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
-    let val = |f: &str, d: usize| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1)?.parse().ok()).unwrap_or(d);
-    let drive = a.iter().find(|x| x.len() == 2 && x.ends_with(':')).and_then(|x| x.chars().next()).unwrap_or('C').to_ascii_uppercase(); // wherever it stands: --clean --apply D:
-    let (top, depth, logical, json) = (val("--top", 20), val("--depth", 2), flag("--logical"), flag("--json"));
+    let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {
+        eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge]");
+        std::process::exit(2);
+    };
+    let (logical, json) = (flag("--logical"), flag("--json"));
     if flag("--restore") { return clean::restore(drive); }
     if flag("--purge") { return clean::purge(drive, true); }
     let t = std::time::Instant::now();
@@ -68,6 +89,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_volume_never_falls_back_to_c() {
+        assert_eq!(scan_args(["--json"]), Some(('C', 20, 2)));
+        for target in ["d:", r"D:\", "d:/"] {
+            assert_eq!(scan_args(["--top", "7", target, "--depth", "0", "--json"]), Some(('D', 7, 0)));
+        }
+        for target in [r"D:\folder", "1:", "D", r"\\server\share", ""] {
+            assert_eq!(scan_args([target]), None);
+        }
+        assert_eq!(scan_args(["C:", "D:"]), None);
+        assert_eq!(scan_args(["--depth", r"D:\"]), None);
+    }
 
     fn record() -> Vec<u8> {
         let mut b = vec![0u8; 1024];
