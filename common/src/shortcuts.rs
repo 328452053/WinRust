@@ -282,6 +282,9 @@ actions! {
     ShellOpenTerminal, "shell.open_terminal", Topbar, true, (W, 0x54), ("Открыть терминал", "Open terminal", "ターミナルを開く", "Abrir terminal", "打开终端", "開啟終端機", "Відкрити термінал");
     BarScreenshot, "topbar.screenshot", Topbar, true, (0, 0x2C), ("Снимок экрана", "Screenshot", "スクリーンショット", "Captura de tela", "屏幕截图", "螢幕擷取畫面", "Знімок екрана");
     BarSnip, "topbar.snip", Topbar, true, (W | S, 0x53), ("Снимок области экрана", "Screen region snip", "画面の領域切り取り", "Captura de área da tela", "区域截图", "區域螢幕擷取", "Знімок ділянки екрана");
+    BarPinClipboard, "topbar.pinclip", Topbar, true, (0, 0), ("Закрепить из буфера", "Pin clipboard", "貼り付けを固定", "Fixar área de transferência", "剪贴板贴图", "貼出剪貼簿內容", "Закріпити вміст буфера обміну");
+    BarPinsVisible, "topbar.pinsvisible", Topbar, true, (0, 0), ("Показать или скрыть снимки", "Show or hide pins", "貼り付けの表示", "Mostrar ou ocultar imagens", "隐藏或显示全部贴图", "顯示或隱藏所有貼圖", "Показати або приховати закріплені знімки");
+    BarPinsPass, "topbar.pinspass", Topbar, true, (0, 0), ("Пропускать щелчки", "Toggle pin click-through", "クリック透過", "Ignorar cliques", "切换贴图鼠标穿透", "切換貼圖滑鼠穿透", "Увімкнути або вимкнути пропускання клацань");
     BarRecord, "topbar.record", Topbar, true, (W | S, 0x52), ("Запись экрана", "Screen recording", "画面録画", "Gravação de tela", "屏幕录制", "螢幕錄製", "Запис екрана");
     BarClip, "topbar.clipboard", Topbar, true, (W, 0x56), ("История буфера обмена", "Clipboard history", "クリップボード履歴", "Histórico da área de transferência", "剪贴板历史", "剪貼簿歷程記錄", "Історія буфера обміну");
     BarEmoji, "topbar.emoji", Topbar, true, (W, 0xBE), ("Панель эмодзи", "Emoji picker", "絵文字ピッカー", "Seletor de emojis", "表情符号面板", "表情符號面板", "Панель емодзі");

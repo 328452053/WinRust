@@ -112,7 +112,7 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
         }
     }
     let mut clip = false;
-    if (opt(Opt::ShotNoClip) == 0 || !disk) && OpenClipboard(null_mut()) != 0 {
+    if (opt(Opt::ShotNoClip) == 0 || !disk) && OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
         EmptyClipboard();
         clip = !SetClipboardData(2, bmp as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
         CloseClipboard();
@@ -127,7 +127,7 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
 pub(crate) unsafe fn copy_bitmap(bmp: HBITMAP) -> bool {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     let mut ok = false;
-    if OpenClipboard(null_mut()) != 0 {
+    if OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
         EmptyClipboard();
         ok = !SetClipboardData(2, bmp as _).is_null();
         CloseClipboard();
@@ -138,7 +138,7 @@ pub(crate) unsafe fn copy_bitmap(bmp: HBITMAP) -> bool {
     ok
 }
 
-unsafe fn encode(bmp: HBITMAP, path: &std::path::Path, ext: &str) -> bool {
+pub(crate) unsafe fn encode(bmp: HBITMAP, path: &std::path::Path, ext: &str) -> bool {
     use windows_sys::Win32::Graphics::GdiPlus::{EncoderParameter, EncoderParameters, GdipCreateBitmapFromHBITMAP, GdipDisposeImage, GdipSaveImageToFile, GpBitmap, GpImage};
     if ext == "webp" {
         return webp(bmp, path);
@@ -325,8 +325,18 @@ pub(crate) enum NoticeBtn { Copy, Edit, Folder, Close, Prev, Next }
 /// the picture in a card, its time and size, and Copy / Edit / folder / ×. A click on the picture or the text
 /// opens it for editing, before it is pasted or sent anywhere. Older shots wait behind ‹ ›, and Shift+× takes
 /// them all away at once.
+pub(crate) unsafe fn success(path: &str) {
+    if opt(Opt::ShotHint) != 1 {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 11, (!path.is_empty()) as isize);
+    }
+}
+
 unsafe fn notice(bar: HWND, path: &str, plain: String) {
-    notice_as(bar, path, plain, false);
+    match opt(Opt::ShotHint) {
+        1 => {}
+        2 => success(path),
+        _ => notice_as(bar, path, plain, false),
+    }
 }
 
 /// `notice`, and `video`: a screen recording, whose card is titled `plain` and opens in the video player.
@@ -541,7 +551,7 @@ unsafe fn copy_image(file: &std::path::Path) -> bool {
         return false;
     }
     let mut ok = false;
-    if OpenClipboard(null_mut()) != 0 {
+    if OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
         EmptyClipboard();
         ok = !SetClipboardData(2, hb as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
         CloseClipboard();

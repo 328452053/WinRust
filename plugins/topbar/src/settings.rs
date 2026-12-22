@@ -172,7 +172,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen);
             island::update();
         }
-        6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey),
+        6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint),
         7 => {
             // the default is Windows' own display language: the choice file goes away, the reload follows Windows
             if let Some(f) = std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("WinRust").join("lang.txt")) {
@@ -588,6 +588,7 @@ fn menu_preview_h() -> i32 {
 }
 
 /// The settings window while it waits for a new screenshot hotkey (0: it does not).
+static RECORD_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static RECORD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 thread_local! {
@@ -596,8 +597,8 @@ thread_local! {
 }
 
 /// Rejects a screenshot shortcut assignment if it collides with another active shortcut.
-fn check_screenshot_shortcut(s: i18n::shortcuts::Shortcut, table: &i18n::shortcuts::Table, only_installed: bool) -> Result<(), i18n::shortcuts::Action> {
-    match i18n::shortcuts::conflict_for(i18n::shortcuts::Action::BarScreenshot, s, table, only_installed) {
+fn check_screenshot_shortcut(action: i18n::shortcuts::Action, s: i18n::shortcuts::Shortcut, table: &i18n::shortcuts::Table, only_installed: bool) -> Result<(), i18n::shortcuts::Action> {
+    match i18n::shortcuts::conflict_for(action, s, table, only_installed) {
         Some(other) => Err(other),
         None => Ok(()),
     }
@@ -628,29 +629,48 @@ pub(crate) unsafe fn record_key(vk: u32) -> bool {
         RECORD.store(0, Relaxed); // the window was left or closed: every key is the user's again
         return false;
     }
-    if vk != VK_ESCAPE as u32 {
-        let held = |k: u16| GetAsyncKeyState(k as i32) < 0;
-        let set = [(VK_CONTROL, shotcfg::CTRL), (VK_SHIFT, shotcfg::SHIFT), (VK_MENU, shotcfg::ALT), (VK_LWIN, shotcfg::WIN), (VK_RWIN, shotcfg::WIN)].into_iter().filter(|&(k, _)| held(k)).fold(vk, |s, (_, bit)| s | bit);
-        if !shotcfg::hotkey_allowed(set) {
-            return true; // a letter alone: wait for a better one
-        }
-        let s = shotcfg::to_shortcut(set);
-        let current = i18n::shortcuts::snapshot();
-        if let Err(other) = check_screenshot_shortcut(s, &current, true) {
-            SHOT_CONFLICT.with(|c| *c.borrow_mut() = Some(shot_conflict_msg(other)));
-            RECORD.store(0, Relaxed);
-            InvalidateRect(h, null(), 0);
-            return true;
-        }
-        SHOT_CONFLICT.with(|c| *c.borrow_mut() = None);
-        let _ = i18n::shortcuts::set(i18n::shortcuts::Action::BarScreenshot, s);
-        crate::set_opt(Opt::ShotKey, 0);
-    } else {
-        SHOT_CONFLICT.with(|c| *c.borrow_mut() = None);
-    }
+    let held = |k: u16| GetAsyncKeyState(k as i32) < 0;
+    let set = [(VK_CONTROL, shotcfg::CTRL), (VK_SHIFT, shotcfg::SHIFT), (VK_MENU, shotcfg::ALT), (VK_LWIN, shotcfg::WIN), (VK_RWIN, shotcfg::WIN)]
+        .into_iter().filter(|&(k, _)| held(k)).fold(vk, |s, (_, bit)| s | bit);
+    if !matches!(vk as u16, VK_ESCAPE | VK_BACK | VK_DELETE) && !shotcfg::hotkey_allowed(set) { return true; }
     RECORD.store(0, Relaxed);
-    InvalidateRect(h, null(), 0);
+    PostMessageW(h, WM_APP + 86, set as usize, 0);
     true
+}
+
+const SHOT_KEYS: [i18n::shortcuts::Action; 5] = {
+    use i18n::shortcuts::Action::*;
+    [BarScreenshot, BarSnip, BarPinClipboard, BarPinsVisible, BarPinsPass]
+};
+
+unsafe fn commit_key(h: HWND, set: u32) {
+    use i18n::shortcuts as sc;
+    let action = SHOT_KEYS[RECORD_SLOT.load(Relaxed)];
+    let key = match (set & 255) as u16 {
+        VK_ESCAPE => { InvalidateRect(h, null(), 0); return; }
+        VK_DELETE | VK_BACK => sc::NONE,
+        _ => shotcfg::to_shortcut(set),
+    };
+    let result = check_screenshot_shortcut(action, key, &sc::snapshot(), true)
+        .map_err(shot_conflict_msg).and_then(|_| sc::set(action, key));
+    if result.is_ok() && action == sc::Action::BarScreenshot { crate::set_opt(Opt::ShotKey, 0); }
+    SHOT_CONFLICT.with(|c| *c.borrow_mut() = result.err());
+    InvalidateRect(h, null(), 0);
+}
+
+fn key_row(index: usize) -> Row {
+    let action = SHOT_KEYS[index];
+    let key = if RECORD_SLOT.load(Relaxed) == index && RECORD.load(Relaxed) != 0 {
+        t!("Нажмите клавиши… (Esc: отмена)", "Press the keys… (Esc cancels)", ja: "キーを押してください… (Esc で中止)", pt: "Pressione as teclas… (Esc cancela)", zh: "请按键…（Esc 取消）", cs: "Stiskněte klávesy… (Esc zruší)", es: "Pulsa las teclas… (Esc para cancelar)", de: "Tasten drücken… (Esc zum Abbrechen)", fr: "Appuyez sur les touches… (Échap pour annuler)", tr: "Tuşlara basın… (Esc ile iptal)", tw: "請按下按鍵…（按 Esc 取消）", ko: "키를 누르세요… (Esc로 취소)", uk: "Натисніть клавіші… (Esc: скасувати)").to_string()
+    } else {
+        SHOT_CONFLICT.with_borrow(|m| m.clone()).filter(|_| RECORD_SLOT.load(Relaxed) == index)
+            .unwrap_or_else(|| i18n::shortcuts::get(action).display())
+    };
+    Row::new(action.label(), Kind::Action, move |_| {
+        SHOT_CONFLICT.with(|c| *c.borrow_mut() = None);
+        RECORD_SLOT.store(index, Relaxed);
+        RECORD.store(WIN.get() as usize, Relaxed);
+    }).hint(key)
 }
 
 const SHOT_TEMPLATE: &str = "\
@@ -719,20 +739,18 @@ unsafe fn pick_folder(owner: HWND) -> Option<String> {
 unsafe fn shot_rows() -> Vec<Row> {
     let c = shot::cfg();
     let on = |o: Opt| crate::opt(o) == 0;
-    let key = if RECORD.load(Relaxed) != 0 {
-        t!("Нажмите клавиши… (Esc: отмена)", "Press the keys… (Esc cancels)", ja: "キーを押してください… (Esc で中止)", pt: "Pressione as teclas… (Esc cancela)", zh: "请按键…（Esc 取消）", tw: "請按下按鍵…（按 Esc 取消）", uk: "Натисніть клавіші… (Esc: скасувати)").to_string()
-    } else if let Some(msg) = SHOT_CONFLICT.with(|c| c.borrow().clone()) {
-        msg
-    } else {
-        i18n::shortcuts::get(i18n::shortcuts::Action::BarScreenshot).display()
-    };
     let mut v = vec![
         head(t!("Горячая клавиша", "Hotkey", ja: "ホットキー", pt: "Atalho", zh: "快捷键", tw: "快速鍵", uk: "Гаряча клавіша")),
         toggle(snip_toggle_label(i18n::shortcuts::get(i18n::shortcuts::Action::BarSnip), i18n::shortcuts::get(i18n::shortcuts::Action::BarScreenshot)), on(Opt::NoSnip), || flip(Opt::NoSnip)),
-        Row::new(t!("Клавиша снимка (с Alt: только окно)", "Screenshot key (with Alt: the window only)", ja: "撮影キー (Alt 併用でウィンドウのみ)", pt: "Tecla de captura (com Alt: só a janela)", zh: "截图键（加 Alt 仅当前窗口）", tw: "截圖按鍵（搭配 Alt 僅擷取目前視窗）", uk: "Клавіша знімка (з Alt: лише вікно)"), Kind::Action, |_| {
-            SHOT_CONFLICT.with(|c| *c.borrow_mut() = None);
-            RECORD.store(WIN.get() as usize, Relaxed);
-        }).hint(key),
+        key_row(0), key_row(1), key_row(2), key_row(3), key_row(4),
+        Row::new(t!("Backspace очищает, Esc отменяет.", "Backspace clears, Esc cancels. Alt+PrtSc captures the active window.", ja: "Backspace でクリア、Esc でキャンセル。Alt+PrtSc でアクティブなウィンドウを撮影。", pt: "Backspace limpa e Esc cancela. Alt+PrtSc captura a janela ativa.", zh: "点击录键，支持 F1、F3。退格或 Delete 清空，Esc 取消。Alt+PrtSc 截当前窗口。", cs: "Backspace vymaže, Esc zruší. Alt+PrtSc zachytí aktivní okno.", es: "Retroceso borra, Esc cancela. Alt+PrtSc captura la ventana activa.", de: "Rücktaste löscht, Esc bricht ab. Alt+PrtSc erfasst das aktive Fenster.", fr: "Retour arrière efface, Échap annule. Alt+PrtSc capture la fenêtre active.", tr: "Backspace temizler, Esc iptal eder. Alt+PrtSc etkin pencereyi yakalar.", tw: "按 Backspace 清除，Esc 取消。Alt+PrtSc 擷取使用中的視窗。", ko: "Backspace로 지우고 Esc로 취소합니다. Alt+PrtSc로 활성 창을 캡처합니다."), Kind::Note, |_| {}),
+        Row::new(t!("Закрепить из буфера", "Pin clipboard now", ja: "クリップボードの内容を今すぐピン留め", pt: "Fixar conteúdo da área de transferência agora", zh: "立即贴出剪贴板图片或文字", cs: "Připnout obsah schránky hned", es: "Fijar ahora el contenido del portapapeles", de: "Inhalt der Zwischenablage jetzt anheften", fr: "Épingler le contenu du presse-papiers", tr: "Pano içeriğini şimdi sabitle", tw: "立即釘選剪貼簿內容", ko: "클립보드 내용 바로 고정"), Kind::Action, |_| clip::pin::global(6)),
+        Row::new(t!("Показать или скрыть снимки", "Show or hide pins", ja: "ピン留めを表示／非表示", pt: "Mostrar ou ocultar imagens fixadas", zh: "隐藏或显示全部贴图", cs: "Zobrazit nebo skrýt připnuté obrázky", es: "Mostrar u ocultar imágenes fijadas", de: "Angeheftete Bilder ein- oder ausblenden", fr: "Afficher ou masquer les images épinglées", tr: "Sabitlenmiş görüntüleri göster veya gizle", tw: "顯示或隱藏貼圖", ko: "고정 이미지 표시 또는 숨기기"), Kind::Action, |_| clip::pin::global(7)),
+        Row::new(t!("Снять прозрачность мыши", "Restore mouse input on all pins", ja: "すべてのピン留めでマウス操作を元に戻す", pt: "Reativar o mouse em todas as imagens fixadas", zh: "恢复全部贴图的鼠标操作", cs: "Obnovit ovládání myší u všech připnutých obrázků", es: "Restaurar el uso del ratón en todas las imágenes fijadas", de: "Maussteuerung für alle angehefteten Bilder wieder aktivieren", fr: "Réactiver la souris sur toutes les images épinglées", tr: "Tüm sabitlenmiş görüntülerde fare girişini geri yükle", tw: "恢復所有貼圖的滑鼠操作", ko: "모든 고정 이미지의 마우스 입력 복원"), Kind::Action, |_| clip::pin::global(9)),
+        toggle(t!("Лупа", "Pixel magnifier", ja: "ピクセル拡大鏡", pt: "Lupa de pixels", zh: "像素放大镜", cs: "Lupa pixelů", es: "Lupa de píxeles", de: "Pixellupe", fr: "Loupe de pixels", tr: "Piksel büyüteci", tw: "像素放大鏡", ko: "픽셀 돋보기"), !on(Opt::ShotLens), || flip(Opt::ShotLens)),
+        choice(t!("Цвет по C", "Color copied by C", ja: "C でコピーする色の形式", pt: "Formato de cor copiado com C", zh: "按 C 复制色值", cs: "Formát barvy kopírované klávesou C", es: "Formato de color al pulsar C", de: "Farbformat beim Kopieren mit C", fr: "Format de couleur copié avec C", tr: "C ile kopyalanan renk biçimi", tw: "按 C 複製的色彩格式", ko: "C로 복사할 색상 형식"), &[(0, "HEX".into()), (1, "RGB".into())], crate::opt(Opt::ColorRgb), |v| crate::set_opt(Opt::ColorRgb, v)),
+        Row::new(t!("Стрелки двигают область", "Arrows move, Shift or Ctrl adjusts edges", ja: "方向キーで移動し、Shift または Ctrl を押しながら方向キーで端を調整", pt: "As setas movem a seleção. Use Shift ou Ctrl para ajustar as bordas.", zh: "方向键逐像素移动选区，按住 Shift 调右边或下边，按住 Ctrl 调左边或上边。", cs: "Šipky posouvají výběr, se Shiftem nebo Ctrl upravují okraje.", es: "Las flechas mueven la selección. Usa Mayús o Ctrl para ajustar los bordes.", de: "Pfeiltasten verschieben, mit Umschalt oder Strg die Kanten anpassen", fr: "Les flèches déplacent la sélection, avec Maj ou Ctrl elles ajustent les bords.", tr: "Oklarla taşıyın, Shift veya Ctrl ile kenarları ayarlayın", tw: "方向鍵移動選取範圍，搭配 Shift 或 Ctrl 調整邊界", ko: "방향키로 이동하고 Shift 또는 Ctrl을 누른 채 가장자리를 조정합니다"), Kind::Note, |_| {}),
+        choice(t!("После снимка", "Screenshot confirmation", ja: "スクリーンショットの完了通知", pt: "Confirmação da captura de tela", zh: "截图成功提示", cs: "Potvrzení pořízení snímku", es: "Confirmación de captura de pantalla", de: "Screenshot-Bestätigung", fr: "Confirmation de capture d’écran", tr: "Ekran görüntüsü bildirimi", tw: "擷取成功提示", ko: "스크린샷 완료 알림"), &[(0, t!("Превью", "Preview", ja: "プレビュー", pt: "Prévia", zh: "预览卡片", cs: "Náhled", es: "Vista previa", de: "Vorschau", fr: "Aperçu", tr: "Önizleme", tw: "預覽", ko: "미리 보기").into()), (2, t!("Кратко", "Brief", ja: "簡易通知", pt: "Breve", zh: "轻提示", cs: "Krátké oznámení", es: "Breve", de: "Kurzhinweis", fr: "Avis bref", tr: "Kısa bildirim", tw: "簡短提示", ko: "간단한 알림").into()), (1, t!("Нет", "Off", ja: "オフ", pt: "Desativada", zh: "关闭", cs: "Vypnuto", es: "Desactivada", de: "Aus", fr: "Désactivée", tr: "Kapalı", tw: "關閉", ko: "끄기").into())], crate::opt(Opt::ShotHint), |v| crate::set_opt(Opt::ShotHint, v)),
         toggle(t!("PrtSc и при запущенном Проводнике", "PrtSc under Explorer too", ja: "エクスプローラー起動中も PrtSc", pt: "PrtSc também com o Explorer", zh: "资源管理器运行时也接管 PrtSc", tw: "檔案總管執行時也接管 PrtSc", uk: "PrtSc і коли запущено Провідник"), !on(Opt::ShotAlways), || flip(Opt::ShotAlways)),
         toggle(t!("Клавиша снимка выбирает область", "The key captures a region", ja: "PrtSc で範囲を切り取る", pt: "PrtSc captura uma região", zh: "PrtSc 截取所选区域", es: "ImprPant captura una región", de: "PrtSc erfasst einen Bereich", fr: "PrtSc capture une zone", tr: "PrtSc bir bölgeyi yakalar", tw: "按 PrtSc 擷取選取區域", ko: "PrtSc 키로 선택 영역 캡처", uk: "Клавіша знімка вибирає область"), crate::prtsc_region(), || crate::set_opt(Opt::PrtScRegion, if crate::prtsc_region() { 2 } else { 1 })).hint(t!("Кнопка острова тоже", "Island button too", ja: "アイランドのボタンも", pt: "Botão da ilha também", zh: "岛按钮也适用", es: "También el botón de la isla", de: "Auch die Insel-Schaltfläche", fr: "Aussi le bouton de l’île", tr: "Ada düğmesi de", tw: "島嶼按鈕也適用", ko: "아일랜드 버튼도", uk: "Кнопка острова також")),
         head(t!("Куда сохранять", "Where it goes", ja: "保存先", pt: "Destino", zh: "保存位置", tw: "儲存位置", uk: "Куди зберігати")),
@@ -1404,16 +1422,20 @@ pub(crate) unsafe fn ask_color(owner: HWND, now: u32) -> Option<u32> {
 
 /// A file to save the looks to (`save`) or to read them from, the usual save/open dialog; None when cancelled.
 unsafe fn ask_look_file(save: bool) -> Option<String> {
+    pick_file(WIN.get(), save, "Text (*.txt)\0*.txt\0All files (*.*)\0*.*\0", "txt", "WinRust looks.txt")
+}
+
+pub(crate) unsafe fn pick_file(owner: HWND, save: bool, filter_text: &str, extension: &str, default: &str) -> Option<String> {
     use windows_sys::Win32::UI::Controls::Dialogs::{OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW, GetOpenFileNameW, GetSaveFileNameW};
     let mut buf = [0u16; 260];
-    let name = wide(if save { "WinRust looks.txt" } else { "" });
+    let name = wide(if save { default } else { "" });
     buf[..name.len()].copy_from_slice(&name);
     // the filter needs its second 0: `wide` appends one, the text itself carries the first
-    let filter = wide("Text (*.txt)\0*.txt\0All files (*.*)\0*.*\0");
-    let defext = wide("txt");
+    let filter = wide(filter_text);
+    let defext = wide(extension);
     let mut ofn: OPENFILENAMEW = zeroed();
     ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = WIN.get();
+    ofn.hwndOwner = owner;
     ofn.lpstrFilter = filter.as_ptr();
     ofn.lpstrFile = buf.as_mut_ptr();
     ofn.nMaxFile = buf.len() as u32;
@@ -1423,6 +1445,7 @@ unsafe fn ask_look_file(save: bool) -> Option<String> {
     } else {
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     }
+    ofn.Flags |= windows_sys::Win32::UI::Controls::Dialogs::OFN_NOCHANGEDIR;
     (if save { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) } != 0).then(|| {
         let end = buf.iter().position(|&c| c == 0).unwrap_or(0);
         String::from_utf16_lossy(&buf[..end])
@@ -2106,6 +2129,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
+        m if m == WM_APP + 86 => commit_key(h, wp as u32),
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
@@ -2442,11 +2466,15 @@ mod tests {
     #[test]
     fn screenshot_shortcut_rejects_conflicts() {
         use i18n::shortcuts::{Action, MOD_CONTROL, MOD_SHIFT, Shortcut};
-        let t = i18n::shortcuts::defaults();
-        assert_eq!(check_screenshot_shortcut(Action::BarSnip.default(), &t, false), Err(Action::BarSnip));
-        assert_eq!(check_screenshot_shortcut(Action::BarTile.default(), &t, false), Err(Action::BarTile));
-        assert_eq!(check_screenshot_shortcut(Action::BarScreenshot.default(), &t, false), Ok(()));
-        assert_eq!(check_screenshot_shortcut(Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
+        let mut t = i18n::shortcuts::defaults();
+        let f3 = Shortcut::new(0, 0x72);
+        t[Action::BarPinClipboard as usize] = f3;
+        assert_eq!(check_screenshot_shortcut(Action::BarPinsVisible, f3, &t, false), Err(Action::BarPinClipboard));
+        assert_eq!(check_screenshot_shortcut(Action::BarPinClipboard, f3, &t, false), Ok(()));
+        assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarSnip.default(), &t, false), Err(Action::BarSnip));
+        assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarTile.default(), &t, false), Err(Action::BarTile));
+        assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Action::BarScreenshot.default(), &t, false), Ok(()));
+        assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
         assert!(shot_conflict_msg(Action::BarSnip).contains(Action::BarSnip.label()));
     }
 }
