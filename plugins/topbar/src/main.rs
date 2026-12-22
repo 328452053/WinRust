@@ -285,6 +285,7 @@ struct TIcon {
     hidden: bool,
     standard_tip: bool,
     tip: String,
+    overflow_key: String, // stable per-icon key for the order inside the chevron
     key: String, // owner exe file name, lower-case: what the "keep on the bar" choice is stored under
 }
 const WM_COPYDATA: u32 = 0x4A;
@@ -423,10 +424,11 @@ mod tray_flyout_tests {
             TRAYFLY.set(flyout);
             const CALLBACK: u32 = WM_APP + 16;
             TAPPS.set(vec![TIcon { hwnd: owner, uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: CALLBACK,
-                ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: "tray-test".into() }]);
+                ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: "tray-test".into(), overflow_key: "7:tray-test".into() }]);
             let at = (sc(18) << 16 | sc(18)) as LPARAM;
             for (click, release) in [(WM_LBUTTONDOWN, WM_LBUTTONUP), (WM_RBUTTONDOWN, WM_RBUTTONUP)] {
                 fly_proc(flyout, click, 0, at);
+                if click == WM_LBUTTONDOWN { fly_proc(flyout, WM_LBUTTONUP, 0, at); }
                 assert_ne!(IsWindowVisible(flyout), 0);
                 let mut message = MSG::default();
                 assert_ne!(PeekMessageW(&mut message, owner, CALLBACK, CALLBACK, PM_REMOVE), 0);
@@ -439,6 +441,7 @@ mod tray_flyout_tests {
             tray_foreground_changed(owner, pid + 1); // the menu comes from a helper process (#1001)
             assert_ne!(IsWindowVisible(flyout), 0);
             fly_proc(flyout, WM_LBUTTONDOWN, 0, at);
+            fly_proc(flyout, WM_LBUTTONUP, 0, at);
             tray_foreground_changed(owner, pid); // the app's window after a left click
             assert_eq!(IsWindowVisible(flyout), 0);
             ShowWindow(flyout, SW_SHOWNA);

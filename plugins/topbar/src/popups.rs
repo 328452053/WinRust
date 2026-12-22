@@ -14,8 +14,24 @@ thread_local! {
     pub(super) static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
     pub(super) static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
     static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
     pub(super) static FHOT: Cell<i32> = const { Cell::new(-1) };
+}
+
+#[derive(Clone, Copy)]
+struct FlyPress { owner: (HWND, u32, [u8; 16]), origin: LPARAM, dragged: bool }
+
+impl FlyPress {
+    fn moved(self, lp: LPARAM) -> bool {
+        let xy = |v: LPARAM| (v as i16 as i32, (v >> 16) as i16 as i32);
+        let ((x, y), (x0, y0)) = (xy(lp), xy(self.origin));
+        self.dragged || (x - x0).abs().max((y - y0).abs()) >= fly_px(4)
+    }
+}
+
+unsafe fn cancel_fly_press(hwnd: HWND) {
+    if FLY_PRESS.take().is_some() && GetCapture() == hwnd { ReleaseCapture(); }
 }
 
 pub(super) fn fly_hint(empty: bool) -> &'static str {
@@ -157,6 +173,7 @@ pub(super) unsafe fn fly_toggle() {
 }
 
 pub(super) unsafe fn hide_tray_flyout(window: HWND) {
+    cancel_fly_press(window);
     tray::hover::leave(window);
     FHOT.set(-1);
     TRAY_MENU_OWNER.set(0);
@@ -240,20 +257,44 @@ pub(super) unsafe fn tf_progress(n: i32) -> f32 {
     ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
 }
 
+fn fly_cell_at(lp: LPARAM, n: usize) -> i32 {
+    let (x, y) = ((lp & 0xffff) as i16 as i32 - fly_px(8), ((lp >> 16) & 0xffff) as i16 as i32 - fly_px(8));
+    let cols = fly_cols(n);
+    if x < 0 || y < 0 || x >= fly_px(FCELL) * cols as i32 {
+        return -1;
+    }
+    let i = (y / fly_px(FCELL)) * cols as i32 + x / fly_px(FCELL);
+    if i < n as i32 { i } else { -1 }
+}
+
+unsafe fn release_fly_press(hwnd: HWND, lp: LPARAM, press: FlyPress) {
+    if GetCapture() != hwnd { return; }
+    ReleaseCapture();
+    let hidden = over_idx();
+    let Some(&target) = hidden.get(fly_cell_at(lp, hidden.len()) as usize) else { return };
+    let owner = |t: &TIcon| (t.hwnd, t.uid, t.guid);
+    let moved = press.moved(lp);
+    if !moved {
+        let click = TAPPS.with_borrow(|icons| {
+            let t = &icons[target]; (owner(t) == press.owner).then_some((t.hwnd, t.uid, t.cb, t.ver))
+        });
+        if let Some(t) = click { tray_click(t, true); }
+    } else {
+        TAPPS.with_borrow(|icons| {
+            let Some(&source) = hidden.iter().find(|&&i| owner(&icons[i]) == press.owner) else { return };
+            let (from, to) = (&icons[source].overflow_key, &icons[target].overflow_key);
+            if from != to {
+                tray::drag_overflow(hidden.iter().map(|&i| icons[i].overflow_key.clone()), from, to);
+                InvalidateRect(hwnd, null(), 0);
+            }
+        });
+    }
+}
+
 pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE) && IsWindowVisible(hwnd) != 0 {
         fly_refresh();
     }
-    let cell_at = |lp: LPARAM| -> i32 {
-        let (x, y) = ((lp & 0xffff) as i16 as i32 - fly_px(8), ((lp >> 16) & 0xffff) as i16 as i32 - fly_px(8));
-        let n = over_idx().len();
-        let cols = fly_cols(n);
-        if x < 0 || y < 0 || x >= fly_px(FCELL) * cols as i32 {
-            return -1;
-        }
-        let i = (y / fly_px(FCELL)) * cols as i32 + x / fly_px(FCELL);
-        if i < n as i32 { i } else { -1 }
-    };
     match msg {
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = zeroed();
@@ -305,12 +346,19 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         }
         WM_ERASEBKGND => 1,
         WM_MOUSEMOVE => {
-            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
-            TrackMouseEvent(&mut tme);
-            let n = cell_at(lp);
+            let n = fly_cell_at(lp, over_idx().len());
+            let dragging = if let Some(mut press) = FLY_PRESS.get() {
+                press.dragged = press.moved(lp);
+                FLY_PRESS.set(Some(press));
+                true
+            } else {
+                let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                TrackMouseEvent(&mut tme);
+                false
+            };
             if FHOT.replace(n) != n {
                 tray::hover::leave(hwnd);
-                if n >= 0 { tray::hover::start(hwnd, over_idx().get(n as usize).copied(), NONE); }
+                if n >= 0 && !dragging { tray::hover::start(hwnd, over_idx().get(n as usize).copied(), NONE); }
                 InvalidateRect(hwnd, null(), 0);
             }
             0
@@ -321,25 +369,35 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             InvalidateRect(hwnd, null(), 0);
             0
         }
+        WM_CAPTURECHANGED | WM_CANCELMODE => { cancel_fly_press(hwnd); 0 }
+        WM_LBUTTONUP => {
+            if let Some(press) = FLY_PRESS.take() { release_fly_press(hwnd, lp, press); }
+            0
+        }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             tray::hover::leave(hwnd);
-            let i = cell_at(lp);
-            let ti = over_idx().get(i.max(0) as usize).and_then(|&k| TAPPS.with_borrow(|t| t.get(k).map(|x| ((x.hwnd, x.uid, x.cb, x.ver), x.key.clone()))));
-            if let (true, Some((t, key))) = (i >= 0, ti) {
+            cancel_fly_press(hwnd);
+            let hidden = over_idx();
+            let cell = hidden.get(fly_cell_at(lp, hidden.len()) as usize).copied();
+            if let Some(i) = cell {
+                let (owner, cb, ver, key) = TAPPS.with_borrow(|icons| {
+                    let t = &icons[i]; ((t.hwnd, t.uid, t.guid), t.cb, t.ver, t.key.clone())
+                });
                 // middle-click, or Ctrl+left for touchpads without a middle button
-                let move_to_bar = msg == WM_MBUTTONDOWN || (msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) < 0);
-                if move_to_bar {
+                if msg == WM_MBUTTONDOWN || (msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) < 0) {
                     toggle_shown(&key);
                     fly_refresh();
+                } else if msg == WM_LBUTTONDOWN {
+                    TRAY_MENU_OWNER.set(0);
+                    TRAY_MENU_UNTIL.set(0);
+                    SetCapture(hwnd);
+                    FLY_PRESS.set(Some(FlyPress { owner, origin: lp, dragged: false }));
                 } else {
                     let mut pid = 0;
-                    GetWindowThreadProcessId(t.0, &mut pid);
-                    // A right click keeps the panel for the app's menu. After a left click it goes as soon as anything
-                    // comes to the front, the app's window included, like Windows 11 (#1001).
-                    let menu = msg == WM_RBUTTONDOWN;
-                    TRAY_MENU_OWNER.set(if menu { pid } else { 0 });
-                    TRAY_MENU_UNTIL.set(if menu { now_ms() + 700 } else { 0 });
-                    tray_click(t, msg == WM_LBUTTONDOWN);
+                    GetWindowThreadProcessId(owner.0, &mut pid);
+                    TRAY_MENU_OWNER.set(pid);
+                    TRAY_MENU_UNTIL.set(now_ms() + 700);
+                    tray_click((owner.0, owner.1, cb, ver), false);
                 }
             }
             0

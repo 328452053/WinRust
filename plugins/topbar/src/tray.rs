@@ -4,6 +4,7 @@ use super::*;
 thread_local! {
     pub(super) static SH_MSG: Cell<u32> = const { Cell::new(0) }; // "SHELLHOOK": window events for the shell (we are the shell hook window without explorer)
     static NOTIFY: Cell<HWND> = const { Cell::new(null_mut()) }; // the host's "TrayNotifyWnd" child, as in Explorer's taskbar
+    static OVER_ORDER: RefCell<OverflowOrder> = RefCell::new(OverflowOrder::read(appdata_file("topbar-overflow-order.txt")));
     static WATCHED: Cell<u32> = const { Cell::new(0) }; // the explorer process watch_explorer waits on
     static HOST_WAIT: Cell<(u64, bool)> = const { Cell::new((0, false)) }; // host gone: give up waiting at (ms), explorer ready last tick
 }
@@ -320,7 +321,8 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         }) {
                             j
                         } else {
-                            t.push(TIcon { hwnd: h, uid, guid, pid, icon: null_mut(), cb: 0, ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: n.to_string() });
+                            let overflow_key = overflow_key(t, &exe, uid, guid, h);
+                            t.push(TIcon { hwnd: h, uid, guid, pid, icon: null_mut(), cb: 0, ver: 0, hidden: false, standard_tip: false, tip: String::new(), key: n.to_string(), overflow_key });
                             changed = true;
                             t.len() - 1
                         }
@@ -674,17 +676,19 @@ fn move_key(list: &mut Vec<String>, key: &str, target: &str) {
     list.insert(to, k);
 }
 
+fn move_registered(cur: &mut Vec<String>, keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
+    for k in keys {
+        if !cur.contains(&k) { cur.push(k); }
+    }
+    move_key(cur, key, target);
+}
+
 /// A tray icon dragged onto another one on the bar.
 pub(crate) fn drag_shown(key: &str, target: &str) {
     let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_default();
     // "show every icon": what is on the bar need not be in the list yet
     let keys: Vec<String> = TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect());
-    for k in keys {
-        if !cur.contains(&k) {
-            cur.push(k);
-        }
-    }
-    move_key(&mut cur, key, target);
+    move_registered(&mut cur, keys, key, target);
     let _ = std::fs::write(appdata_file("topbar-tray.txt"), cur.join("\n"));
     SHOWN.set(Some(cur));
 }
@@ -734,10 +738,82 @@ fn show_all_icons() -> bool {
     i18n::style::tray_all()
 }
 
+struct OverflowOrder { file: PathBuf, keys: Vec<String> }
+
+impl OverflowOrder {
+    fn read(file: PathBuf) -> Self {
+        let keys = std::fs::read_to_string(&file).unwrap_or_default().lines().map(str::to_owned).collect();
+        Self { file, keys }
+    }
+}
+
+/// No restart-stable identity exists for identical non-GUID instances. Keep those distinct only for this run.
+fn overflow_key(icons: &mut [TIcon], exe: &str, uid: u32, guid: [u8; 16], hwnd: HWND) -> String {
+    if guid != [0; 16] { return format!("{:032x}", u128::from_be_bytes(guid)); }
+    if exe.is_empty() { return format!("\0{uid}:{:x}", hwnd as usize); }
+    let base = if exe.rsplit('\\').next() == Some("intelgraphicssoftware.exe") { exe.to_owned() } else { format!("{uid}:{exe}") };
+    let instance = |h: HWND| format!("{base}\0{:x}", h as usize);
+    let mut ambiguous = false;
+    for t in icons {
+        if t.overflow_key.split('\0').next() == Some(base.as_str()) {
+            ambiguous = true;
+            if t.overflow_key == base {
+                t.overflow_key = instance(t.hwnd);
+                OVER_ORDER.with_borrow_mut(|order| {
+                    if let Some(old) = order.keys.iter_mut().find(|k| **k == base) { old.clone_from(&t.overflow_key); }
+                });
+            }
+        }
+    }
+    if ambiguous { return instance(hwnd); }
+    // All previous instances may have exited between drags. Claim their first position, discard stale handles.
+    OVER_ORDER.with_borrow_mut(|order| {
+        let mut first = true;
+        order.keys.retain_mut(|k| {
+            if k.split('\0').next() != Some(base.as_str()) { return true; }
+            k.truncate(base.len());
+            std::mem::replace(&mut first, false)
+        });
+    });
+    base
+}
+
+pub(super) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, target: &str) {
+    // Keep places for absent apps. HWND-qualified keys can order indistinguishable instances now, never across restarts.
+    let keys: Vec<_> = keys.into_iter().collect();
+    OVER_ORDER.with_borrow_mut(|order| {
+        let mut seen = std::collections::HashSet::new();
+        order.keys.retain_mut(|k| {
+            if let Some((base, _)) = k.split_once('\0') {
+                if !keys.contains(k) {
+                    if base.is_empty() || keys.iter().any(|live| live.split_once('\0').is_some_and(|(b, _)| b == base)) { return false; }
+                    k.truncate(base.len()); // last instance disappeared: keep its durable place
+                }
+            }
+            seen.insert(k.clone())
+        });
+        move_registered(&mut order.keys, keys, key, target);
+        let mut saved = Vec::new();
+        for k in &order.keys {
+            let base = k.split('\0').next().unwrap_or_default();
+            if !base.is_empty() && !saved.contains(&base) { saved.push(base); }
+        }
+        let _ = std::fs::write(&order.file, saved.join("\n"));
+    });
+}
+
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
 pub(crate) fn over_idx() -> Vec<usize> {
     let bar = bar_idx();
-    TAPPS.with_borrow(|t| (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect())
+    TAPPS.with_borrow(|t| {
+        let mut cells: Vec<_> = (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect();
+        OVER_ORDER.with_borrow(|order| {
+            if !order.keys.is_empty() {
+                cells.sort_by_key(|&i| order.keys.iter().position(|k| *k == t[i].overflow_key).unwrap_or(usize::MAX));
+            }
+        });
+        cells
+    })
 }
 
 /// Adds `key` to the shown list, or removes it when it is already there.
@@ -752,6 +828,7 @@ pub(crate) fn flip_shown(cur: &mut Vec<String>, key: &str) {
 pub(crate) fn reset_shown() {
     let _ = std::fs::remove_file(appdata_file("topbar-tray.txt"));
     SHOWN.set(windows_promoted());
+    OVER_ORDER.with_borrow_mut(|order| { let _ = std::fs::remove_file(&order.file); order.keys.clear(); });
 }
 
 pub(crate) fn toggle_shown(key: &str) {
@@ -797,7 +874,7 @@ mod tests {
             hidden: false,
             standard_tip: false,
             tip: "DeepSeek Harness".into(),
-            key: "deepseek.exe".into(),
+            key: "deepseek.exe".into(), overflow_key: "1:deepseek.exe".into(),
         }]);
         assert!(!chevron_shown());
         assert_eq!(tray_count(), 1);
@@ -827,6 +904,70 @@ mod tests {
         assert_eq!(v, ["a", "b", "c"]);
         move_key(&mut v, "a", "gone");
         assert_eq!(v, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn dropping_a_hidden_icon_moves_it_without_clicking_or_changing_visibility() {
+        let path = std::env::temp_dir().join(format!("WinRust-overflow-test-{}.txt", std::process::id()));
+        std::fs::write(&path, "offline").unwrap();
+        let prior = OVER_ORDER.replace(OverflowOrder::read(path.clone()));
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
+        let shown = SHOWN.replace(None);
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE,
+                -28000, -26000, 130, 96, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!w.is_null());
+            let cb = WM_APP + 17;
+            let add = |exe, uid, hwnd| TAPPS.with_borrow_mut(|icons| {
+                let overflow_key = overflow_key(icons, exe, uid, [0; 16], hwnd);
+                icons.push(TIcon { hwnd, uid, guid: [0; 16], pid: 0, icon: null_mut(), cb, ver: 0, hidden: false,
+                    standard_tip: false, tip: String::new(), key: "app.exe".into(), overflow_key });
+            });
+            let apps = TAPPS.take();
+            add(r"c:\a\app.exe", 1, w);
+            let child = || CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_CHILD, 0, 0, 1, 1, w, null_mut(), GetModuleHandleW(null()), null());
+            let (other, twin) = (child(), child());
+            assert!(!other.is_null() && !twin.is_null());
+            add(r"c:\b\app.exe", 1, other);
+            let at = (fly_px(18) << 16 | fly_px(18)) as LPARAM;
+            let dest = at + fly_px(FCELL) as LPARAM;
+            fly_proc(w, WM_LBUTTONDOWN, 0, at);
+            fly_proc(w, WM_MOUSEMOVE, 0, dest);
+            fly_proc(w, WM_LBUTTONUP, 0, dest);
+            assert_eq!(over_idx(), [1, 0]);
+            assert_eq!(PeekMessageW(&mut MSG::default(), w, cb, cb, PM_REMOVE), 0);
+            assert!(bar_idx().is_empty());
+            add(r"c:\a\app.exe", 3, w);
+            OVER_ORDER.set(OverflowOrder::read(path.clone()));
+            assert_eq!(over_idx(), [1, 0, 2]);
+            assert_eq!(OVER_ORDER.with_borrow(|o| o.keys.clone()), ["offline", r"1:c:\b\app.exe", r"1:c:\a\app.exe"]);
+            add(r"c:\a\app.exe", 1, twin); // same path and uid as slot 1, different window
+            fly_proc(w, WM_LBUTTONDOWN, 0, at + 3 * fly_px(FCELL) as LPARAM);
+            fly_proc(w, WM_LBUTTONUP, 0, at);
+            assert_eq!(over_idx(), [3, 1, 0, 2]); // one twin moved, not the whole group
+            assert!(!std::fs::read_to_string(&path).unwrap().contains('\0'));
+            fly_proc(w, WM_LBUTTONDOWN, 0, at);
+            fly_proc(w, WM_CANCELMODE, 0, 0);
+            fly_proc(w, WM_LBUTTONUP, 0, dest);
+            assert_eq!(over_idx(), [3, 1, 0, 2]);
+            TAPPS.with_borrow_mut(|icons| { icons.remove(3); icons.remove(0); }); // both twins exit, no reload or intervening drag
+            add(r"c:\a\app.exe", 1, child());
+            add(r"c:\a\app.exe", 1, child());
+            assert_eq!(over_idx(), [2, 0, 1, 3]); // first new HWND takes the group's place, second appends
+            TAPPS.set(Vec::new());
+            add(r"c:\b\app.exe", 1, other);
+            add(r"c:\a\app.exe", 1, w);
+            OVER_ORDER.set(OverflowOrder::read(path.clone()));
+            assert_eq!(over_idx(), [1, 0]); // the single returning twin retains the first slot
+            assert_eq!(OVER_ORDER.with_borrow(|o| o.keys.clone()),
+                ["offline", r"1:c:\a\app.exe", r"1:c:\b\app.exe", r"3:c:\a\app.exe"]);
+            TAPPS.set(apps);
+            DestroyWindow(w);
+        }
+        SHOWN.set(shown);
+        TEST_SHOW_ALL.set(prior_all);
+        OVER_ORDER.set(prior);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -863,7 +1004,7 @@ mod tests {
                 m
             };
             TAPPS.set(vec![TIcon { hwnd: null_mut(), uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0,
-                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into() }]);
+                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into(), overflow_key: "7:fixture".into() }]);
             assert_eq!(tray_msg(&message(1, 1, 0)), (true, false), "a callback-only modify changes nothing drawn");
             let icon = LoadIconW(null_mut(), IDI_APPLICATION) as isize;
             assert_eq!(tray_msg(&message(1, 2, icon)), (true, true), "a new icon must reach the bar at once");
@@ -1107,7 +1248,7 @@ mod tests {
             let prior_bar = BAR.swap(bar as isize, Relaxed);
             let prior_fly = TRAYFLY.replace(overflow);
             TAPPS.set(vec![TIcon { hwnd: bar, uid: 7, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0,
-                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into() }]);
+                hidden: false, standard_tip: false, tip: String::new(), key: "fixture".into(), overflow_key: "7:fixture".into() }]);
             let query = |op: u32| {
                 let mut data = [0; 40];
                 data[4..8].copy_from_slice(&op.to_le_bytes());
