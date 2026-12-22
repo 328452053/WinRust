@@ -551,6 +551,9 @@ fn is_standalone_updater() -> bool {
 }
 
 fn probe() -> Result<Option<String>, String> {
+    if !i18n::install::RELEASES_FIT_CPU {
+        return Err(i18n::install::no_release_for_cpu());
+    }
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let work = env::temp_dir().join(format!("winrust-vercheck-{}-{nonce}", std::process::id()));
     fs::create_dir(&work).map_err(|e| e.to_string())?;
@@ -570,6 +573,9 @@ pub(crate) fn manual_check(confirm: impl FnOnce(&str) -> bool) -> Result<String,
 }
 
 fn check(work: &Path, approved: Option<&str>) -> Result<String, String> {
+    if !i18n::install::RELEASES_FIT_CPU {
+        return Ok(i18n::install::no_release_for_cpu()); // not an error: the scheduled run still applies this build's own payload
+    }
     let running = env::current_exe().ok().and_then(|p| p.canonicalize().ok()).zip(self_exe().canonicalize().ok());
     let running_own = if running.is_some_and(|(running, own)| running == own) {
         ver(current())
