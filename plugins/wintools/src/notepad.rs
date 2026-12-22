@@ -72,6 +72,20 @@ pub fn decode(b: &[u8]) -> Option<(String, Enc)> {
     (!r.0.contains('\0')).then_some(r)
 }
 
+/// Some text logs carry embedded NULs. Be conservative: only preview UTF-8 with a text
+/// header, text after the last NUL, sparse NULs and no other binary controls.
+fn nul_preview(bytes: &[u8]) -> Option<String> {
+    let s = std::str::from_utf8(bytes).ok()?;
+    let s = s.strip_prefix('\u{feff}').unwrap_or(s);
+    let (head, _) = s.split_once('\0')?;
+    let tail = s.rsplit_once('\0')?.1;
+    if !head.contains('\n') || head.trim().is_empty() || tail.trim().is_empty()
+        || s.as_bytes().iter().filter(|&&b| b == 0).count() > s.len() / 8
+        || s.chars().any(|c| c.is_control() && !matches!(c, '\0' | '\r' | '\n' | '\t'))
+    { return None; }
+    Some(s.replace('\0', "\u{2400}"))
+}
+
 pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
     Some(match e {
         Enc::Utf8 => s.as_bytes().to_vec(),
@@ -533,20 +547,12 @@ fn diff(disk: &str, editor: &str) -> Option<Vec<(Change, String)>> {
     Some(out)
 }
 
-thread_local!(static VIEW: Cell<i32> = const { Cell::new(0) }); // 0 open, 1 closed
-
-unsafe extern "system" fn compare_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_COMMAND if (wp & 0xffff) == IDOK as usize || (wp & 0xffff) == IDCANCEL as usize => {
-            VIEW.set(1);
-            0
-        }
-        WM_CLOSE => {
-            VIEW.set(1);
-            0
-        }
-        _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
+unsafe extern "system" fn read_only_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_CLOSE || (msg == WM_COMMAND && matches!((wp & 0xffff) as i32, IDOK | IDCANCEL)) {
+        unsafe { SetWindowLongPtrW(h, GWLP_USERDATA, 1) }; // let the modal loop re-enable its owner before destroying this window
+        return 0;
     }
+    unsafe { DefWindowProcW(h, msg, wp, lp) }
 }
 
 /// Side window with the line diff: `-` lines are only on disk, `+` lines only in Notepad.
@@ -565,36 +571,46 @@ fn compare_view(owner: HWND, file: &str, disk: &str, editor: &str) {
         body.push_str(&format!("{sign} {line}\r\n"));
     }
     let title = tf!("Сравнение — {file}", "Compare — {file}", tw: "比較 — {file}");
-    let h = window("wintools-compare", &title, 760, 540, compare_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
+    read_only_view(owner, &title, &body);
+}
+
+/// A scrollable view, deliberately outside DOCS and with no save or edit commands.
+fn read_only_view(owner: HWND, title: &str, body: &str) {
+    let h = window("wintools-read-only", title, 760, 540, read_only_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
     let e = ctl(h, "RICHEDIT50W", "", WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, 100);
     send(e, EM_SETTEXTMODE, TM_PLAINTEXT as usize, 0);
-    send(e, WM_SETFONT, crate::gui::font("Consolas", 10) as usize, 1);
+    let font = Font(crate::gui::font("Consolas", 10));
+    send(e, WM_SETFONT, font.0 as usize, 1);
     crate::theme::colour(e);
-    set_text(e, &body);
+    set_text(e, body);
     let close = ctl(h, "BUTTON", t!("Закрыть", "Close", tw: "關閉"), WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
     let (cx, cy) = client(h);
     place(e, px(10), px(10), cx - px(20), cy - px(56));
     place(close, cx - px(110), cy - px(40), px(96), px(28));
     theme::attach(h);
-    VIEW.set(0);
     unsafe {
         let mut r: RECT = std::mem::zeroed();
         GetWindowRect(owner, &mut r);
         SetWindowPos(h, std::ptr::null_mut(), r.left + px(60), r.top + px(60), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-        EnableWindow(owner, 0);
+        let was_enabled = EnableWindow(owner, 0) == 0;
         crate::anim::open(h);
         ShowWindow(h, SW_SHOW);
         SetFocus(close);
         let mut m: MSG = std::mem::zeroed();
-        while VIEW.get() == 0 && GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+        while IsWindow(h) != 0 && GetWindowLongPtrW(h, GWLP_USERDATA) == 0 {
+            let got = GetMessageW(&mut m, std::ptr::null_mut(), 0, 0);
+            if got <= 0 {
+                if got == 0 { PostQuitMessage(m.wParam as i32); }
+                break;
+            }
             if IsDialogMessageW(h, &m) == 0 {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
         }
-        EnableWindow(owner, 1);
-        DestroyWindow(h);
-        SetForegroundWindow(owner);
+        if was_enabled && IsWindow(owner) != 0 { EnableWindow(owner, 1); }
+        if IsWindow(h) != 0 { DestroyWindow(h); }
+        if was_enabled && IsWindow(owner) != 0 { SetForegroundWindow(owner); }
     }
 }
 
@@ -735,6 +751,11 @@ fn open(p: PathBuf) {
         Err(e) => return info(main, &format!("{}: {e}", p.display())),
     };
     let Some((s, enc)) = decode(&bytes) else {
+        if let Some(preview) = nul_preview(&bytes) {
+            let file = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+            let title = tf!("Только чтение (␀ = NUL) - {file}", "Read-only preview (␀ = NUL) - {file}", tw: "唯讀預覽（␀ = NUL） - {file}");
+            return read_only_view(main, &title, &preview);
+        }
         return info(main, &tf!("{}: это не текстовый файл", "{}: not a text file", tw: "{}: 這不是文字檔案", p.display()));
     };
     let d = doc();
@@ -1030,6 +1051,16 @@ mod tests {
             assert_eq!(decode(&b), Some(("a\r\nб".to_string(), e)));
         }
         assert_eq!(decode(&[0x4d, 0x5a, 0, 0]), None);
+    }
+
+    #[test]
+    fn nul_preview_accepts_text_but_not_binary() {
+        for text in [b"Header.\n\0\0tail!\n".as_slice(), b"\xEF\xBB\xBFHeader.\n\0\0tail!\n"] {
+            assert_eq!(nul_preview(text).as_deref(), Some("Header.\n\u{2400}\u{2400}tail!\n"));
+        }
+        for rejected in [b"normal text\n".as_slice(), b"MZ\0\0", b"header\nbad \0\xFF payload", b"header\nbad \0\x01 payload", b"header\nbefore trailing \0", b"Header.\n\0\0tail\n"] {
+            assert_eq!(nul_preview(rejected), None);
+        }
     }
 
     #[test]
