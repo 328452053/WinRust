@@ -406,7 +406,7 @@ pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
-fn is_itself(p: &Path, dst: &Path) -> bool {
+pub(super) fn is_itself(p: &Path, dst: &Path) -> bool {
     fs::canonicalize(p).ok().zip(fs::canonicalize(dst).ok()).is_some_and(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
 }
 

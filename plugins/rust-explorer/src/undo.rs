@@ -161,7 +161,22 @@ pub(super) fn record_rename(from: &Path, new: &str) {
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
 /// true = all of it was done; false = the shell failed or the user cancelled.
 pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
-    let plan: Vec<(PathBuf, PathBuf)> = if jobs::clashes(paths, dir) {
+    let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);
+    let selected;
+    let paths = if !cut && clash && dir.is_absolute() {
+        if let Some(taken) = copy_conflicts::local(paths, dir) {
+            match copy_conflicts::prompt(h, paths, dir, &taken) {
+                Ok(Some(keep)) if !keep.is_empty() => {
+                    selected = keep.into_iter().map(|i| paths[i].clone()).collect::<Vec<_>>();
+                    // Windows may rename or skip a late collision. Keep the original batch's conservative Undo behavior.
+                    &selected[..]
+                }
+                Ok(_) => return false,
+                Err(e) => { warn(h, &e); return false; }
+            }
+        } else { paths } // a mixed tree or unknown metadata: keep Windows' original conflict/recovery UI
+    } else { paths };
+    let plan: Vec<(PathBuf, PathBuf)> = if clash {
         Vec::new()
     } else {
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()
