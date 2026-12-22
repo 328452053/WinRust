@@ -41,6 +41,18 @@ pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, Stri
     }
 }
 
+/// Whether any file of an installed plugin is missing, unreadable, or differs from the copy this installer carries.
+/// `expected` maps a payload name to its SHA-256 hex; names absent from the payload are ignored so they cannot loop.
+pub(crate) fn plugin_stale(
+    files: &[(&str, PathBuf)],
+    expected: &mut impl FnMut(&str) -> Option<String>,
+    installed_sha: &mut impl FnMut(&Path) -> Option<String>,
+) -> bool {
+    files.iter().any(|(name, path)| {
+        expected(name).is_some_and(|sha| installed_sha(path).as_deref() != Some(sha.as_str()))
+    })
+}
+
 /// Combines Stage 1 (`check_release`) and Stage 2 (`from_self`) results without dropping either message or error.
 pub(crate) fn combine_outcomes(first: Result<String, String>, second: Result<String, String>) -> Result<String, String> {
     match (first, second) {

@@ -71,6 +71,77 @@ fn targets(name: &str) -> Vec<PathBuf> {
     }
 }
 
+/// The payload exes each updatable (`bulk: true`) plugin installs, with the paths they live at.
+/// Used to tell whether an installed component differs from the copy this installer carries (the Update page).
+fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
+    match plugin {
+        "rust-search" => vec![("rs.exe", prog_dir().join("rs.exe")), ("rs-launcher.exe", prog_dir().join("rs-launcher.exe"))],
+        "rtaskmgr-win32" => vec![("Task manager.exe", tm_dir().join("rtaskmgr-win32.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe")), ("debloat.exe", tm_dir().join("debloat.exe"))],
+        "topbar" => vec![("topbar.exe", bar_dir().join("topbar.exe")), ("reshell.exe", bar_dir().join("reshell.exe")), ("oxid-settings.exe", bar_dir().join("oxid-settings.exe")), ("rs-du.exe", tm_dir().join("rs-du.exe"))],
+        "rust-explorer" => vec![("rust-explorer.exe", rx_dir().join("rust-explorer.exe")), ("rs-shell.exe", rx_dir().join("rs-shell.exe"))],
+        "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
+        "photoview" => vec![("photoview.exe", pv_dir().join("photoview.exe"))],
+        "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe"))],
+        "rust-shortcuts" => vec![("rust-shortcuts.exe", ks_dir().join("rust-shortcuts.exe"))],
+        _ => vec![],
+    }
+}
+
+fn embedded_hashes() -> &'static std::collections::HashMap<&'static str, String> {
+    static CACHE: std::sync::OnceLock<std::collections::HashMap<&'static str, String>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| PAYLOAD.iter().map(|(n, bytes)| (*n, sha256_hex(bytes))).collect())
+}
+
+/// Per-refresh staleness checker: reads `version.txt` and `disk_payload()` once, caches embedded payload digests
+/// across the process, and caches on-disk file hashes within a single `refresh()` pass (e.g. shared `rs-du.exe`).
+pub(crate) struct StaleCheck {
+    outdated: bool,
+    disk_dir: Option<PathBuf>,
+    expected_cache: std::collections::HashMap<String, Option<String>>,
+    installed_cache: std::collections::HashMap<PathBuf, Option<String>>,
+}
+
+impl StaleCheck {
+    pub(crate) fn new() -> Self {
+        let outdated = fs::read_to_string(version_file()).is_ok_and(|s| marker_outdated(current(), &s));
+        Self {
+            outdated,
+            disk_dir: disk_payload(),
+            expected_cache: std::collections::HashMap::new(),
+            installed_cache: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Whether a component's installed files are missing, unreadable, or differ from the copies this installer
+    /// carries (#1411). A downloaded installer older than the installed release offers nothing (#836).
+    pub(crate) fn is_stale(&mut self, plugin: &str) -> bool {
+        if self.outdated {
+            return false;
+        }
+        let disk_dir = &self.disk_dir;
+        let expected_cache = &mut self.expected_cache;
+        let installed_cache = &mut self.installed_cache;
+        let mut expected = |name: &str| {
+            expected_cache
+                .entry(name.to_string())
+                .or_insert_with(|| {
+                    if let Some(bytes) = disk_dir.as_ref().and_then(|d| fs::read(d.join(name)).ok()) {
+                        return Some(sha256_hex(&bytes));
+                    }
+                    embedded_hashes().get(name).cloned()
+                })
+                .clone()
+        };
+        let mut installed = |path: &Path| {
+            installed_cache
+                .entry(path.to_path_buf())
+                .or_insert_with(|| fs::read(path).ok().map(|b| sha256_hex(&b)))
+                .clone()
+        };
+        engine::plugin_stale(&plugin_files(plugin), &mut expected, &mut installed)
+    }
+}
+
 /// curl.exe ships with Windows 10 1803+ and Windows 11 (schannel TLS, the system's certificates).
 /// shortcut: no proxy from the user's settings (the task runs as SYSTEM); switch to WinHTTP if someone needs one.
 struct CurlTransport;

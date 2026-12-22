@@ -27,4 +27,4 @@ What each plugin changes in Windows and how that is undone. Used by the window a
   the payload is unpacked under Program Files and the journal lives there too.
 - Reverse install order matters in `rollback`: rust-explorer (which switched Explorer off) goes before topbar.
 - Pure logic that can be tested goes in its own file with a `[[test]]` entry in the root `Cargo.toml` (only `std` and `t!`/`tf!` inside).
-- A new plugin: file here, `mod`/`pub(crate) use` lines in `mod.rs`, entry in `PLUGINS` (`src/main.rs`), `targets()` in `src/update/mod.rs`.
+- A new plugin: file here, `mod`/`pub(crate) use` lines in `mod.rs`, entry in `PLUGINS` (`src/main.rs`), `targets()` and (if `bulk: true`) `plugin_files()` in `src/update/mod.rs`.

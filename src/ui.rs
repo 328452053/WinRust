@@ -148,10 +148,10 @@ thread_local! {
 /// Ticks of the "update selected" mode, apart from SELECTED: leaving the mode keeps the install / remove choice as it was.
 static PICK: [std::sync::atomic::AtomicBool; PLUGINS.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; PLUGINS.len()];
 
-/// What "update selected" can refresh: installed components, not the extras (debloat and purge would run again).
+/// What "update selected" can refresh: installed components whose files differ from this installer, not the extras (debloat and purge would run again).
 fn open_update_page() {
     UPD_ONLY.set(true);
-    updatable().for_each(|i| PICK[i].store(true, Relaxed));
+    updatable().for_each(|i| PICK[i].store(STALE[i].load(Relaxed), Relaxed));
     MSG.lock().unwrap().0.clear();
     PAGE.set(1);
     HOVER.set(None);
@@ -161,9 +161,14 @@ fn updatable() -> impl Iterator<Item = usize> {
     ready().filter(|&i| INSTALLED[i].load(Relaxed))
 }
 
-/// The picked components, in install order.
+/// Whether an installed component differs from the copy this installer carries: what the Update page offers (#1411).
+fn any_stale() -> bool {
+    updatable().any(|i| STALE[i].load(Relaxed))
+}
+
+/// The picked components, in install order: only those that are really outdated.
 fn picked() -> Vec<usize> {
-    updatable().filter(|&i| PICK[i].load(Relaxed)).collect()
+    updatable().filter(|&i| STALE[i].load(Relaxed) && PICK[i].load(Relaxed)).collect()
 }
 /// What the last job did, (plugin, install?, error) in order: the done page lists it.
 pub(crate) static RESULTS: Mutex<Vec<(usize, bool, Option<String>)>> = Mutex::new(Vec::new());
@@ -569,7 +574,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 }
             }
-            if updatable().next().is_some() {
+            if any_stale() {
                 button(&ui, back_box(), t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", tw: "更新…", uk: "Оновити…"), 1, hot(ID_UPD_PAGE));
             }
             let label = if mode == ID_CUSTOM {
@@ -601,7 +606,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 }
                 ui.shape([r[0], r[3] - hair, r[2], r[3]], 0.0, argb(rgb(48, 48, 48), 255));
                 let on = if upd { PICK[i].load(Relaxed) } else { SELECTED[i].load(Relaxed) };
-                check(&ui, [X0 + 8.0, mid - 9.0, X0 + 26.0, mid + 9.0], on, !upd && locked(i));
+                let stale = STALE[i].load(Relaxed);
+                check(&ui, [X0 + 8.0, mid - 9.0, X0 + 26.0, mid + 9.0], on, if upd { !stale } else { locked(i) });
                 ui.text_in(p.glyph, [X0 + 32.0, mid - 10.0, X0 + 50.0, mid + 10.0], 14.0, 400, tile_color(p.name), DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
                 let gb = gear.filter(|&(gi, _)| gi == i).map(|(_, gb)| gb);
                 let sb = shortcuts_row_box().filter(|&(si, _)| si == i).map(|(_, sb)| sb);
@@ -613,7 +619,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 }
                 let installed = INSTALLED[i].load(Relaxed);
                 let status = if upd {
-                    Some(if on { (t!("Будет обновлён", "Will be updated", ja: "更新されます", pt: "Será atualizado", zh: "将被更新", tw: "將會更新", uk: "Буде оновлено"), ACCENT) } else { (t!("Не меняется", "Left as it is", ja: "変更なし", pt: "Fica como está", zh: "保持不变", tw: "保持不變", uk: "Не змінюється"), DIM) })
+                    Some(if !stale {
+                        (t!("Актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Актуально"), DIM)
+                    } else if on {
+                        (t!("Будет обновлён", "Will be updated", ja: "更新されます", pt: "Será atualizado", zh: "将被更新", tw: "將會更新", uk: "Буде оновлено"), ACCENT)
+                    } else {
+                        (t!("Не меняется", "Left as it is", ja: "変更なし", pt: "Fica como está", zh: "保持不变", tw: "保持不變", uk: "Не змінюється"), DIM)
+                    })
                 } else if to_rm.contains(&i) {
                     Some((t!("Будет удалён", "Will be removed", ja: "削除されます", pt: "Será removido", zh: "将被移除", es: "Se quitará", de: "Wird entfernt", fr: "Sera supprimé", tr: "Kaldırılacak", tw: "將會移除", uk: "Буде видалено"), BAD))
                 } else if to_add.contains(&i) {
@@ -644,7 +656,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 if n_pick == 0 { (t!("Ничего не выбрано", "Nothing selected", ja: "未選択", pt: "Nada selecionado", zh: "未选择", tw: "未選取任何項目", uk: "Нічого не вибрано").to_string(), 3) } else { (tf!("Обновить ({n_pick})", "Update ({n_pick})", ja: "更新 ({n_pick})", pt: "Atualizar ({n_pick})", zh: "更新（{n_pick}）", tw: "更新（{n_pick}）", uk: "Оновити ({n_pick})"), 0) }
             } else { match (to_rm.len(), to_add.len()) {
                 (0, 0) if n_inst == 0 => (t!("Ничего не выбрано", "Nothing selected", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", de: "Nichts ausgewählt", fr: "Aucun composant sélectionné", tr: "Hiçbir şey seçilmedi", tw: "未選取任何項目", uk: "Нічого не вибрано").to_string(), 3),
-                (0, 0) => (t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", tw: "更新…", uk: "Оновити…").to_string(), 0), // not a dead button on an installed set (#932)
+                (0, 0) if any_stale() => (t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", tw: "更新…", uk: "Оновити…").to_string(), 0), // not a dead button on an installed set (#932)
+                (0, 0) => (t!("Всё актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Усе актуально").to_string(), 3),
                 (0, a) => (tf!("Установить ({a})", "Install ({a})", ja: "インストール ({a})", pt: "Instalar ({a})", zh: "安装（{a}）", es: "Instalar ({a})", de: "Installieren ({a})", fr: "Installer ({a})", tr: "Yükle ({a})", tw: "安裝（{a}）", uk: "Установити ({a})"), 0),
                 (r, 0) => (tf!("Удалить ({r})", "Remove ({r})", ja: "削除 ({r})", pt: "Remover ({r})", zh: "移除（{r}）", es: "Quitar ({r})", de: "Entfernen ({r})", fr: "Supprimer ({r})", tr: "Kaldır ({r})", tw: "移除（{r}）", uk: "Видалити ({r})"), 2),
                 (r, a) => (tf!("Применить +{a} −{r}", "Apply +{a} −{r}", ja: "適用 +{a} −{r}", pt: "Aplicar +{a} −{r}", zh: "应用 +{a} −{r}", es: "Aplicar +{a} −{r}", de: "Anwenden +{a} −{r}", fr: "Appliquer +{a} −{r}", tr: "Uygula +{a} -{r}", tw: "套用 +{a} −{r}", uk: "Застосувати +{a} −{r}"), 0),
@@ -844,7 +857,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if !n_inst && inside(try_box()) {
                 return Some(ID_TRY);
             }
-            if updatable().next().is_some() && inside(back_box()) {
+            if any_stale() && inside(back_box()) {
                 return Some(ID_UPD_PAGE);
             }
             let off = INSTALL_MODE.get() == ID_RECOMMENDED && safe_steps().1;
@@ -857,13 +870,13 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if shortcuts_row_box().is_some_and(|(_, b)| inside(b)) {
                 return Some(ID_SHORTCUTS);
             }
-            if let Some(i) = lines().into_iter().find_map(|(_, i, r)| i.filter(|_| inside(r))) {
+            if let Some(i) = lines().into_iter().find_map(|(_, i, r)| i.filter(|&i| inside(r) && (!UPD_ONLY.get() || STALE[i].load(Relaxed)))) {
                 return Some(ID_CHECK + i);
             }
             if inside(back_box()) {
                 return Some(ID_BACK);
             }
-            let off = if UPD_ONLY.get() { picked().is_empty() } else { diff() == (vec![], vec![]) && updatable().next().is_none() };
+            let off = if UPD_ONLY.get() { picked().is_empty() } else { diff() == (vec![], vec![]) && !any_stale() };
             (inside(primary_box()) && !off).then_some(ID_MAIN)
         }
         3 => {
@@ -1040,7 +1053,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             open_update_page();
             repaint();
         }
-        (1, ID_MAIN) if !UPD_ONLY.get() && diff() == (vec![], vec![]) => {
+        (1, ID_MAIN) if !UPD_ONLY.get() && diff() == (vec![], vec![]) && any_stale() => {
             open_update_page();
             repaint();
         }
@@ -1071,7 +1084,10 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             repaint();
         }
         (1, i) if i >= ID_CHECK && UPD_ONLY.get() => {
-            PICK[i - ID_CHECK].fetch_xor(true, Relaxed);
+            let i = i - ID_CHECK;
+            if STALE[i].load(Relaxed) {
+                PICK[i].fetch_xor(true, Relaxed);
+            }
             repaint();
         }
         (1, ID_MAIN) if UPD_ONLY.get() => {
