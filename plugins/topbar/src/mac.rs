@@ -1084,7 +1084,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, o);
             GdipDeletePen(pen);
             GdipDeletePath(o);
-            let col = if ac { GOOD } else if pct <= 15 { BAD } else { ink };
+            let col = battery_color(pct, ac, SAVER.load(Relaxed), ink);
             let fw = ((bw - sc(4)) as f32 * pct as f32 / 100.0).max(sc(2) as f32);
             let f = round_path(x as f32 + sc(2) as f32, by as f32 + sc(2) as f32, fw, (bh - sc(4)) as f32, sc(1) as f32 + 0.5);
             let mut br: *mut GpSolidFill = null_mut();

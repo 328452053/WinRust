@@ -147,7 +147,7 @@ pub(super) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32, f_txt: HFONT,
             let pill = r(16, h - 48, 102, h - 12);
             panel(dc, pill, card, edge(card), sc(36));
             SelectObject(dc, f_glyph);
-            text(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(26, h - 48, 50, h - 12), if ac { GOOD } else if pct <= 15 { BAD } else { pal().text }, DT_CENTER);
+            text(dc, if ac { "\u{E83E}" } else { "\u{E83F}" }, r(26, h - 48, 50, h - 12), battery_color(pct, ac, SAVER.load(Relaxed), pal().text), DT_CENTER);
             SelectObject(dc, f_semi);
             text(dc, &format!("{pct}%"), r(54, h - 48, 98, h - 12), pal().text, DT_LEFT);
         }

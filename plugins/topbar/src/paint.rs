@@ -76,6 +76,15 @@ pub(super) fn charge_bars(ms: u64) -> i32 {
 /// The inside of the battery outlined by `b`: the level; while charging bars that fill up one by one, as on an old Nokia;
 /// plugged in but not charging (full, or held by a charge limit), the level with a bolt.
 pub(super) static CHARGING: AtomicBool = AtomicBool::new(false); // BatteryFlag 8; plugged in alone is not charging
+/// On while Windows' battery saver (or the "best power efficiency" power mode) is in force; read once a second with the
+/// rest of the battery state (quick::energy_saver).
+pub(super) static SAVER: AtomicBool = AtomicBool::new(false);
+
+/// The colour of the PC's battery: green while plugged in, red at 15 % or less, yellow with the power saver on, `normal`
+/// otherwise. Charging and the low warning outrank the saver, as they do on Windows.
+pub(super) fn battery_color(pct: i32, ac: bool, saver: bool, normal: u32) -> u32 {
+    if ac { GOOD } else if pct <= 15 { BAD } else if saver { WARN } else { normal }
+}
 
 pub(super) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u32) {
     let (left, top, bottom, w) = (b.left + sc(2), b.top + sc(2), b.bottom - sc(2), b.right - b.left - sc(4));
@@ -346,7 +355,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     text(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
     let (pct, ac) = BAT.get();
     if pct >= 0 {
-        let col = if ac { GOOD } else if pct <= 15 { BAD } else { pal().text };
+        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
         let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
         let (bx, by) = (cx - bw / 2 - sc(1), y1 + sc(SYS_VOL));
         fill(dc, RECT { left: bx, top: by, right: bx + bw, bottom: by + bh }, col, sc(4));
@@ -762,7 +771,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let (pct, ac) = BAT.get();
     if pct >= 0 {
         let x = xv + sc(SYS_VOL);
-        let col = if ac { GOOD } else if pct <= 15 { BAD } else { pal().text };
+        let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
         let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
         let by = mid - bh / 2;
         fill(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, col, sc(4)); // outline
@@ -836,10 +845,26 @@ pub(super) unsafe fn start_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{FrameBuf, frame_buffer, replace_dc_bitmap};
+    use super::{FrameBuf, battery_color, frame_buffer, replace_dc_bitmap};
     use std::cell::Cell;
     use std::ptr::null_mut;
     use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetCurrentObject, GetDC, OBJ_BITMAP, ReleaseDC, SelectObject};
+
+    #[test]
+    fn battery_colour_prefers_charging_and_low_over_the_power_saver() {
+        let (normal, good, warn, bad) = (0x0011_2233, crate::GOOD, crate::WARN, crate::BAD);
+        // plugged in: green, though the saver is on and the level is low
+        assert_eq!(battery_color(80, true, true, normal), good);
+        assert_eq!(battery_color(15, true, false, normal), good);
+        // 15 % or less on battery: red, even with the saver on
+        assert_eq!(battery_color(15, false, true, normal), bad);
+        assert_eq!(battery_color(15, false, false, normal), bad);
+        // the saver turns the battery yellow above the warning level
+        assert_eq!(battery_color(16, false, true, normal), warn);
+        assert_eq!(battery_color(80, false, true, normal), warn);
+        // nothing on: the bar's text colour
+        assert_eq!(battery_color(80, false, false, normal), normal);
+    }
 
     #[test]
     fn replacing_cached_bg_bitmap_swaps_safely_and_keeps_old_on_null() {
