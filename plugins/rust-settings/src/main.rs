@@ -681,6 +681,27 @@ fn main() {
             return ext::set_night(k.parse().unwrap_or(0));
         }
     }
+    let arg1 = args.get(1).map(String::as_str);
+    let start = start_page(arg1);
+    let class = wide("WinRustSettings");
+    // Only a plain launch (the taskbar gear or Win+I) reuses a window. A page or update URI still runs its own action.
+    let _home_instance = if start.is_none() {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        let name = wide(r"Local\WinRust.Settings.Home");
+        unsafe {
+            let h = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, name.as_ptr());
+            let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
+            let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
+            let old = FindWindowW(class.as_ptr(), null());
+            if !old.is_null() {
+                if IsIconic(old) != 0 { ShowWindowAsync(old, SW_RESTORE); }
+                SetForegroundWindow(GetLastActivePopup(old));
+                return;
+            }
+            if starting { return; } // two quick clicks before the first window exists
+            guard
+        }
+    } else { None };
     audio::init();
     unsafe {
         let (mut token, mut input): (usize, windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput) = (0, std::mem::zeroed());
@@ -688,13 +709,11 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
-        let arg1 = args.get(1).map(String::as_str);
         let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-        let start = start_page(arg1);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         refresh_fonts();
-        let (inst, class) = (GetModuleHandleW(null()), wide("WinRustSettings"));
+        let inst = GetModuleHandleW(null());
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(940 * dpi / 96, 620 * dpi / 96);
