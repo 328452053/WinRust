@@ -564,6 +564,7 @@ pub(super) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
 }
 
 pub(super) fn load(h: HWND, dir: PathBuf) {
+    if ST.with_borrow(|st| st.dir != dir) { wm::NETWORK_NAV.bump(); }
     let seen = changed_at(&dir); // taken before reading, so a change in between is not missed
     if !desk() {
         clear_search_live();

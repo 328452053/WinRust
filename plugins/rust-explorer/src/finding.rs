@@ -25,8 +25,10 @@ pub(super) fn unc_root_server(p: &Path) -> Option<String> {
     Some(server.to_string())
 }
 
-/// Shares of `server` as rows of `\\server` (hidden and admin shares left out). None = the server did not answer.
-pub(super) fn shares_of(server: &str) -> Option<Vec<String>> {
+fn net_error(code: u32) -> std::io::Error { std::io::Error::from_raw_os_error(code as i32) }
+
+/// Shares of `server` as rows of `\\server` (hidden and admin shares left out).
+pub(super) fn shares_of(server: &str) -> std::io::Result<Vec<String>> {
     use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
     use windows_sys::Win32::NetworkManagement::NetManagement::{MAX_PREFERRED_LENGTH, NetApiBufferFree};
     use windows_sys::Win32::Storage::FileSystem::{NetShareEnum, SHARE_INFO_1, STYPE_DISKTREE, STYPE_MASK, STYPE_SPECIAL};
@@ -50,10 +52,10 @@ pub(super) fn shares_of(server: &str) -> Option<Vec<String>> {
             unsafe { NetApiBufferFree(buf as _); }
         }
         if rc == 0 { break; }
-        if rc != ERROR_MORE_DATA { return None; }
+        if rc != ERROR_MORE_DATA { return Err(net_error(rc)); }
     }
     out.sort_by_key(|a| a.to_lowercase());
-    Some(out)
+    Ok(out)
 }
 
 /// Last share list seen for a server: `\\server` is listed again on reload and when going up from a share root.
@@ -70,24 +72,24 @@ pub(super) fn shares_of_cached(server: &str) -> Option<Vec<String>> {
             if s.eq_ignore_ascii_case(server) { return Some(v.clone()); }
         }
     }
-    let v = shares_of(server)?;
+    let v = shares_of(server).ok()?;
     if let Ok(mut g) = SHARES.lock() { *g = Some((server.to_string(), v.clone())); }
     Some(v)
 }
 
 /// Connects to `\\server` (IPC$, which asks for a login when the server wants one) and lists its shares.
 /// Blocks while the server answers and the login box is open: call it on a thread of its own.
-pub(super) fn net_list_shares(h: HWND, server: &str) -> Option<Vec<String>> {
+pub(super) fn net_list_shares(h: HWND, server: &str) -> std::io::Result<()> {
     use windows_sys::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection3W};
     let mut name = w(&format!(r"\\{server}\IPC$"));
     let mut rn: NETRESOURCEW = unsafe { std::mem::zeroed() };
     rn.dwType = RESOURCETYPE_ANY;
     rn.lpRemoteName = name.as_mut_ptr();
     let rc = unsafe { WNetAddConnection3W(h as _, &rn, ptr::null(), ptr::null(), CONNECT_INTERACTIVE | CONNECT_TEMPORARY) };
-    if rc != 0 && rc != 1219 { return None; } // 1219 ERROR_SESSION_CREDENTIAL_CONFLICT: an older login may still work
+    if rc != 0 && rc != ERROR_SESSION_CREDENTIAL_CONFLICT { return Err(net_error(rc)); } // an older login may still work
     let v = shares_of(server)?;
-    if let Ok(mut g) = SHARES.lock() { *g = Some((server.to_string(), v.clone())); }
-    Some(v)
+    if let Ok(mut g) = SHARES.lock() { *g = Some((server.to_string(), v)); }
+    Ok(())
 }
 
 /// `\\server\share` of a UNC path (no `\\?\` or `\\.\` forms): the part Windows connects to.
@@ -107,17 +109,26 @@ pub(super) fn unc_share(p: &Path) -> Option<PathBuf> {
 }
 
 /// Opens the share of `unc` (`\\server\share`), asking for a login when needed. Blocks while the server answers and
-/// the login box is open: call it on a thread of its own. True when `unc` is a folder afterwards.
-pub(super) fn net_connect(h: HWND, unc: &Path) -> bool {
+/// the login box is open: call it on a thread of its own.
+pub(super) fn net_connect(h: HWND, unc: &Path, share: &Path) -> std::io::Result<()> {
     use windows_sys::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_DISK, WNetAddConnection3W};
-    let Some(share) = unc_share(unc) else { return false };
     let mut name = w(&share.to_string_lossy());
     let mut rn: NETRESOURCEW = unsafe { std::mem::zeroed() };
     rn.dwType = RESOURCETYPE_DISK;
     rn.lpRemoteName = name.as_mut_ptr();
     // deviceless connection (no drive letter): the folder opens by its UNC path
-    unsafe { WNetAddConnection3W(h as _, &rn, ptr::null(), ptr::null(), CONNECT_INTERACTIVE | CONNECT_TEMPORARY); }
-    unc.is_dir()
+    let rc = unsafe { WNetAddConnection3W(h as _, &rn, ptr::null(), ptr::null(), CONNECT_INTERACTIVE | CONNECT_TEMPORARY) };
+    connected_folder(unc, rc)
+}
+
+fn connected_folder(path: &Path, rc: u32) -> std::io::Result<()> {
+    if rc == ERROR_CANCELLED { return Err(net_error(rc)); }
+    match path.metadata() {
+        Ok(m) if m.is_dir() => Ok(()), // an existing session may still give access
+        _ if rc != 0 => Err(net_error(rc)),
+        Ok(_) => Err(net_error(ERROR_DIRECTORY)),
+        Err(e) => Err(e),
+    }
 }
 
 /// The system "Map network drive" dialog, owned by `h`. Blocks until it is closed: call it on a thread of its own.
@@ -397,6 +408,7 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
 /// the background using `FindFirstFileExW` without blocking the UI or cutting off slow shares.
 /// Never call with ST borrowed.
 pub(super) fn search(h: HWND, q: &str) {
+    wm::NETWORK_NAV.bump();
     let dir = cur_dir();
     let scope = effective_scope(ui::search_scope(), &dir);
     let folder_where = || t!(" в этой папке", " in this folder", ja: "（このフォルダー内）", pt: " nesta pasta", zh: "（仅此文件夹）", es: " en esta carpeta", de: " in diesem Ordner", fr: " dans ce dossier", tr: "  bu klasörde", tw: "（僅此資料夾）", ko: " (이 폴더)", uk: " у цій теці").to_string();
@@ -977,8 +989,18 @@ mod folder_size_guard_tests {
 
 #[cfg(test)]
 mod unc_tests {
-    use super::{unc_root_server, unc_server, unc_share};
+    use super::{connected_folder, unc_root_server, unc_server, unc_share, ERROR_ACCESS_DENIED, ERROR_CANCELLED, ERROR_DIRECTORY, ERROR_SESSION_CREDENTIAL_CONFLICT};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn network_folder_preserves_the_connection_or_filesystem_error() {
+        let file = std::env::current_exe().unwrap();
+        let check = |path: &Path, status| connected_folder(path, status).err().and_then(|e| e.raw_os_error()).map(|c| c as u32);
+        assert_eq!(check(file.parent().unwrap(), ERROR_SESSION_CREDENTIAL_CONFLICT), None);
+        assert_eq!(check(file.parent().unwrap(), ERROR_CANCELLED), Some(ERROR_CANCELLED));
+        assert_eq!(check(&file, ERROR_ACCESS_DENIED), Some(ERROR_ACCESS_DENIED));
+        assert_eq!(check(&file, 0), Some(ERROR_DIRECTORY));
+    }
 
     #[test]
     fn the_share_to_connect_to_is_the_server_and_share_of_a_unc_path() {
