@@ -120,18 +120,18 @@ pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -
 /// Localized display label for a component id (`topbar`, `rust-explorer`, ...).
 pub fn component_label(id: &str) -> &'static str {
     match id {
-        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)"),
-        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체"),
-        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자"),
-        "rust-search" => t!("Поиск файлов", "File search", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색"),
-        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자"),
-        "rust-settings" => t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정"),
-        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키"),
-        "photoview" => t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어"),
-        "wiztree" => t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석"),
-        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등"),
-        "debloat" => t!("Отключить лишнее", "Debloat", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기"),
-        "purge" => t!("Удалить приложения", "Purge", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거"),
+        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)", uk: "Панель завдань (topbar)"),
+        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체", uk: "Заміна Провідника"),
+        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자", uk: "Файловий менеджер"),
+        "rust-search" => t!("Поиск файлов", "File search", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색", uk: "Пошук файлів"),
+        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자", uk: "Диспетчер завдань"),
+        "rust-settings" => t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри"),
+        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші"),
+        "photoview" => t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото"),
+        "wiztree" => t!("Анализ диска", "Disk analysis", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска"),
+        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін."),
+        "debloat" => t!("Отключить лишнее", "Debloat", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве"),
+        "purge" => t!("Удалить приложения", "Purge", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми"),
         _ => "WinRust",
     }
 }
@@ -247,7 +247,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : limite de requêtes GitHub atteinte. Réessayez plus tard.",
             tr: "Güncelleme başarısız: GitHub istek sınırına ulaşıldı. Lütfen daha sonra tekrar deneyin.",
             tw: "更新失敗：已達 GitHub 請求頻率限制，請稍後再試。",
-            ko: "업데이트 실패: GitHub 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요."
+            ko: "업데이트 실패: GitHub 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.", uk: "Помилка оновлення: перевищено ліміт запитів GitHub. Спробуйте пізніше."
         ).into();
     }
     if lower.contains("curl: (6)")
@@ -266,7 +266,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : pas de connexion Internet ou impossible de joindre GitHub.",
             tr: "Güncelleme başarısız: İnternet bağlantısı yok veya GitHub’a ulaşılamadı.",
             tw: "更新失敗：沒有網路連線或無法連線至 GitHub。",
-            ko: "업데이트 실패: 인터넷 연결이 없거나 GitHub에 연결할 수 없습니다."
+            ko: "업데이트 실패: 인터넷 연결이 없거나 GitHub에 연결할 수 없습니다.", uk: "Помилка оновлення: немає підключення до інтернету або не вдалося з'єднатися з GitHub."
         ).into();
     }
     if lower.contains("curl: (28)") || lower.contains("timed out") || lower.contains("timeout") {
@@ -281,7 +281,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : délai de connexion à GitHub dépassé. Réessayez.",
             tr: "Güncelleme başarısız: GitHub bağlantısı zaman aşımına uğradı. Tekrar deneyin.",
             tw: "更新失敗：連線至 GitHub 逾時，請重試。",
-            ko: "업데이트 실패: GitHub 연결 시간이 초과되었습니다. 다시 시도하세요."
+            ko: "업데이트 실패: GitHub 연결 시간이 초과되었습니다. 다시 시도하세요.", uk: "Помилка оновлення: час очікування GitHub вичерпано. Спробуйте ще раз."
         ).into();
     }
     if lower.contains("curl: (7)") || lower.contains("failed to connect") || lower.contains("connection refused") {
@@ -296,7 +296,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : impossible de se connecter à GitHub. Vérifiez votre réseau.",
             tr: "Güncelleme başarısız: GitHub’a bağlanılamadı. Ağınızı kontrol edin.",
             tw: "更新失敗：無法連線至 GitHub，請檢查網路。",
-            ko: "업데이트 실패: GitHub에 연결할 수 없습니다. 네트워크를 확인하세요."
+            ko: "업데이트 실패: GitHub에 연결할 수 없습니다. 네트워크를 확인하세요.", uk: "Помилка оновлення: не вдалося підключитися до GitHub. Перевірте мережу."
         ).into();
     }
     if lower.contains("502") || lower.contains("503") || lower.contains("504") || lower.contains("bad gateway") || lower.contains("service unavailable") {
@@ -311,7 +311,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : les serveurs GitHub sont temporairement indisponibles. Réessayez plus tard.",
             tr: "Güncelleme başarısız: GitHub sunucuları geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.",
             tw: "更新失敗：GitHub 伺服器暫時無法使用，請稍後再試。",
-            ko: "업데이트 실패: GitHub 서버를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요."
+            ko: "업데이트 실패: GitHub 서버를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.", uk: "Помилка оновлення: сервери GitHub тимчасово недоступні. Спробуйте пізніше."
         ).into();
     }
     if lower.contains("returned error: 404") || lower.contains("http 404") {
@@ -326,7 +326,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : fichiers de version introuvables sur GitHub (404).",
             tr: "Güncelleme başarısız: Sürüm dosyaları GitHub’da bulunamadı (404).",
             tw: "更新失敗：在 GitHub 上找不到發行檔案 (404)。",
-            ko: "업데이트 실패: GitHub에서 릴리스 파일을 찾을 수 없습니다 (404)."
+            ko: "업데이트 실패: GitHub에서 릴리스 파일을 찾을 수 없습니다 (404).", uk: "Помилка оновлення: файли релізу не знайдено на GitHub (404)."
         ).into();
     }
     if lower.contains("access is denied") || lower.contains("os error 5") {
@@ -341,7 +341,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : accès refusé. Approuvez la demande administrateur et réessayez.",
             tr: "Güncelleme başarısız: Erişim reddedildi. Yönetici iznini onaylayıp tekrar deneyin.",
             tw: "更新失敗：權限不足，請允許系統管理員提示後重試。",
-            ko: "업데이트 실패: 권한이 거부되었습니다. 관리자 권한 요청을 승인한 뒤 다시 시도하세요."
+            ko: "업데이트 실패: 권한이 거부되었습니다. 관리자 권한 요청을 승인한 뒤 다시 시도하세요.", uk: "Помилка оновлення: немає прав доступу. Підтвердіть запит UAC і спробуйте ще раз."
         ).into();
     }
     if lower.contains("hash") || lower.contains("signature") || lower.contains("invalid sig") {
@@ -356,7 +356,7 @@ pub fn friendly_update_error(raw: &str) -> String {
             fr: "Échec de la mise à jour : échec de la vérification (signature ou hachage non valide).",
             tr: "Güncelleme başarısız: Doğrulama başarısız (geçersiz imza veya dosya karması).",
             tw: "更新失敗：驗證失敗（簽章或檔案雜湊無效）。",
-            ko: "업데이트 실패: 검증에 실패했습니다 (잘못된 서명 또는 파일 해시)."
+            ko: "업데이트 실패: 검증에 실패했습니다 (잘못된 서명 또는 파일 해시).", uk: "Помилка оновлення: не пройдено перевірку підпису або хешу."
         ).into();
     }
     raw.trim().to_string()
@@ -408,7 +408,7 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
             fr: "Version installée de WinRust introuvable.",
             tr: "Kurulu WinRust sürümü bulunamadı.",
             tw: "找不到已安裝的 WinRust 版本。",
-            ko: "설치된 WinRust 버전을 찾을 수 없습니다."
+            ko: "설치된 WinRust 버전을 찾을 수 없습니다.", uk: "Версію встановленого WinRust не знайдено."
         ).into());
     };
     let new_v = parse_ver(&latest).ok_or_else(|| format!("Invalid version: {latest}"))?;
@@ -670,7 +670,7 @@ pub fn restart_stale_component(
                 fr: "{} exécute toujours l’ancienne version",
                 tr: "{} hâlâ eski sürümü çalıştırıyor",
                 tw: "{} 仍在執行舊版本",
-                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다",
+                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다", uk: "{} усе ще працює у старій версії",
                 component_label(id)
             ));
         }

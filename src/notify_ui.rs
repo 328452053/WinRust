@@ -109,7 +109,7 @@ fn notify_title(ver: &str) -> String {
         fr: "WinRust {ver} est disponible",
         tr: "WinRust {ver} kullanılabilir",
         tw: "WinRust {ver} 已推出",
-        ko: "WinRust {ver} 업데이트 사용 가능"
+        ko: "WinRust {ver} 업데이트 사용 가능", uk: "Доступне оновлення WinRust {ver}"
     )
 }
 
@@ -125,16 +125,16 @@ fn notify_body() -> &'static str {
         fr: "Mettez à jour vos composants WinRust installés quand vous êtes prêt.",
         tr: "Hazır olduğunuzda kurulu WinRust bileşenlerini güncelleyin.",
         tw: "準備好後即可更新已安裝的 WinRust 元件。",
-        ko: "준비가 되면 설치된 WinRust 구성 요소를 업데이트하세요."
+        ko: "준비가 되면 설치된 WinRust 구성 요소를 업데이트하세요.", uk: "Натисніть «Оновити», щоб оновити встановлені компоненти."
     )
 }
 
 fn label_not_now() -> &'static str {
-    t!("Не сейчас", "Not now", ja: "後で", pt: "Agora não", zh: "暂不更新", es: "Ahora no", de: "Nicht jetzt", fr: "Plus tard", tr: "Şimdi değil", tw: "稍後再說", ko: "나중에")
+    t!("Не сейчас", "Not now", ja: "後で", pt: "Agora não", zh: "暂不更新", es: "Ahora no", de: "Nicht jetzt", fr: "Plus tard", tr: "Şimdi değil", tw: "稍後再說", ko: "나중에", uk: "Не зараз")
 }
 
 fn label_update_now() -> &'static str {
-    t!("Обновить", "Update now", ja: "今すぐ更新", pt: "Atualizar", zh: "立即更新", es: "Actualizar", de: "Jetzt aktualisieren", fr: "Mettre à jour", tr: "Şimdi güncelle", tw: "立即更新", ko: "지금 업데이트")
+    t!("Обновить", "Update now", ja: "今すぐ更新", pt: "Atualizar", zh: "立即更新", es: "Actualizar", de: "Jetzt aktualisieren", fr: "Mettre à jour", tr: "Şimdi güncelle", tw: "立即更新", ko: "지금 업데이트", uk: "Оновити")
 }
 
 /// Sends a real native Windows 10/11 Toast notification (Action Center) using WinRT COM.

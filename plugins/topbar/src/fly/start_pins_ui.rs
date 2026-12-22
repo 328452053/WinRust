@@ -113,7 +113,7 @@ pub(super) fn default_group_name() -> &'static str {
         fr: "Nouveau groupe",
         tr: "Yeni grup",
         tw: "新群組",
-        ko: "새 그룹"
+        ko: "새 그룹", uk: "Нова група"
     )
 }
 
@@ -207,7 +207,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
                 fr: "Épinglés",
                 tr: "Sabitlenenler",
                 tw: "已釘選",
-                ko: "고정됨"
+                ko: "고정됨", uk: "Закріплені"
             ),
             top: y,
             bottom: y + START_HEADER_H,
@@ -231,7 +231,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
 
     if recent_count > 0 {
         nodes.push(StartNode::SectionHeader {
-            text: t!("Недавние", "Recent", zh: "最近使用", tw: "最近使用"),
+            text: t!("Недавние", "Recent", zh: "最近使用", tw: "最近使用", uk: "Нещодавні"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -268,7 +268,7 @@ pub(super) fn start_layout(w: i32) -> StartLayout {
                 fr: "Tout",
                 tr: "Tümü",
                 tw: "全部",
-                ko: "모두"
+                ko: "모두", uk: "Усі"
             ),
             top: y,
             bottom: y + START_HEADER_H,
