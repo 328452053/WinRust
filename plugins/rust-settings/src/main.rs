@@ -147,6 +147,7 @@ enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
+    SettingsLayout, // grid home vs left sidebar list
     Look(u8), // a setting of the WinRust bar, see look.rs
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
@@ -243,7 +244,10 @@ struct App {
     pending: u32,      // seconds left to confirm a display change; 0 = nothing to confirm
     drag: Option<audio::Src>, // a volume slider is being dragged
     scroll: i32,       // how far the rows are scrolled up, logical px
+    nav_scroll: i32,   // how far the list-layout sidebar is scrolled up, logical px
     hover: Option<usize>, // the clickable row under the pointer
+    nav_hover: Option<usize>, // the sidebar item under the pointer (list layout)
+    layout_hover: bool,       // the grid/list toggle button under the pointer
     prompt: Option<Prompt>, // the bottom bar asks for a Wi-Fi password or a hidden network's name
     edit: isize,            // its text field (HWND), 0 when no prompt
     app_query: String,      // lowercase search text on the Apps page
@@ -369,9 +373,30 @@ impl Map {
     }
 }
 
+const SETTINGS_KEY: &str = r"Software\WinRust\Settings";
+const LIST_LAYOUT_VAL: &str = "ListLayout";
+const SIDE: i32 = 228;
+const NAV_TOP: i32 = 54;
+const NAV_H: i32 = 36;
+
+thread_local! {
+    static LIST_LAYOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn is_list_layout() -> bool {
+    LIST_LAYOUT.get()
+}
+
+fn set_list_layout(on: bool) {
+    LIST_LAYOUT.set(on);
+    sys::set_hkcu_dword(SETTINGS_KEY, LIST_LAYOUT_VAL, u32::from(on));
+}
+
 enum Act {
     Menu(String, bool),
     Home,
+    Page(usize),
+    ToggleLayout,
     Flip(&'static str, &'static str, u32),
     Do(Op),
     Pick(Op, usize), // open the list of values of the row at this index
@@ -529,9 +554,27 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_MOUSEWHEEL => {
-                let by = home::FX.with_borrow_mut(|f| f.wheel((wp >> 16) as i16));
-                APP.with_borrow_mut(|a| a.hover = None);
-                clamp_scroll(hwnd, by);
+                let delta = (wp >> 16) as i16;
+                let on_sidebar = is_list_layout() && {
+                    let mut pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
+                    ScreenToClient(hwnd, &mut pt);
+                    let dpi = APP.with_borrow(|a| a.dpi.max(1));
+                    pt.x >= 0 && pt.x < SIDE * dpi / 96
+                };
+                if on_sidebar {
+                    let mut rc: RECT = std::mem::zeroed();
+                    GetClientRect(hwnd, &mut rc);
+                    let step = -((delta as i32) * NAV_H / 120);
+                    APP.with_borrow_mut(|a| {
+                        let max = nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1));
+                        a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
+                        a.nav_hover = None;
+                    });
+                } else {
+                    let by = home::FX.with_borrow_mut(|f| f.wheel(delta));
+                    APP.with_borrow_mut(|a| a.hover = None);
+                    clamp_scroll(hwnd, by);
+                }
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
@@ -604,7 +647,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_MOUSEMOVE => on_mousemove(hwnd, lp),
             WM_MOUSELEAVE => {
                 let back = home::FX.with_borrow_mut(|f| std::mem::take(&mut f.back_hover));
-                if APP.with_borrow_mut(|a| a.hover.take().is_some()) || back {
+                let cleared = APP.with_borrow_mut(|a| {
+                    let h = a.hover.take().is_some();
+                    let n = a.nav_hover.take().is_some();
+                    let l = std::mem::take(&mut a.layout_hover);
+                    h || n || l
+                });
+                if cleared || back {
                     InvalidateRect(hwnd, null(), 0);
                 }
                 0
@@ -735,8 +784,11 @@ fn main() {
                 run_winrust_apply(ver);
             }
         }
+        LIST_LAYOUT.set(sys::dword(HKEY_CURRENT_USER, SETTINGS_KEY, LIST_LAYOUT_VAL).unwrap_or(0) != 0);
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+        } else if is_list_layout() {
+            goto(hwnd, 0);
         } else {
             APP.with_borrow_mut(|a| a.home = true);
         }
@@ -859,5 +911,35 @@ mod tests {
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));
         assert_eq!((start_page(None), start_page(Some("")), start_page(Some("  ")), start_page(Some("ms-settings:")), start_page(Some(" MS-Settings: "))), (None, None, None, None, None));
         assert_eq!((start_page(Some("ms-settings:display")), start_page(Some("sound"))), (Some(0), Some(1)));
+    }
+
+    #[test]
+    fn list_layout_geometry_stays_inside_sidebar_and_shifts_content_column() {
+        for dpi in [96, 120, 144, 192] {
+            let cw = 940 * dpi / 96;
+            let side = SIDE * dpi / 96;
+            LIST_LAYOUT.set(false);
+            let (gl, gr) = col(cw, dpi);
+            LIST_LAYOUT.set(true);
+            let (ll, lr) = col(cw, dpi);
+            let (nl, nr) = col(side + 80 * dpi / 96, dpi);
+            LIST_LAYOUT.set(false);
+            assert!(gl < ll && ll >= side && lr <= cw && gr <= cw);
+            assert!(nl >= side && nr <= side + 80 * dpi / 96);
+
+            let t_list = layout_toggle_rect(cw, dpi, true, 0);
+            assert!(t_list.left >= 0 && t_list.right <= side && t_list.bottom < NAV_TOP * dpi / 96);
+            let t_grid = layout_toggle_rect(cw, dpi, false, 0);
+            let t_grid_scrolled = layout_toggle_rect(cw, dpi, false, 40 * dpi / 96);
+            assert!(t_grid.left > 0 && t_grid.right <= cw && t_grid.top >= 0);
+            assert_eq!(t_grid_scrolled.top, t_grid.top - 40 * dpi / 96);
+
+            assert_eq!(nav_row_at(0, dpi, 0, 14), None);
+            assert_eq!(nav_row_at(NAV_TOP * dpi / 96, dpi, 0, 14), Some(0));
+            assert_eq!(nav_row_at(NAV_TOP * dpi / 96, dpi, NAV_H, 14), Some(1));
+            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 13) * dpi / 96, dpi, 0, 14), Some(13));
+            assert_eq!(nav_row_at((NAV_TOP + NAV_H * 14) * dpi / 96, dpi, 0, 14), None);
+            assert!(nav_max_scroll(14, 400) > 0 && nav_max_scroll(14, 700) == 0);
+        }
     }
 }

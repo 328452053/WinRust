@@ -121,6 +121,14 @@ pub(super) fn orient_names() -> [&'static str; 4] {
     [t!("Альбомная", "Landscape", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна"), t!("Книжная", "Portrait", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (umgedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (umgedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)")]
 }
 
+pub(super) fn layout_text() -> String {
+    if is_list_layout() {
+        t!("Список", "List", ja: "リスト", pt: "Lista", zh: "列表", es: "Lista", de: "Liste", fr: "Liste", tr: "Liste", tw: "清單", ko: "목록", uk: "Список").into()
+    } else {
+        t!("Сетка", "Grid", ja: "グリッド", pt: "Grade", zh: "网格", es: "Cuadrícula", de: "Raster", fr: "Grille", tr: "Izgara", tw: "格線", ko: "격자", uk: "Сітка").into()
+    }
+}
+
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(super) fn listed(op: Op) -> bool {
     matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::OutDev | Op::InDev | Op::Night | Op::UiLang | Op::Look(_) | Op::LiveScreen)

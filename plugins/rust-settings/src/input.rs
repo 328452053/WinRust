@@ -24,12 +24,27 @@ pub(super) fn row_at_scrolled(a: &App, cw: i32, x: i32, y: i32) -> Option<usize>
 pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
     APP.with_borrow(|a| {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-        if a.home {
+        let list = is_list_layout();
+        if list || a.home {
+            let tgl = layout_toggle_rect(cw, a.dpi, list, if list { 0 } else { p(a.scroll) });
+            if x >= tgl.left && x < tgl.right && y >= tgl.top && y < tgl.bottom {
+                return Some(Act::ToggleLayout);
+            }
+        }
+        if list {
+            if x < p(SIDE) {
+                return nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())
+                    .filter(|&i| i != a.page || (i == SECURITY_PAGE && !security::is_home()))
+                    .map(Act::Page);
+            }
+        } else if a.home {
             return None; // tiles open on button release, see `release_tile`
         }
-        let b = home::back_rect(cw, a.dpi);
-        if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
-            return Some(Act::Home);
+        if show_back(a, list) {
+            let b = home::back_rect(cw, a.dpi);
+            if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
+                return Some(Act::Home);
+            }
         }
         if a.page == SECURITY_PAGE && security::is_home() {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
@@ -128,6 +143,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
+        Op::SettingsLayout => unsafe { toggle_layout(_hwnd, false) },
         _ => {}
     }
 }
@@ -239,7 +255,50 @@ pub(super) unsafe fn release_tile(hwnd: HWND, lp: LPARAM) {
 }
 
 pub(super) fn tile_under(cw: i32, x: i32, y: i32) -> Option<usize> {
+    if is_list_layout() {
+        return None;
+    }
     APP.with_borrow(|a| if a.home { home::tile_at(a.pages.len(), cw, a.dpi, a.scroll, x, y) } else { None })
+}
+
+/// Switches between the home-grid layout and the left-sidebar list layout, persisting the choice.
+pub(super) unsafe fn toggle_layout(hwnd: HWND, go_home_on_grid: bool) {
+    let next = !is_list_layout();
+    set_list_layout(next);
+    unsafe {
+        close_prompt(hwnd);
+        let page = APP.with_borrow_mut(|a| {
+            (a.pick, a.armed, a.hover, a.nav_hover, a.layout_hover, a.focus) = (None, None, None, None, false, None);
+            a.page
+        });
+        if next {
+            goto(hwnd, page);
+        } else if go_home_on_grid {
+            let search = GetDlgItem(hwnd, APP_SEARCH);
+            if !search.is_null() {
+                SetFocus(hwnd);
+                DestroyWindow(search);
+            }
+            APP.with_borrow_mut(|a| {
+                a.scroll = 0;
+                a.home = true;
+                a.app_query.clear();
+            });
+            clamp_scroll(hwnd, 0);
+            home::FX.with_borrow_mut(|f| f.enter(None));
+        } else {
+            let search = GetDlgItem(hwnd, APP_SEARCH);
+            if !search.is_null() {
+                let mut rc: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut rc);
+                let dpi = APP.with_borrow(|a| a.dpi);
+                let (_, e) = search_rect(rc.right, dpi);
+                MoveWindow(search, e.left, e.top, e.right - e.left, e.bottom - e.top, 1);
+            }
+            clamp_scroll(hwnd, 0);
+        }
+        InvalidateRect(hwnd, null(), 0);
+    }
 }
 
 /// The page shrinks back into its tile (or returns from a Security sub-page to the card grid).
@@ -250,6 +309,9 @@ pub(super) unsafe fn go_home(hwnd: HWND) {
             APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);
+            return;
+        }
+        if is_list_layout() {
             return;
         }
         close_prompt(hwnd);
@@ -478,7 +540,10 @@ pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
     unsafe {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
-        APP.with_borrow_mut(|a| a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom)));
+        APP.with_borrow_mut(|a| {
+            a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
+            a.nav_scroll = a.nav_scroll.clamp(0, nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1)));
+        });
     }
 }
 

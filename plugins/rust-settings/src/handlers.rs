@@ -46,19 +46,30 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             return 0; // rows under an open list do not light up
         }
         let tile = tile_under(rc.right, x, y);
+        let list = is_list_layout();
         let (changed, on_back) = APP.with_borrow_mut(|a| {
-            let now = if a.home {
-                tile
+            let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
+            let show_home = a.home && !list;
+            let on_layout = (list || show_home) && PtInRect(&layout_toggle_rect(rc.right, a.dpi, list, if list { 0 } else { p(a.scroll) }), POINT { x, y }) != 0;
+            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())).flatten();
+            let now = if show_home {
+                if on_layout { None } else { tile }
+            } else if list && x < p(SIDE) {
+                None
             } else if a.page == SECURITY_PAGE && security::is_home() {
                 security::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
                 a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_))))
             };
-            if a.home && now.is_some() {
+            if show_home && now.is_some() {
                 a.focus = None; // the pointer takes over from the arrow keys
             }
+            let back_visible = !show_home && show_back(a, list);
             let b = home::back_rect(rc.right, a.dpi);
-            (std::mem::replace(&mut a.hover, now) != now, !a.home && PtInRect(&b, POINT { x, y }) != 0)
+            let h_chg = std::mem::replace(&mut a.hover, now) != now;
+            let n_chg = std::mem::replace(&mut a.nav_hover, nav) != nav;
+            let l_chg = std::mem::replace(&mut a.layout_hover, on_layout) != on_layout;
+            (h_chg || n_chg || l_chg, back_visible && PtInRect(&b, POINT { x, y }) != 0)
         });
         let back = home::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
@@ -144,6 +155,8 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             Some(Act::Home) => go_home(hwnd),
+            Some(Act::Page(i)) => goto(hwnd, i),
+            Some(Act::ToggleLayout) => toggle_layout(hwnd, true),
             Some(Act::Flip(k, n, v)) => {
                 if sys::set_hkcu_dword(k, n, v) {
                     if k == PERSONALIZE {

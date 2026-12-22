@@ -993,12 +993,18 @@ fn grid_cols(cw_logical: i32) -> usize {
     if cw_logical >= 760 { 4 } else { 2 }
 }
 
+/// Width the cards may use (device px) and where that area starts: the window minus the list-layout sidebar.
+fn card_avail(cw: i32, dpi: i32) -> (i32, i32) {
+    let side = if is_list_layout() { SIDE * dpi / 96 } else { 0 };
+    (side, (cw - side).max(0))
+}
+
 fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
-    let cw_l = cw * 96 / dpi.max(1);
-    let cols = grid_cols(cw_l);
-    let area_w = (cw - p(64)).min(p(COL_MAX)).max(p(320));
-    let start_x = (cw - area_w) / 2;
+    let (side, avail) = card_avail(cw, dpi);
+    let cols = grid_cols(avail * 96 / dpi.max(1));
+    let area_w = (avail - p(64)).min(p(COL_MAX)).max(p(320));
+    let start_x = side + (avail - area_w) / 2;
     let gap = p(CARD_GAP);
     let card_w = (area_w - gap * (cols as i32 - 1)) / cols as i32;
     let card_h = p(CARD_H);
@@ -1010,7 +1016,8 @@ fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
 }
 
 pub(super) fn home_max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
-    let cw_l = cw * 96 / dpi.max(1);
+    let (_, avail) = card_avail(cw, dpi);
+    let cw_l = avail * 96 / dpi.max(1);
     let ch_l = ch * 96 / dpi.max(1);
     let cols = grid_cols(cw_l);
     let rows_n = 8usize.div_ceil(cols) as i32;
@@ -1382,21 +1389,27 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     let [_body, title, _icon, small, _section, icon_s] = a.fonts;
     let card_title = card_title_font(a.dpi, a.mono);
     let (cl, cr) = col(cw, a.dpi);
-    let lit = home::FX.with_borrow_mut(|f| f.back());
+    let list = is_list_layout();
     let b = home::back_rect(cw, a.dpi);
     unsafe {
-        shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
-        let nudge = (p(3) as f32 * lit) as i32;
-        text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
-        let (ix, iy, is) = title_icon(cw, a.dpi);
-        let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
-        home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
-        text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        if !list {
+            let lit = home::FX.with_borrow_mut(|f| f.back());
+            shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
+            let nudge = (p(3) as f32 * lit) as i32;
+            text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
+            let (ix, iy, is) = title_icon(cw, a.dpi);
+            let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
+            home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
+            text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        } else {
+            home::icon(dc, SECURITY_PAGE, (cl + p(19)) as f32, (b.top + b.bottom) as f32 / 2.0, p(34) as f32, 1.0, 0.0, t.square.then_some(t.accent));
+            text(dc, title, &page_title(), RECT { left: cl + p(48), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
+        }
         let sub = t!("Состояние безопасности и работоспособности устройства.", "See what's happening with the security and health of your device.", ja: "デバイスのセキュリティと正常性の状態を確認できます。", pt: "Veja a segurança e integridade do seu dispositivo.", zh: "查看设备的安全性和运行状况。", es: "Consulta la seguridad y el estado de tu dispositivo.", de: "Sicherheits- und Integritätsstatus Ihres Geräts.", fr: "Consultez la sécurité et l’état de votre appareil.", tr: "Cihazınızın güvenlik ve sağlık durumunu görün.", tw: "查看裝置的安全性與健康情況。", ko: "장치의 보안 및 상태를 확인하세요.", uk: "Стан безпеки та працездатності пристрою.");
         text(dc, small, sub, RECT { left: cl, top: p(78), right: cr, bottom: p(106) }, t.dim, DT_LEFT);
 
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, 0, p(114), cw, ch);
+        IntersectClipRect(dc, if list { p(SIDE) + 1 } else { 0 }, p(114), cw, ch);
         let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(76, 194, 255) };
         let card_idle = mix(t.card, t.fg, 0.018);
         let card_hot = mix(t.card, t.fg, 0.065);
@@ -1744,5 +1757,32 @@ mod tests {
             assert_eq!(card_at(cw, 96, 0, r0.left + 10, 40), None);
         }
         assert_eq!(home_max_scroll(940, 620, 96), 0);
+    }
+
+    #[test]
+    fn list_layout_cards_stay_right_of_the_sidebar_and_fit_the_content_column() {
+        LIST_LAYOUT.set(true);
+        for dpi in [96, 120, 144, 192] {
+            let (cw, ch) = (940 * dpi / 96, 620 * dpi / 96);
+            let side = SIDE * dpi / 96;
+            let (cl, cr) = col(cw, dpi);
+            let rects: Vec<RECT> = (0..8).map(|i| card_rect(i, cw, dpi, 0)).collect();
+            for (i, a) in rects.iter().enumerate() {
+                assert!(a.left >= side && a.left >= cl && a.right <= cr && a.right <= cw, "card {i} off the column at dpi={dpi}: {}-{}", a.left, a.right);
+                for b in &rects[i + 1..] {
+                    let disjoint = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+                    assert!(disjoint, "cards overlapped at dpi={dpi}");
+                }
+            }
+            let r0 = rects[0];
+            assert_eq!(card_at(cw, dpi, 0, r0.left + 10, r0.top + 10), Some(0));
+            // every card is clickable where it is drawn, and the sidebar area hits no card
+            for (i, r) in rects.iter().enumerate() {
+                assert_eq!(card_at(cw, dpi, 0, (r.left + r.right) / 2, (r.top + r.bottom) / 2), Some(i));
+            }
+            assert_eq!(card_at(cw, dpi, 0, side - 4, rects[0].top + 10), None);
+            assert!(home_max_scroll(cw, ch, dpi) > 0); // 2 columns of 4 rows no longer fit the default window height
+        }
+        LIST_LAYOUT.set(false);
     }
 }
