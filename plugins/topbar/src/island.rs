@@ -486,7 +486,7 @@ unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到").to_string(), -1, 6000);
+            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", tw: "計時器時間到", zh: "计时结束").to_string(), -1, 6000);
         }
         rang
     });
@@ -515,7 +515,7 @@ unsafe fn watch(t: u64) {
                 s.out = name;
             } else if s.vol.is_some_and(|old| old != v) && !open {
                 if v.1 {
-                    s.flash(G_MUTE, t!("Без звука", "Muted", tw: "已靜音").to_string(), -1, 1600);
+                    s.flash(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音").to_string(), -1, 1600);
                 } else {
                     s.flash(vol_glyph(v.0), String::new(), v.0, 1600);
                 }
@@ -524,7 +524,7 @@ unsafe fn watch(t: u64) {
         }
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", tw: "充電中") } else { t!("От батареи", "On battery", tw: "使用電池") };
+            let what = if ac { t!("Заряжается", "Charging", tw: "充電中", zh: "正在充电") } else { t!("От батареи", "On battery", tw: "使用電池", zh: "使用电池") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -684,11 +684,11 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
-            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", tw: "取消靜音") } else { t!("Выключить звук", "Mute", tw: "靜音") }.to_string()),
-            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出").to_string() } else { n.clone() })),
-            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖").to_string()),
-            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止").to_string()),
-            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘").to_string()),
+            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", tw: "取消靜音", zh: "取消静音") } else { t!("Выключить звук", "Mute", tw: "靜音", zh: "静音") }.to_string()),
+            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", tw: "音效輸出", zh: "声音输出").to_string() } else { n.clone() })),
+            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", tw: "截圖", zh: "截图").to_string()),
+            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止").to_string()),
+            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", tw: "計時器：5 分鐘", zh: "计时 5 分钟").to_string()),
             _ => None,
         };
         match m {

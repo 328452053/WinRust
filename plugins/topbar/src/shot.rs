@@ -240,9 +240,9 @@ pub(crate) unsafe fn upload_notice(bar: HWND) {
     let msg = match result {
         Ok(link) => {
             hist::set_text(bar, &link);
-            tf!("Загружено, ссылка в буфере обмена:\n{link}", "Uploaded, the link is on the clipboard:\n{link}", tw: "已上傳，連結已複製到剪貼簿：\n{link}")
+            tf!("Загружено, ссылка в буфере обмена:\n{link}", "Uploaded, the link is on the clipboard:\n{link}", tw: "已上傳，連結已複製到剪貼簿：\n{link}", zh: "上传成功，链接已复制到剪贴板：\n{link}")
         }
-        Err(e) => tf!("Не удалось загрузить скриншот:\n{e}", "Could not upload the screenshot:\n{e}", tw: "無法上傳截圖：\n{e}"),
+        Err(e) => tf!("Не удалось загрузить скриншот:\n{e}", "Could not upload the screenshot:\n{e}", tw: "無法上傳截圖：\n{e}", zh: "截图上传失败：\n{e}"),
     };
     say(bar, msg);
 }
@@ -256,7 +256,7 @@ pub(crate) unsafe fn clip_notice(bar: HWND) {
 fn saved_text(path: &str) -> String {
     let n = std::path::Path::new(path).file_name().unwrap_or_default().to_string_lossy();
     if n.is_empty() {
-        t!("Скриншот сделан", "Screenshot taken", tw: "已擷取螢幕畫面").to_string()
+        t!("Скриншот сделан", "Screenshot taken", tw: "已擷取螢幕畫面", zh: "已截图").to_string()
     } else {
         tf!("Скриншот сохранён: {n}", "Screenshot saved: {n}", ja: "スクリーンショットを保存しました: {n}", pt: "Captura de tela salva: {n}", zh: "截图已保存：{n}", es: "Captura guardada: {n}", de: "Screenshot gespeichert: {n}", fr: "Capture d’écran enregistrée : {n}", tr: "Ekran görüntüsü kaydedildi: {n}", tw: "截圖已儲存：{n}")
     }
@@ -386,7 +386,7 @@ pub(crate) fn notice_sel_path() -> Option<PathBuf> {
 /// and which of how many.
 pub(crate) fn notice_data() -> (String, String, String, usize, usize) {
     let title = t!("Скриншот сохранён", "Screenshot saved", ja: "スクリーンショットを保存しました", pt: "Captura de tela salva", zh: "截图已保存", es: "Captura guardada", de: "Screenshot gespeichert", fr: "Capture d’écran enregistrée", tr: "Ekran görüntüsü kaydedildi", tw: "截圖已儲存", ko: "스크린샷 저장됨").to_string();
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", tw: "按一下以編輯").to_string();
+    let click = t!("Нажмите, чтобы изменить", "Click to edit", tw: "按一下以編輯", zh: "点击编辑").to_string();
     SHOTS.with_borrow(|s| {
         let n = s.len();
         let i = SEL.get().min(n.saturating_sub(1));

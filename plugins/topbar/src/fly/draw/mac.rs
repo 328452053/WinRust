@@ -258,11 +258,11 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     let top = SCROLL.get();
     if cap_h() > 0 && !f.is_empty() {
         let cap = if top < seg.at {
-            t!("Закреплённые", "Pinned", tw: "已釘選")
+            t!("Закреплённые", "Pinned", tw: "已釘選", zh: "已固定")
         } else if top < seg.at + seg.n {
-            t!("Недавние", "Recent", tw: "最近使用")
+            t!("Недавние", "Recent", tw: "最近使用", zh: "最近使用")
         } else {
-            t!("Все приложения", "All apps", tw: "所有應用程式")
+            t!("Все приложения", "All apps", tw: "所有應用程式", zh: "所有应用")
         };
         SelectObject(dc, f_small);
         text(dc, cap, r(24, list_y() - cap_h() + 4, w - 24, list_y() - 2), pal().dim, DT_LEFT);
@@ -330,7 +330,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
             }
         }
         // at the right: what Enter does, or that the app is new; the name has the rest of the row
-        let kind = if chosen { "↵" } else if fresh { t!("Новое", "New", tw: "新增") } else { "" };
+        let kind = if chosen { "↵" } else if fresh { t!("Новое", "New", tw: "新增", zh: "新增") } else { "" };
         let tag = if kind.is_empty() { sc(14) } else { sc(58) };
         SelectObject(dc, f_txt);
         text(dc, &app.name, RECT { left: rc.left + sc(46), top: rc.top, right: rc.right - tag, bottom: rc.bottom }, ink(pal().text), DT_LEFT | DT_END_ELLIPSIS);
@@ -360,15 +360,15 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = match CONFIRM.get() {
-        2 if update => t!("Нажмите ещё раз: обновить и перезагрузить", "Click again to update and restart", tw: "再按一下即可更新並重新啟動").to_string(),
-        3 if update => t!("Нажмите ещё раз: обновить и выключить", "Click again to update and shut down", tw: "再按一下即可更新並關機").to_string(),
+        2 if update => t!("Нажмите ещё раз: обновить и перезагрузить", "Click again to update and restart", tw: "再按一下即可更新並重新啟動", zh: "再次点击以更新并重启").to_string(),
+        3 if update => t!("Нажмите ещё раз: обновить и выключить", "Click again to update and shut down", tw: "再按一下即可更新並關機", zh: "再次点击以更新并关机").to_string(),
         2 => t!("Нажмите ещё раз для перезагрузки", "Click again to restart", ja: "もう一度クリックで再起動", pt: "Clique de novo para reiniciar", zh: "再次点击以重启", tw: "再按一下即可重新啟動").to_string(),
         3 => t!("Нажмите ещё раз для выключения", "Click again to shut down", ja: "もう一度クリックでシャットダウン", pt: "Clique de novo para desligar", zh: "再次点击以关机", tw: "再按一下即可關機").to_string(),
         _ if !note.is_empty() => note,
         // the buttons are bare icons: the one under the pointer says what it does
         _ => match rs.iter().find_map(|(_, a)| if let Act::Power(p) = *a { hot(*a).then_some(p) } else { None }) {
-            Some(2) if update => t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動").to_string(),
-            Some(3) if update => t!("Обновить и выключить", "Update and shut down", tw: "更新並關機").to_string(),
+            Some(2) if update => t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動", zh: "更新并重启").to_string(),
+            Some(3) if update => t!("Обновить и выключить", "Update and shut down", tw: "更新並關機", zh: "更新并关机").to_string(),
             Some(p) => power_face(p).1.to_string(),
             None => String::new(),
         },
