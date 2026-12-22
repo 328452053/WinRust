@@ -210,10 +210,20 @@ pub unsafe fn others() -> Vec<[i32; 4]> {
     monitors().into_iter().map(|(m, ..)| m).collect()
 }
 
-/// Every monitor but the main bar's one and its current work area, for the drift check in main.
-pub(crate) unsafe fn work_areas() -> Vec<([i32; 4], [i32; 4])> {
-    if !enabled() { return Vec::new(); }
-    with_bar()
+/// The monitors that show one of Explorer's own taskbars (visible): their work area is Explorer's to reserve.
+unsafe fn taskbar_monitors() -> Vec<[i32; 4]> {
+    tray().into_iter().filter(|&t| !t.is_null() && IsWindowVisible(t) != 0).filter_map(|t| {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        (GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi) != 0).then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom])
+    }).collect()
+}
+
+/// Monitors other than the bar's own that get no WinRust bar and no visible Explorer taskbar, with their current work
+/// area. Their work area must be the whole monitor: a stale smaller area would shrink their maximized windows.
+unsafe fn free_work_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
+    let taskbars = taskbar_monitors();
+    monitors().into_iter().map(|(m, w, _)| (m, w)).filter(|(m, _)| workarea::free_monitor(*m, barred, &taskbars)).collect()
 }
 
 /// The other monitors that get a bar: all but the displays without a taskbar. (monitor rect, current work area)
@@ -251,13 +261,18 @@ fn height() -> i32 {
 /// `primary` is the primary monitor's (reserved, current) work area, `None` when it could not be read.
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     let autohide = i18n::style::autohide();
-    let others: Vec<([i32; 4], [i32; 4], i32)> = work_areas()
+    let bar_list = if enabled() { with_bar() } else { Vec::new() };
+    let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
+    let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
         .into_iter()
         .map(|(m, w)| {
             let strip = if autohide { 0 } else { let b = real_bar(m); b[3] - b[1] };
             (m, w, strip)
         })
         .collect();
+    for (m, w) in free_work_areas(&barred) {
+        others.push((m, w, 0)); // whole monitor: nothing reserves a strip there
+    }
     workarea::drifted(primary, &others, at_top())
 }
 
@@ -291,6 +306,11 @@ pub(crate) unsafe fn sync() {
         let strip = if i18n::style::autohide() { 0 } else { b[3] - b[1] };
         set_work_area(rect(work(m, strip, at_top())));
         InvalidateRect(w, null(), 0);
+    }
+    // Monitors without a WinRust bar and without a visible Explorer taskbar (the primary with the main bar on another
+    // monitor and "A bar on every monitor" off, or a display set to have no taskbar): give them their whole area back.
+    for (m, _) in free_work_areas(&want) {
+        set_work_area(rect(m));
     }
     update(BAR.load(Relaxed) as HWND);
 }
