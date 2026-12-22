@@ -122,7 +122,25 @@ pub fn touch_keyboard() {
 /// the list's caption.
 pub(super) fn list_y() -> i32 { fav_y() + fav_h() + cap_h() }
 /// Where the favourites row would start: under the store banner, or in its place.
-pub(super) fn fav_y() -> i32 { if store_on() { 128 } else { 66 } }
+pub(super) fn fav_y() -> i32 { start_top() + if store_on() { 62 } else { 0 } }
+
+fn search_visible(hide_empty: bool, empty: bool, composing: bool) -> bool {
+    !hide_empty || !empty || composing
+}
+
+pub(super) fn show_start_search() -> bool {
+    search_visible(opt(Opt::NoStartSearch) != 0, QUERY.with_borrow(|s| s.is_empty()), ime::composing())
+}
+
+pub(super) fn start_top() -> i32 { if show_start_search() { 66 } else { 14 } }
+
+#[test]
+fn hidden_search_returns_for_typing_and_ime() {
+    assert!(search_visible(false, true, false));
+    assert!(!search_visible(true, true, false));
+    assert!(search_visible(true, false, false));
+    assert!(search_visible(true, true, true));
+}
 /// The mod store's row: WinRust's styles show it unless it is switched off, the macOS style only when asked to.
 pub(super) fn store_on() -> bool {
     if crate::mac() { i18n::style::glass_cfg().store } else { crate::opt(crate::Opt::NoStore) == 0 }
@@ -356,7 +374,7 @@ pub(super) fn start_h() -> i32 {
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
-        let top = fav_y() + fav_full();
+        let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
     if style() == i18n::style::Style::Win7 {

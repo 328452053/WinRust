@@ -899,24 +899,25 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
     let q = QUERY.with_borrow(|q| q.clone());
 
-    // Search bar
-    surface(dc, r(20, 20, w - 20, 56), card, sc(36));
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
-    SelectObject(dc, f_txt);
-    let field = r(64, 20, w - 64, 56);
-    if !ime::paint(dc, &q, field) {
-        text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式"), field, pal().dim, DT_LEFT);
+    if show_start_search() {
+        // Search bar
+        surface(dc, r(20, 20, w - 20, 56), card, sc(36));
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
+        SelectObject(dc, f_txt);
+        let field = r(64, 20, w - 64, 56);
+        if !ime::paint(dc, &q, field) {
+            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Zum Suchen nach Apps tippen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yaz", tw: "輸入以搜尋應用程式"), field, pal().dim, DT_LEFT);
+        }
+        let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
+        g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER);
+        SelectObject(dc, f_txt);
     }
-    let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
-    g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { pal().dim }, DT_CENTER);
-    SelectObject(dc, f_txt);
-
     // Optional mod store banner
     if store_on() {
-        let (sr, sa) = (r(20, 66, w - 20, 118), Act::Store);
+        let (sr, sa) = (r(20, start_top(), w - 20, start_top() + 52), Act::Store);
         let tint = mix(card, pal().accent, 0.16);
         g(sa, sr, tint, mix(tint, pal().accent, 0.12), sc(12));
         fill(dc, RECT { left: sr.left, top: sr.top + sc(12), right: sr.left + sc(3), bottom: sr.bottom - sc(12) }, pal().accent, sc(3));

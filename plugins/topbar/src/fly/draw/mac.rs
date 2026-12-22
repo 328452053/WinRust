@@ -187,26 +187,28 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     let rs = rects(k);
     let white = rgb(255, 255, 255);
     let line = crate::mac::hair();
-    // the search line
-    let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-    let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
-    SelectObject(dc, gbig);
-    text(dc, "\u{E721}", r(18, 18, 50, 58), pal().dim, DT_CENTER);
-    SelectObject(dc, big);
     let q = QUERY.with_borrow(|q| q.clone());
-    let field = r(58, 18, w - 64, 58);
-    if !ime::paint(dc, &q, field) {
-        text(dc, t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", tw: "搜尋應用程式"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
+    if show_start_search() {
+        // the search line
+        let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+        let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+        SelectObject(dc, gbig);
+        text(dc, "\u{E721}", r(18, 18, 50, 58), pal().dim, DT_CENTER);
+        SelectObject(dc, big);
+        let field = r(58, 18, w - 64, 58);
+        if !ime::paint(dc, &q, field) {
+            text(dc, t!("Поиск приложений", "Search apps", ja: "アプリを検索", pt: "Pesquisar apps", zh: "搜索应用", tw: "搜尋應用程式"), field, mix(pal().dim, pal().bg, 0.2), DT_LEFT);
+        }
+        SelectObject(dc, f_txt);
+        DeleteObject(big);
+        DeleteObject(gbig);
+        if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
+            crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
+            SelectObject(dc, f_gs);
+            text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
+        }
+        fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     }
-    SelectObject(dc, f_txt);
-    DeleteObject(big);
-    DeleteObject(gbig);
-    if let Some((kr, ka)) = rs.iter().copied().find(|(_, a)| *a == Act::Keyboard) {
-        crate::mac::wash(dc, kr, if hot(ka) { 0.1 } else { 0.0 }, sc(8));
-        SelectObject(dc, f_gs);
-        text(dc, "\u{E765}", kr, if hot(ka) { pal().text } else { mix(pal().dim, pal().bg, 0.3) }, DT_CENTER);
-    }
-    fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     let sel = SEL.get();
     // the mod store: a row like an app's, its tile in the accent
     if let Some((sr, sa)) = rs.iter().copied().find(|(_, a)| *a == Act::Store) {

@@ -613,7 +613,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 // Search box at the bottom of the left column — only the glyph button opens OSK.
-                nodes_v.push((win7::keyboard_rect(h), Act::Keyboard));
+                if show_start_search() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
                 // Right column links, as many as clear the shut-down button.
                 for (j, &li) in win7_links(h).iter().enumerate() {
                     nodes_v.push((win7::link_rect(j, w), Act::Link(li as u8)));
@@ -690,7 +690,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             };
             if style() != i18n::style::Style::Win7 {
                 if store_on() {
-                    v.push((r(20, 66, w - 20, 118), Act::Store));
+                    v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
                 if crate::mac() {
                     v.push((r(12, h - 54, (w - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
@@ -700,7 +700,7 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
                 v.extend(power_rects(w, h));
-                v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); // inside the search field, at its right end
+                if show_start_search() { v.push((r(w - 58, 24, w - 26, 52), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
                     let tw = (w - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {
