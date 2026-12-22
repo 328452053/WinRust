@@ -207,27 +207,12 @@ pub(super) fn delete_to_bin(h: HWND, paths: &[PathBuf], _dir: &Path) -> bool {
     done
 }
 
-/// A synchronous recycle-bin delete with no dialog (a drop onto the bin, redo of a recycle action).
-fn recycle_delete_once(h: HWND, paths: &[PathBuf]) -> sh::DeleteResult {
-    use std::sync::atomic::{AtomicBool, AtomicU64};
-    let flag = || std::sync::Arc::new(AtomicBool::new(false));
-    let count = || std::sync::Arc::new(AtomicU64::new(0));
-    sh::delete_recycle(h, paths, flag(), flag(), count())
-}
-
-/// The delete itself, on the calling thread: whether all of it was done, and what the undo history should remember.
+/// Return the actual result to the drag source while retaining partial successes for Undo.
 fn recycle_paths(h: HWND, paths: &[PathBuf]) -> (bool, Option<HistoryEvent>) {
-    let r = recycle_delete_once(h, paths);
-    if matches!(r.outcome, sh::Outcome::Cancelled) {
-        return (false, None);
-    }
-    let mut fresh: Vec<recycle::Item> = r.new_paths.iter().filter_map(|p| recycle::item_for_data(p)).collect();
-    if fresh.is_empty() && !r.deleted.is_empty() {
-        // Some shell versions do not expose the new recycle-bin item to the sink: look only on the involved volumes.
-        fresh = recycle::list_for(&r.deleted);
-    }
-    let history = if !fresh.is_empty() {
-        Some(HistoryEvent::Action(UndoAction::Recycle(fresh)))
+    let r = jobs::recycle_modal(h as isize, paths);
+    if let sh::Outcome::Failed(e) = &r.outcome { warn(h, e); }
+    let history = if !r.fresh.is_empty() {
+        Some(HistoryEvent::Action(UndoAction::Recycle(r.fresh)))
     } else if !r.deleted.is_empty() || (matches!(r.outcome, sh::Outcome::Done) && paths.iter().any(|p| fs::symlink_metadata(p).is_err())) {
         Some(HistoryEvent::Unsupported) // went somewhere we cannot put back (a phone, a permanent delete)
     } else {
@@ -244,7 +229,10 @@ pub(super) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
 
 /// The last window closed while files are still being deleted: the process stays until they are done.
 pub(super) fn wait_for_deletes() {
+    jobs::set_paused(false);
     while jobs::busy() {
+        // The message loop has exited. A new conflict can no longer get a reply.
+        if jobs::progress().is_some_and(|p| p.notice.is_some()) { jobs::cancel(); }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
@@ -489,8 +477,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
             if before.is_empty() { return noop(); }
             let dests: Vec<PathBuf> = before.iter().map(|(_, dst)| dst.clone()).collect();
-            let unused = PathBuf::new();
-            let outcome = sh::fileop(h, sh::Op::Delete, &dests, &unused);
+            let outcome = jobs::recycle_modal(h as isize, &dests).outcome;
             let completed: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_err()).cloned().collect();
             let remaining: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
             let error = match outcome { sh::Outcome::Failed(e) => Some(e), _ => None };
@@ -523,11 +510,8 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
         }
         UndoAction::Recycle(items) => {
             let paths: Vec<PathBuf> = items.iter().map(|it| it.orig.clone()).collect();
-            let r = recycle_delete_once(h, &paths);
-            let mut fresh: Vec<recycle::Item> = r.new_paths.iter().filter_map(|p| recycle::item_for_data(p)).collect();
-            if fresh.is_empty() && !r.deleted.is_empty() {
-                fresh = recycle::list_for(&r.deleted);
-            }
+            let r = jobs::recycle_modal(h as isize, &paths);
+            let fresh = r.fresh;
             let remaining: Vec<recycle::Item> = items.iter().filter(|it| {
                 !r.deleted.iter().any(|p| pins::same_path(p, &it.orig)) && !fresh.iter().any(|n| pins::same_path(&n.orig, &it.orig))
             }).cloned().collect();

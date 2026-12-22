@@ -11,17 +11,18 @@ use std::{
     time::Instant,
 };
 use winrust_common::{t, tf};
-use super::undo::UndoAction;
+use super::{in_use::{self, Choice, Conflicts}, undo::UndoAction};
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
     pub current: Mutex<String>, // the file being worked on now
-    pub files: Arc<AtomicU64>,
-    pub total_files: Arc<AtomicU64>,
+    pub files: AtomicU64,
+    pub total_files: AtomicU64,
     pub bytes: AtomicU64,
     pub total_bytes: AtomicU64,
-    cancel: Arc<AtomicBool>, // the dialog's Cancel button / Esc: every job stops at its next step
-    pause: Arc<AtomicBool>, // the dialog's Pause button: workers wait at the next step
+    cancel: AtomicBool, // the dialog's Cancel button / Esc: every job stops at its next step
+    pause: AtomicBool, // the dialog's Pause button: workers wait at the next step
+    conflicts: Conflicts,
     started: Instant,
     paused_at_ms: AtomicU64, // when the pause began (milliseconds since `started`; 0 = running)
     paused_total_ms: AtomicU64, // all completed pauses, so speed and ETA ignore paused time
@@ -31,9 +32,9 @@ impl Progress {
     fn new(what: String) -> Arc<Progress> {
         Arc::new(Progress {
             what, current: Mutex::new(String::new()),
-            files: Arc::new(0.into()), total_files: Arc::new(0.into()),
+            files: 0.into(), total_files: 0.into(),
             bytes: 0.into(), total_bytes: 0.into(),
-            cancel: Arc::new(AtomicBool::new(false)), pause: Arc::new(AtomicBool::new(false)),
+            cancel: false.into(), pause: false.into(), conflicts: Conflicts::default(),
             started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(),
         })
     }
@@ -51,7 +52,7 @@ impl Progress {
     pub(super) fn wait(&self) -> bool {
         loop {
             if self.cancelled() { return false; }
-            if !self.pause.load(Relaxed) { return true; }
+            if !self.pause.load(Relaxed) && !self.conflicts.waiting.load(Relaxed) { return true; }
             std::thread::sleep(std::time::Duration::from_millis(40));
         }
     }
@@ -59,6 +60,20 @@ impl Progress {
     fn set_current(&self, p: &Path) {
         if let Ok(mut s) = self.current.lock() {
             *s = p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+        }
+    }
+
+    // false means the item was skipped or the job was cancelled. Other I/O errors
+    // (especially access denied) stay on their original error path.
+    fn run_item(&self, path: &Path, mut run: impl FnMut() -> std::io::Result<()>) -> std::io::Result<bool> {
+        loop {
+            match run() {
+                Ok(()) => return Ok(true),
+                Err(e) if e.raw_os_error().is_some_and(in_use::locked) => {
+                    if !self.conflicts.retry(path, &self.cancel) || !self.wait() { return Ok(false); }
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
 
@@ -116,6 +131,7 @@ fn background_io() {
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
 #[derive(Clone)]
 pub struct Snapshot {
+    pub notice: Option<in_use::Notice>,
     pub what: String,
     pub current: String,
     pub files: u64,
@@ -146,6 +162,7 @@ fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
         }
     }
     Snapshot {
+        notice: if p.cancelled() { None } else { p.conflicts.notice() },
         what: p.what.clone(),
         current: p.current.lock().ok().map(|s| s.clone()).unwrap_or_default(),
         files: if live { shown_files(f, tf) } else { f }, total_files: tf, bytes: b, total_bytes: tb,
@@ -169,6 +186,12 @@ pub fn finished() -> Option<Snapshot> {
 pub fn cancel() {
     if let Some(p) = JOB.lock().unwrap().as_ref() {
         p.cancel.store(true, Relaxed);
+    }
+}
+
+pub(super) fn answer(id: u64, choice: Choice) {
+    if let Some(p) = JOB.lock().unwrap().as_ref() {
+        p.conflicts.answer(id, choice);
     }
 }
 
@@ -213,7 +236,7 @@ pub fn toggle_pause() -> bool {
 /// `cut`: a cut that fully arrived, with its clipboard sequence number (the clipboard may be emptied now).
 pub(super) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32> }
 
-pub(super) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Invalidate, None }
+pub(super) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String), Invalidate, None }
 
 struct JobError { message: String, invalidate_undo: bool }
 
@@ -221,19 +244,37 @@ impl From<String> for JobError {
     fn from(message: String) -> Self { Self { message, invalidate_undo: false } }
 }
 
-/// Runs `f` on a worker thread; its error and undo record are posted to `h` as WM_JOB (wp = Box<JobDone>).
-fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
+fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     if RUNNING.swap(true, Relaxed) {
         // one job at a time; a confirmed delete or pack must not just vanish
         super::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。"));
-        return false;
+        return None;
     }
     let p = Progress::new(what);
     LAST_CANCELLED.store(false, Relaxed);
     LAST_FAILED.store(false, Relaxed);
     *FINISHED.lock().unwrap() = None; // a new job: the previous final snapshot is no longer relevant
     *JOB.lock().unwrap() = Some(p.clone());
-    unsafe { super::progress::show(&p.what); } // the progress dialog reads JOB on its own timer
+    if !unsafe { super::progress::show(&p.what) } {
+        *JOB.lock().unwrap() = None;
+        RUNNING.store(false, Relaxed);
+        return None; // never start a job that could wait for a missing dialog
+    }
+    Some(p)
+}
+
+fn complete(p: &Progress, failed: bool) {
+    LAST_CANCELLED.store(p.cancelled(), Relaxed);
+    LAST_FAILED.store(failed, Relaxed);
+    *FINISHED.lock().unwrap() = Some(snapshot_of(p, false));
+    *JOB.lock().unwrap() = None;
+    RUNNING.store(false, Relaxed);
+    unsafe { super::progress::job_ended(); }
+}
+
+/// Runs a worker and posts its error and undo record back as WM_JOB.
+fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Result<JobProduct, JobError> + Send + 'static) -> bool {
+    let Some(p) = begin(h, what) else { return false };
     let ticker = std::thread::spawn({
         let p = p.clone();
         move || {
@@ -248,18 +289,13 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
     std::thread::spawn(move || {
         background_io(); // the whole job (walking, copying, deleting) stays friendly to the UI and other apps
         let r = f(&p);
-        let last = snapshot_of(&p, false);
-        LAST_CANCELLED.store(p.cancelled(), Relaxed);
-        LAST_FAILED.store(r.is_err(), Relaxed);
-        *FINISHED.lock().unwrap() = Some(last);
-        *JOB.lock().unwrap() = None;
-        RUNNING.store(false, Relaxed);
-        unsafe { super::progress::job_ended(); } // wake the dialog now: it shows the result and closes without a wait for its timer
+        complete(&p, matches!(r, Err(_) | Ok(JobProduct::Partial(..))));
         let _ = ticker.join();
         let mut cut = None;
         let (err, undo, invalidate_undo) = match r {
             Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
             Ok(JobProduct::Moved(undo, seq)) => { cut = Some(seq); (None, Some(undo), false) }
+            Ok(JobProduct::Partial(undo, err)) => (Some(err), Some(undo), false),
             Ok(JobProduct::Invalidate) => (None, None, true),
             Ok(JobProduct::None) => (None, None, false),
             Err(e) => (Some(e.message), None, e.invalidate_undo),
@@ -541,7 +577,7 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
     // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
     // error): retry the same file with the system cache (#1015). Never retry when the destination exists
     // (ERROR_FILE_EXISTS 80 or ERROR_ALREADY_EXISTS 183): removing it would delete someone else's file.
-    if raw && !existed && result.as_ref().is_err_and(|e| !matches!(e.raw_os_error(), Some(80 | 183)) && !p.cancelled()) {
+    if raw && !existed && result.as_ref().is_err_and(|e| !matches!(e.raw_os_error(), Some(80 | 183)) && !e.raw_os_error().is_some_and(in_use::locked) && !p.cancelled()) {
         p.bytes.fetch_sub(state.1, Relaxed); // the first attempt's callback progress is counted again below
         let _ = fs::remove_file(dst); // no half file from the failed unbuffered attempt
         state = (p, 0);
@@ -552,7 +588,10 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
             p.bytes.fetch_add(size.saturating_sub(state.1), Relaxed); // empty files and anything the callback did not report
             Ok(())
         }
-        Err(e) => Err(e),
+        Err(e) => {
+            p.bytes.fetch_sub(state.1, Relaxed);
+            Err(e)
+        }
     }
 }
 
@@ -567,6 +606,7 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
             Copied::Cancelled => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
             Copied::PartiallyMoved(moved) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
         };
+        if pairs.is_empty() { return Ok(JobProduct::None); }
         Ok(match cut {
             Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
             None => JobProduct::Undo(UndoAction::Copy(pairs)),
@@ -629,11 +669,13 @@ fn changed_since_copy(src: &Path, copy: &Path) -> bool {
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
-fn remove_copied(dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
-    let (Some(to), Some(top)) = (dst.parent(), dst.file_name()) else { return };
-    // reversed: contents before their folders
-    for (src, rel, size) in entries.iter().rev().filter(|e| e.1.starts_with(top)) {
-        let r = if size.is_some() && changed_since_copy(src, &to.join(rel)) {
+fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
+    // A skipped descendant splits a top-level move into smaller complete subtrees.
+    // Match source paths, including when the destination got a free name.
+    for (src, _, size) in entries.iter().rev() {
+        let Ok(relative) = src.strip_prefix(root) else { continue };
+        let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
+        let r = if size.is_some() && changed_since_copy(src, &copy) {
             Err(std::io::Error::other(t!("файл изменился во время копирования", "the file changed while it was being copied", ja: "コピー中にファイルが変更されました", pt: "o arquivo mudou durante a cópia", zh: "文件在复制过程中发生了变化", es: "el archivo cambió durante la copia", de: "die Datei wurde während des Kopierens geändert", fr: "le fichier a changé pendant la copie", tr: "dosya kopyalanırken değişti", tw: "檔案在複製期間已變更")))
         } else {
             remove_entry(src, size.is_none())
@@ -653,7 +695,7 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
-        remove_copied(dst, entries, &mut left);
+        remove_copied(src, dst, entries, &mut left);
         moved.push((src.clone(), dst.clone()));
     }
     if let Some((path, e)) = left.first() {
@@ -714,6 +756,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     let separate_ssds = threads == 8; // io_threads gives 8 only when both ends are different SSDs
     let next = AtomicU64::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let skipped = Mutex::new(std::collections::HashSet::new());
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
@@ -723,10 +766,15 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
                     if !p.wait() { break; }
                     p.set_current(&e.1);
                     let dst = to.join(&e.1);
-                    match copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p) {
-                        Ok(()) => {
+                    match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p)) {
+                        Ok(true) => {
                             mutated.store(true, Relaxed);
                             _ = p.files.fetch_add(1, Relaxed);
+                        }
+                        Ok(false) => {
+                            skipped.lock().unwrap().insert(e.0.clone());
+                            p.total_bytes.fetch_sub(e.2.unwrap(), Relaxed);
+                            p.total_files.fetch_sub(1, Relaxed);
                         }
                         Err(_) if p.cancelled() => {
                             let _ = fs::remove_file(&dst); // CopyFileEx stopped in the middle: no half file left behind
@@ -750,6 +798,8 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
         let kept = if then_delete { t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。") } else { "" };
         return Err(tf!("Не скопировано файлов: {}\n{}{}{}", "{} file(s) were not copied:\n{}{}{}", ja: "{} 個のファイルをコピーできませんでした:\n{}{}{}", pt: "{} arquivo(s) não copiado(s):\n{}{}{}", zh: "{} 个文件未复制：\n{}{}{}", es: "{} archivo(s) sin copiar:\n{}{}{}", de: "{} Datei(en) nicht kopiert:\n{}{}{}", fr: "{} fichier(s) non copié(s) :\n{}{}{}", tr: "{} dosya kopyalanmadı:\n{}{}{}", tw: "{} 個檔案未複製：\n{}{}{}", errors.len(), errors[..errors.len().min(5)].join("\n"), more, kept));
     }
+    let skipped = skipped.into_inner().unwrap();
+    tops.retain(|(src, _)| !skipped.contains(src));
     if then_delete {
         if !p.wait() {
             rollback_tops(&tops);
@@ -764,6 +814,18 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
         keep_attributes(src, &to.join(rel));
     }
     if then_delete {
+        if !skipped.is_empty() {
+            // Keep every ancestor of a skipped file. Only complete siblings may be
+            // removed from the source or recorded as a move for Undo.
+            let keep: std::collections::HashSet<_> = skipped.iter().flat_map(|p| p.ancestors()).collect();
+            tops.retain(|(src, _)| !keep.contains(src.as_path()));
+            for (src, rel, _) in &entries {
+                if !keep.contains(src.as_path()) && src.parent().is_some_and(|parent| keep.contains(parent))
+                    && rel.components().count() > 1 {
+                    tops.push((src.clone(), to.join(rel)));
+                }
+            }
+        }
         return finish_move(&tops, &entries, p);
     }
     Ok(Copied::Done(tops))
@@ -790,6 +852,7 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         let threads = io_threads(&from, None);
         let next = AtomicU64::new(0);
         let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
+        let keep = Mutex::new(std::collections::HashSet::<PathBuf>::new());
         std::thread::scope(|s| {
             for _ in 0..threads {
                 s.spawn(|| {
@@ -799,10 +862,15 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
                         if !p.wait() { break; }
                         p.set_current(path);
                         let len = fs::symlink_metadata(path).ok().map(|m| m.len()).unwrap_or(0);
-                        match remove_entry(path, false) {
-                            Ok(()) => {
+                        match p.run_item(path, || remove_entry(path, false)) {
+                            Ok(true) => {
                                 p.bytes.fetch_add(len, Relaxed);
                                 p.files.fetch_add(1, Relaxed);
+                            }
+                            Ok(false) => {
+                                keep.lock().unwrap().extend(path.ancestors().skip(1).map(Path::to_owned));
+                                p.total_bytes.fetch_sub(len, Relaxed);
+                                p.total_files.fetch_sub(1, Relaxed);
                             }
                             Err(e) => errors.lock().unwrap().push(format!("{}: {e}", path.display())),
                         }
@@ -815,16 +883,19 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
         }
         // deepest first so children are gone before their parent
         let mut folders = folders;
+        let mut keep = keep.into_inner().unwrap();
         folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
         for dir in &folders {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
+            if keep.contains(dir) { continue; }
             p.set_current(dir);
-            if let Err(e) = remove_entry(dir, true) {
-                if e.kind() != std::io::ErrorKind::NotFound {
+            match p.run_item(dir, || remove_entry(dir, true)) {
+                Ok(false) => keep.extend(dir.ancestors().skip(1).map(Path::to_owned)),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     errors.lock().unwrap().push(format!("{}: {e}", dir.display()));
                 }
+                _ => {}
             }
-            p.files.fetch_add(1, Relaxed);
         }
         let errors = errors.into_inner().unwrap();
         if !errors.is_empty() {
@@ -834,35 +905,92 @@ pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
     })
 }
 
-/// Delete to the Recycle Bin on a background thread, so a huge folder never freezes the file manager. The shell's
-/// IFileOperation runs in its own apartment; the undo record is built from the items the shell reports.
-pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
-    let what = t!("Удаление в корзину", "Deleting to the Recycle Bin", ja: "ごみ箱へ削除中", pt: "Excluindo para a Lixeira", zh: "正在删除到回收站", es: "Eliminando a la Papelera de reciclaje", de: "In den Papierkorb löschen", fr: "Suppression vers la Corbeille", tr: "Geri Dönüşüm Kutusuna siliniyor", tw: "正在刪除至資源回收筒").to_string();
-    spawn(h, what, move |p| {
-        super::sh::init(); // the shell's file operation needs an STA of its own
-        // the cancel / pause flags are shared with the shell's progress sink: Cancel returns E_ABORT between items,
-        // Pause blocks the callback, and PostDeleteItem counts the items actually removed (the shell's own
-        // UpdateProgress counts copy units, two per file, not items)
-        p.total_files.store(from.len() as u64, Relaxed);
-        let r = super::sh::delete_recycle(h as *mut _, &from, p.cancel.clone(), p.pause.clone(), p.files.clone());
-        let cancelled = matches!(r.outcome, super::sh::Outcome::Cancelled) || p.cancelled();
-        let mut fresh: Vec<super::recycle::Item> = r.new_paths.iter().filter_map(|p| super::recycle::item_for_data(p)).collect();
-        if fresh.is_empty() && !r.deleted.is_empty() {
-            fresh = super::recycle::list_for(&r.deleted);
+fn recycle_title() -> String {
+    t!("Удаление в корзину", "Deleting to the Recycle Bin", ja: "ごみ箱へ削除中", pt: "Excluindo para a Lixeira", zh: "正在删除到回收站", cs: "Přesouvání do koše", es: "Eliminando a la Papelera de reciclaje", de: "In den Papierkorb löschen", fr: "Suppression vers la Corbeille", tr: "Geri Dönüşüm Kutusuna siliniyor", tw: "正在刪除至資源回收筒", ko: "휴지통으로 이동 중").to_string()
+}
+
+pub(super) struct Recycled {
+    pub outcome: super::sh::Outcome,
+    pub fresh: Vec<super::recycle::Item>,
+    pub deleted: Vec<PathBuf>,
+}
+
+impl Recycled {
+    fn empty(outcome: super::sh::Outcome) -> Self {
+        Self { outcome, fresh: Vec::new(), deleted: Vec::new() }
+    }
+}
+
+// Retry only the failed input, retaining the actual bin entries even on a later
+// cancellation. A skipped item is not a successful MOVE for an OLE drag source.
+fn recycle_queue(h: isize, from: &[PathBuf], p: &Arc<Progress>) -> Recycled {
+    super::sh::init();
+    recycle_with(from, p, |src| super::sh::delete_recycle(h as *mut _, src, p.clone()))
+}
+
+fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf) -> super::sh::DeleteResult) -> Recycled {
+    use super::sh::Outcome;
+    p.total_files.store(from.len() as u64, Relaxed);
+    let mut result = Recycled::empty(Outcome::Done);
+    let mut missing = Vec::new();
+    'queue: for src in from {
+        p.set_current(src);
+        loop {
+            if !p.wait() { break 'queue; }
+            let r = delete(src);
+            let before = result.fresh.len();
+            result.fresh.extend(r.new_paths.iter().filter_map(|path| super::recycle::item_for_data(path)));
+            if result.fresh.len() == before { missing.extend(r.deleted.iter().cloned()); }
+            result.deleted.extend(r.deleted);
+            if p.cancelled() { break 'queue; }
+            if let Some(path) = r.locked {
+                if p.conflicts.retry(&path, &p.cancel) { continue; }
+                result.outcome = Outcome::Cancelled;
+            } else {
+                match r.outcome {
+                    Outcome::Done => {}
+                    Outcome::Cancelled => {
+                        p.cancel.store(true, Relaxed);
+                        break 'queue;
+                    }
+                    Outcome::Failed(e) => {
+                        result.outcome = Outcome::Failed(format!("{}: {e}", src.display()));
+                        break 'queue;
+                    }
+                }
+            }
+            p.files.fetch_add(1, Relaxed);
+            break;
         }
-        p.files.fetch_max(r.deleted.len() as u64, Relaxed);
-        if !fresh.is_empty() {
-            Ok(JobProduct::Undo(UndoAction::Recycle(fresh))) // whatever reached the bin before the cancel can still be put back
-        } else if cancelled {
-            Ok(JobProduct::Invalidate)
-        } else if !r.deleted.is_empty() || (matches!(r.outcome, super::sh::Outcome::Done) && from.iter().any(|p| fs::symlink_metadata(p).is_err())) {
-            Ok(JobProduct::Invalidate) // went somewhere we cannot put back (a phone, a permanent delete)
-        } else if let super::sh::Outcome::Failed(e) = &r.outcome {
-            Err(JobError { message: e.clone(), invalidate_undo: true })
-        } else {
-            Ok(JobProduct::None)
+    }
+    if !missing.is_empty() { result.fresh.extend(super::recycle::list_for(&missing)); }
+    if p.cancelled() { result.outcome = Outcome::Cancelled; }
+    result
+}
+
+pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
+    spawn(h, recycle_title(), move |p| {
+        let r = recycle_queue(h, &from, p);
+        let changed = !r.deleted.is_empty() || matches!(r.outcome, super::sh::Outcome::Done);
+        match (r.fresh.is_empty(), r.outcome) {
+            (false, super::sh::Outcome::Failed(e)) => Ok(JobProduct::Partial(UndoAction::Recycle(r.fresh), e)),
+            (false, _) => Ok(JobProduct::Undo(UndoAction::Recycle(r.fresh))),
+            (true, super::sh::Outcome::Failed(message)) => Err(JobError { message, invalidate_undo: changed }),
+            (true, _) if changed => Ok(JobProduct::Invalidate),
+            _ => Ok(JobProduct::None),
         }
     })
+}
+
+pub(super) fn recycle_modal(h: isize, from: &[PathBuf]) -> Recycled {
+    let Some(p) = begin(h, recycle_title()) else { return Recycled::empty(super::sh::Outcome::Cancelled) };
+    let result = std::thread::scope(|s| {
+        let worker = s.spawn(|| recycle_queue(h, from, &p));
+        super::progress::wait_for_result(|| worker.is_finished());
+        worker.join().unwrap()
+    });
+    complete(&p, matches!(result.outcome, super::sh::Outcome::Failed(_)));
+    result
 }
 
 // ---------- ZIP / 7z ----------
@@ -1185,6 +1313,49 @@ mod tests {
         assert!(d.join("dst/src (2)/a/two.bin").is_file() && !d.join("src").exists());
         assert!(!can_fast_copy(&[d.join("dst")], &d.join("dst/src")), "into itself");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn in_use_recycle_skip_all_keeps_the_queue_and_rejects_a_full_drop_acknowledgement() {
+        use crate::sh::{DeleteResult, Outcome};
+        let paths = [PathBuf::from("a"), PathBuf::from("busy"), PathBuf::from("b")];
+        let p = Progress::new(String::new());
+        p.conflicts.skip_all_for_test();
+        let mut seen = Vec::new();
+        let result = recycle_with(&paths, &p, |path| {
+            seen.push(path.clone());
+            let locked = (path == &paths[1]).then(|| path.clone());
+            let outcome = if locked.is_some() { Outcome::Failed("busy".into()) } else { Outcome::Done };
+            DeleteResult { outcome, locked, deleted: Vec::new(), new_paths: Vec::new() }
+        });
+        assert_eq!(seen, paths);
+        assert_eq!(result.outcome, Outcome::Cancelled);
+        assert!(!p.cancelled());
+    }
+
+    #[test]
+    fn in_use_move_keeps_the_skipped_file_and_moves_its_sibling() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("in-use");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(src.join("nested")).unwrap();
+        fs::create_dir(&dst).unwrap();
+        let busy = src.join("nested/busy");
+        let free = src.join("nested/free");
+        fs::write(&busy, b"kept").unwrap();
+        fs::write(&free, b"moved").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&busy).unwrap();
+        let p = Progress::new(String::new());
+        p.conflicts.skip_all_for_test();
+        let result = copy_now(&[src], &dst, true, &p).unwrap();
+        drop(lock);
+        assert_eq!(fs::read(&busy).unwrap(), b"kept");
+        assert!(!dst.join("src/nested/busy").exists());
+        assert!(!free.exists());
+        let moved = dst.join("src/nested/free");
+        assert_eq!(fs::read(&moved).unwrap(), b"moved");
+        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
