@@ -545,7 +545,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
             if row < 0 { row = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize); }
         }
         let mut rc = RECT { left: LVIR_LABEL as i32, ..Default::default() };
-        let mut at = POINT { x: ui::sc(12), y: desk_top() };
+        let mut at = POINT { x: desk_sides().0 + ui::sc(12), y: desk_top() };
         if row >= 0 && put(list, LVM_GETITEMRECT, row as usize, &mut rc as *mut _ as isize) != 0 {
             at = POINT { x: rc.left, y: rc.bottom };
             ClientToScreen(list, &mut at);

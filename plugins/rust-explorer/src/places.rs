@@ -89,15 +89,31 @@ pub(super) fn saved_place() -> Option<(bool, RECT)> {
 }
 
 /// The bar's actual edge wins over a stale work area left by its previous position.
+/// A bar temporarily slid offscreen for a fullscreen window still reserves its thickness.
 pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_common::style::Style, autohide: bool, b: RECT, sh: i32) -> (i32, i32) {
     use winrust_common::style::{Side, Style};
     if autohide || (theme == Style::Dock && side == Side::Bottom) { return (0, 0); }
+    let thick = b.bottom - b.top;
+    let valid_thick = thick > 0 && thick <= (sh / 4).max(1);
     if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
-        (b.bottom.max(0), 0)
+        if valid_thick && b.top <= sh / 4 && b.bottom >= 0 { (b.bottom.max(thick), 0) } else { (0, 0) }
     } else if side == Side::Bottom {
-        (0, (sh - b.top).max(0))
+        if valid_thick && b.bottom >= sh * 3 / 4 && b.top <= sh { (0, (sh - b.top).max(thick)) } else { (0, 0) }
     } else {
         (0, 0)
+    }
+}
+
+/// What a non-autohide left/right bar reserves on the primary monitor, including when slid offscreen for fullscreen.
+pub(super) fn bar_side_strips(side: winrust_common::style::Side, autohide: bool, b: RECT, sw: i32) -> (i32, i32) {
+    use winrust_common::style::Side;
+    if autohide { return (0, 0); }
+    let thick = b.right - b.left;
+    if thick <= 0 || thick > (sw / 4).max(1) { return (0, 0); }
+    match side {
+        Side::Left if b.left <= sw / 4 && b.right >= 0 => (b.right.max(thick), 0),
+        Side::Right if b.right >= sw * 3 / 4 && b.left <= sw => (0, (sw - b.left).max(thick)),
+        _ => (0, 0),
     }
 }
 
@@ -106,27 +122,53 @@ pub(super) fn work_strips() -> (i32, i32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut _, 0) } == 0 { return (0, 0); }
     let sh = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    let fallback = (r.top.max(0), (sh - r.bottom).max(0));
+    let fallback = (r.top.clamp(0, (sh / 4).max(0)), (sh - r.bottom).clamp(0, (sh / 4).max(0)));
     let bar = unsafe { FindWindowW(w("topbar").as_ptr(), ptr::null()) };
     if bar.is_null() { return fallback; }
-    use winrust_common::style;
+    use winrust_common::style::{self, Side, Style};
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let floats = style::style() == style::Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
-    bar_strips(style::side(), style::style(), style::autohide() || floats, b, sh)
+    let (side, theme) = (style::side(), style::style());
+    let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
+    let autohide = style::autohide() || floats;
+    let bar_s = bar_strips(side, theme, autohide, b, sh);
+    if bar_s == (0, 0) && !autohide && !(theme == Style::Dock && side == Side::Bottom) {
+        if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
+            return (fallback.0, 0);
+        } else if side == Side::Bottom {
+            return (0, fallback.1);
+        }
+    }
+    bar_s
 }
 
-/// What a side bar covers on the left and right (#295).
+/// What a side bar covers on the left and right (#295), including a small breathing gap.
 pub(super) fn desk_sides() -> (i32, i32) {
     use winrust_common::style::{self, Side};
+    let sw = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    let fallback = if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut _ as *mut _, 0) } != 0 {
+        (r.left.clamp(0, (sw / 4).max(0)), (sw - r.right).clamp(0, (sw / 4).max(0)))
+    } else {
+        (0, 0)
+    };
+    let pad = |(l, r): (i32, i32)| {
+        let g = ui::sc(4);
+        (if l > 0 { l + g } else { 0 }, if r > 0 { r + g } else { 0 })
+    };
     let bar = unsafe { FindWindowW(w("topbar").as_ptr(), ptr::null()) };
+    if bar.is_null() { return pad(fallback); }
+    if style::autohide() { return (0, 0); }
     let mut b: RECT = unsafe { std::mem::zeroed() };
-    if bar.is_null() || style::autohide() || unsafe { GetWindowRect(bar, &mut b) } == 0 { return (0, 0); }
-    match style::side() {
-        Side::Left => (b.right.max(0), 0),
-        Side::Right => (0, (unsafe { GetSystemMetrics(SM_CXSCREEN) } - b.left).max(0)),
+    if unsafe { GetWindowRect(bar, &mut b) } == 0 { return pad(fallback); }
+    let side = style::side();
+    let bar_s = bar_side_strips(side, false, b, sw);
+    let raw = match side {
+        Side::Left => (bar_s.0.max(fallback.0), 0),
+        Side::Right => (0, bar_s.1.max(fallback.1)),
         _ => (0, 0),
-    }
+    };
+    pad(raw)
 }
 
 /// Margins of the desktop's icon list, from the bar's real size: its reserved strip (any height, top or bottom).
