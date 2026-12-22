@@ -448,7 +448,16 @@ fn apply_regs(list: &[(&str, &str, u32, &str)], log: &mut Log) -> Result<u32, St
     Ok(failed)
 }
 
+fn can_replace_updaters(winget_present: bool) -> Result<(), String> {
+    if winget_present {
+        Ok(())
+    } else {
+        Err(tf!("пропуск {WINGET_TASK}: winget не установлен (App Installer из Store); службы обновления не изменены", "skip   {WINGET_TASK}: winget is not installed (App Installer from the Store); updaters left enabled", ja: "スキップ {WINGET_TASK}: winget がインストールされていません (Store のアプリ インストーラー)。更新サービスは変更されませんでした", pt: "ignorar {WINGET_TASK}: o winget não está instalado (Instalador de Aplicativos da Store); atualizadores mantidos ativos", zh: "跳过   {WINGET_TASK}：未安装 winget（商店里的应用安装程序）；更新服务保持启用", es: "omite  {WINGET_TASK}: winget no está instalado (Instalador de aplicación de la Store); actualizadores sin cambios", de: "überspr. {WINGET_TASK}: winget ist nicht installiert (App-Installer aus dem Store); Updater unverändert", fr: "ignoré   {WINGET_TASK} : winget n’est pas installé (Installeur d’applications du Store) ; services de mise à jour conservés", tr: "atla   {WINGET_TASK}: winget yüklü değil (Store'daki App Installer gerekir); güncelleyiciler değiştirilmedi", tw: "略過   {WINGET_TASK}：未安裝 winget（Microsoft Store 的應用程式安裝程式）；更新服務維持啟用", uk: "пропуск {WINGET_TASK}: winget не встановлено (App Installer із Store); служби оновлення залишено увімкненими"))
+    }
+}
+
 fn apply_updaters(log: &mut Log) -> Result<u32, String> {
+    can_replace_updaters(has_winget())?;
     let mut failed = apply_services(&upd_services(), log)?;
     for t in updater_tasks() {
         if task_enabled(&t) != Some(true) {
@@ -460,9 +469,7 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
         failed += !ok as u32;
         println!("{}", tf!("{0}  {t}: отключена", "{0}  {t}: disabled", ja: "{0}  {t}: 無効にしました", pt: "{0}  {t}: desativada", zh: "{0}  {t}：已禁用", es: "{0}  {t}: deshabilitada", de: "{0}  {t}: deaktiviert", fr: "{0}  {t} : désactivée", tr: "{0}  {t}: kapatıldı", tw: "{0}  {t}：已停用", uk: "{0}  {t}: вимкнено", done(ok)));
     }
-    if !has_winget() {
-        println!("{}", tf!("пропуск {WINGET_TASK}: winget не установлен (App Installer из Store)", "skip   {WINGET_TASK}: winget is not installed (App Installer from the Store)", ja: "スキップ {WINGET_TASK}: winget がインストールされていません (Store のアプリ インストーラー)", pt: "ignorar {WINGET_TASK}: o winget não está instalado (Instalador de Aplicativos da Store)", zh: "跳过   {WINGET_TASK}：未安装 winget（商店里的应用安装程序）", es: "omite  {WINGET_TASK}: winget no está instalado (Instalador de aplicación de la Store)", de: "überspr. {WINGET_TASK}: winget ist nicht installiert (App-Installer aus dem Store)", fr: "ignoré   {WINGET_TASK} : winget n’est pas installé (Installeur d’applications du Store)", tr: "atla   {WINGET_TASK}: winget yüklü değil (Store'daki App Installer gerekir)", tw: "略過   {WINGET_TASK}：未安裝 winget（Microsoft Store 的應用程式安裝程式）", uk: "пропуск {WINGET_TASK}: winget не встановлено (App Installer із Store)"));
-    } else if task_enabled(WINGET_TASK).is_some() {
+    if task_enabled(WINGET_TASK).is_some() {
         println!("{}", tf!("пропуск {WINGET_TASK}: уже есть", "skip   {WINGET_TASK}: already there", ja: "スキップ {WINGET_TASK}: すでにあります", pt: "ignorar {WINGET_TASK}: já existe", zh: "跳过   {WINGET_TASK}：已存在", es: "omite  {WINGET_TASK}: ya existe", de: "überspr. {WINGET_TASK}: bereits vorhanden", fr: "ignoré   {WINGET_TASK} : déjà présent", tr: "atla   {WINGET_TASK}: zaten var", tw: "略過   {WINGET_TASK}：已存在", uk: "пропуск {WINGET_TASK}: уже є"));
     } else {
         log.line(&format!("newtask|{WINGET_TASK}"))?;
@@ -977,5 +984,11 @@ mod tests {
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
         assert_eq!(files.len(), 7);
         assert_eq!(Group::parse("x"), None);
+    }
+
+    #[test]
+    fn updaters_require_winget_before_disabling_anything() {
+        assert!(can_replace_updaters(false).is_err());
+        assert!(can_replace_updaters(true).is_ok());
     }
 }
