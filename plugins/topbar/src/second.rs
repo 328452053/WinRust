@@ -358,13 +358,6 @@ fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left: bool) -> (
     (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
 }
 
-/// (smallest, largest compact, largest labeled) button width in never-combine mode: the main bar's (`buttons::layout`),
-/// so both follow the chosen bar size.
-fn limits() -> (i32, i32, i32) {
-    let s = i18n::style::bar_size() as usize % 4;
-    (sc(16), sc(44 + [-6, 0, 8, -12][s] + crate::spacing_delta()), sc(160 + [-12, 0, 20, -24][s]))
-}
-
 /// The right group of a bar: the tray (the chevron, then `icons` cells `cell` px wide) and the clock (`clock_w` px), either
 /// of them hidden by its setting (topbar-second-no-tray.txt, topbar-second-no-clock.txt). Plain numbers in this bar's
 /// pixels, so the slots, the hit test, the paint and the tray's icon rectangles all place it the same way.
@@ -554,7 +547,7 @@ unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
         return Vec::new();
     }
     let gap = sc(BTN_GAP);
-    if !crate::uncombine() {
+    if !crate::uncombine() && !crate::win7() {
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
@@ -566,7 +559,7 @@ unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
-    let (icon_min, icon_max, label_max) = limits();
+    let (icon_min, icon_max, label_max) = bar_button_limits(); // the main bar's, so both follow the style and bar size
     let (bw, lw) = crate::compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, false);
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
@@ -624,35 +617,41 @@ unsafe fn paint(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
-    fill(dc, cr, pal().bg, 0);
-    let edge = if at_top() { cr.bottom - 1 } else { 0 };
-    fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+    let p = pal();
+    if crate::win7() {
+        crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
+    } else {
+        fill(dc, cr, p.bg, 0);
+        let edge = if at_top() { cr.bottom - 1 } else { 0 };
+        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
+    }
     let bg = background(bits, cr.right, cr.bottom);
 
-    let (top, bot) = (sc(4), cr.bottom - sc(4));
+    let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots(cr.right, &list, side.width());
+    let rad = bar_btn_rad();
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
             let (x, bw) = slots[slot];
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
-            let labeled = crate::uncombine() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
+            let labeled = (crate::uncombine() || crate::win7()) && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), sc(8));
+                fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else if hot == i as i32 {
-                fill(dc, r, pal().hover, sc(8));
+                fill(dc, r, pal().hover, rad);
             } else if labeled {
-                fill(dc, r, mix(pal().bg, pal().text, 0.05), sc(8));
+                fill(dc, r, mix(pal().bg, pal().text, 0.05), rad);
             }
             if i == 0 {
                 crate::paint::start_logo(dc, r, 0.0, 0.0);
@@ -666,20 +665,21 @@ unsafe fn paint(hwnd: HWND) {
             let ic = crisp_icon(b, ic);
             if labeled {
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
-                let ix = x + sc(8);
+                let (pl, gl) = bar_label_pad();
+                let ix = x + pl;
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1), isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + sc(6), top, right: x + bw - sc(8), bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = if act { sc(24) } else { sc(8) };
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
+                app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
-                let isz = icon_px().min(bw - sc(6));
+                let isz = bar_compact_icon().min(bw - sc(6));
                 task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };
-                    app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att, false);
+                    app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att, false);
                 }
             }
         }

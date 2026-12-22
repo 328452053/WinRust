@@ -8,7 +8,11 @@ pub(super) fn power_off_marker() -> PathBuf {
 }
 
 /// The buttons of the pill; none when switched off in the bar's settings (#208), and the pill takes no room then.
+/// The Windows 7 style shows only the touch keyboard here: Restart and Shut down live in Start's shut-down button.
 pub(super) fn power_keys() -> Vec<i32> {
+    if win7() {
+        return if opt(Opt::Keyboard) != 0 { vec![KEYB] } else { Vec::new() };
+    }
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     pill_keys(opt(Opt::Keyboard) != 0, power_shown(), *HIB.get_or_init(winrust_common::power::can_hibernate), opt(Opt::PowerOrder))
 }
@@ -336,8 +340,22 @@ pub(super) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
     SelectObject(dc, f_glyph);
 }
 
+/// The tools in the Win7 dropdown, in order: the ones switched on in the settings (Search, Task View, Recycle Bin, gear).
+pub(crate) fn tools_keys() -> Vec<i32> {
+    let mut v = Vec::new();
+    if opt(Opt::NoSearch) == 0 { v.push(SEARCH); }
+    if opt(Opt::NoTaskView) == 0 { v.push(TASKVIEW); }
+    if opt(Opt::RecycleBin) != 0 { v.push(TRASH); }
+    if opt(Opt::NoGear) == 0 { v.push(GEAR); }
+    v
+}
+
 /// The buttons that share the row with Start and the apps, without the hidden ones (#277).
 pub(super) fn lead_keys() -> &'static [i32] {
+    if win7() {
+        // Windows 7: the tools sit behind one dropdown button next to Start; none of them takes a bar slot.
+        return if tools_keys().is_empty() { &[] } else { &[TOOLS] };
+    }
     if mac_dock() {
         return &[]; // shortcut: no Recycle Bin button in the Oxid dock either, it needs a tile of its own there
     }
@@ -382,11 +400,22 @@ unsafe fn navigation_font(cell: RECT, fallback: HFONT) -> HFONT {
 /// The gear, Search, Task View and Recycle Bin; `cell(start, len)` is a button's rectangle along the bar.
 pub(super) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
     let all = [
-        (GEAR, (opt(Opt::NoGear) == 0).then_some(l.gear_x), sc(GEAR_X.1), "\u{E713}"),
+        (GEAR, gear_on_bar().then_some(l.gear_x), sc(GEAR_X.1), "\u{E713}"),
         (SEARCH, l.lead_pos(SEARCH), l.bw, "\u{E721}"),
         (TASKVIEW, l.lead_pos(TASKVIEW), l.bw, "\u{E7C4}"),
         (TRASH, l.lead_pos(TRASH), l.bw, "\u{E74D}"),
     ];
+    if let Some(at) = l.lead_pos(TOOLS) {
+        // Windows 7 tools dropdown: one chevron next to Start, turned over while its strip is open.
+        let rc = cell(at, l.bw);
+        let open = fly::is_open(fly::Kind::Tools);
+        glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, sc(8));
+        let turn = hv(900_001, open);
+        let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
+        let ink = mix(mix(pal().dim, pal().text, 0.6), pal().accent, turn);
+        chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
+        SelectObject(dc, f_glyph);
+    }
     for (k, at, len, glyph) in all {
         let Some(at) = at else { continue };
         let slots = lead_keys().iter().filter(|&&x| x == k).count() as i32;

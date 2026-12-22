@@ -19,7 +19,7 @@ pub enum Style {
     Road,     // "White road": light ivory, faint triangles in the background
     Ruby,     // deep ruby, a smooth glossy gradient
     Win98,    // BETA: classic grey, navy accent, square corners, Tahoma
-    Win7,     // BETA: Aero-like glass blue
+    Win7,     // sleek dark with a blue accent, wide labeled buttons, two-column Start menu, tools dropdown
     Win11Light,
     Win11Dark,
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
@@ -233,7 +233,7 @@ impl Style {
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
-        matches!(self, Style::Win98 | Style::Win7 | Style::Mac)
+        matches!(self, Style::Win98 | Style::Mac)
     }
     /// Frosted glass: the bar and its panels blur what is behind them (DWM acrylic), drawn on black that DWM keys out.
     pub fn glass(self) -> bool {
@@ -475,6 +475,9 @@ static ALIGN_LEFT: Flag = Flag::new("align-left.txt");
 /// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
 /// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
+    if style() == Style::Win7 {
+        return true; // the Windows 7 style always runs from the left corner
+    }
     ALIGN_LEFT.get(|| !crate::win11())
 }
 
@@ -502,6 +505,9 @@ static START_LEFT: Flag = Flag::new("start-left.txt");
 
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
+    if style() == Style::Win7 {
+        return true; // in the Windows 7 style Start sits in the left corner, as on Windows 7
+    }
     START_LEFT.get(|| false)
 }
 
@@ -616,8 +622,8 @@ pub const PALS: [Pal; 11] = [
     Pal { bg: rgb(26, 7, 13), line: rgb(72, 22, 36), hover: rgb(46, 13, 24), active: rgb(60, 17, 31), accent: rgb(232, 52, 84), text: rgb(252, 238, 241), dim: rgb(178, 126, 139) },
     // win98: button-face grey, navy title colour
     Pal { bg: rgb(192, 192, 192), line: rgb(128, 128, 128), hover: rgb(212, 208, 200), active: rgb(160, 160, 160), accent: rgb(0, 0, 128), text: rgb(0, 0, 0), dim: rgb(64, 64, 64) },
-    // win7: Aero glass blue
-    Pal { bg: rgb(31, 58, 96), line: rgb(72, 108, 154), hover: rgb(58, 92, 138), active: rgb(74, 112, 160), accent: rgb(120, 190, 255), text: rgb(255, 255, 255), dim: rgb(176, 198, 226) },
+    // win7: sleek modern dark: deep charcoal surfaces with a cool blue accent
+    Pal { bg: rgb(18, 20, 26), line: rgb(46, 51, 63), hover: rgb(33, 37, 47), active: rgb(45, 51, 65), accent: rgb(88, 156, 255), text: rgb(243, 245, 249), dim: rgb(150, 158, 174) },
     // Windows 11 light: neutral surfaces, subtle borders, and the system blue accent
     Pal { bg: rgb(243, 243, 243), line: rgb(229, 229, 229), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
     // Windows 11 dark: charcoal surfaces and the brighter dark-mode system accent

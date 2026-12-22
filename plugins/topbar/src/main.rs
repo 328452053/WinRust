@@ -197,6 +197,7 @@ const BAT_I: i32 = -9;
 const TAPP: i32 = -1000;
 const SHOWDESK: i32 = -13; // the thin strip right of the clock: show desktop (#87)
 const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
+const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
 pub(crate) fn winrust_settings() -> Option<PathBuf> {
     std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
 }
@@ -688,6 +689,8 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
             });
         }
         // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
+        TOOLS if left => fly::toggle_click(fly::Kind::Tools),
+        TOOLS => {}
         GEAR => match winrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
             Some(true) => {}
             _ => bar_settings(),
@@ -845,10 +848,12 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
+        TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
+        SHOWDESK if win7() && !vert() => l.clock.1 + sc(showdesk_w() / 2),
         SHOWDESK => l.clock.1 + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,

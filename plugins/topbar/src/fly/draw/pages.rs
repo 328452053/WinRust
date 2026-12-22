@@ -743,7 +743,7 @@ pub(super) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
         });
 }
 
-unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON {
+pub(super) unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON {
     ICONS.with_borrow_mut(|m| {
         if let Some(&ic) = m.get(wpath) {
             if ic.is_null() && ICON_RETRY.with_borrow_mut(|r| r.insert(wpath.to_vec())) {
@@ -1075,7 +1075,7 @@ pub(super) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
+pub(super) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
     let Some((og, gname, members)) = open_group_snapshot() else { return };
     let over = OVER.get();
     let drag_on = active_drag.is_some();

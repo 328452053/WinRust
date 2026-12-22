@@ -31,6 +31,32 @@ thread_local! {
     static SEEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Windows 7 labels a button with the app's name (which the taskbar groups by), not one window's title. A pinned
+/// button carries its name even before it runs.
+pub(super) unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
+    if let Some(p) = pin {
+        let (target, aumid) = PINS.with_borrow(|pins| pins.get(p).map(|p| (p.target.clone(), p.aumid.clone())).unwrap_or_default());
+        if !target.is_empty() {
+            return mac::app_name(&target);
+        }
+        let name = mac::real_name("", null_mut(), &aumid);
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    if w.is_null() {
+        return String::new();
+    }
+    let exe = exe_of(w);
+    let id = win_meta(w).0;
+    let name = mac::real_name(&exe, w, &id);
+    if !name.is_empty() {
+        name
+    } else {
+        win_title(w)
+    }
+}
+
 fn note_seen(seen: &mut Vec<isize>, wins: &[isize]) {
     seen.retain(|w| wins.contains(w));
     for &w in wins.iter().rev() { // z-order, top first: the oldest is usually at the bottom
@@ -76,7 +102,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         if active && unsafe { file_manager::window(w, &exe) } {
             if let Some(i) = manager {
                 btns[1 + i].wins.push(w);
-                if split { btns[1 + i].title = unsafe { win_title(w) }; } // labels mode: the file manager's folder path (#1037)
+                // labels mode: the file manager's folder path (#1037), or under Win7 the app's own name
+                if split || win7() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
             } else { loose.push(w); }
             continue;
         }
@@ -95,7 +122,9 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         match pin {
             Some(i) if !split || btns[1 + i].wins.is_empty() => {
                 btns[1 + i].wins.push(w);
-                if split {
+                if win7() && !split {
+                    btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; // the app's name, not one window's title
+                } else if split {
                     btns[1 + i].title = unsafe { win_title(w) };
                 }
             }
@@ -134,7 +163,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 match same {
                     Some(i) => btns[i].wins.push(w),
                     None => {
-                        btns.push(Btn { pin: None, wins: vec![w], icon: meta.1, mon: 0, title: String::new() });
+                        let title = unsafe { if win7() { win7_label(None, w) } else { String::new() } };
+                        btns.push(Btn { pin: None, wins: vec![w], icon: meta.1, mon: 0, title });
                         keys.push(key.unwrap_or_default());
                     }
                 }
@@ -467,8 +497,10 @@ pub(super) fn layout(w: i32) -> Layout {
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
         return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, btn_x, btn_w, edge: false };
     }
-    let gap = sc(4);
-    let clock = (w - sc(6) - clock_w(), w - sc(6));
+    let gap = bar_gap();
+    // Win7 keeps the show-desktop strip's room to the right of the clock, so the strip does not eat the clock's cell
+    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let clock = (w - pad - sliver - clock_w(), w - pad - sliver);
     let power = if power_keys().is_empty() {
         (clock.0, clock.0)
     } else {
@@ -480,15 +512,14 @@ pub(super) fn layout(w: i32) -> Layout {
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
-    let sz_idx = i18n::style::bar_size() as usize % 4;
     if show_labels() {
         let labeled: Vec<bool> = BTNS.with_borrow(|b| b.iter().take(primary_n()).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect());
-        let (icon_min, icon_max, label_max) = (sc(16), sc(44 + [-6, 0, 8, -12][sz_idx] + spacing_delta()), sc(160 + [-12, 0, 20, -24][sz_idx]));
+        let (icon_min, icon_max, label_max) = bar_button_limits();
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
         let right_edge = apps.0 - sc(8);
-        let base_left = sc(GEAR_X.0) + if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
+        let base_left = sc(GEAR_X.0) + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
         let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
         let (start_left_x, gear_x) = if sl {
@@ -497,7 +528,7 @@ pub(super) fn layout(w: i32) -> Layout {
         } else {
             (0, sc(GEAR_X.0))
         };
-        let left_min = gear_x + if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
+        let left_min = gear_x + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
         let gaps = (compact_n + labeled_n - 1).max(0) * gap;
         let row_w = compact_n * bw + labeled_n * lw + gaps;
         let right_limit = right_edge - row_w;
@@ -527,7 +558,7 @@ pub(super) fn layout(w: i32) -> Layout {
     let total_n = (btns_len + lead).max(1); // + the search and Task View slots
     let group_n = (total_n - i32::from(sl)).max(1);
     let pitch = fit::compact_width(icon_px(), icon_air()); // the number `fit_content_w()` reserves per compact button
-    let gear_air = if opt(Opt::NoGear) != 0 { 0 } else { sc(GEAR_X.1 + 6) };
+    let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (apps.0 - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     let bw = if fit_mode() || group_n * (pitch + gap) - gap <= room { pitch } else { (((room + gap) / group_n) - gap).clamp(sc(16), pitch) };
@@ -546,7 +577,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     GetClientRect(hwnd, &mut r);
     // a side bar runs the same layout along its height
     let (x, l) = if vert() { (y, layout(r.bottom)) } else { (x, layout(r.right)) };
-    let (sl, gear) = (i18n::style::start_left(), opt(Opt::NoGear) == 0);
+    let (sl, gear) = (i18n::style::start_left(), gear_on_bar());
     if mac_dock() {
         let n = primary_n() as i32;
         let (sx, sw, _) = mac::search();
@@ -590,6 +621,7 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
     if x >= l.clock.1 {
+        // in Win7 the clock's right padding is the show-desktop strip itself (layout() left room for it)
         return if mac_dock() { NONE } else { SHOWDESK };
     }
     if x >= l.clock.0 {

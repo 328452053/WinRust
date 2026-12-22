@@ -135,7 +135,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(super) fn start_w() -> i32 { if crate::mac() { 500 } else { 560 } }
+pub(super) fn start_w() -> i32 { if crate::mac() { 500 } else if i18n::style::style() == i18n::style::Style::Win7 { win7::WIN7_W } else { 560 } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
@@ -153,6 +153,13 @@ pub(super) const LINK_PAD: i32 = 8; // above the first link and under the last
 pub(super) fn links() -> Vec<usize> {
     let mut v = i18n::style::start_links(i18n::style::glass_cfg().links);
     v.truncate(((start_h() - fav_y() - fav_full() - foot() - LINK_PAD) / LINK_H).max(0) as usize);
+    v
+}
+/// Win7 Start's right-column links: the configured list, cut to the rows that clear the shut-down button at height h.
+pub(super) fn win7_links(h: i32) -> Vec<usize> {
+    let mut v = i18n::style::start_links(i18n::style::glass_cfg().links);
+    let n = win7::link_count(h, v.len());
+    v.truncate(n);
     v
 }
 /// The column is there in the macOS style while nothing is typed (results take the whole width) and Start is a list.
@@ -351,6 +358,12 @@ pub(super) fn start_h() -> i32 {
         // while a search is typed
         let top = fav_y() + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
+    }
+    if style() == i18n::style::Style::Win7 {
+        // Win7: two columns; the layout (win7.rs) moves its controls with the real height. Never taller than the
+        // room, even when it is shorter than WIN7_MIN_H (#474).
+        let hi = room.min(win7::WIN7_MAX_H);
+        return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
     room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
 }

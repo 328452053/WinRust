@@ -245,7 +245,7 @@ pub(super) fn icon_px() -> i32 {
 
 /// The largest icon a labeled button ("never combine") draws: 20 px unless the user chose an app icon size.
 pub(super) fn labeled_icon_cap() -> i32 {
-    if opt(Opt::AppIconPx) == 0 { sc(20) } else { icon_px() }
+    if opt(Opt::AppIconPx) == 0 { sc(if crate::win7() { 18 } else { 20 }) } else { icon_px() }
 }
 
 /// Whether `path` targets the shell AppsFolder namespace (`shell:AppsFolder\...`).
