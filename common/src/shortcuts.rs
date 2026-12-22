@@ -509,17 +509,7 @@ pub fn allow_broadcast(hwnd: *mut core::ffi::c_void) {
 }
 
 fn write_atomic(path: &std::path::Path, text: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("shortcuts.txt");
-    let tmp = path.with_file_name(format!("{name}.tmp.{}", std::process::id()));
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", path.display()))?;
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", path.display()));
-    }
-    Ok(())
+    crate::style::write_atomic_bytes(path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn save(t: &Table) -> Result<(), String> {

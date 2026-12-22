@@ -263,11 +263,7 @@ impl Cache {
     /// Temp file and rename: a crash never leaves a torn cache.
     fn save(&mut self) {
         let (true, Some(f)) = (self.dirty && self.loaded, Self::file()) else { return };
-        let tmp = f.with_extension(format!("tmp{}", std::process::id()));
-        let _ = f.parent().map(fs::create_dir_all);
-        if fs::write(&tmp, self.to_bytes()).is_err() || fs::rename(&tmp, &f).is_err() {
-            let _ = fs::remove_file(tmp);
-        } else {
+        if crate::style::write_atomic_bytes(&f, &self.to_bytes()).is_ok() {
             self.dirty = false;
         }
     }

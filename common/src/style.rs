@@ -86,10 +86,29 @@ fn keep_tmp_on_replace_error(err: &io::Error) -> bool {
     matches!(err.raw_os_error().map(|c| c as u32), Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT | ERROR_UNABLE_TO_MOVE_REPLACEMENT_2))
 }
 
-fn write_tmp(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+fn split_atomic_target(path: &Path) -> io::Result<(&Path, &std::ffi::OsStr)> {
+    let raw = path.as_os_str().as_encoded_bytes();
+    let bad_tail = raw.last().is_some_and(|&b| std::path::is_separator(b as char))
+        || raw == b"."
+        || raw.ends_with(b"/.")
+        || (cfg!(windows) && raw.ends_with(b"\\."));
+    let Some(name) = (!bad_tail).then(|| path.file_name()).flatten() else {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"));
+    };
+    let dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    Ok((dir, name))
+}
+
+fn write_tmp(dir: &Path, name: &std::ffi::OsStr, bytes: &[u8]) -> io::Result<PathBuf> {
     use std::io::Write;
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let tmp = dir.join(format!(".{name}.{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+    let mut tmp_name = std::ffi::OsString::from(".");
+    tmp_name.push(name);
+    tmp_name.push(format!(".{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, Relaxed)));
+    let tmp = dir.join(tmp_name);
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     if let Err(e) = f.write_all(bytes) {
         drop(f);
@@ -107,10 +126,20 @@ fn rename_or_cleanup(tmp: &Path, target: &Path) -> io::Result<()> {
     res
 }
 
+/// Writes `bytes` to `path` via a unique sibling temp file and replaces it atomically with `rename`.
+pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let (dir, name) = split_atomic_target(path)?;
+    if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = write_tmp(dir, name, bytes)?;
+    rename_or_cleanup(&tmp, path)
+}
+
 /// Writes `text` to `dir/name` via a unique sibling temp file and replaces it atomically with `rename`.
 pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let tmp = write_tmp(dir, name, text.as_bytes())?;
+    let tmp = write_tmp(dir, std::ffi::OsStr::new(name), text.as_bytes())?;
     rename_or_cleanup(&tmp, &dir.join(name))
 }
 
@@ -118,7 +147,7 @@ fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
-    let res = write_tmp(dir, name, text.as_bytes()).and_then(|tmp| {
+    let res = write_tmp(dir, std::ffi::OsStr::new(name), text.as_bytes()).and_then(|tmp| {
         #[cfg(windows)]
         {
             // Preserve the target file's existing per-file ACL when replacing a shared file.
@@ -1717,5 +1746,36 @@ mod tests {
         assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_UNABLE_TO_REMOVE_REPLACED as i32)));
         assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32)));
         assert!(!keep_tmp_on_replace_error(&io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32)));
+    }
+
+    #[test]
+    fn write_atomic_bytes_validates_targets_and_supports_non_utf8_names() {
+        assert_eq!(split_atomic_target(Path::new("bare.txt")).unwrap(), (Path::new("."), std::ffi::OsStr::new("bare.txt")));
+        assert_eq!(split_atomic_target(Path::new("sub/file.txt")).unwrap(), (Path::new("sub"), std::ffi::OsStr::new("file.txt")));
+        for bad in ["", ".", "sub/dir/", "dir/.", "/"] {
+            assert_eq!(write_atomic_bytes(Path::new(bad), b"x").unwrap_err().kind(), io::ErrorKind::InvalidInput, "bad={bad:?}");
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            for bad in ["C:\\", "sub\\dir\\", "dir\\."] {
+                assert_eq!(write_atomic_bytes(Path::new(bad), b"x").unwrap_err().kind(), io::ErrorKind::InvalidInput, "bad={bad:?}");
+            }
+            let dir = std::env::temp_dir().join(format!("winrust-atomic-nonutf8-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let name = std::ffi::OsString::from_wide(&[b'a' as u16, 0xD800, b'.' as u16, b't' as u16, b'x' as u16, b't' as u16]);
+            let target = dir.join(&name);
+            write_atomic_bytes(&target, b"first").unwrap();
+            assert_eq!(std::fs::read(&target).unwrap(), b"first");
+            write_atomic_bytes(&target, b"second").unwrap();
+            assert_eq!(std::fs::read(&target).unwrap(), b"second");
+            let leftovers: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| e.file_name().as_encoded_bytes().ends_with(b".tmp"))
+                .collect();
+            assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
