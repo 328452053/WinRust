@@ -397,7 +397,7 @@ pub fn start_thumbs(main: isize) {
         std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             loop {
-                let Ask { era, row, path, make } = THUMBS.next(|| super::GEN.load(std::sync::atomic::Ordering::Relaxed));
+                let Ask { era, row, path, make } = THUMBS.next(|| super::wm::LISTING.current());
                 let t = super::thumb();
                 let Some(bmp) = picture(&path, t, make) else {
                     // not in Windows' cache: its turn comes after those on screen that are
@@ -407,8 +407,9 @@ pub fn start_thumbs(main: isize) {
                 let padded = pad(bmp.0, t);
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                 if padded.is_null() { continue; }
-                let b = Box::new((era, row, padded as isize));
-                let _ = PostMessageW(Some(HWND(main as *mut c_void)), super::WM_THUMB, WPARAM(Box::into_raw(b) as usize), LPARAM(0));
+                if let Err((_, _, bmp)) = super::wm::THUMB.post(main, (era, row, padded as isize)) {
+                    windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
+                }
             }
         });
     }
@@ -1499,7 +1500,7 @@ impl TabDrop {
             Some((j, since)) if j == i => {
                 if i != active && since.elapsed().as_millis() > 700 {
                     // the tab opens under the pointer, like a browser's
-                    unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::ui::WM_UI, WPARAM(1), LPARAM(i as isize)); }
+                    unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), super::wm::WM_UI, WPARAM(1), LPARAM(i as isize)); }
                     OVER.set(None);
                 }
             }

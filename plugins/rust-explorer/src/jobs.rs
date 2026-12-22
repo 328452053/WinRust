@@ -264,13 +264,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Progress) -> Result<JobProduct,
             Ok(JobProduct::None) => (None, None, false),
             Err(e) => (Some(e.message), None, e.invalidate_undo),
         };
-        let msg = Box::new(JobDone { err, undo, invalidate_undo, cut });
-        let raw = Box::into_raw(msg);
-        unsafe {
-            if windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(h as _, super::WM_JOB, raw as usize, 0) == 0 {
-                drop(Box::from_raw(raw)); // the window is gone: reclaim the payload instead of leaking it
-            }
-        }
+        let _ = crate::wm::JOB.post(h, JobDone { err, undo, invalidate_undo, cut });
     });
     true
 }

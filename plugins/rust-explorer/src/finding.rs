@@ -348,31 +348,26 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, title: &str, live: bool
 fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
     let title = search_title(&q, 0, &where_, "", true);
     prepare_search_list(h, &q, Vec::new(), &title, true);
-    let era = GEN.load(Relaxed);
-    let hw = h as usize;
+    let era = wm::LISTING.current();
+    let hw = h as isize;
     std::thread::spawn(move || {
-        let send = |step: SearchStep| {
-            let b = Box::into_raw(Box::new(step));
-            if unsafe { PostMessageW(hw as HWND, WM_SEARCH, b as usize, 0) } == 0 {
-                unsafe { drop(Box::from_raw(b)) };
-            }
-        };
+        let send = |step: SearchStep| { let _ = wm::SEARCH.post(hw, step); };
         let (fallback, cut, flipped) = walk_local_search(
             &root,
             &q,
             2000,
             None,
-            || GEN.load(Relaxed) != era,
+            || !wm::LISTING.is_live(era),
             |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false }),
         );
-        if GEN.load(Relaxed) == era {
+        if wm::LISTING.is_live(era) {
             send(SearchStep { era, q, where_, rows: fallback, done: true, cut, flipped });
         }
     });
 }
 
 pub(super) fn on_search_step(h: HWND, step: SearchStep) {
-    if step.era != GEN.load(Relaxed) {
+    if !wm::LISTING.is_live(step.era) {
         return;
     }
     let (list, n) = ST.with_borrow_mut(|st| {
@@ -584,7 +579,7 @@ pub(super) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
 
 /// Drops all thumbnails and invalidates in-flight ones (and icons being read); call whenever the rows are replaced.
 pub(super) fn reset_thumbs() {
-    GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    wm::LISTING.bump();
     forget_asked();
     crate::desk_thumbs::reset(); // desktop pictures belong to the old listing too
     let (himl, ghiml) = ST.with_borrow(|st| (st.himl, st.ghiml));
@@ -898,10 +893,7 @@ fn finish(agg: &Agg) {
 
 /// Hands a folder size to the UI thread (`WM_DIRSIZE`); the window frees the box. If the window is gone, free it here.
 fn post_size(era: u32, hw: usize, name: &str, time: u64, bytes: u64) {
-    let reply = Box::into_raw(Box::new((era, name.to_string(), time, bytes)));
-    if unsafe { PostMessageW(hw as HWND, WM_DIRSIZE, reply as usize, 0) } == 0 {
-        unsafe { drop(Box::from_raw(reply)) };
-    }
+    let _ = wm::DIRSIZE.post(hw as isize, (era, name.to_string(), time, bytes));
 }
 
 #[test]

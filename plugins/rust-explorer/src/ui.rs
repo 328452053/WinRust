@@ -20,7 +20,7 @@ pub const CHROME_H: i32 = 88;
 pub const STATUS_H: i32 = 26;
 const LIST_MARGIN: i32 = 32; // before Name and after Size, inside the scrollbar
 
-pub const WM_UI: u32 = WM_APP + 4; // chrome -> window: wp = action (see Hit), lp = tab index
+use crate::wm::WM_UI;
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 
 // what the pointer is over / what a click does
@@ -498,8 +498,7 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     if thumbs && !drives {
         // the thumbnail view hands the list a shortened label: once the list has filled the box, put the full display name back
-        let full = Box::into_raw(Box::new((w(&crate::shown_name(name, false)), stem_utf16_len(name, is_dir))));
-        PostMessageW(edit, WM_LABEL_FULL, 0, full as isize);
+        let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&crate::shown_name(name, false)), stem_utf16_len(name, is_dir)));
         return;
     }
     PostMessageW(edit, EM_SETSEL, 0, stem_utf16_len(name, is_dir) as isize);

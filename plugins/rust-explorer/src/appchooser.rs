@@ -16,8 +16,7 @@ use windows::{
 };
 use windows_sys::Win32::{Graphics::Gdi::*, UI::Input::KeyboardAndMouse::{EnableWindow, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_ESCAPE, VK_NEXT, VK_PRIOR, VK_RETURN, VK_UP}};
 
-const WM_APPS: u32 = WM_APP + 31; // worker -> window: the full list is waiting in the inbox
-const WM_KEYSTEP: u32 = WM_APP + 32; // search field -> window: wp = the key (Up, Down, Enter…)
+use crate::wm::{WM_APPS, WM_KEYSTEP};
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const EN_CHANGE: usize = 0x0300;
 const HOT_LINK: i32 = -2; // the pointer is over "Browse…"

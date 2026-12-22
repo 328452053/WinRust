@@ -10,7 +10,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathB
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 use crate::{ST, WALL, desk, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}, put, shown_name, ui, w};
 
-pub const WM_DESK_RENDER: u32 = WM_APP + 30;
+use crate::wm::WM_DESK_RENDER;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool }

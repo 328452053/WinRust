@@ -61,13 +61,13 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
         let hw = h as usize; // HWND is not Send
         std::thread::spawn(move || {
             let ok = net_list_shares(hw as HWND, &server).is_some();
-            unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
+            let _ = wm::NET.post(hw as isize, (p, ok));
         });
     } else if unc_share(&p).is_some() && !p.is_dir() {
         let hw = h as usize; // HWND is not Send
         std::thread::spawn(move || {
             let ok = net_connect(hw as HWND, &p);
-            unsafe { PostMessageW(hw as HWND, WM_NET, Box::into_raw(Box::new((p, ok))) as usize, 0) };
+            let _ = wm::NET.post(hw as isize, (p, ok));
         });
     } else if this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         load(h, p);
