@@ -184,16 +184,43 @@ unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
 
 /// None when the folder cannot be opened (the device is gone).
 unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
+    collect_children(|| parent.BindToHandler(None, &BHID_EnumItems).ok(),
+                     |en: &mut IEnumShellItems, buf, n| en.Next(buf, Some(n)).is_ok())
+} }
+
+fn collect_children<E, T>(mut open: impl FnMut() -> Option<E>, mut next: impl FnMut(&mut E, &mut [Option<T>], &mut u32) -> bool) -> Option<Vec<T>> {
+    let mut en = open()?;
     let mut out = vec![];
-    let en: IEnumShellItems = parent.BindToHandler(None, &BHID_EnumItems).ok()?;
+    let mut width = 32;
     loop {
-        let mut got = [None];
+        let mut buf = [const { None }; 32];
         let mut n = 0;
-        if en.Next(&mut got, Some(&mut n)).is_err() || n == 0 { break; }
-        if let Some(it) = got[0].take() { out.push(it); }
+        if !next(&mut en, &mut buf[..width], &mut n) {
+            if width == 1 { break; }
+            let Some(fresh) = open() else { break };
+            // A failed batch can advance the cursor: retry single items from the beginning, never splice two listings.
+            en = fresh; width = 1; out.clear(); continue;
+        }
+        if n == 0 { break; }
+        out.extend(buf.into_iter().take(n as usize).flatten()); // include the final partial batch (S_FALSE)
     }
     Some(out)
-} }
+}
+
+#[test]
+fn shell_enumeration_keeps_partial_batches_and_restarts_on_failure() {
+    for fail_at in [None, Some(1), Some(2)] {
+        let mut calls = 0;
+        let out = collect_children(|| Some(0..65), |input, buf, n| {
+            calls += 1;
+            if Some(calls) == fail_at { input.next(); return false; } // the failing batch consumed an item
+            for (slot, item) in buf.iter_mut().zip(input) { *slot = Some(item); *n += 1; }
+            true
+        }).unwrap();
+        assert_eq!(out, (0..65).collect::<Vec<_>>());
+        assert_eq!(calls, fail_at.map_or(4, |failed| failed + 66));
+    }
+}
 
 /// The devices under This PC that are not drives (no file-system path): phones, cameras, media players.
 pub fn portable_devices() -> Vec<String> {
