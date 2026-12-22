@@ -35,6 +35,10 @@ pub(super) fn page_for(arg: &str) -> usize {
     if a.contains("defaultapps") {
         return DEFAULT_APPS_PAGE;
     }
+    // "winrust-update://..." and "ms-settings:winrust-updates" also contain Windows Update's word "update"
+    if a.contains("winrust") {
+        return WINRUST_UPDATE_PAGE;
+    }
     PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0)
 }
 

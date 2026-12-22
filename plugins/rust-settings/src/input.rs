@@ -56,7 +56,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
-            Row::Info(..) | Row::Header(_) | Row::State(..) => None,
+            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) => None,
         }
     })
 }
@@ -121,6 +121,11 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::WinRustAutoUpdate => {
             if let Some(on) = winrust_autoupdate_on() {
                 set_winrust_autoupdate(!on);
+            }
+        }
+        Op::WinRustNotifyOnly => {
+            if let Some(on) = winrust_notify_only_on() {
+                set_winrust_notify_only(!on);
             }
         }
         _ => {}
@@ -194,6 +199,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
                 hotspot::refresh(ping);
             }
             BT_PAGE => bt::refresh(ping),
+            WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
             2 => {
                 if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
                     ext::measure_temp(ping);
@@ -416,7 +422,10 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）").into());
                         }
                     }
-                    Cmd::WinRustUpdate => run_winrust("autoupdate now"),
+                    Cmd::WinRustUpdate => check_winrust_unelevated(),
+                    Cmd::WinRustApply(ver) => run_winrust_apply(ver.clone()),
+                    Cmd::WinRustRestart(id) => run_winrust_restart(Some(id)),
+                    Cmd::WinRustRestartAll => run_winrust_restart(None),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();

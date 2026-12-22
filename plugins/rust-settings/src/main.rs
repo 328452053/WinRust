@@ -74,6 +74,8 @@ enum Row {
     /// On when the DWORD equals `on_when`; a missing value counts as `default`.
     Toggle { label: String, key: &'static str, name: &'static str, on_when: u32, default: u32 },
     Info(String, String),
+    /// A single horizontal progress bar row (label on left, accent percentage on right, bar below).
+    Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
     /// The volume of the speakers, the microphone or one app.
@@ -145,6 +147,7 @@ enum Op {
     UiLang, // the language of every WinRust program
     Look(u8), // a setting of the WinRust bar, see look.rs
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
+    WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
     LiveScreen, // which display the video rows below act on
     LiveVolume,
     LiveSpeed,
@@ -169,8 +172,14 @@ enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust and install it now.
+    /// Check for a newer WinRust without admin rights (read-only).
     WinRustUpdate,
+    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
+    WinRustApply(String),
+    /// Restart one stale updated component in-place from Settings.
+    WinRustRestart(&'static str),
+    /// Restart all stale updated components in-place from Settings.
+    WinRustRestartAll,
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
@@ -284,7 +293,7 @@ enum Prompt {
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 13] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["about"]];
+const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
@@ -294,6 +303,7 @@ const WU_PAGE: usize = 7;
 const MENU_PAGE: usize = 9;
 const SECURITY_PAGE: usize = 10;
 const SHORTCUTS_PAGE: usize = 11;
+const WINRUST_UPDATE_PAGE: usize = 12;
 
 thread_local! { static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -318,7 +328,7 @@ struct Theme {
 use winrust_common::style::rgb;
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-const ICONS: [(&str, u32); 13] = [
+const ICONS: [(&str, u32); 14] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -331,6 +341,7 @@ const ICONS: [(&str, u32); 13] = [
     ("\u{E8FD}", rgb(255, 159, 10)),
     ("\u{E83D}", rgb(48, 176, 199)),
     ("\u{E765}", rgb(50, 173, 230)),
+    ("\u{E896}", rgb(118, 185, 0)),
     ("\u{E946}", rgb(142, 142, 147)),
 ];
 
@@ -649,6 +660,18 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
     }
+    if args.get(1).map(String::as_str) == Some("--restart-component") {
+        let target = args.get(2).map(String::as_str).unwrap_or("all");
+        if target != "all" && winrust_common::install::component_exe_paths(target).is_empty() {
+            std::process::exit(2);
+        }
+        let r = if target == "all" {
+            winrust_common::install::restart_all_stale_components(|_| false, |_| 0).map(|_| ())
+        } else {
+            winrust_common::install::restart_stale_component(target, |_| false, |_| 0)
+        };
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
+    }
     if args.get(1).map(String::as_str) == Some("--nightlight") {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
@@ -665,7 +688,9 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
-        let start = start_page(std::env::args().nth(1).as_deref());
+        let arg1 = args.get(1).map(String::as_str);
+        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
+        let start = start_page(arg1);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         refresh_fonts();
@@ -678,6 +703,15 @@ fn main() {
         winrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         wifi::watch(hwnd);
+        if let Some(ver) = apply_ver {
+            let already = winrust_common::install::installed_version()
+                .and_then(|cur| winrust_common::install::parse_ver(&cur))
+                .zip(winrust_common::install::parse_ver(&ver))
+                .is_some_and(|(cur, tgt)| cur >= tgt);
+            if !already {
+                run_winrust_apply(ver);
+            }
+        }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
         } else {
@@ -790,7 +824,10 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 26100), "Windows 11 Pro");
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
-        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (12, 0, 0, 0));
+        assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (13, 0, 0, 0));
+        assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("winrust-update://apply/v0.8.8"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);

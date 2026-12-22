@@ -445,6 +445,20 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                             text(mem, icon_s, "\u{E73E}", inner, ink, DT_RIGHT);
                         }
                     }
+                    Row::Progress(label, pct) => {
+                        let pct_s = format!("{pct}%");
+                        let pw = text_width(mem, body, &pct_s);
+                        let top_r = RECT { top: r.top + p(6), bottom: r.top + p(28), ..inner };
+                        text(mem, body, label, RECT { right: top_r.right - pw - p(12), ..top_r }, t.fg, DT_LEFT);
+                        text(mem, body, &pct_s, top_r, t.accent, DT_RIGHT);
+                        let bar = RECT { left: inner.left, top: r.bottom - p(14), right: inner.right, bottom: r.bottom - p(8) };
+                        shape(mem, bar, mix(t.card, t.fg, 0.14), rd(6));
+                        if *pct > 0 {
+                            let w = (((bar.right - bar.left) as u32 * (*pct).min(100) as u32) / 100) as i32;
+                            let fill = RECT { right: (bar.left + w.max(p(6))).min(bar.right), ..bar };
+                            shape(mem, fill, t.accent, rd(6));
+                        }
+                    }
                     Row::Cycle(label, value, op) => {
                         text(mem, body, label, inner, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, DT_LEFT);
                         let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
