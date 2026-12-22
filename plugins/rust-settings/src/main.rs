@@ -644,6 +644,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if APP.with_borrow(|a| a.pending > 0) {
                     display::revert();
                 }
+                home::clear_cache();
                 PostQuitMessage(0);
                 0
             }

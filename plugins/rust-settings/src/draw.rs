@@ -335,7 +335,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 winrust_common::style::backdrop(mem, rc, a.dpi as f32 / 96.0);
             }
             if a.home {
-                paint_home(mem, a, &t, cw);
+                paint_home(mem, a, &t, cw, ch);
             } else if sec_home {
                 security::paint_home(mem, a, &t, cw, ch);
             } else if let Some(pg) = a.pages.get(a.page) {
@@ -371,7 +371,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let top_row = (target / ROW_H) as usize;
             let n = pg.rows.len();
             let is_head = |i: usize| matches!(pg.rows.get(i), Some(Row::Header(_)));
-            let playing = winrust_common::live_wallpaper::Live::load();
+            let mut playing: Option<winrust_common::live_wallpaper::Live> = None;
             for (i, row) in pg.rows.iter().enumerate().skip(((scroll - p(8)) / p(ROW_H).max(1)).max(0) as usize) {
                 let y = p(ROWS_TOP + ROW_H * i as i32) - scroll;
                 if y > band.1 {
@@ -531,7 +531,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                             let (w, h) = (p(64), p(36));
                             let top = (inner.top + inner.bottom - h) / 2;
                             picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.clone(), None));
-                            let chosen = live::chosen(&playing, &v.path);
+                            let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
+                            let chosen = live::chosen(playing, &v.path);
                             text(mem, body, label, RECT { left: inner.left + w + p(14), right: inner.right - p(30), ..inner }, if chosen { t.accent } else { t.fg }, DT_LEFT);
                             if chosen {
                                 text(mem, icon_s, "\u{E73E}", inner, t.accent, DT_RIGHT);
@@ -562,7 +563,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         let w = (h * GetSystemMetrics(SM_CXSCREEN) / GetSystemMetrics(SM_CYSCREEN).max(1)).min(r.right - r.left - p(32));
                         let sv = SaveDC(mem);
                         IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
-                        picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(&playing).unwrap_or_else(winrust_common::wallpaper::stamp));
+                        let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
+                        picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(winrust_common::wallpaper::stamp));
                         RestoreDC(mem, sv);
                     }
                     Row::Styles(k) | Row::Swatches(k) => {
@@ -737,7 +739,7 @@ pub(super) fn title_icon(cw: i32, dpi: i32) -> (f32, f32, f32) {
 }
 
 /// The grid of pages: tiles rise in one after another, lift under the pointer and sink when pressed.
-unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32) {
+unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     unsafe {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
         let [body, title, ..] = a.fonts;
@@ -750,29 +752,54 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32) {
         let name = t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри");
         let hr = RECT { left: 0, top, right: cw, bottom: top + p(56) };
         text(mem, title, name, hr, mix(t.bg, t.fg, head), DT_CENTER);
+        let d = rd(18) * 2;
+        let mut items = Vec::with_capacity(a.pages.len());
         for (i, (pg, r)) in a.pages.iter().zip(home::tiles(a.pages.len(), cw, a.dpi)).enumerate() {
             let (ap, (lit, press)) = home::FX.with_borrow_mut(|f| (f.appear(i, 0.42), f.tile(i, a.hover == Some(i) || a.focus == Some(i))));
             let e = home::ease_out(ap);
             let dy = -scroll + ((1.0 - e) * p(40) as f32 - lit * p(6) as f32 + press * p(4) as f32) as i32;
             let grow = (lit * p(3) as f32 - press * p(7) as f32 - (1.0 - e) * p(12) as f32) as i32;
             let c = RECT { left: r.left - grow, top: r.top + dy - grow, right: r.right + grow, bottom: r.bottom + dy + grow };
-            let d = rd(18) * 2;
-            // the shadow deepens as the tile lifts
-            for k in [3, 2, 1] {
-                let s = p(4 * k);
-                home::veil(mem, RECT { left: c.left - s / 3, top: c.top + s, right: c.right + s / 3, bottom: c.bottom + s }, 0, 0.09 * lit, d + s);
-            }
-            if a.focus == Some(i) {
-                shape(mem, RECT { left: c.left - p(2), top: c.top - p(2), right: c.right + p(2), bottom: c.bottom + p(2) }, t.accent, d + p(4));
-            }
-            shape(mem, c, mix(t.card, t.fg, 0.055 * lit), d);
             let size = p(54) as f32 * (1.0 + 0.13 * lit) * (0.6 + 0.4 * home::ease_back(ap));
-            let mx = (c.left + c.right) as f32 / 2.0;
-            if glued != Some(i) {
-                home::icon(mem, i, mx, (c.top + p(48)) as f32 - lit * p(2) as f32, size, 1.0, press, t.square.then_some(mix(t.dim, t.accent, lit)));
+            items.push((i, pg.title.as_str(), c, lit, press, e, size));
+        }
+        home::with_canvas(mem, |g| {
+            for &(i, _, c, lit, press, _, size) in &items {
+                if lit > 0.0 {
+                    // the shadow deepens as the tile lifts
+                    for k in [3, 2, 1] {
+                        let s = p(4 * k);
+                        home::fill_rounded_on(g, RECT { left: c.left - s / 3, top: c.top + s, right: c.right + s / 3, bottom: c.bottom + s }, 0, 0.09 * lit, d + s);
+                    }
+                }
+                if a.focus == Some(i) {
+                    home::fill_rounded_on(g, RECT { left: c.left - p(2), top: c.top - p(2), right: c.right + p(2), bottom: c.bottom + p(2) }, t.accent, 1.0, d + p(4));
+                }
+                home::fill_rounded_on(g, c, mix(t.card, t.fg, 0.055 * lit), 1.0, d);
+                if glued != Some(i) {
+                    let mx = (c.left + c.right) as f32 / 2.0;
+                    home::icon_on(g, i, mx, (c.top + p(48)) as f32 - lit * p(2) as f32, size, 1.0, press, t.square.then_some(mix(t.dim, t.accent, lit)));
+                }
             }
-            text(mem, body, &pg.title, RECT { left: c.left + p(8), top: c.bottom - p(40), right: c.right - p(8), bottom: c.bottom - p(12) }, mix(mix(t.dim, t.fg, 0.75), t.fg, lit), DT_CENTER);
-            home::veil(mem, c, t.bg, 1.0 - e, d);
+        });
+        let body_px = (14.5 * a.dpi as f32 / 96.0).round() as i32;
+        let labels: Vec<(&str, RECT, i32, u32)> = items
+            .iter()
+            .map(|&(_, title_s, c, lit, ..)| (title_s, RECT { left: c.left + p(8), top: c.bottom - p(40), right: c.right - p(8), bottom: c.bottom - p(12) }, body_px, mix(mix(t.dim, t.fg, 0.75), t.fg, lit)))
+            .collect();
+        let bounds = RECT { left: 0, top: 0, right: cw, bottom: ch };
+        let flags = DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+        if !winrust_common::dwrite::draw_text_batch(mem, bounds, winrust_common::style::ui_face(), 400, flags, &labels) {
+            for &(s, r, _, col) in &labels {
+                text(mem, body, s, r, col, DT_CENTER);
+            }
+        }
+        if items.iter().any(|&(_, _, _, _, _, e, _)| 1.0 - e > 0.0) {
+            home::with_canvas(mem, |g| {
+                for &(_, _, c, _, _, e, _) in &items {
+                    home::fill_rounded_on(g, c, t.bg, 1.0 - e, d);
+                }
+            });
         }
     }
 }
