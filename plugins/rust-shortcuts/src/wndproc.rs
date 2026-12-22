@@ -497,12 +497,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     }
                     0
                 }
-                VK_NEXT | VK_PRIOR => {
-                    let dir = if wp as u16 == VK_NEXT { 1 } else { -1 };
+                VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN => {
+                    let delta = match wp as u16 { VK_UP => -ROW_H, VK_DOWN => ROW_H, VK_PRIOR => -220, _ => 220 };
                     APP.with_borrow_mut(|a| {
                         let ch_log = (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32;
                         let m = max_scroll(&visible_items(a), ch_log);
-                        a.scroll = (a.scroll + dir * 220).clamp(0, m);
+                        a.scroll = (a.scroll + delta).clamp(0, m);
                     });
                     InvalidateRect(hwnd, null(), 0);
                     0
