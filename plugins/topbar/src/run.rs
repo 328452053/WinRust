@@ -189,6 +189,18 @@ fn is_remote_desktop_window(class: &str, exe_file: &str) -> bool {
     ) || file.starts_with("qemu-system-")
 }
 
+/// A key while a remote desktop client is in front, once the client's own hook has seen it: (is Win still held alone, open
+/// Start now). `taken` = the client kept the key for the remote PC. One it leaves (Parsec outside immersive mode, a windowed
+/// mstsc) would open Windows' own Start here, so ours opens in its place.
+fn remote_win(taken: bool, win: bool, down: bool, repeat: bool, alone: bool) -> (bool, bool) {
+    match (taken, win, down) {
+        (true, ..) => (false, false),
+        (_, true, true) => (alone || !repeat, false),
+        (_, true, false) => (false, alone),
+        _ => (alone && !down, false),
+    }
+}
+
 /// Updates `REMOTE_FG` and `SENDINPUT_BLOCKED` on the UI thread so `kb_hook` never queries process or window state.
 pub(super) unsafe fn update_remote_fg(fg: HWND) {
     init_synth();
@@ -422,10 +434,19 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     return 1;
                 }
             }
-            // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771).
+            // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
+            // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
-                WIN_ALONE.store(false, Relaxed);
-                return CallNextHookEx(null_mut(), n, w, l);
+                let r = CallNextHookEx(null_mut(), n, w, l);
+                let win = matches!(k.vkCode as u16, VK_LWIN | VK_RWIN);
+                let (alone, start) = remote_win(r != 0, win, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
+                WIN_ALONE.store(alone, Relaxed);
+                if start && queue_release(k.vkCode as u16, true) {
+                    note_suppress(true);
+                    PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
+                    return 1;
+                }
+                return r;
             }
             // The clipboard panel is WS_EX_NOACTIVATE: it never owns the focus, so its navigation keys
             // must be routed here instead of arriving as WM_KEYDOWN. Eat them so the window behind it
@@ -817,7 +838,7 @@ fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explore
 
 #[cfg(test)]
 mod tests {
-    use super::{arm_suppress, index_in, is_remote_desktop_window, should_probe_win, stuck_win, touchpad_search_tap, win_down_after};
+    use super::{arm_suppress, index_in, is_remote_desktop_window, remote_win, should_probe_win, stuck_win, touchpad_search_tap, win_down_after};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
 
     #[test]
@@ -852,6 +873,25 @@ mod tests {
         assert!(!should_probe_win(true, true, true));
         assert!(should_probe_win(true, false, false));
         assert!(should_probe_win(false, true, false));
+    }
+
+    #[test]
+    fn a_win_key_the_remote_client_leaves_opens_our_start() {
+        // feeds (taken by the client, Win, down, auto-repeat) events and says whether Start opened
+        let run = |keys: &[(bool, bool, bool, bool)]| {
+            keys.iter().fold((false, false), |(alone, opened), &(taken, win, down, repeat)| {
+                let (alone, start) = remote_win(taken, win, down, repeat, alone);
+                (alone, opened || start)
+            }).1
+        };
+        let (down, held, up) = ((false, true, true, false), (false, true, true, true), (false, true, false, false));
+        assert!(run(&[down, up]));
+        assert!(run(&[down, held, held, up]));
+        assert!(!run(&[(true, true, true, false), (true, true, false, false)]), "the client took Win");
+        assert!(!run(&[(true, true, true, false), up]), "the client took only the press");
+        assert!(!run(&[down, (false, false, true, false), (false, false, false, false), up]), "Win+key");
+        assert!(!run(&[down, (false, false, true, false), held, up]), "a repeat after Win+key");
+        assert!(!run(&[up]), "Win was pressed before the client came to the front");
     }
 
     #[test]
