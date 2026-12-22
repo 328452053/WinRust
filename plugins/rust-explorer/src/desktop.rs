@@ -225,9 +225,10 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let new = CreatePopupMenu();
     let choices = newfile::populate(new);
     menu::submenu(m, "\u{E710}", new_label(), new);
-    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); } else { menu::item_off(m, 3, "\u{E77F}", paste_lbl); }
+    // Nothing usable on the clipboard: omit the paste rows instead of leaving dead grey entries at the top.
+    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
     // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
-    if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); } else { menu::item_off(m, 48, "\u{E71B}", paste_shortcut_label()); }
+    if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
     if console_dir(&cur_dir()) {
         let term = CreatePopupMenu();
         menu::item(term, 17, "\u{E756}", t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут"), false);

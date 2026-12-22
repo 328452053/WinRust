@@ -5,6 +5,8 @@ use crate::ui::{fill, font, pal, sc, text, ui_face};
 use std::{cell::{Cell, RefCell}, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
+mod chrome; // custom frame padding and rounded-region trim
+
 #[repr(C)]
 struct Entry {
     msaa_sig: u32, // MSAAMENUINFO: signature, length, text
@@ -85,6 +87,7 @@ pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
 }
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
+    chrome::prepare(m);
     let bg = CreateSolidBrush(pal().bg);
     let mut info: MENUINFO = std::mem::zeroed();
     info.cbSize = size_of::<MENUINFO>() as u32;
@@ -124,6 +127,7 @@ impl Popup {
         if SetMenuInfo(self.menu, &info) != 0 {
             self.brush = Some(bg);
             SHELL_ROOT.set(self.menu);
+            chrome::prepare(self.menu);
         } else {
             DeleteObject(bg);
         }
@@ -300,15 +304,11 @@ unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> i32 {
     1
 }
 
-/// The dark theme frames a menu with a thin rectangle and square corners, and the theme paints it, so the only way to be
-/// rid of it is to take those pixels off the window: a round rectangle two pixels in, which swallows the frame and
-/// leaves the corners round. DWM also gets told the window has no border, in case the frame is its own.
+/// Trims the light native popup frame and rounds the corners through `menu::chrome` (custom dark-menu chrome).
 /// `DRAWITEMSTRUCT::hwndItem` holds the menu's `HMENU`, not a window, which is why the popups are looked up by class:
 /// every menu, submenus included, is a `#32768` window of this thread.
 unsafe fn shape() {
-    use windows_sys::Win32::{Graphics::Dwm::DwmSetWindowAttribute, System::Threading::GetCurrentThreadId};
-    const BORDER_COLOR: u32 = 34; // DWMWA_BORDER_COLOR
-    const COLOR_NONE: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
     EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
     for hwnd in f.hwnds[..f.n].iter().copied() {
@@ -317,10 +317,7 @@ unsafe fn shape() {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         if w < 8 || h < 8 { continue }
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h) { continue }
-        DwmSetWindowAttribute(hwnd, BORDER_COLOR, &COLOR_NONE as *const _ as *const _, size_of::<u32>() as u32);
-        let d = sc(16); // the corner diameter Windows 11 gives its own menus
-        let rgn = CreateRoundRectRgn(2, 2, w - 1, h - 1, d, d);
-        SetWindowRgn(hwnd, rgn, TRUE); // the window owns the region from then on, so it is not deleted
+        chrome::trim(hwnd, w, h); // custom: clip the light theme frame and keep rounded corners
         SHAPED.with(|c| {
             let mut a = c.get();
             a.rotate_left(1);
@@ -335,6 +332,10 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     if msg == WM_MEASUREITEM {
         let mi = &mut *(lp as *mut MEASUREITEMSTRUCT);
         let Some(e) = ours(mi.CtlType, mi.itemData) else { return false };
+        if chrome::is_pad(e) {
+            (mi.itemWidth, mi.itemHeight) = (0, chrome::pad_height());
+            return true;
+        }
         if e.sep {
             (mi.itemWidth, mi.itemHeight) = (0, sc(9) as u32);
             return true;
@@ -362,6 +363,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let Some(e) = ours(di.CtlType, di.itemData) else { return false };
     let (dc, r) = (di.hDC, di.rcItem);
     fill(dc, r, pal().bg, 0);
+    if chrome::is_pad(e) { return true; }
     if e.sep {
         let y = (r.top + r.bottom) / 2;
         fill(dc, RECT { left: r.left + sc(12), top: y, right: r.right - sc(12), bottom: y + 1 }, pal().line, 0);
@@ -490,22 +492,25 @@ mod tests {
             assert_eq!((item.fType, item.dwItemData), (MFT_STRING, 0));
             popup.apply_shell_theme();
             init_shell_popup(m);
-            assert_ne!(GetMenuItemInfoW(m, 0, 1, &mut item), 0);
+            // the custom chrome adds one invisible spacer at each end of every themed popup and its submenus
+            assert_eq!(GetMenuItemCount(m), 6);
+            assert_ne!(GetMenuItemInfoW(m, 1, 1, &mut item), 0);
             assert_eq!(item.wID, 12);
             assert_eq!(item.fType, MFT_OWNERDRAW);
             assert_eq!(item.fState, MFS_DEFAULT | MFS_CHECKED);
             let owned = ours(ODT_MENU, item.dwItemData).unwrap();
             assert_eq!(String::from_utf16_lossy(parts(owned).1), "Ctrl+O");
-            assert_eq!(menu_char(m, b'o' as u16), Some((MNC_EXECUTE << 16) as isize));
+            assert_eq!(menu_char(m, b'o' as u16), Some((1 | MNC_EXECUTE << 16) as isize)); // row 1: after the leading spacer
 
-            assert_ne!(GetMenuItemInfoW(m, 1, 1, &mut item), 0);
-            assert_eq!((item.wID, item.fType, item.dwItemData, item.hSubMenu), (15, MFT_STRING, 17, sub));
             assert_ne!(GetMenuItemInfoW(m, 2, 1, &mut item), 0);
-            assert_eq!((item.wID, item.fType, item.dwItemData, item.hbmpItem), (16, MFT_STRING, 0, HBMMENU_CALLBACK));
+            assert_eq!((item.wID, item.fType, item.dwItemData, item.hSubMenu), (15, MFT_STRING, 17, sub));
             assert_ne!(GetMenuItemInfoW(m, 3, 1, &mut item), 0);
+            assert_eq!((item.wID, item.fType, item.dwItemData, item.hbmpItem), (16, MFT_STRING, 0, HBMMENU_CALLBACK));
+            assert_ne!(GetMenuItemInfoW(m, 4, 1, &mut item), 0);
             assert_eq!((item.wID, item.fType, item.dwItemData), (17, MFT_OWNERDRAW, 42));
             init_shell_popup(sub);
-            assert_ne!(GetMenuItemInfoW(sub, 0, 1, &mut item), 0);
+            assert_eq!(GetMenuItemCount(sub), 3);
+            assert_ne!(GetMenuItemInfoW(sub, 1, 1, &mut item), 0);
             assert_eq!((item.wID, item.fType, item.dwItemData), (21, MFT_STRING, 0));
         }
     }
