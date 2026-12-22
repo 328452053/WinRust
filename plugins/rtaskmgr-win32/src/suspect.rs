@@ -73,7 +73,11 @@ pub fn assess(f: &Facts) -> Vec<Reason> {
 
     if let Some(exe) = f.exe {
         let e = exe.to_lowercase().replace('/', "\\");
-        let in_windows = e.starts_with(&f.windir.to_lowercase());
+        let mut windir_prefix = f.windir.to_lowercase().replace('/', "\\");
+        if !windir_prefix.ends_with('\\') {
+            windir_prefix.push('\\');
+        }
+        let in_windows = e.starts_with(&windir_prefix);
         if SYSTEM_NAMES.contains(&name.as_str()) && !in_windows {
             add(3, tf!("Имя совпадает с системным процессом «{}», но файл лежит не в папке Windows: {}", "The name matches the system process '{}' but the file is not in the Windows folder: {}", ja: "名前がシステム プロセス '{}' と一致しますが、ファイルが Windows フォルダーにありません: {}", pt: "O nome coincide com o do processo do sistema '{}', mas o arquivo não está na pasta do Windows: {}", zh: "名称与系统进程「{}」相同，但文件不在 Windows 文件夹中：{}", es: "El nombre coincide con el proceso del sistema «{}», pero el archivo no está en la carpeta de Windows: {}", de: "Der Name entspricht dem Systemprozess „{}“, aber die Datei liegt nicht im Windows-Ordner: {}", fr: "Le nom correspond au processus système '{}', mais le fichier ne se trouve pas dans le dossier Windows : {}", tr: "Adı '{}' sistem işlemiyle aynı ama dosya Windows klasöründe değil: {}", tw: "名稱與系統處理程序「{}」相同，但檔案不在 Windows 資料夾中：{}", uk: "Ім'я збігається із системним процесом «{}», але файл лежить не в теці Windows: {}", f.name, short(exe)));
         }
@@ -229,5 +233,15 @@ mod tests {
         assert!(matches!(s, Sig::Signed | Sig::Unsigned | Sig::Invalid | Sig::Unknown));
         // несуществующий файл не должен считаться подписанным
         assert_ne!(verify(r"C:\no\such\file.exe"), Sig::Signed);
+    }
+
+    #[test]
+    fn windows_prefix_requires_separator() {
+        let r = assess(&facts("svchost.exe", r"C:\Windows.old\svchost.exe", Some("services.exe"), true, Sig::Unsigned));
+        assert_eq!(sev(&r), 3);
+        let r2 = assess(&facts("lsass.exe", r"C:\Windows2\lsass.exe", Some("wininit.exe"), true, Sig::Unsigned));
+        assert_eq!(sev(&r2), 3);
+        let trailing = Facts { name: "svchost.exe", exe: Some(r"C:\Windows\System32\svchost.exe"), parent: Some("services.exe"), exists: true, sig: Sig::Unknown, windir: r"C:\Windows\" };
+        assert!(assess(&trailing).is_empty());
     }
 }
