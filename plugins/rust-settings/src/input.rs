@@ -6,9 +6,15 @@ use super::*;
 pub(super) static MAIN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// The row under client y (device px), None above the rows or past the last one.
-pub(super) fn row_at_scrolled(a: &App, y: i32) -> Option<usize> {
+/// Whether `x` is over the column the rows are drawn in: the side margins and the scrollbar are not rows.
+fn over_rows(cw: i32, dpi: i32, x: i32) -> bool {
+    let (l, r) = col(cw, dpi);
+    x >= l && x < r
+}
+
+pub(super) fn row_at_scrolled(a: &App, cw: i32, x: i32, y: i32) -> Option<usize> {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    if y < p(ROWS_TOP - 8) {
+    if y < p(ROWS_TOP - 8) || !over_rows(cw, a.dpi, x) {
         return None;
     }
     let rows = &a.pages.get(a.page)?.rows;
@@ -29,8 +35,8 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
         }
         let rows = &a.pages.get(a.page)?.rows;
-        match rows.get(row_at_scrolled(a, y)?)? {
-            Row::Cycle(_, _, op) if listed(*op) => Some(Act::Pick(*op, row_at_scrolled(a, y)?)),
+        match rows.get(row_at_scrolled(a, cw, x, y)?)? {
+            Row::Cycle(_, _, op) if listed(*op) => Some(Act::Pick(*op, row_at_scrolled(a, cw, x, y)?)),
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src) => {
                 let (l, r) = track(cw, a.dpi);
@@ -488,5 +494,22 @@ unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
         let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
         let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
         (!name.is_empty()).then_some(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_side_margins_are_not_rows() {
+        let (cw, dpi) = (940, 96);
+        let (l, r) = col(cw, dpi);
+        assert!(over_rows(cw, dpi, l) && over_rows(cw, dpi, r - 1), "the row column");
+        assert!(!over_rows(cw, dpi, l - 1) && !over_rows(cw, dpi, r), "just outside it");
+        assert!(!over_rows(cw, dpi, 0) && !over_rows(cw, dpi, cw - 1), "the margins and the scrollbar");
+        // a scaled display keeps the same rule
+        let (l, r) = col(1400, 144);
+        assert!(over_rows(1400, 144, l) && over_rows(1400, 144, r - 1) && !over_rows(1400, 144, r));
     }
 }

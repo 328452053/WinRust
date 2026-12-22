@@ -240,8 +240,10 @@ pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
 /// Right click on a saved network: disconnect / connect, forget.
 pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
     unsafe {
+        let mut rc: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut rc);
         let device = APP.with_borrow(|a| {
-            (!a.home).then(|| row_at_scrolled(a, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
+            (!a.home).then(|| row_at_scrolled(a, rc.right, x, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
                 Row::Item(name, _, Cmd::BtDevice(id)) => Some((name.clone(), id.clone())),
                 _ => None,
             })
@@ -270,7 +272,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             return;
         }
         let hit = APP.with_borrow(|a| {
-            (!a.home).then(|| row_at_scrolled(a, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
+            (!a.home).then(|| row_at_scrolled(a, rc.right, x, y)).flatten().and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
                 Row::Wifi(n, _) if n.profile.is_some() => Some(n.clone()),
                 _ => None,
             })
