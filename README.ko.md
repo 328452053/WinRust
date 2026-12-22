@@ -24,7 +24,8 @@
   <a href="#설치되는-구성-요소">설치되는 구성 요소</a> ·
   <a href="#벤치마크">벤치마크</a> ·
   <a href="#커뮤니티">커뮤니티</a> ·
-  <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
+  <a href="https://discord.gg/5H4r7kBsxP">Discord</a> ·
+  <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <b>한국어</b> · <a href="README.fr.md">Français</a></p>

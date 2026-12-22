@@ -24,7 +24,8 @@
   <a href="#装了些什么">包含内容</a> ·
   <a href="#基准测试">基准测试</a> ·
   <a href="#社区">社区</a> ·
-  <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
+  <a href="https://discord.gg/5H4r7kBsxP">Discord</a> ·
+  <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
