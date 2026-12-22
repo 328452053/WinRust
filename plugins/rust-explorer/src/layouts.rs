@@ -1,4 +1,5 @@
-// Desktop icon recovery. Independent of the roaming settings and of file-operation Undo.
+// Desktop icon recovery. Independent of the roaming settings; the file-operation undo stack can apply a snapshot
+// for Ctrl+Z / Ctrl+Y and records explicit layout actions through callers.
 use super::*;
 use std::{collections::{HashMap, HashSet}, io::{self, Write}, time::{SystemTime, UNIX_EPOCH}};
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -232,6 +233,16 @@ pub fn persist(list: HWND, text: &str) {
     }
 }
 
+/// Apply a layout snapshot from Ctrl+Z / Ctrl+Y. Unlike the menu restore, this is not a new manual restore point:
+/// it keeps the automatic history up to date and refreshes the live desktop list.
+pub fn apply_snapshot(text: &str) -> Result<(), String> {
+    let list = ST.with_borrow(|st| st.list);
+    Store::local().and_then(|s| s.persist(text))
+        .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示配置。")))?;
+    if !list.is_null() { desk::relayout(list); }
+    Ok(())
+}
+
 pub fn before_arrange(h: HWND) -> bool {
     if let Err(e) = Store::local().and_then(|s| s.arrange()) { report(h, e); return false; }
     true
@@ -274,6 +285,7 @@ impl Menu {
     pub fn run(&self, h: HWND, id: i32) {
         let list = ST.with_borrow(|st| st.list);
         let (visible, names) = desk::snapshot(list);
+        let before = visible.clone();
         let result = Store::local().and_then(|s| {
             if id == SAVE {
                 // A manual save follows the visible desktop except when this is a temporary fit.
@@ -295,6 +307,10 @@ impl Menu {
                     if let Some(data) = s.current()? { s.remember(&data)?; }
                     Ok(())
                 }) { report(h, e); }
+                let after = desk::snapshot(list).0;
+                if !before.is_empty() && !after.is_empty() {
+                    super::undo::record_layout(before, after);
+                }
             }
         }
     }

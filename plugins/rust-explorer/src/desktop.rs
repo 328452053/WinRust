@@ -337,8 +337,14 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         32 => flip_marker(&single_marker()),
         40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
         8..=11 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
+            let list = ST.with_borrow(|st| st.list);
+            let before = desk::snapshot(list).0;
             if !layouts::before_arrange(h) { return; }
             if id != 11 { SORT_COL.store([0, 1, 3][id as usize - 8], Relaxed); SORT_ASC.store(true, Relaxed); }
+            reload(h);
+            let after = desk::snapshot(list).0;
+            super::undo::record_layout(before, after);
+            return;
         }
         6 => { // wiztree takes the drive letter and asks for admin rights itself
             let drive: String = dir.to_string_lossy().chars().take(2).collect();

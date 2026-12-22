@@ -409,18 +409,18 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     desk::drag_icon(h, list);
                 }
                 if !paths.is_empty() {
-                    if desk() { let p = (*(lp as *const NMLISTVIEW)).ptAction; desk::drag_start((p.x, p.y)); }
-                    let drag_bmp = if desk() {
-                        let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-                        let sys = usize::try_from(i).map_or(-1, row_icon);
-                        let px = ui::sc(desk_metrics::desktop_metrics(desktop_scale()).0).max(1);
-                        (sys >= 0).then(|| desk_icons::make_drag_hbitmap(sys, px, paths.len()))
-                    } else { None };
-                    let r = sh::drag(h, list as _, &paths, drag_bmp);
+                    let is_desk = desk();
+                    if is_desk {
+                        let p = (*(lp as *const NMLISTVIEW)).ptAction;
+                        desk::drag_start((p.x, p.y));
+                        desk::drag_preview_begin(list);
+                    }
+                    // Desktop drags draw their own snapped target preview; the OLE drag gets no separate floating image.
+                    let r = if is_desk { sh::drag(h, std::ptr::null_mut(), &paths) } else { sh::drag(h, list as _, &paths) };
                     drag_log(&format!("drag finished: {r:?}"));
                     if desk() { desk::forget_if_cancelled(); }
                     // dropped on the desktop itself: the icons were moved (or went into a folder icon), no reload needed
-                    let handled = desk() && desk::drag_end(h, list);
+                    let handled = is_desk && desk::drag_end(h, list);
                     drag_log(&format!("moved on the desktop: {handled}"));
                     if !handled { reload(h); }
                 }

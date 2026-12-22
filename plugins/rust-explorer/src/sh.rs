@@ -1131,20 +1131,16 @@ mod menu_hang_tests {
     }
 }
 
-/// Starts an OLE drag of `paths` with an Explorer-style translucent drag ghost (blocks until dropped).
-pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf], drag_bmp: Option<(*mut c_void, i32, i32)>) -> Result<()> {
+/// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
+/// pass null and draw their own live, snapped target preview.
+pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
     unsafe {
         let hwnd = HWND(h);
         let data: IDataObject = ui(hwnd, paths)?;
-        if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
-            if let Some((hbmp, bw, bh)) = drag_bmp.filter(|(b, w, h)| !b.is_null() && *w > 0 && *h > 0) {
-                let shdi = SHDRAGIMAGE { sizeDragImage: SIZE { cx: bw, cy: bh }, ptOffset: POINT { x: bw / 2, y: bh / 2 }, hbmpDragImage: windows::Win32::Graphics::Gdi::HBITMAP(hbmp), crColorKey: COLORREF(0x00FF_00FF) };
-                if helper.InitializeFromBitmap(&shdi, &data).is_err() { let _ = windows::Win32::Graphics::Gdi::DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(hbmp)); }
-            } else if !list.is_null() {
+        if !list.is_null() {
+            if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
                 let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
             }
-        } else if let Some((hbmp, ..)) = drag_bmp.filter(|(b, ..)| !b.is_null()) {
-            let _ = windows::Win32::Graphics::Gdi::DeleteObject(windows::Win32::Graphics::Gdi::HGDIOBJ(hbmp));
         }
         SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
         Ok(())
@@ -1329,6 +1325,9 @@ impl IDropTarget_Impl for DropT_Impl {
         Ok(())
     }
     fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
+        if super::desk::dragging() && self.own == super::ST.with_borrow(|st| st.list as isize) {
+            super::desk::drag_update_preview_at((pt.x, pt.y));
+        }
         unsafe {
             self.offer(k, pt, e);
             if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
@@ -1337,6 +1336,10 @@ impl IDropTarget_Impl for DropT_Impl {
     }
     fn DragLeave(&self) -> Result<()> {
         self.unlight();
+        if super::desk::dragging() {
+            let list = super::ST.with_borrow(|st| st.list);
+            if self.own == list as isize { super::desk::hide_preview_ghost(list); }
+        }
         if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
