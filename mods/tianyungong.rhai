@@ -1,6 +1,6 @@
 // name: 西螺天云宮萬年曆
 // author: eric2100
-// description: Offline lunar dates, solar terms, reminders and clock format previews in Traditional Chinese
+// description: R5.2.1 · Offline lunar calendar, reminders and clock previews with shortcuts and 13 UI languages
 // permissions:
 
 // Calendar facts from eric2100/TianYunGong-Calendar v5.0.0 (6tail lunar_python 1.5.0).
@@ -83,7 +83,7 @@ fn for_date(date, ahead) {
 
 fn details(day) {
     if day[1] == "" { return day[0]; }
-    day[0] + "（生肖" + day[1] + "）" + if day[2] == "" { "" } else { "\n" + day[2] }
+    day[0] + "（" + day[1] + "）" + if day[2] == "" { "" } else { "\n" + day[2] }
 }
 
 // Store settings (use the gear icon). The single-line widget is limited to 40 characters.
@@ -201,49 +201,92 @@ fn toggle_display(field) {
     if field == "seconds" { quick[1] = if opt[2] { "0" } else { "1" }; }
     if field == "lunar" { quick[2] = if opt[1] { "0" } else { "1" }; }
     save("quick_display", quick[0] + "|" + quick[1] + "|" + quick[2]);
-    say("萬年曆顯示", display_line());
+    say(labels()[0], display_line());
 }
 
 widget "農曆" 1.sec {
     display_line()
 }
 
-command "西螺天云宮萬年曆" {
+// R5.2.1 · Set language in the gear file and reload the mod for search labels.
+// zh-TW (default), zh, en, ja, ko, ru, uk, fr, de, es, pt, cs, tr.
+// Temple names, traditional dates and observances retain their original text.
+fn labels() {
+    // Calendar, today, tomorrow, preview, hours, seconds, lunar, reset, help,
+    // seconds label, lunar label, on, off, restored, search, settings.
+    let language = setting("language", "zh-TW");
+    let code = switch language {
+        "zh-TW" | "zh-Hant" | "zh-HK" => "zh-TW",
+        "zh-CN" | "zh-Hans" => "zh",
+        "en-US" | "en-GB" => "en",
+        "pt-BR" | "pt-PT" => "pt",
+        _ => language,
+    };
+    let row = switch code {
+        "en" => "Lunar Calendar|Today|Tomorrow|Clock preview|Switch 12/24 h|Toggle seconds|Toggle lunar date|Reset display|Help|Seconds|Lunar date|On|Off|Restored|Search|Mod settings",
+        "zh" => "万年历|今天|明天|时钟预览|切换 12/24 小时制|切换秒数|切换农历|重置显示|使用说明|秒数|农历|显示|隐藏|已恢复|搜索|模块设置",
+        "ja" => "万年暦|今日|明日|時計のプレビュー|12/24時間切替|秒の表示切替|旧暦の表示切替|表示をリセット|ヘルプ|秒|旧暦|表示|非表示|復元しました|検索|モジュール設定",
+        "ko" => "만년력|오늘|내일|시계 미리 보기|12/24시간 전환|초 표시 전환|음력 표시 전환|표시 초기화|도움말|초|음력|표시|숨김|복원됨|검색|모듈 설정",
+        "ru" => "Лунный календарь|Сегодня|Завтра|Вид часов|Сменить формат 12/24 ч|Показать/скрыть секунды|Показать/скрыть лунную дату|Сбросить вид|Справка|Секунды|Лунная дата|Вкл.|Выкл.|Восстановлено|Поиск|Настройки мода",
+        "uk" => "Місячний календар|Сьогодні|Завтра|Вигляд годинника|Змінити формат 12/24 год|Показати/сховати секунди|Показати/сховати місячну дату|Скинути вигляд|Довідка|Секунди|Місячна дата|Увімк.|Вимк.|Відновлено|Пошук|Налаштування мода",
+        "fr" => "Calendrier lunaire|Aujourd’hui|Demain|Aperçu de l’horloge|Basculer 12/24 h|Afficher/masquer les secondes|Afficher/masquer la date lunaire|Réinitialiser l’affichage|Aide|Secondes|Date lunaire|Oui|Non|Rétabli|Recherche|Paramètres du module",
+        "de" => "Mondkalender|Heute|Morgen|Uhrvorschau|12/24 Stunden wechseln|Sekunden umschalten|Monddatum umschalten|Anzeige zurücksetzen|Hilfe|Sekunden|Monddatum|Ein|Aus|Wiederhergestellt|Suche|Moduleinstellungen",
+        "es" => "Calendario lunar|Hoy|Mañana|Vista previa del reloj|Cambiar 12/24 h|Mostrar/ocultar segundos|Mostrar/ocultar fecha lunar|Restablecer vista|Ayuda|Segundos|Fecha lunar|Sí|No|Restablecido|Buscar|Ajustes del módulo",
+        "pt" => "Calendário lunar|Hoje|Amanhã|Prévia do relógio|Alternar 12/24 h|Mostrar/ocultar segundos|Mostrar/ocultar data lunar|Restaurar exibição|Ajuda|Segundos|Data lunar|Sim|Não|Restaurado|Pesquisar|Configurações do módulo",
+        "cs" => "Lunární kalendář|Dnes|Zítra|Náhled hodin|Přepnout 12/24 h|Přepnout sekundy|Přepnout lunární datum|Obnovit zobrazení|Nápověda|Sekundy|Lunární datum|Ano|Ne|Obnoveno|Hledat|Nastavení modulu",
+        "tr" => "Ay takvimi|Bugün|Yarın|Saat önizlemesi|12/24 saat değiştir|Saniyeyi göster/gizle|Ay tarihini göster/gizle|Görünümü sıfırla|Yardım|Saniye|Ay tarihi|Açık|Kapalı|Geri yüklendi|Ara|Mod ayarları",
+        _ => "萬年曆|今日|明日|格式預覽|切換 12／24 小時制|切換秒數|切換農曆|還原顯示設定|使用說明|秒數|農曆|顯示|隱藏|已還原|搜尋|模組設定",
+    };
+    row.split("|")
+}
+
+fn show_days() {
+    let ui = labels();
     let date = today();
-    say("西螺天云宮萬年曆", date + "\n" + details(for_date(date, false)) + "\n\n明日\n" + details(for_date(date, true)));
+    say("西螺天云宮  ·  " + ui[0] + "  ·  " + date,
+        ui[1] + "\n" + details(for_date(date, false)) +
+        "\n\n" + ui[2] + "\n" + details(for_date(date, true)));
 }
 
-command "萬年曆：切換 12／24 小時制" {
-    toggle_display("hours");
-}
-
-command "萬年曆：切換秒數" {
-    toggle_display("seconds");
-}
-
-command "萬年曆：切換農曆" {
-    toggle_display("lunar");
-}
-
-command "萬年曆：還原顯示設定" {
-    save("quick_display", "");
-    say("已還原模組設定檔的顯示格式", display_line());
-}
-
-command "萬年曆：格式預覽" {
+fn preview() {
+    let ui = labels();
     let opt = clock_options();
-    say("萬年曆格式預覽", display_line() + "\n\n目前格式\n" + opt[0] +
-        "\n\n秒數：" + (if opt[2] { "顯示" } else { "隱藏" }) +
-        "　農曆與節氣：" + (if opt[1] { "顯示" } else { "隱藏" }));
+    say(ui[3], display_line() + "\n\n" + ui[9] + "  ·  " +
+        (if opt[2] { ui[11] } else { ui[12] }) + "      " + ui[10] + "  ·  " +
+        (if opt[1] { ui[11] } else { ui[12] }) + "\n\nformat = " + opt[0]);
 }
 
-command "萬年曆：使用說明" {
-    say("西螺天云宮萬年曆", "在搜尋列輸入「萬年曆」，可切換小時制、秒數和農曆，或預覽格式。\n\n" +
-        "在模組商店按齒輪，自訂設定檔。例如：\nformat = {日期}({曜}) {時間} {農曆月日} · {節氣}\nseconds = 1\nshow_lunar = 1\n" +
-        "1 表示顯示，0 表示隱藏。工作列最多顯示 40 個字。\n\n" +
-        "快捷切換會保留到下次使用。選「還原顯示設定」可改回設定檔的格式，不影響提醒。\n" +
-        "當天提醒用 same_day，前一天用 day_before。請填 24 小時制時間，例如 08:00，留空可關閉。");
-}
+hotkey "Ctrl+Alt+Shift+L" { show_days(); }
+hotkey "Ctrl+Alt+Shift+P" { preview(); }
+
+// Register translated names once at load. Search also works if a key is taken.
+let menu = labels();
+let prefix = menu[0] + "  ·  ";
+let days = menu[1] + " / " + menu[2];
+let local = menu[0] == "萬年曆";
+let first = if local { "西螺天云宮" + prefix + days + "    Ctrl+Alt+Shift+L" }
+            else { "Ctrl+Alt+Shift+L    " + prefix + days };
+let second = if local { prefix + menu[3] + "    Ctrl+Alt+Shift+P" }
+             else { "Ctrl+Alt+Shift+P    " + prefix + menu[3] };
+command(first, || { show_days(); });
+command(second, || { preview(); });
+command(prefix + menu[4], || { toggle_display("hours"); });
+command(prefix + menu[5], || { toggle_display("seconds"); });
+command(prefix + menu[6], || { toggle_display("lunar"); });
+command(prefix + menu[7], || {
+    save("quick_display", "");
+    say(labels()[13], display_line());
+});
+command(prefix + menu[8], || {
+    let ui = labels();
+    say(ui[0] + "  ·  " + ui[8], ui[14] + "  ·  " + ui[0] +
+        "\n\nCtrl+Alt+Shift+L     " + ui[1] + " / " + ui[2] +
+        "\nCtrl+Alt+Shift+P     " + ui[3] +
+        "\n\n" + ui[15] + "  ·  ⚙\nformat = {日期} {時間} · {農曆}\n" +
+        "seconds = 1\nshow_lunar = 1    (1 = " + ui[11] + ", 0 = " + ui[12] + ")\n" +
+        "same_day = 08:00\nday_before = 18:00\nlanguage = zh-TW\n\nzh-TW · zh · en · ja · ko · ru · uk · fr · de · es · pt · cs · tr");
+});
+
 
 every 30.sec {
     let stamp = now();
@@ -257,12 +300,13 @@ every 30.sec {
             let day = for_date(date, ahead);
             if day[2] != "" {
                 save(key, date);
-                let when = if ahead { "明日" } else { "今日" };
+                let ui = labels();
+                let when = if ahead { ui[2] } else { ui[1] };
                 notices.push(when + "  " + details(day));
             }
         }
     }
-    if notices.len() > 0 { say("西螺天云宮萬年曆", combine(notices, "\n\n")); }
+    if notices.len() > 0 { say("西螺天云宮  ·  " + labels()[0], combine(notices, "\n\n")); }
 }
 
 fn birthday(key) {
