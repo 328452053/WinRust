@@ -52,6 +52,7 @@ pub(super) unsafe fn explorer_gone(bar: HWND) {
         return;
     }
     WATCHED.set(0);
+    argus::release(bar);
     let host = HOST.replace(null_mut());
     HOST_HWND.store(0, Relaxed);
     if host.is_null() {
@@ -88,6 +89,7 @@ pub(super) unsafe fn host_back(bar: HWND) {
 
 /// Tears down our Shell_TrayWnd host while handing the shell back to Explorer (or on exit).
 pub(super) unsafe fn release_host(bar: HWND) {
+    argus::release(bar); // its original parent must still exist
     KillTimer(bar, HOST_TIMER);
     WATCHED.set(0);
     let host = HOST.replace(null_mut());
@@ -140,7 +142,7 @@ pub(crate) unsafe fn sync_host() {
         }
     }
     let l = layout(if vert() { c.bottom } else { c.right });
-    let n = notify_rect((l.apps.0, l.clock.1), c, vert());
+    let n = notify_rect((argus::tray_start(l.apps.0, l.sys.0), l.clock.1), c, vert());
     SetWindowPos(NOTIFY.get(), null_mut(), n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -172,6 +174,7 @@ pub(crate) unsafe fn tray() -> Vec<HWND> {
 
 /// Some apps allocate a fresh icon ID on every TaskbarCreated. Retry only missing windows (#552, #799).
 unsafe extern "system" fn ask_missing(h: HWND, msg: LPARAM) -> i32 {
+    if argus::keep_control(h) { return 1; }
     if !TAPPS.with_borrow(|t| t.iter().any(|x| x.hwnd == h && x.pid == window_pid(h))) {
         PostMessageW(h, msg as u32, 0, 0);
     }
@@ -237,7 +240,7 @@ fn own_icon(guid: &[u8; 16]) -> bool {
 pub(crate) const TRAY_DATA: usize = 964;
 
 /// The process that owns a window, 0 when it is gone.
-unsafe fn window_pid(h: HWND) -> u32 {
+pub(super) unsafe fn window_pid(h: HWND) -> u32 {
     let mut pid = 0;
     GetWindowThreadProcessId(h, &mut pid);
     pid
