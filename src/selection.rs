@@ -65,21 +65,14 @@ pub(crate) fn update_action(name: &str, bulk: bool, yes: bool) -> UpdateAction {
     }
 }
 
-/// The window's "Recommended" choice: the tools that replace nothing. (the ones to add, true when all of them are
-/// already there and the list is the installed ones instead).
-pub(crate) fn safe_plan<'a>(components: impl IntoIterator<Item = (usize, &'a str, bool)>) -> (Vec<usize>, bool) {
-    let mut add = Vec::new();
-    let mut installed = Vec::new();
-    for (index, name, is_installed) in components {
-        if matches!(name, "wiztree" | "photoview" | "rust-settings") {
-            if is_installed {
-                installed.push(index);
-            } else {
-                add.push(index);
-            }
-        }
-    }
-    if add.is_empty() { (installed, true) } else { (add, false) }
+/// The tools that replace nothing in Windows: the window installs them without questions.
+pub(crate) fn replaces_nothing(name: &str) -> bool {
+    matches!(name, "wiztree" | "photoview" | "rust-settings")
+}
+
+/// What the window has picked when it opens: what is installed, and on a system without WinRust the tools that replace nothing.
+pub(crate) fn preselected(name: &str, installed: bool, fresh: bool) -> bool {
+    installed || (fresh && replaces_nothing(name))
 }
 
 #[cfg(test)]
@@ -125,17 +118,15 @@ mod tests {
     }
 
     #[test]
-    fn recommended_only_adds_the_tools_that_replace_nothing() {
-        let names = [
-            "rust-search", "rtaskmgr-win32", "topbar", RUST_EXPLORER, "wiztree", "photoview",
-            "rust-settings", "debloat", "purge", "future-plugin",
-        ];
-        let plan = |installed: &[usize]| safe_plan(
-            names.into_iter().enumerate().map(|(i, name)| (i, name, installed.contains(&i)))
-        );
-        assert_eq!(plan(&[]), (vec![4, 5, 6], false));
-        assert_eq!(plan(&[0, 1, 2, 3, 4, 7, 8]), (vec![5, 6], false));
-        assert_eq!(plan(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), (vec![4, 5, 6], true));
+    fn window_starts_as_the_system_is_and_a_fresh_one_with_harmless_tools() {
+        for name in ["rust-search", "rtaskmgr-win32", "topbar", RUST_EXPLORER, "debloat", "purge", "future-plugin"] {
+            assert!(!preselected(name, false, true), "{name}");
+            assert!(preselected(name, true, false), "{name}");
+        }
+        for name in ["wiztree", "photoview", "rust-settings"] {
+            assert!(preselected(name, false, true), "{name}");
+            assert!(!preselected(name, false, false), "{name}"); // removed on purpose earlier: not picked again
+        }
     }
 
     #[test]

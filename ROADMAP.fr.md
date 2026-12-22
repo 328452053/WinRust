@@ -88,7 +88,7 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 ### v0.5.7
 - **Charge réduite :** topbar suit événements WinEvent, met en cache ID/icônes, dessine fond/polices une fois ; surveillance pointeur seulement si nécessaire. CPU inactif 6,3 → 0,5 ms/s. rs-launcher termine SearchHost sur événement (6,3 ms/s → 0, 800 → 110 handles, 12,7 → 1,4 Mo privés). rs-shell sans reg.exe/snapshots (2,1 ms/s → 0). Gestionnaire des tâches vérifie toutes les 5 s ; index recherche 12 → 10 octets. *mesuré dans README*
-- **Assistant d’installation :** assistant sombre, Express ou Custom, progression/résultats. *compilé ; captures vérifiées sauf progression*
+- **Fenêtre d’installation :** petit bureau où chaque fenêtre et la barre des tâches est un composant : un clic choisit ou supprime, avertissements avant tout remplacement, progression et résultats sur les mêmes fenêtres. *compilé ; vérifié par captures, installation complète pas encore testée*
 - Paramètres ouverts sans Explorer ; Win+R, Win+X et recherche Démarrer fonctionnent via composants dédiés. *compilé, installé ; touches non vérifiées*
 - Communauté : chinois simplifié (#104), touche Win ignorée (#119), aperçus nets (#128), jeton utilisateur (#114).
 

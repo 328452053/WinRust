@@ -7,7 +7,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 
 | Piece | Where | Role |
 |---|---|---|
-| Installer | `src/` | Window (`ui.rs`), command line (`cli.rs`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
+| Installer | `src/` | Window (`ui.rs`, `ui/`), command line (`cli.rs`), self update (`update/`), the `PLUGINS` table (`main.rs`). Needs admin. |
 | Install code | `src/install/` | Per plugin: what it changes in Windows and how that is undone. See `src/install/AGENTS.md`. |
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |

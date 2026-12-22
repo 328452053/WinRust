@@ -1,6 +1,8 @@
-//! The window: drawing (GDI+ shapes, GDI text), layout, dialogs and the message loop handler.
-use super::layout::*;
-use crate::*;
+//! Colours, the painter and the small controls.
+use super::*;
+
+/// The installer window's accent, Rust's own colour. It shadows the crate's lime one, which the update windows keep.
+pub(crate) const ACCENT: u32 = rgb(206, 66, 43);
 
 // ---------- drawing ----------
 //
@@ -23,15 +25,15 @@ pub(crate) fn lerp(a: u32, b: u32, t: f32) -> u32 {
 pub(crate) type Box4 = [f32; 4]; // left, top, right, bottom in logical px
 
 pub(crate) struct Ui {
-    pub(super) dc: HDC,
-    pub(super) g: *mut GpGraphics,
-    pub(super) s: f32,
+    pub(crate) dc: HDC,
+    pub(crate) g: *mut GpGraphics,
+    pub(crate) s: f32,
 }
 impl Ui {
-    pub(super) fn px(&self, v: f32) -> i32 {
+    pub(crate) fn px(&self, v: f32) -> i32 {
         (v * self.s).round() as i32
     }
-    pub(super) unsafe fn shape(&self, b: Box4, rad: f32, color: u32) {
+    pub(crate) unsafe fn shape(&self, b: Box4, rad: f32, color: u32) {
         let (s, mut path) = (self.s, null_mut::<GpPath>());
         let (x, y, w, h) = (b[0] * s, b[1] * s, (b[2] - b[0]) * s, (b[3] - b[1]) * s);
         let d = (rad * 2.0 * s).min(h).min(w).max(0.01);
@@ -48,7 +50,7 @@ impl Ui {
         GdipDeletePath(path);
     }
     /// Rounded box with a 1 px outline (`line` == `fill` for none).
-    pub(super) unsafe fn round(&self, b: Box4, rad: f32, fill: u32, line: u32) {
+    pub(crate) unsafe fn round(&self, b: Box4, rad: f32, fill: u32, line: u32) {
         if line != fill {
             self.shape(b, rad, argb(line, 255));
             let i = 1.0 / self.s;
@@ -57,10 +59,35 @@ impl Ui {
             self.shape(b, rad, argb(fill, 255));
         }
     }
-    pub(super) unsafe fn font(&self, size: f32, weight: i32, face: &str) -> HFONT {
+    /// A box filled from its top left to its bottom right corner.
+    pub(crate) unsafe fn gradient(&self, b: Box4, from: u32, to: u32) {
+        let r = RectF { X: b[0] * self.s, Y: b[1] * self.s, Width: (b[2] - b[0]) * self.s, Height: (b[3] - b[1]) * self.s };
+        let mut br = null_mut::<GpLineGradient>();
+        GdipCreateLineBrushFromRect(&r, argb(from, 255), argb(to, 255), LinearGradientModeForwardDiagonal, WrapModeTileFlipXY, &mut br);
+        GdipFillRectangle(self.g, br as *mut GpBrush, r.X, r.Y, r.Width, r.Height);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    pub(crate) unsafe fn polygon(&self, pts: &[(f32, f32)], color: u32) {
+        let p = self.points(pts);
+        let mut br = null_mut::<GpSolidFill>();
+        GdipCreateSolidFill(color, &mut br);
+        GdipFillPolygon(self.g, br as *mut GpBrush, p.as_ptr(), p.len() as i32, FillModeAlternate);
+        GdipDeleteBrush(br as *mut GpBrush);
+    }
+    pub(crate) unsafe fn polyline(&self, pts: &[(f32, f32)], width: f32, color: u32) {
+        let p = self.points(pts);
+        let mut pen = null_mut::<GpPen>();
+        GdipCreatePen1(color, width * self.s, UnitPixel, &mut pen);
+        GdipDrawLines(self.g, pen, p.as_ptr(), p.len() as i32);
+        GdipDeletePen(pen);
+    }
+    pub(crate) fn points(&self, pts: &[(f32, f32)]) -> Vec<PointF> {
+        pts.iter().map(|&(x, y)| PointF { X: x * self.s, Y: y * self.s }).collect()
+    }
+    pub(crate) unsafe fn font(&self, size: f32, weight: i32, face: &str) -> HFONT {
         CreateFontW(-self.px(size), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr())
     }
-    pub(super) unsafe fn text_in(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32, face: &str) {
+    pub(crate) unsafe fn text_in(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32, face: &str) {
         let f = self.font(size, weight, face);
         let of = SelectObject(self.dc, f);
         SetTextColor(self.dc, color);
@@ -70,11 +97,11 @@ impl Ui {
         SelectObject(self.dc, of);
         DeleteObject(f);
     }
-    pub(super) unsafe fn text(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32) {
+    pub(crate) unsafe fn text(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32) {
         self.text_in(s, b, size, weight, color, flags, winrust_common::style::sans_face());
     }
     /// Width of a single line of text, logical px.
-    pub(super) unsafe fn width(&self, s: &str, size: f32, weight: i32) -> f32 {
+    pub(crate) unsafe fn width(&self, s: &str, size: f32, weight: i32) -> f32 {
         let f = self.font(size, weight, winrust_common::style::sans_face());
         let of = SelectObject(self.dc, f);
         let mut r: RECT = zeroed();
@@ -85,39 +112,23 @@ impl Ui {
     }
 }
 
-// layout, logical px: a setup wizard. A dark header with the accent line under it, the steps on the left, one page at a
-// time on the right, the buttons at the bottom right.
-
-/// Pixels per logical px: the screen's DPI, shrunk so the whole window fits the work area (small screens, big DPI).
-pub(crate) fn scale() -> f32 {
-    unsafe {
-        let dc = GetDC(null_mut());
-        let mut s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
-        ReleaseDC(null_mut(), dc);
-        let mut wa: RECT = zeroed();
-        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut _ as *mut _, 0) != 0 {
-            let frame = GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYFIXEDFRAME) + 8;
-            s = s.min(((wa.bottom - wa.top - frame) as f32 / WIN_H).max(0.5));
-        }
-        s
-    }
-}
+// layout, logical px: the desktop (layout.rs), under it a footer with the links on the left and the buttons on the right.
 
 /// A button: `kind` 0 = primary (accent), 1 = secondary (outlined), 2 = danger (red), 3 = disabled.
 pub(crate) unsafe fn button(ui: &Ui, b: Box4, label: &str, kind: u8, hot: bool) {
     let (fill, line, fg, wt) = match kind {
         0 => (ACCENT, ACCENT, ON_ACCENT, 700),
-        1 => (BG, rgb(120, 120, 120), TEXT, 600),
+        1 => (rgb(38, 46, 56), rgb(110, 124, 140), TEXT, 600),
         2 => (BAD, BAD, rgb(255, 255, 255), 700),
         _ => (rgb(52, 52, 52), rgb(52, 52, 52), lerp(DIM, BG, 0.3), 600),
     };
     let (fill, line) = if hot && kind != 3 { (lerp(fill, rgb(255, 255, 255), 0.12), lerp(line, rgb(255, 255, 255), 0.2)) } else { (fill, line) };
-    ui.round(b, 3.0, fill, line);
-    ui.text(&label.to_uppercase(), b, 12.5, wt, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    ui.round(b, 4.0, fill, line);
+    ui.text(label, b, 13.5, wt, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
 
 /// The on/off switch of the settings panel.
-pub(super) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
+pub(crate) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
     let track = if on { ACCENT } else { rgb(72, 72, 74) };
     let track = if dim { lerp(track, PANEL, 0.5) } else { track };
     let h = b[3] - b[1];
@@ -127,28 +138,8 @@ pub(super) unsafe fn switch(ui: &Ui, b: Box4, on: bool, dim: bool) {
     ui.round([x, b[1] + 2.0, x + k, b[3] - 2.0], k / 2.0, rgb(255, 255, 255), rgb(255, 255, 255));
 }
 
-/// A square check box: accent with a tick when on.
-pub(super) unsafe fn check(ui: &Ui, b: Box4, on: bool, dim: bool) {
-    let c = if dim { lerp(ACCENT, BG, 0.5) } else { ACCENT };
-    if on {
-        ui.round(b, 2.0, c, c);
-        ui.text_in("\u{E73E}", b, 11.0, 700, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
-    } else {
-        ui.round(b, 2.0, BG, if dim { BORDER } else { rgb(120, 120, 120) });
-    }
-}
-
-/// A round option button centred on (x, y).
-pub(super) unsafe fn radio(ui: &Ui, x: f32, y: f32, on: bool) {
-    let r = 9.0;
-    ui.round([x - r, y - r, x + r, y + r], r, BG, if on { ACCENT } else { rgb(120, 120, 120) });
-    if on {
-        ui.round([x - 5.0, y - 5.0, x + 5.0, y + 5.0], 5.0, ACCENT, ACCENT);
-    }
-}
-
-/// The coloured glyph of a component.
-pub(super) fn tile_color(name: &str) -> u32 {
+/// The colour of a component's picture.
+pub(crate) fn tile_color(name: &str) -> u32 {
     match name {
         "rust-search" => rgb(10, 132, 255),
         "rtaskmgr-win32" => rgb(48, 209, 88),
@@ -164,9 +155,6 @@ pub(super) fn tile_color(name: &str) -> u32 {
     }
 }
 
-/// The page's title and the line under it.
-pub(super) unsafe fn title(ui: &Ui, t: &str, sub: &str) {
-    ui.text(t, [X0, 90.0, X1, 122.0], 22.0, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    ui.text(sub, [X0, 122.0, X1, 144.0], 13.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+pub(crate) fn names(v: &[usize]) -> String {
+    v.iter().map(|&i| PLUGINS[i].title.get()).collect::<Vec<_>>().join(", ")
 }
-

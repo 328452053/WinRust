@@ -1,5 +1,20 @@
-use super::{draw::*, lang::*, layout::*, paint_pages, state::*};
-use crate::*;
+//! The window: the desktop, the footer and the popups over them.
+use super::*;
+
+/// Pixels per logical px: the screen's DPI, shrunk so the whole window fits the work area (small screens, big DPI).
+pub(crate) fn scale() -> f32 {
+    unsafe {
+        let dc = GetDC(null_mut());
+        let mut s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
+        ReleaseDC(null_mut(), dc);
+        let mut wa: RECT = zeroed();
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut wa as *mut _ as *mut _, 0) != 0 {
+            let frame = GetSystemMetrics(SM_CYCAPTION) + 2 * GetSystemMetrics(SM_CYFIXEDFRAME) + 8;
+            s = s.min(((wa.bottom - wa.top - frame) as f32 / WIN_H).min((wa.right - wa.left - 8) as f32 / WIN_W).max(0.5));
+        }
+        s
+    }
+}
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
@@ -21,63 +36,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let w = cw as f32 / s;
     let hover = HOVER.get();
     let hot = |id: usize| hover == Some(id);
-    let icons = winrust_common::style::icon_face();
-    let hair = 1.0 / s;
-    let page = PAGE.get();
-    let mode = INSTALL_MODE.get();
-
-    // header: the name on the left, the language on the right, the accent line under it
-    ui.shape([0.0, 0.0, w, HEAD_H], 0.0, argb(HEAD, 255));
-    ui.shape([0.0, HEAD_H, w, HEAD_H + 3.0], 0.0, argb(ACCENT, 255));
-    let mark = [PAD - 6.0, 19.0, PAD + 20.0, 45.0];
-    ui.round(mark, 3.0, ACCENT, ACCENT);
-    ui.text("W", mark, 16.0, 800, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    ui.text("WinRust", [PAD + 32.0, 0.0, X1, HEAD_H], 20.0, 700, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    let tw = ui.width("WinRust", 20.0, 700);
-    ui.text(t!("Установка", "Setup", ja: "セットアップ", pt: "Instalação", zh: "安装程序", es: "Instalación", fr: "Installation", tr: "Kurulum", tw: "安裝程式", ko: "설치", uk: "Установлення"), [PAD + 40.0 + tw, 0.0, X1 - 140.0, HEAD_H], 16.0, 300, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    let lb = lang_box(w);
-    let open = LANG_OPEN.get().is_some();
-    ui.round(lb, 3.0, if hot(ID_LANG) || open { rgb(40, 40, 40) } else { HEAD }, if open { ACCENT } else { rgb(70, 70, 70) });
-    ui.text(i18n::lang().name(), [lb[0] + 10.0, lb[1], lb[2] - 26.0, lb[3]], 13.0, 400, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    ui.text_in(if open { "\u{E70E}" } else { "\u{E70D}" }, [lb[2] - 22.0, lb[1], lb[2] - 8.0, lb[3]], 9.0, 400, DIM, DT_RIGHT | DT_SINGLELINE | DT_VCENTER, icons);
-
-    // the steps on the left: the current one lit, the done ones ticked
-    ui.shape([0.0, HEAD_H + 3.0, SIDE_W, WIN_H + 1.0], 0.0, argb(SIDE, 255));
-    let steps_names = [
-        t!("Параметры", "Options", ja: "オプション", pt: "Opções", zh: "选项", es: "Opciones", de: "Optionen", tr: "Seçenekler", tw: "選項", ko: "옵션", uk: "Параметри"),
-        t!("Компоненты", "Components", ja: "コンポーネント", pt: "Componentes", zh: "组件", es: "Componentes", de: "Komponenten", fr: "Composants", tr: "Bileşenler", tw: "元件", ko: "구성 요소", uk: "Компоненти"),
-        t!("Установка", "Installing", ja: "インストール", pt: "Instalação", zh: "安装", es: "Instalando", de: "Installation", fr: "Installation en cours", tr: "Yükleniyor", tw: "正在安裝", ko: "설치 중", uk: "Установлення"),
-        t!("Готово", "Finish", ja: "完了", pt: "Concluir", zh: "完成", es: "Finalizar", de: "Fertig", fr: "Terminé", tr: "Bitti", tw: "完成", ko: "완료", uk: "Готово"),
-    ];
-    for (k, label) in steps_names.iter().enumerate() {
-        let y = 100.0 + k as f32 * 46.0;
-        let cur = k as u8 == page;
-        // Express picks the components itself: that step counts as done once it is past
-        let done = (k as u8) < page;
-        if cur {
-            ui.shape([0.0, y, 4.0, y + 38.0], 0.0, argb(ACCENT, 255));
-            ui.shape([4.0, y, SIDE_W, y + 38.0], 0.0, argb(rgb(34, 34, 34), 255));
-        }
-        let c = [22.0, y + 8.0, 44.0, y + 30.0];
-        if done {
-            ui.round(c, 11.0, ACCENT, ACCENT);
-            ui.text_in("\u{E73E}", c, 10.0, 700, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-        } else {
-            let line = if cur { ACCENT } else { rgb(80, 80, 80) };
-            ui.round(c, 11.0, SIDE, line);
-            ui.text(&(k + 1).to_string(), c, 11.0, 600, if cur { TEXT } else { DIM }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        }
-        let fg = if cur { TEXT } else if done { lerp(TEXT, DIM, 0.3) } else { DIM };
-        ui.text(label, [56.0, y, SIDE_W - 8.0, y + 38.0], 13.5, if cur { 600 } else { 400 }, fg, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    }
-    if let Some(v) = update::NEWER.lock().unwrap().clone() {
-        let t = tf!("Новая версия {} ›", "New version {} ›", ja: "新しいバージョン {} ›", pt: "Nova versão {} ›", zh: "新版本 {} ›", es: "Nueva versión {} ›", de: "Neue Version {} ›", fr: "Nouvelle version {} ›", tr: "Yeni sürüm {} kapıda ›", tw: "新版本 {} ›", uk: "Нова версія {} ›", v);
-        ui.text(&t, update_box(w), 12.0, 600, if hot(ID_UPDATE) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-    }
-    ui.text(update::current(), [20.0, WIN_H - 48.0, SIDE_W - 12.0, WIN_H - 24.0], 12.0, 400, lerp(DIM, SIDE, 0.25), DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    ui.shape([SIDE_W, FOOT_Y, w, FOOT_Y + hair], 0.0, argb(BORDER, 255));
-
-    paint_pages::paint_page(&ui, w, page, mode, hover, icons, hair);
+    desk::paint(&ui, hover);
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
@@ -86,7 +45,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let (d, cancel, okb) = dialog_boxes(w);
         ui.round(d, 4.0, PANEL, BORDER);
         ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(if danger { BAD } else { ACCENT }, 255));
-        ui.text(&title, [d[0] + 24.0, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        // the red of a danger is close to the accent: a warning sign tells them apart
+        let tl = if danger { d[0] + 54.0 } else { d[0] + 24.0 };
+        if danger {
+            ui.text_in("\u{E7BA}", [d[0] + 24.0, d[1] + 22.0, tl, d[1] + 50.0], 20.0, 400, rgb(255, 204, 0), DT_LEFT | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+        }
+        ui.text(&title, [tl, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         ui.text(&text, [d[0] + 24.0, d[1] + 60.0, d[2] - 24.0, cancel[1] - 14.0], 12.5, 400, DIM, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
         button(&ui, cancel, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати"), 1, hot(ID_CANCEL));
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
@@ -115,4 +79,52 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     DeleteObject(bmp);
     DeleteDC(mem);
     EndPaint(hwnd, &ps);
+}
+
+// ---------- window ----------
+
+pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
+    let hot = |id: usize| hover == Some(id);
+    let icons = winrust_common::style::icon_face();
+    ui.shape([0.0, DESK_H, WIN_W, WIN_H + 1.0], 0.0, argb(HEAD, 255));
+    let link = |id: usize| if hot(id) { TEXT } else { LIT };
+    let left = DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
+
+    ui.text(&format!("WinRust {}", update::current()), [PAD, UP_T, PAD + 130.0, UP_T + LINK_H], 12.0, 400, lerp(DIM, HEAD, 0.15), left);
+    if let Some(v) = update::NEWER.lock().unwrap().clone() {
+        ui.text(&tf!("Новая версия {} ›", "New version {} ›", ja: "新しいバージョン {} ›", pt: "Nova versão {} ›", zh: "新版本 {} ›", es: "Nueva versión {} ›", de: "Neue Version {} ›", fr: "Nouvelle version {} ›", tr: "Yeni sürüm {} kapıda ›", tw: "新版本 {} ›", uk: "Нова версія {} ›", v), update_box(), 12.0, 600, link(ID_UPDATE), left);
+    }
+    match s.page {
+        0 if s.upd => {}
+        0 if rows().any(|i| INSTALLED[i].load(Relaxed)) => {
+            ui.text(t!("Удалить WinRust", "Remove WinRust", ja: "WinRust を削除", pt: "Remover a WinRust", zh: "移除 WinRust", es: "Quitar WinRust", de: "WinRust entfernen", fr: "Désinstaller WinRust", tr: "WinRust'u kaldır", tw: "移除 WinRust", ko: "WinRust 제거", uk: "Видалити WinRust"), rollback_box(), 13.0, 400, if hot(ID_ROLLBACK) { TEXT } else { rgb(255, 138, 128) }, left);
+            if winrust_common::shortcuts::tool_exe().is_some() {
+                ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", es: "Accesos directos.", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, link(ID_SHORTCUTS), left);
+            }
+        }
+        0 => ui.text(t!("Попробовать 15 минут без установки", "Try for 15 minutes without installing", ja: "インストールせずに 15 分間試す", pt: "Testar por 15 minutos sem instalar", zh: "免安装试用 15 分钟", es: "Probar 15 minutos sin instalar", de: "15 Minuten ohne Installation testen", fr: "Essayer pendant 15 minutes sans installer", tr: "Yüklemeden 15 dakika dene", tw: "免安裝試用 15 分鐘", ko: "설치 없이 15분 동안 사용해 보기", uk: "Спробувати 15 хвилин без встановлення"), wide_link_box(), 13.0, 600, link(ID_TRY), left),
+        3 if show_default_link() => ui.text(t!("Сделать Блокнот WinRust программой по умолчанию…", "Make WinRust Notepad the default app…", ja: "WinRust メモ帳を既定のアプリにする…", pt: "Definir o Bloco de Notas WinRust como padrão…", zh: "将 WinRust 记事本设为默认应用…", es: "Hacer de WinRust Bloc de notas la app predeterminada…", de: "WinRust Editor als Standard-App festlegen…", fr: "Faire de WinRust Bloc-notes l’app par défaut…", tr: "WinRust Not Defteri'ni varsayılan uygulama yap…", tw: "將 WinRust 記事本設為預設應用程式…", uk: "Зробити Блокнот WinRust програмою за замовчуванням…"), wide_link_box(), 13.0, 600, link(ID_DEFAULT_APPS), left),
+        _ => {}
+    }
+
+    if s.page == 2 {
+        // the bar along the footer's top edge: how many steps are behind, or a sweep when there are none to count
+        let (a, b) = match s.steps.iter().position(|&(i, _)| i == s.job) {
+            Some(q) if !REMOVING_ALL.get() => (0.0, (q as f32 + 0.5) / s.steps.len() as f32),
+            _ => ((-0.3 + 1.3 * clock(1400)).max(0.0), (1.3 * clock(1400)).min(1.0)),
+        };
+        ui.shape([0.0, DESK_H, WIN_W, DESK_H + 5.0], 0.0, argb(rgb(52, 66, 82), 255));
+        ui.shape([WIN_W * a, DESK_H, WIN_W * b, DESK_H + 5.0], 0.0, argb(ACCENT, 255));
+        return;
+    }
+    let lb = lang_box();
+    let open = LANG_OPEN.get().is_some();
+    ui.round(lb, 4.0, if hot(ID_LANG) || open { rgb(38, 54, 72) } else { HEAD }, if open { LIT } else { rgb(82, 98, 116) });
+    ui.text(i18n::lang().name(), [lb[0] + 10.0, lb[1], lb[2] - 26.0, lb[3]], 13.0, 400, TEXT, left);
+    ui.text_in(if open { "\u{E70D}" } else { "\u{E70E}" }, [lb[2] - 22.0, lb[1], lb[2] - 8.0, lb[3]], 9.0, 400, DIM, DT_RIGHT | DT_SINGLELINE | DT_VCENTER, icons); // the list opens upwards
+    if let Some((id, label)) = secondary() {
+        button(ui, back_box(), label, 1, hot(id));
+    }
+    let (label, kind) = primary();
+    button(ui, primary_box(), &label, kind, hot(ID_MAIN));
 }

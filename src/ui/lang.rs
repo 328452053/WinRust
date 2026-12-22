@@ -1,19 +1,15 @@
-use super::{draw::*, layout::*};
-use crate::*;
+//! The language list.
+use super::*;
 
-thread_local! { pub(super) static LANG_OPEN: Cell<Option<HWND>> = const { Cell::new(None) }; } // the open language list
-thread_local! { static LANG_PARENT: Cell<Option<HWND>> = const { Cell::new(None) }; } // the window it belongs to
-thread_local! { static LANG_HOVER: Cell<usize> = const { Cell::new(usize::MAX) }; }
-thread_local! { static LANG_ANIM: Cell<Option<(std::time::Instant, i32, i32)>> = const { Cell::new(None) }; } // opened at, final x, y
-
-const LANG_ITEM_H: f32 = 26.0; // one item of the open list
-const LANG_LIST: &str = "WinRustLangList";
-
-const LANG_ANIM_MS: f32 = 160.0;
+thread_local! { pub(crate) static LANG_OPEN: Cell<Option<HWND>> = const { Cell::new(None) }; } // the open language list
+thread_local! { pub(crate) static LANG_PARENT: Cell<Option<HWND>> = const { Cell::new(None) }; } // the window it belongs to
+thread_local! { pub(crate) static LANG_HOVER: Cell<usize> = const { Cell::new(usize::MAX) }; }
+thread_local! { pub(crate) static LANG_ANIM: Cell<Option<(std::time::Instant, i32, i32)>> = const { Cell::new(None) }; } // opened at, final x, y
+pub(crate) const LANG_ANIM_MS: f32 = 160.0;
 pub(crate) const WM_LANG_DONE: u32 = WM_APP + 9; // a language was picked in the list: say that a restart is needed
-const LANGS: [i18n::Lang; 13] = [i18n::Lang::En, i18n::Lang::Ru, i18n::Lang::Ja, i18n::Lang::Pt, i18n::Lang::Zh, i18n::Lang::Cs, i18n::Lang::Es, i18n::Lang::De, i18n::Lang::Fr, i18n::Lang::Tr, i18n::Lang::ZhTw, i18n::Lang::Ko, i18n::Lang::Uk];
+pub(crate) const LANGS: [i18n::Lang; 13] = [i18n::Lang::En, i18n::Lang::Ru, i18n::Lang::Ja, i18n::Lang::Pt, i18n::Lang::Zh, i18n::Lang::Cs, i18n::Lang::Es, i18n::Lang::De, i18n::Lang::Fr, i18n::Lang::Tr, i18n::Lang::ZhTw, i18n::Lang::Ko, i18n::Lang::Uk];
 
-unsafe fn lang_scale() -> f32 {
+pub(crate) unsafe fn lang_scale() -> f32 {
     let dc = GetDC(null_mut());
     let s = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
     ReleaseDC(null_mut(), dc);
@@ -21,14 +17,14 @@ unsafe fn lang_scale() -> f32 {
 }
 
 /// The item of the open list under `y` (device px), if any.
-fn lang_item_at(y: i32, s: f32) -> Option<usize> {
+pub(crate) fn lang_item_at(y: i32, s: f32) -> Option<usize> {
     let pad = (4.0 * s) as i32;
     let h = (LANG_ITEM_H * s) as i32;
     let i = (y - pad) / h.max(1);
     (y >= pad && (i as usize) < LANGS.len()).then_some(i as usize)
 }
 
-unsafe fn paint_lang_list(h: HWND) {
+pub(crate) unsafe fn paint_lang_list(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
     let mut rc: RECT = zeroed();
@@ -57,7 +53,7 @@ unsafe fn paint_lang_list(h: HWND) {
         let cur = *l == i18n::lang();
         let f = SelectObject(dc, font);
         SetBkMode(dc, TRANSPARENT as i32);
-        SetTextColor(dc, if cur { ACCENT } else { TEXT });
+        SetTextColor(dc, if cur { rgb(255, 150, 125) } else { TEXT });
         let mut tr = r;
         DrawTextW(dc, wide(l.name()).as_ptr(), -1, &mut tr, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         if cur {
@@ -74,7 +70,7 @@ unsafe fn paint_lang_list(h: HWND) {
     EndPaint(h, &ps);
 }
 
-unsafe extern "system" fn lang_list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn lang_list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => {
             paint_lang_list(h);
@@ -119,12 +115,12 @@ unsafe extern "system" fn lang_list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
             0
         }
         WM_TIMER => {
-            // opening animation: fades in while sliding down into place, ease-out
+            // opening animation: fades in while sliding up into place, ease-out
             if let Some((t0, x, y)) = LANG_ANIM.get() {
                 let t = (t0.elapsed().as_secs_f32() * 1000.0 / LANG_ANIM_MS).min(1.0);
                 let e = 1.0 - (1.0 - t).powi(3);
                 SetLayeredWindowAttributes(h, 0, (255.0 * e) as u8, LWA_ALPHA);
-                SetWindowPos(h, null_mut(), x, y - (8.0 * lang_scale() * (1.0 - e)) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(h, null_mut(), x, y + (8.0 * lang_scale() * (1.0 - e)) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
                 if t >= 1.0 {
                     KillTimer(h, 1);
                     LANG_ANIM.set(None);
@@ -136,7 +132,7 @@ unsafe extern "system" fn lang_list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
             LANG_OPEN.set(None);
             LANG_ANIM.set(None);
             if let Some(p) = LANG_PARENT.get() {
-                InvalidateRect(p, null(), 0); // the caret points down again
+                InvalidateRect(p, null(), 0); // the caret points up again
             }
             0
         }
@@ -144,7 +140,7 @@ unsafe extern "system" fn lang_list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
     }
 }
 
-/// Opens the language list under the drop-down box in the top right corner.
+/// Opens the language list above its box in the footer.
 pub(crate) unsafe fn open_lang_list(hwnd: HWND) {
     if LANG_OPEN.get().is_some() {
         return;
@@ -154,11 +150,11 @@ pub(crate) unsafe fn open_lang_list(hwnd: HWND) {
     let cls = wide(LANG_LIST);
     let wc = WNDCLASSW { lpfnWndProc: Some(lang_list_proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() };
     RegisterClassW(&wc);
-    let b = lang_box(WIN_W);
-    let mut pt = POINT { x: (b[0] * s) as i32, y: (b[3] * s) as i32 + 2 };
-    ClientToScreen(hwnd, &mut pt);
-    let w = ((b[2] - b[0]) * s) as i32;
+    let (b, ws) = (lang_box(), scale()); // the window's scale: smaller than the list's on a small screen
+    let w = ((b[2] - b[0]) * ws) as i32;
     let h = ((LANG_ITEM_H * LANGS.len() as f32 + 8.0) * s) as i32;
+    let mut pt = POINT { x: (b[0] * ws) as i32, y: (b[1] * ws) as i32 - 2 - h };
+    ClientToScreen(hwnd, &mut pt);
     let list = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, cls.as_ptr(), null(), WS_POPUP, pt.x, pt.y, w, h, null_mut(), null_mut(), hi, null());
     LANG_HOVER.set(usize::MAX);
     LANG_PARENT.set(Some(hwnd));
@@ -168,7 +164,7 @@ pub(crate) unsafe fn open_lang_list(hwnd: HWND) {
     SetTimer(list, 1, 10, None);
     ShowWindow(list, SW_SHOW);
     SetForegroundWindow(list);
-    InvalidateRect(hwnd, null(), 0); // the caret points up while the list is open
+    InvalidateRect(hwnd, null(), 0); // the caret points down while the list is open
 }
 
 /// The status line after a language switch: the other programs follow lang.txt at once. `written` is false

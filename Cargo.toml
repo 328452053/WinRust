@@ -18,6 +18,10 @@ name = "install-selection"
 path = "src/selection.rs"
 
 [[test]]
+name = "installer-desktop"
+path = "src/ui/layout.rs"
+
+[[test]]
 name = "install-task"
 path = "src/task.rs"
 
