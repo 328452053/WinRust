@@ -276,8 +276,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             delete_in_background(h, paths);
         }
         Ok(sh::MenuChoice::Paste) => {
-            let target = match paths { [p] if p.is_dir() => p.clone(), _ => dir.to_path_buf() };
-            paste(h, &target);
+            let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
+            paste(h, &target.to_owned());
             reload(h);
         }
         Ok(sh::MenuChoice::Shell { mutates }) => {

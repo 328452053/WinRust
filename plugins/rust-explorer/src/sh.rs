@@ -129,6 +129,50 @@ thread_local! {
 
 pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
 
+/// Resolve Paste after the menu closes. A portable item is a Shell object, not a directory on disk.
+pub fn paste_target<'a>(dir: &'a Path, paths: &'a [PathBuf]) -> Result<&'a Path> {
+    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    let [p] = paths else { return Ok(dir) };
+    let folder = if is_portable(p) {
+        // The cache is keyed by display path. Two sibling rows can share it; neither can safely be picked by name.
+        let name = p.strip_prefix(dir).ok();
+        let count = super::ST.with_borrow(|st| if st.dir != dir { 0 } else {
+            st.rows.iter().filter(|r| !r.hdr && Some(Path::new(&r.name)) == name).take(2).count()
+        });
+        if count != 1 { return Err((if count == 0 { ERROR_NOT_FOUND } else { ERROR_DUP_NAME }).to_hresult().into()); }
+        let it = ITEMS.with_borrow(|m| m.get(p).cloned()).ok_or_else(|| Error::from(ERROR_NOT_FOUND.to_hresult()))?;
+        unsafe { it.GetAttributes(SFGAO_FOLDER)? }.0 & SFGAO_FOLDER.0 != 0
+    } else { p.is_dir() };
+    Ok(if folder { p } else { dir })
+}
+
+#[test]
+fn portable_paste_uses_the_shell_item_at_selection() {
+    unsafe { OleInitialize(None).unwrap() };
+    let dir = PathBuf::from(PORTABLE).join("Synthetic paste target");
+    let exe = std::env::current_exe().unwrap();
+    super::ST.with_borrow_mut(|st| {
+        st.dir = dir.clone();
+        st.rows = ["folder", "file"].map(|name| super::row(name.into(), None)).into();
+    });
+    for (name, real, folder) in [("folder", exe.parent().unwrap(), true), ("file", exe.as_path(), false)] {
+        let key = dir.join(name);
+        let object = item(&real.to_owned()).unwrap();
+        ITEMS.with_borrow_mut(|m| assert!(m.insert(key.clone(), object).is_none()));
+        let target = paste_target(&dir, std::slice::from_ref(&key));
+        if folder {
+            super::ST.with_borrow_mut(|st| st.rows.push(super::row(name.into(), None)));
+            assert_eq!(paste_target(&dir, std::slice::from_ref(&key)).unwrap_err().code(), ERROR_DUP_NAME.to_hresult());
+            drop(super::ST.with_borrow_mut(|st| st.rows.pop()));
+        }
+        drop(ITEMS.with_borrow_mut(|m| m.remove(&key)));
+        assert_eq!(target.unwrap(), if folder { &key } else { &dir });
+        assert_eq!(paste_target(&dir, std::slice::from_ref(&key)).unwrap_err().code(), ERROR_NOT_FOUND.to_hresult());
+    }
+    super::ST.with_borrow_mut(|st| { st.rows.clear(); st.dir.clear(); });
+    unsafe { OleUninitialize() };
+}
+
 unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
     unsafe {
         let p = it.GetDisplayName(sigdn).ok()?;
