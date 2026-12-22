@@ -1280,7 +1280,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     crate::set_opt(Opt::IslandRest, v);
                     island::update();
                 }),
-                toggle(t!("Показывать на миг: громкость, яркость, Caps Lock, устройство звука, зарядку, новую песню", "Show for a moment: volume, brightness, Caps Lock, sound output, charger, new track", tw: "短暫顯示：音量、亮度、Caps Lock、音效輸出、充電狀態、新曲目"), crate::opt(Opt::IslandQuiet) == 0, || {
+                toggle(t!("Показывать на миг: громкость, яркость, Caps Lock, Num Lock, устройство звука, зарядку, новую песню", "Show for a moment: volume, brightness, Caps Lock, Num Lock, sound output, charger, new track", zh: "短暂显示音量、亮度、大写锁定、数字锁定、音频输出、充电和新曲目", tw: "短暫顯示：音量、亮度、Caps Lock、Num Lock、音效輸出、充電狀態、新曲目"), crate::opt(Opt::IslandQuiet) == 0, || {
                     flip(Opt::IslandQuiet);
                     island::update();
                 }),

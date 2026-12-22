@@ -304,6 +304,21 @@ pub(crate) unsafe fn run_box() {
     PostMessageW(h, WM_HOTKEY, 2, 0); // id 2: Run mode (1 is its Alt+Space)
 }
 
+fn lock_pressed(held: &AtomicBool, down: bool) -> bool {
+    !held.swap(down, Relaxed) && down
+}
+
+#[test]
+fn lock_key_repeat_and_release_do_not_retrigger() {
+    let num = AtomicBool::new(false);
+    let caps = AtomicBool::new(false);
+    assert!(lock_pressed(&num, true));
+    assert!(!lock_pressed(&num, true));
+    assert!(lock_pressed(&caps, true));
+    assert!(!lock_pressed(&num, false));
+    assert!(lock_pressed(&num, true));
+}
+
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if n >= 0 {
@@ -314,14 +329,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             WIN_ALONE.store(false, Relaxed); // Win+something: letting Win go must not open Start
             return 1;
         }
-        // the island shows Caps Lock and the volume the moment the key goes down (the keys do their work as ever)
-        if k.vkCode == VK_CAPITAL as u32 {
-            static HELD: AtomicBool = AtomicBool::new(false); // a held key repeats, but switches only once
-            if !down0 {
-                HELD.store(false, Relaxed);
-            } else if !HELD.swap(true, Relaxed) {
-                island::keys(1);
-            }
+        // Auto-repeat must not flash a second state. The two locks are independent.
+        if matches!(k.vkCode as u16, VK_CAPITAL | VK_NUMLOCK) {
+            static CAPS: AtomicBool = AtomicBool::new(false);
+            static NUM: AtomicBool = AtomicBool::new(false);
+            let held = if k.vkCode == VK_NUMLOCK as u32 { &NUM } else { &CAPS };
+            if lock_pressed(held, down0) { island::keys(k.vkCode as usize); }
         } else if down0 && [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().any(|&vk| k.vkCode == vk as u32) {
             island::keys(0);
         }

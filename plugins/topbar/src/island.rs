@@ -1,7 +1,7 @@
 //! topbar: the island, a small black pill in the middle of the top of the primary screen that stays out of the way.
 //! At rest it is a tiny dim line (or nothing, or a pill with the clock: the setting), and clicks go through it.
 //! It grows by itself only to say that something changed, for a second or two and still click-through:
-//! the volume, the brightness, Caps Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
+//! the volume, the brightness, Caps Lock, Num Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs.
@@ -35,8 +35,8 @@ const GRACE_MS: u64 = 220; // and may leave an open island this long without clo
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
-const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, 1 = Caps Lock went down
-const WM_CAPS: u32 = WM_APP + 43; // Caps Lock after that key: wp 1 = on
+const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, otherwise the lock virtual key
+const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -461,7 +461,7 @@ pub(crate) fn note(app: &str, text: &str) {
     announce(G_BELL, &line, 4000);
 }
 
-/// From the keyboard hook's thread: a volume key (0) or Caps Lock (1) went down.
+/// From the keyboard hook's thread: a volume key (0) or a lock key went down.
 pub(crate) fn keys(kind: usize) {
     let h = HWND_ISL.load(Relaxed) as HWND;
     if !h.is_null() {
@@ -1117,13 +1117,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_KEYS => {
             if hud_on() {
-                if wp == 1 {
-                    // Caps Lock switches after the hook has let the key through. A thread's own picture of the keys is
+                if wp != 0 {
+                    // Lock keys switch after the hook has let the key through. A thread's own picture of the keys is
                     // taken when its queue is made, so a fresh thread reads the new state for certain.
                     let hw = h as isize;
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(40));
-                        PostMessageW(hw as HWND, WM_CAPS, (GetKeyState(0x14) & 1) as usize, 0);
+                        PostMessageW(hw as HWND, WM_LOCK_STATE, wp, (GetKeyState(wp as i32) & 1) as isize);
                     });
                 } else {
                     ST.with_borrow_mut(|s| s.burst = now() + 500);
@@ -1132,9 +1132,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             0
         }
-        WM_CAPS => {
+        WM_LOCK_STATE => {
             if hud_on() {
-                ST.with_borrow_mut(|s| s.flash(G_KEYS, if wp == 1 { t!("Caps Lock включён", "Caps Lock on", tw: "Caps Lock 已開啟") } else { t!("Caps Lock выключен", "Caps Lock off", tw: "Caps Lock 已關閉") }.to_string(), -1, 1500));
+                let msg = match (wp as u16, lp != 0) {
+                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", tw: "Num Lock 已開啟"),
+                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", tw: "Num Lock 已關閉"),
+                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", tw: "Caps Lock 已開啟"),
+                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", tw: "Caps Lock 已關閉"),
+                };
+                ST.with_borrow_mut(|s| s.flash(G_KEYS, msg.to_string(), -1, 1500));
                 SetTimer(h, TIMER, FRAME_MS, None);
             }
             0
