@@ -269,7 +269,7 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
             k @ (VK_PRIOR | VK_NEXT) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
                 let mut rc: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut rc);
-                let page = (rc.bottom * 96 / APP.with_borrow(|a| a.dpi.max(1))).max(1);
+                let page = scrollbar::page_height(rc.bottom, APP.with_borrow(|a| a.dpi));
                 clamp_scroll(hwnd, if k == VK_PRIOR { -page } else { page });
                 InvalidateRect(hwnd, null(), 0);
             }

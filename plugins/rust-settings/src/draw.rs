@@ -265,6 +265,8 @@ unsafe fn picture(dc: HDC, r: RECT, d: i32, source: (Option<std::path::PathBuf>,
 pub(super) unsafe fn paint(hwnd: HWND) {
     unsafe {
         refresh_fonts();
+        // before BeginPaint: showing or hiding the bar resizes the client area, and the picture is drawn at the new size
+        scrollbar::sync(hwnd);
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(hwnd, &mut ps);
         let mut rc: RECT = std::mem::zeroed();

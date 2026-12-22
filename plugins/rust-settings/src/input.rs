@@ -462,20 +462,23 @@ pub(super) unsafe fn sync_ui_font_row(hwnd: HWND) {
     });
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }
+/// The most the view on screen (the home grid, the Security cards or the rows of a page) can be scrolled (logical px) in a
+/// client area `cw` x `ch` (device px).
+pub(super) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
+    if a.home {
+        home::home_max_scroll(a.pages.len(), cw, ch, a.dpi.max(1))
+    } else if a.page == SECURITY_PAGE && security::is_home() {
+        security::home_max_scroll(cw, ch, a.dpi.max(1))
+    } else {
+        max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), ch * 96 / a.dpi.max(1))
+    }
+}
+
 pub(super) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
     unsafe {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
-        APP.with_borrow_mut(|a| {
-            let max = if a.home {
-                home::home_max_scroll(a.pages.len(), rc.right, rc.bottom, a.dpi.max(1))
-            } else if a.page == SECURITY_PAGE && security::is_home() {
-                security::home_max_scroll(rc.right, rc.bottom, a.dpi.max(1))
-            } else {
-                max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), rc.bottom * 96 / a.dpi.max(1))
-            };
-            a.scroll = (a.scroll + by).clamp(0, max);
-        });
+        APP.with_borrow_mut(|a| a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom)));
     }
 }
 

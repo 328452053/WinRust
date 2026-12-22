@@ -26,6 +26,7 @@ pub(super) struct Fx {
     pub back_hover: bool,
     switches: HashMap<usize, f32>,
     scroll: f32,
+    jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
     moving: bool,
     dt: f32,
@@ -132,8 +133,15 @@ impl Fx {
         v
     }
     pub(super) fn scroll(&mut self, target: i32) -> i32 {
+        if std::mem::take(&mut self.jump) {
+            self.scroll = target as f32;
+        }
         self.scroll = self.step(self.scroll, target as f32, 14.0);
         self.scroll.round() as i32
+    }
+    /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.
+    pub(super) fn jump(&mut self) {
+        self.jump = true;
     }
     /// How far (logical px) a wheel step of `delta` scrolls; touchpads send many tiny ones, so fractions add up.
     pub(super) fn wheel(&mut self, delta: i16) -> i32 {
@@ -437,5 +445,18 @@ mod tests {
         assert_eq!(v, 1.0);
         assert!(burst(0.0) == 0.0 && (burst(1.0) - 1.0).abs() < 1e-6 && burst(0.2) < 0.06);
         assert!(ease_out(0.0) == 0.0 && ease_out(2.0) == 1.0 && (ease_back(1.0) - 1.0).abs() < 1e-6 && ease_back(0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_wheel_glides_and_a_dragged_thumb_jumps() {
+        let mut fx = Fx { dt: 0.008, ..Fx::default() };
+        let first = fx.scroll(500);
+        assert!(first > 0 && first < 500 && fx.moving());
+        fx.moving = false;
+        fx.jump();
+        assert_eq!(fx.scroll(80_000), 80_000);
+        assert!(!fx.moving());
+        let next = fx.scroll(0); // the jump was for one frame: the next change glides again
+        assert!(next > 0 && next < 80_000);
     }
 }
