@@ -809,15 +809,60 @@ pub fn programs() -> Vec<App> {
     out
 }
 
+fn split_uninstall_cmd(cmd: &str) -> (String, String) {
+    let trimmed = cmd.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        if let Some(end) = rest.find('"') {
+            return (rest[..end].to_string(), rest[end + 1..].trim().to_string());
+        }
+        return (rest.to_string(), String::new());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some((pos, _)) = lower.match_indices(".exe").find(|&(pos, _)| {
+        let end = pos + 4;
+        end == trimmed.len() || trimmed.as_bytes()[end].is_ascii_whitespace()
+    }) {
+        let end = pos + 4;
+        return (trimmed[..end].to_string(), trimmed[end..].trim().to_string());
+    }
+    match trimmed.split_once(char::is_whitespace) {
+        Some((exe, args)) => (exe.to_string(), args.trim().to_string()),
+        None => (trimmed.to_string(), String::new()),
+    }
+}
+
 /// Starts a program's own uninstaller (the command line it registered, as Windows' own list does).
 pub fn uninstall(cmd: &str) -> bool {
-    use windows_sys::Win32::System::Threading::*;
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ELEVATION_REQUIRED, GetLastError},
+        System::Threading::*,
+        UI::{
+            Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
+    };
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut line = wide(cmd);
         if CreateProcessW(null(), line.as_mut_ptr(), null(), null(), 0, 0, null(), null(), &si, &mut pi) == 0 {
+            if GetLastError() == ERROR_ELEVATION_REQUIRED {
+                let (exe, args) = split_uninstall_cmd(cmd);
+                if !exe.is_empty() {
+                    let verb = wide("runas");
+                    let file = wide(&exe);
+                    let params = wide(&args);
+                    let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
+                    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+                    sei.fMask = SEE_MASK_FLAG_NO_UI;
+                    sei.lpVerb = verb.as_ptr();
+                    sei.lpFile = file.as_ptr();
+                    sei.lpParameters = if args.is_empty() { null() } else { params.as_ptr() };
+                    sei.nShow = SW_SHOWNORMAL;
+                    return ShellExecuteExW(&mut sei) != 0;
+                }
+            }
             return false;
         }
         CloseHandle(pi.hThread);
@@ -899,6 +944,30 @@ mod tests {
         assert_eq!(uninstaller_exe("MsiExec.exe /X{1D8E6291-B0D5-35EC-8441-6616F567A0F7}"), None);
         assert_eq!(uninstaller_exe(r"rundll32.exe C:\x.dll,Uninstall"), None);
         assert_eq!(uninstaller_exe("uninstall"), None);
+    }
+
+    #[test]
+    fn split_uninstall_cmd_handles_quotes_spaces_and_unicode() {
+        assert_eq!(
+            split_uninstall_cmd(r#"  "C:\Program Files\App\unins000.exe" /VERYSILENT /NORESTART  "#),
+            (r"C:\Program Files\App\unins000.exe".to_string(), "/VERYSILENT /NORESTART".to_string())
+        );
+        assert_eq!(
+            split_uninstall_cmd(r"C:\Program Files\App\unins000.exe /SILENT"),
+            (r"C:\Program Files\App\unins000.exe".to_string(), "/SILENT".to_string())
+        );
+        assert_eq!(
+            split_uninstall_cmd("msiexec.exe /X{90120000-0030-0000-0000-0000000FF1CE}"),
+            ("msiexec.exe".to_string(), "/X{90120000-0030-0000-0000-0000000FF1CE}".to_string())
+        );
+        assert_eq!(
+            split_uninstall_cmd("C:\\Users\\\u{0130}lker\\App\\uninstall.EXE /q"),
+            ("C:\\Users\\\u{0130}lker\\App\\uninstall.EXE".to_string(), "/q".to_string())
+        );
+        assert_eq!(
+            split_uninstall_cmd(r"C:\Tools\uninstall.exe"),
+            (r"C:\Tools\uninstall.exe".to_string(), String::new())
+        );
     }
 
     #[test]
