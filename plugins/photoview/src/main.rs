@@ -2,8 +2,9 @@
 // photoview [picture]   Fast picture viewer (WIC decoder, GDI window). The other pictures of the folder are one key away.
 // Left/Right, Space, Backspace, PgUp/PgDn: previous / next    Home/End: first / last    wheel: zoom    drag: pan
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Del: to the Recycle Bin    Esc: close
-// shortcuts: files sorted by plain case-insensitive name (no "2 before 10" ordering), only the shown picture is decoded
-// (no preloading of neighbours). Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
+// Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
+// Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
+mod album;
 mod cache;
 mod decode;
 mod frame;
@@ -66,9 +67,8 @@ fn is_pic(p: &Path) -> bool {
 
 fn open(hwnd: HWND, path: &Path) {
     let Some(dir) = path.parent() else { return };
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)).collect();
-    files.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
-    let idx = files.iter().position(|p| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())).unwrap_or_else(|| {
+    let mut files = album::sorted(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)));
+    let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
         files.insert(0, path.to_path_buf());
         0
     });

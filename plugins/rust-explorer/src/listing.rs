@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+pub(super) use winrust_common::files::name_key;
 
 #[derive(Clone, Copy)]
 pub(super) struct BucketCtx { pub(super) today: i64, pub(super) off: i64, pub(super) week_start: i64, pub(super) last_week_start: i64, pub(super) month_start: i64, pub(super) prev_month_start: i64, pub(super) year_start: i64 }
@@ -9,24 +10,6 @@ pub(super) struct BucketCtx { pub(super) today: i64, pub(super) off: i64, pub(su
 thread_local! {
     // (today's local day number, local - UTC in ticks, and the local day numbers the headings start at)
     pub(super) static BCTX: std::cell::Cell<BucketCtx> = const { std::cell::Cell::new(BucketCtx { today: 0, off: 0, week_start: 0, last_week_start: 0, month_start: 0, prev_month_start: 0, year_start: 0 }) };
-}
-
-/// Windows' sort key of a name: comparing two keys gives Explorer's own name order, where numbers count by value, so "2"
-/// comes before "10" and "1-9" before "1-10". Not `StrCmpLogicalW`: it answers in a circle for digits like `²`
-/// ("11" < "²" < "9" < "11"), and a sort that notices panics, which ends the process.
-pub(super) fn name_key(s: &str) -> Vec<u8> {
-    use windows_sys::Win32::Globalization::{LCMAP_SORTKEY, LCMapStringEx, NORM_IGNORECASE, SORT_DIGITSASNUMBERS};
-    let u: Vec<u16> = s.encode_utf16().collect();
-    // SAFETY: the source is `u.len()` characters long; for a sort key the size of `to` is in bytes, and nothing is written past it.
-    let map = |to: *mut u8, n: usize| unsafe {
-        LCMapStringEx(ptr::null(), LCMAP_SORTKEY | NORM_IGNORECASE | SORT_DIGITSASNUMBERS, u.as_ptr(), u.len() as i32, to.cast(), n as i32, ptr::null(), ptr::null(), 0).max(0) as usize
-    };
-    let mut b = [0u8; 1024];
-    let n = map(b.as_mut_ptr(), b.len());
-    if n > 0 || u.is_empty() { return b[..n].to_vec(); }
-    let mut v = vec![0; map(ptr::null_mut(), 0)]; // a very long one: ask for its size first
-    if !v.is_empty() { map(v.as_mut_ptr(), v.len()); }
-    v
 }
 
 /// Sorts by a key made once per item; equal ones keep their order, both ways.
