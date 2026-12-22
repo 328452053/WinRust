@@ -152,12 +152,12 @@ impl Hist {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TabScroll { DetailsTop(i32), IconY(i32) }
 
-struct Tab { dir: PathBuf, scroll: Option<TabScroll> }
+struct Tab { dir: PathBuf, scroll: Option<TabScroll>, selected: Option<Vec<PathBuf>> }
 impl Tab {
-    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None } }
+    fn new(dir: PathBuf) -> Self { Self { dir, scroll: None, selected: None } }
 
     fn set_dir(&mut self, dir: PathBuf) {
-        if self.dir != dir { self.scroll = None; }
+        if self.dir != dir { self.scroll = None; self.selected = None; }
         self.dir = dir;
     }
 }

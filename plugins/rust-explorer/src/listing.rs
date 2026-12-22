@@ -771,8 +771,13 @@ fn selection_indices(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<usize> 
 /// Selects the rows whose full paths are in `paths` (as after a reload that cleared the selection) and scrolls the first
 /// into view: F5 keeps a renamed file selected on screen.
 pub(super) unsafe fn select_paths(paths: &[PathBuf]) {
+    unsafe { apply_selection(paths, false); }
+}
+
+/// Tab restoration is exact even if no selected path survives; ordinary refresh keeps its fallback.
+pub(super) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
     let (list, hits) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, paths)));
-    let Some(&first) = hits.first() else { return };
+    if hits.is_empty() && !clear_on_miss { return; }
     unsafe {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -783,7 +788,7 @@ pub(super) unsafe fn select_paths(paths: &[PathBuf]) {
             it.state = LVIS_SELECTED | if n == 0 { LVIS_FOCUSED } else { 0 };
             put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         }
-        put(list, LVM_ENSUREVISIBLE, first, 0);
+        if let Some(&first) = hits.first() { put(list, LVM_ENSUREVISIBLE, first, 0); }
     }
 }
 
