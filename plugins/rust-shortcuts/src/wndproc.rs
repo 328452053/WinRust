@@ -147,6 +147,16 @@ unsafe fn record_key(hwnd: HWND, act: Action, vk: u32) {
     apply_shortcut(hwnd, act, s);
 }
 
+unsafe fn scroll_list(hwnd: HWND, position: impl FnOnce(i32, i32) -> i32) {
+    let mut rc: RECT = zeroed();
+    GetClientRect(hwnd, &mut rc);
+    APP.with_borrow_mut(|a| {
+        let (page, limit) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        a.scroll = position(a.scroll, page).clamp(0, limit);
+    });
+    InvalidateRect(hwnd, null(), 0);
+}
+
 unsafe fn reload_state(hwnd: HWND) {
     sc::reload();
     let t = sc::snapshot();
@@ -175,6 +185,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     match msg {
         WM_PAINT => {
             paint(hwnd);
+            0
+        }
+        WM_SIZE => {
+            InvalidateRect(hwnd, null(), 0);
             0
         }
         WM_ERASEBKGND => 1,
@@ -258,14 +272,24 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_MOUSEWHEEL => {
             let d = ((wp >> 16) as i16) as i32;
-            let mut rc: RECT = zeroed();
-            GetClientRect(hwnd, &mut rc);
-            APP.with_borrow_mut(|a| {
-                let ch_log = (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32;
-                let m = max_scroll(&visible_items(a), ch_log);
-                a.scroll = (a.scroll - d / 3).clamp(0, m);
-            });
-            InvalidateRect(hwnd, null(), 0);
+            scroll_list(hwnd, |pos, _| pos - d / 3);
+            0
+        }
+        WM_VSCROLL => {
+            match (wp & 0xffff) as i32 {
+                SB_LINEUP => scroll_list(hwnd, |pos, _| pos - ROW_H),
+                SB_LINEDOWN => scroll_list(hwnd, |pos, _| pos + ROW_H),
+                SB_PAGEUP => scroll_list(hwnd, |pos, page| pos - page),
+                SB_PAGEDOWN => scroll_list(hwnd, |pos, page| pos + page),
+                SB_TOP => scroll_list(hwnd, |_, _| 0),
+                SB_BOTTOM => scroll_list(hwnd, |_, _| i32::MAX),
+                SB_THUMBTRACK | SB_THUMBPOSITION => {
+                    // The complete list fits the 16-bit position carried by both notifications.
+                    const { assert!(sc::ALL.len() * ROW_H as usize + TOOLS.len() * GROUP_H as usize <= u16::MAX as usize) };
+                    scroll_list(hwnd, |_, _| i32::from((wp >> 16) as u16));
+                }
+                _ => {}
+            }
             0
         }
         winrust_common::touch::WM_GESTURENOTIFY => {
@@ -276,14 +300,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let dpi = APP.with_borrow(|a| a.dpi.max(96) as u32);
             if let Some(dy) = winrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
                 if dy != 0 {
-                    let mut rc: RECT = zeroed();
-                    GetClientRect(hwnd, &mut rc);
-                    APP.with_borrow_mut(|a| {
-                        let ch_log = (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32;
-                        let m = max_scroll(&visible_items(a), ch_log);
-                        a.scroll = a.scroll.saturating_add(dy).clamp(0, m);
-                    });
-                    InvalidateRect(hwnd, null(), 0);
+                    scroll_list(hwnd, |pos, _| pos.saturating_add(dy));
                 }
                 0
             } else {
@@ -470,8 +487,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 set_search_focus(hwnd, true);
                 return 0;
             }
-            let mut rc: RECT = zeroed();
-            GetClientRect(hwnd, &mut rc);
             match wp as u16 {
                 VK_ESCAPE => {
                     let (focused, had_query) = APP.with_borrow_mut(|a| {
@@ -499,12 +514,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN => {
                     let delta = match wp as u16 { VK_UP => -ROW_H, VK_DOWN => ROW_H, VK_PRIOR => -220, _ => 220 };
-                    APP.with_borrow_mut(|a| {
-                        let ch_log = (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32;
-                        let m = max_scroll(&visible_items(a), ch_log);
-                        a.scroll = (a.scroll + delta).clamp(0, m);
-                    });
-                    InvalidateRect(hwnd, null(), 0);
+                    scroll_list(hwnd, |pos, _| pos + delta);
                     0
                 }
                 _ => DefWindowProcW(hwnd, msg, wp, lp),

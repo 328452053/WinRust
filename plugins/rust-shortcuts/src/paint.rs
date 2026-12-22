@@ -4,7 +4,7 @@ use std::{mem::zeroed, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
-    UI::WindowsAndMessaging::GetClientRect,
+    UI::{Controls::SetScrollInfo, WindowsAndMessaging::{GetClientRect, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE}},
 };
 use winrust_common::shortcuts as sc;
 use winrust_common::style::mix;
@@ -138,9 +138,19 @@ pub(crate) fn destroy_fonts() {
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
     refresh_fonts();
+    let mut rc: RECT = zeroed();
+    GetClientRect(hwnd, &mut rc);
+    let (items, info) = APP.with_borrow_mut(|a| {
+        let items = visible_items(a);
+        let (page, limit) = scroll_bounds(&items, (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        a.scroll = a.scroll.clamp(0, limit);
+        (items, SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            nMax: limit + page - 1, nPage: page as u32, nPos: a.scroll, ..Default::default() })
+    });
+    // Changing scrollbar visibility changes the client width and can re-enter the window proc.
+    SetScrollInfo(hwnd, SB_VERT, &info, 1);
     let mut ps: PAINTSTRUCT = zeroed();
     let hdc = BeginPaint(hwnd, &mut ps);
-    let mut rc: RECT = zeroed();
     GetClientRect(hwnd, &mut rc);
     let (cw, ch) = (rc.right, rc.bottom);
     let mem = CreateCompatibleDC(hdc);
@@ -254,7 +264,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
         // main header
         let head_l = p(SIDE_W + 24);
-        let items = visible_items(a);
         let act_count = items.iter().filter(|i| matches!(i, Item::Action(_))).count();
         let htitle = match a.nav {
             None => t!("Горячие клавиши", "Keyboard shortcuts", ja: "キーボードショートカット", pt: "Atalhos de teclado", zh: "快捷键设置", tw: "鍵盤快速鍵"),
