@@ -142,7 +142,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             st::set_icon_size(60);
             st::set_autohide_mode(st::AutoHide::Off);
             st::set_floating(false);
-            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::FontPct, Opt::FloatDock, Opt::Spacing, Opt::TrayIconPx);
+            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::Spacing, Opt::TrayIconPx);
             reload_icons();
             refresh_buttons();
             second::invalidate();
@@ -1035,6 +1035,11 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     second::invalidate();
                     relook(true); // a fitted bar changes length with it
                 }),
+                choice(t!("Уведомления приложений", "App attention", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", tw: "訊息提醒"), &[
+                    (0, t!("Постоянная подсветка", "Steady", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", tw: "固定亮起").to_string()),
+                    (1, t!("Мигание", "Blink", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", tw: "閃爍提醒").to_string()),
+                    (2, t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "完全关闭", tw: "完全關閉").to_string()),
+                ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
                 choice(t!("Метка запущенной программы", "Running app mark", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", tw: "執行中應用程式的標記"), &[
                     (0, t!("Полоска", "Pill", ja: "ピル", pt: "Pílula", zh: "短条", tw: "短條").to_string()),
                     (1, t!("Точка", "Dot", ja: "ドット", pt: "Ponto", zh: "圆点", tw: "圓點").to_string()),

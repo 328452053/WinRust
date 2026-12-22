@@ -187,7 +187,17 @@ pub(super) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, 
         DrawIconEx(dc, x + size - d, y + size - d, badge, d, d, 0, null_mut(), DI_NORMAL);
     } else if let Some(n) = discord_for(wins) {
         count_badge(dc, x, y, size, &discord::label(n));
-    } else if attention && size >= 6 {
+    } else if attention {
+        attention_dot(dc, x, y, size);
+    }
+}
+
+pub(super) unsafe fn tray_attention(dc: HDC, ix: usize, x: i32, y: i32, size: i32) {
+    if flash_phase() && tray_flashing(ix) { attention_dot(dc, x, y, size); }
+}
+
+unsafe fn attention_dot(dc: HDC, x: i32, y: i32, size: i32) {
+    if size >= 6 {
         let d = ((size * 2 + 2) / 5).max(5);
         let rim = (d / 8).max(1);
         // Let the dot overlap the corner slightly, within the button's side padding.
@@ -325,10 +335,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let (id, ti) = (k + 1, &t[ix]);
             let y = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(y, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() && (!tray_flashing(ix) || flash_phase()) {
+            if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, y);
                 let size = r.right - r.left;
                 icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
+                tray_attention(dc, ix, r.left, r.top, size);
             }
         }
     });
@@ -736,10 +747,11 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let (id, ti) = (k + 1, &t[ix]);
             let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() && (!tray_flashing(ix) || flash_phase()) {
+            if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
                 let size = r.right - r.left;
                 icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
+                tray_attention(dc, ix, r.left, r.top, size);
             }
         }
     });

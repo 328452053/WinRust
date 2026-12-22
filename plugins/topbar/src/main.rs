@@ -82,6 +82,7 @@ mod power;
 mod anim;
 mod fullscreen;
 mod activate;
+mod attention;
 mod paint;
 mod events;
 mod clock;
@@ -294,8 +295,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons }
-pub(crate) const OPTS: [(Opt, &str); 68] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention }
+pub(crate) const OPTS: [(Opt, &str); 69] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -364,6 +365,7 @@ pub(crate) const OPTS: [(Opt, &str); 68] = [
     (Opt::SecondNoTray, "topbar-second-no-tray.txt"), // 1: the second screens' bars have no tray icons or overflow button
     (Opt::SecondNoClock, "topbar-second-no-clock.txt"), // 1: the second screens' bars have no clock
     (Opt::HideTrayIcons, "topbar-hide-tray-icons.txt"), // the tray icons to hide, one exe name or GUID per line (not a number like the others)
+    (Opt::Attention, "topbar-attention.txt"),
 ];
 
 thread_local! {
@@ -408,6 +410,7 @@ mod tray_flyout_tests {
     fn overflow_stays_open_for_icon_clicks_and_the_apps_menu() {
         use super::*;
 
+        let prior_all = tray::TEST_SHOW_ALL.replace(Some(false));
         unsafe {
             let create = || CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
                 WS_POPUP | WS_VISIBLE, -28000, -26000, 96, 96, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -449,6 +452,7 @@ mod tray_flyout_tests {
             DestroyWindow(owner);
             DestroyWindow(flyout);
         }
+        tray::TEST_SHOW_ALL.set(prior_all);
     }
 }
 
@@ -876,8 +880,33 @@ unsafe fn appbar_new(hwnd: HWND) {
     watch_explorer(hwnd, EXP_TRAY.get());
 }
 
-/// True while a flashing window is in its "lit" phase (FLASH_TIMER toggles `FLASH_ON` every 500 ms).
-fn flash_phase() -> bool { FLASH_ON.get() }
+const ATTENTION_CHANGED: u32 = WM_APP + 38;
+
+fn attention_mode() -> attention::Mode { attention::Mode::from_opt(opt(Opt::Attention)) }
+
+fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
+
+fn blink_pending() -> bool {
+    attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty()))
+}
+
+unsafe fn redraw_attention(hwnd: HWND) {
+    InvalidateRect(hwnd, null(), 0);
+    second::invalidate();
+    let fly = TRAYFLY.get();
+    if !fly.is_null() { InvalidateRect(fly, null(), 0); }
+}
+
+unsafe fn sync_attention(hwnd: HWND) {
+    FLASH_ON.set(true);
+    if blink_pending() {
+        SetTimer(hwnd, FLASH_TIMER, 500, None);
+    } else {
+        KillTimer(hwnd, FLASH_TIMER);
+    }
+    redraw_attention(hwnd);
+}
+
 
 /// PID of a window; 0 when it is gone.
 unsafe fn pid_of(w: HWND) -> u32 {
@@ -951,14 +980,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         match wp {
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
-                FLASH_ON.set(true);
-                SetTimer(hwnd, FLASH_TIMER, 500, None); // blink while a window asks for attention
             }
             4 | 0x8004 | 2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // activated (HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED), destroyed
             _ => return 0,
         }
-        InvalidateRect(hwnd, null(), 0);
-        second::invalidate();
+        sync_attention(hwnd);
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
@@ -1067,14 +1093,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             refresh_lang();
         }
+        ATTENTION_CHANGED => sync_attention(hwnd),
         WM_TIMER if wp == FLASH_TIMER => {
-            // the flash blink: toggle the lit phase of flashing buttons and tray icons (1 s period)
-            if FLASH.with_borrow(|f| f.is_empty()) {
-                KillTimer(hwnd, FLASH_TIMER);
-            } else {
+            if blink_pending() {
                 FLASH_ON.set(!FLASH_ON.get());
-                InvalidateRect(hwnd, null(), 0);
-                second::invalidate();
+                redraw_attention(hwnd);
+            } else {
+                KillTimer(hwnd, FLASH_TIMER);
             }
         }
         WM_TIMER if wp == LANG_TIMER => {

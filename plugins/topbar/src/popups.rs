@@ -270,7 +270,8 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             SetBkMode(dc, TRANSPARENT as i32);
             let mut tip = String::new();
             TAPPS.with_borrow(|t| {
-                for (n, ti) in over.iter().map(|&i| &t[i]).enumerate() {
+                for (n, &ix) in over.iter().enumerate() {
+                    let ti = &t[ix];
                     let (x, y) = (fly_px(8) + (n % cols) as i32 * fly_px(FCELL), fly_px(8) + (n / cols) as i32 * fly_px(FCELL));
                     if FHOT.get() == n as i32 {
                         fill(dc, RECT { left: x, top: y, right: x + fly_px(FCELL), bottom: y + fly_px(FCELL) }, pal().hover, fly_px(6));
@@ -281,6 +282,7 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
                         let r = tray::overflow_icon_bounds(n, cols);
                         let size = r.right - r.left;
                         icon_contrast::draw(dc, r.left, r.top, ti.icon, size);
+                        tray_attention(dc, ix, r.left, r.top, size);
                     }
                 }
             });

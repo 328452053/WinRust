@@ -646,7 +646,7 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
 pub(crate) fn bar_idx() -> Vec<usize> {
     let shown = SHOWN.with_borrow(|s| s.clone());
-    let all = i18n::style::tray_all();
+    let all = show_all_icons();
     TAPPS.with_borrow(|t| {
         let mut v: Vec<usize> = t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect();
         // the saved list is also the order (#821); icons not in it keep the order they registered in, after the others
@@ -709,6 +709,18 @@ pub(crate) fn tray_count() -> usize {
 /// Bar slot of tray icon `k` (0-based among the icons kept on the bar): the chevron takes slot 0 when it is shown.
 pub(crate) fn tray_slot(k: usize, chevron: bool) -> usize {
     k + usize::from(chevron)
+}
+
+// Overflow fixtures need an overflow even on machines configured to show every icon.
+#[cfg(test)]
+thread_local! {
+    pub(super) static TEST_SHOW_ALL: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+fn show_all_icons() -> bool {
+    #[cfg(test)]
+    if let Some(all) = TEST_SHOW_ALL.get() { return all; }
+    i18n::style::tray_all()
 }
 
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
@@ -1071,6 +1083,7 @@ mod tests {
 
     #[test]
     fn icon_query_uses_the_drawn_slot_in_the_bar_or_overflow() {
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
         unsafe {
             let make_window = |x, y| {
                 CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
@@ -1112,6 +1125,7 @@ mod tests {
             DestroyWindow(overflow);
             DestroyWindow(bar);
         }
+        TEST_SHOW_ALL.set(prior_all);
     }
 
     #[test]
