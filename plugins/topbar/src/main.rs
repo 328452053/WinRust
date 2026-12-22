@@ -225,6 +225,7 @@ const SYS_GRP: i32 = -11; // hover key of the one pill around wifi + volume + ba
 const START_CHANGED: u32 = WM_APP + 22;
 const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
+const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
 const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
@@ -649,17 +650,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
         TASKVIEW if left && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
         // right click: the virtual desktops (#367). Windows' own shortcuts for them need Explorer, like Win+Tab above
         TASKVIEW if !left && !mid && !find_other("Shell_TrayWnd").is_null() => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
-        TASKVIEW if left => {
-            if IsWindowVisible(SWWND.get()) != 0 {
-                SWITCHING.store(false, Relaxed);
-                alt_done(true);
-            } else {
-                SWITCHING.store(true, Relaxed);
-                alt_tab(false);
-                // no Alt to release here, so an outside click has to close it (#863)
-                SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
-            }
-        }
+        TASKVIEW if left => toggle_task_grid(),
         // left: the language picker; right: straight to the next one (Win+Space is explorer's, gone under rs-shell)
         LANG if left => lang_menu(BAR.load(Relaxed) as HWND),
         LANG => next_lang(BAR.load(Relaxed) as HWND, false),
@@ -1136,6 +1127,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WIN_START => fly::toggle(fly::Kind::Start),
         ALT_TAB => alt_tab(wp == 1),
+        WIN_TAB => toggle_task_grid(),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
