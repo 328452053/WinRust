@@ -4,22 +4,24 @@ Settings app: Win+I and the bar menus open it instead of Windows Settings (so it
 `scripts\check.ps1 -p rust-settings`; look at it with `scripts\shot-window.ps1 rust-settings out.png`.
 It changes real system state (display mode, volume, Wi-Fi, services): run it only for a safe look, not to try risky pages.
 
-The window is `main.rs` (types, state, entry) plus feature modules that use documented Win32 or WinRT calls only: no `reg.exe`, no
-shell, no strings run as commands.
+The window is `main.rs` (module wiring and entry) plus `types.rs`, `state.rs`, `wndproc.rs`, and feature modules that use
+documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as commands.
 
-| File under `src/` | What |
+| File or directory under `src/` | What |
 |---|---|
-| `rows.rs` | the rows of every page |
-| `draw.rs` | drawing the window |
-| `handlers.rs`, `input.rs` | window-procedure arms; clicks, navigation, running commands |
-| `labels.rs`, `prompts.rs` | current values as text; text prompt and Wi-Fi dialogs |
-| `sys.rs` | registry reads and writes |
-| `display.rs` | resolution, refresh rate, orientation, scale, HDR, night light |
+| `main.rs`, `types.rs`, `state.rs`, `wndproc.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure |
+| `rows/` (`mod`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`) | row builders for every page and WinRust updater status/apply rows |
+| `draw/` (`mod`, `cache`, `chrome`, `rows`, `paint`) | window painting, GDI caches, chrome/sidebar, and row rendering |
+| `home/` (`mod`, `cube`, `render`), `glyphs.rs`, `scrollbar.rs` | home grid layout and `Fx` animations, 3D cube icon cache and GDI+ rendering; vector glyphs; scrollbar |
+| `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
+| `labels/` (`mod`, `picker`), `prompts.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs |
+| `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
+| `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
-| `net.rs`, `wifi.rs`, `hotspot.rs`, `bt.rs` | adapters, WLAN API, mobile hotspot, Bluetooth and airplane mode |
-| `power.rs` | battery, power plan, drive space |
-| `security.rs`, `wu.rs` | Security Center and Defender; Windows Update Agent |
-| `live.rs` | video wallpapers from the Wallpaper Engine Workshop (played by `plugins/rs-wallpaper`) |
-| `ext.rs`, `menu.rs` | proxy, VPN, disk cleanup; the right-click menu extensions |
+| `net.rs`, `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`) | adapters, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio |
+| `power.rs`, `disk.rs` | battery, power plan, lid/timeout actions; drive info and free space |
+| `security/` (`mod`, `ops`, `wmi`, `defender`, `status`, `cards`, `icons`, `paint`, `rows`), `wu.rs` | Security Center, WMI/Defender CLI, security page cards/painting/rows; Windows Update Agent |
+| `live/` (`mod`, `engine`) | local video wallpapers and Wallpaper Engine Workshop integration (played by `plugins/rs-wallpaper`) |
+| `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`), `menu.rs` | proxy, VPN, disk cleanup, night light, installed apps; right-click menu extensions |
 
 A page that has no own implementation opens Windows' Settings page (`common::settings`), which works only while Explorer is the shell.
