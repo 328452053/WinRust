@@ -82,3 +82,28 @@ fn frame_buffer_reuses_same_size_and_reallocates_on_change() {
         ReleaseDC(null_mut(), scr);
     }
 }
+
+#[test]
+fn settled_row_requires_exact_positions_and_current_button_identities() {
+    use super::bar::row_settled;
+    use crate::{Btn, DragButton, Pin};
+    let pins = [Pin {
+        lnk: vec![65, 0], target: String::new(), args: String::new(), aumid: String::new(),
+        icon: null_mut(), file_manager: false,
+    }];
+    let button = |pin, wins| Btn { pin, wins, icon: null_mut(), mon: 0, title: String::new() };
+    let btns = [button(None, vec![]), button(Some(0), vec![]), button(None, vec![null_mut()])];
+    let mut slides = [(DragButton::Pin(vec![65, 0]), 40.0), (DragButton::Window(0), 80.0)];
+    let settled = |row: &[(DragButton, f32)]| row_settled(&btns, &pins, row, |i| i * 40);
+    assert!(settled(&slides));
+    assert!(!settled(&slides[..1]));
+    assert!(!row_settled(&btns[..2], &pins, &slides, |i| i * 40));
+    slides[1].1 = 79.9;
+    assert!(!settled(&slides));
+    slides[1].1 = 80.0;
+    slides[0].0 = DragButton::Pin(vec![66, 0]);
+    assert!(!settled(&slides));
+    slides[0].0 = DragButton::Pin(vec![65, 0]);
+    slides[1].0 = DragButton::Window(1);
+    assert!(!settled(&slides));
+}

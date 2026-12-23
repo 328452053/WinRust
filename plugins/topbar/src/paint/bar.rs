@@ -80,19 +80,22 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, f_txt);
     BTNS.with_borrow(|btns| {
         let n = btns.len().min(PRIMARY_N.get());
-        let keys: Vec<Option<DragButton>> = (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect();
-        let mut order: Vec<usize> = (0..n).collect();
-        if let Some((d, _)) = &dragging {
-            if let Some(p) = keys.iter().position(|k| k.as_ref() == Some(d)) { order.remove(p); order.push(p); }
-        }
-        for i in order {
+        // Hover and clock repaints normally find every app already at its target.
+        let settled = dragging.is_none() && SLIDE.with_borrow(|slides| PINS.with_borrow(|pins| {
+            row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
+        }));
+        let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
+            (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
+        };
+        let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
+        for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
             let b = &btns[i];
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             let x = if lifted {
                 let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
                 x
-            } else if i == 0 { l.btn_pos(0) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
+            } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
             let bw = l.btn_width(i as i32);
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
@@ -149,7 +152,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 }
             }
         }
-        SLIDE.with_borrow_mut(|v| v.retain(|(k, _)| keys.iter().any(|x| x.as_ref() == Some(k)))); // closed windows leave no entry
+        if !settled {
+            SLIDE.with_borrow_mut(|v| {
+                v.retain(|(k, _)| keys.iter().any(|x| x.as_ref() == Some(k)));
+                // Restore slot order after a drag so the next settled frame can zip the rows.
+                if dragging.is_none() { v.sort_unstable_by(|a, b| a.1.total_cmp(&b.1)); }
+            });
+        }
     });
 
     // a hairline between the app buttons and the tray side
@@ -269,4 +278,16 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         KillTimer(hwnd, 9);
     }
     EndPaint(hwnd, &ps);
+}
+
+/// Compare borrowed identities in slot order, skipping Start. Even a fractional offset
+/// needs slide_x to finish the glide before we can skip updating the slide list.
+pub(super) fn row_settled(btns: &[Btn], pins: &[Pin], slides: &[(DragButton, f32)], target: impl Fn(i32) -> i32) -> bool {
+    slides.len() == btns.len().saturating_sub(1) && btns.iter().skip(1).zip(slides).enumerate().all(|(i, (b, (key, x)))| {
+        *x == target(i as i32 + 1) as f32 && match (b.pin, key) {
+            (Some(p), DragButton::Pin(path)) => pins.get(p).is_some_and(|pin| pin.lnk == *path),
+            (None, DragButton::Window(w)) => b.wins.first().is_some_and(|&hwnd| hwnd as isize == *w),
+            _ => false,
+        }
+    })
 }
