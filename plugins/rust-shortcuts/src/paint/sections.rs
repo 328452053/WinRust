@@ -1,175 +1,29 @@
+use super::{Theme, shape, text, text_w};
 use crate::state::*;
-use crate::{wide, APP};
-use std::{mem::zeroed, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{HWND, RECT},
-    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*, GdiPlus::*},
-    UI::{Controls::SetScrollInfo, WindowsAndMessaging::{GetClientRect, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE}},
+    Foundation::RECT,
+    Graphics::Gdi::*,
 };
 use winrust_common::shortcuts as sc;
 use winrust_common::style::mix;
 
-pub(crate) struct Theme {
-    pub bg: u32,
-    pub side: u32,
-    pub card: u32,
-    pub sep: u32,
-    pub hover: u32,
-    pub sel: u32,
-    pub accent: u32,
-    pub fg: u32,
-    pub dim: u32,
-    pub warn: u32,
-    pub bad: u32,
-    pub square: bool,
+fn scale_p(dpi: i32, v: i32) -> i32 {
+    (v as f64 * dpi as f64 / 96.0).round() as i32
 }
 
-pub(crate) fn theme() -> Theme {
-    let p = winrust_common::style::pal();
-    let up = |t: f32| mix(p.bg, p.text, t);
-    let card = winrust_common::style::card();
-    Theme {
-        bg: p.bg,
-        side: up(0.03),
-        card,
-        sep: up(0.10),
-        hover: mix(card, p.text, 0.05),
-        sel: up(0.10),
-        accent: p.accent,
-        fg: p.text,
-        dim: p.dim,
-        warn: winrust_common::style::WARN,
-        bad: winrust_common::style::BAD,
-        square: winrust_common::style::style().square(),
-    }
+fn scale_pr(dpi: i32, r: [i32; 4]) -> RECT {
+    RECT { left: scale_p(dpi, r[0]), top: scale_p(dpi, r[1]), right: scale_p(dpi, r[2]), bottom: scale_p(dpi, r[3]) }
 }
 
-unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
-    if r.right <= r.left || r.bottom <= r.top {
-        return;
-    }
-    if d <= 0 {
-        let b = CreateSolidBrush(color);
-        FillRect(dc, &r, b);
-        DeleteObject(b);
-        return;
-    }
-    let mut g = null_mut::<GpGraphics>();
-    if GdipCreateFromHDC(dc, &mut g) != 0 {
-        return;
-    }
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    let mut path = null_mut::<GpPath>();
-    GdipCreatePath(FillModeAlternate, &mut path);
-    let (x, y, w, h) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
-    let dd = (d as f32).min(w).min(h).max(1.0);
-    GdipAddPathArc(path, x, y, dd, dd, 180.0, 90.0);
-    GdipAddPathArc(path, x + w - dd, y, dd, dd, 270.0, 90.0);
-    GdipAddPathArc(path, x + w - dd, y + h - dd, dd, dd, 0.0, 90.0);
-    GdipAddPathArc(path, x, y + h - dd, dd, dd, 90.0, 90.0);
-    GdipClosePathFigure(path);
-    let argb = 0xFF00_0000 | (color & 0xFF) << 16 | (color & 0xFF00) | (color >> 16 & 0xFF);
-    let mut br = null_mut::<GpSolidFill>();
-    GdipCreateSolidFill(argb, &mut br);
-    GdipFillPath(g, br as *mut GpBrush, path);
-    GdipDeleteBrush(br as *mut GpBrush);
-    GdipDeletePath(path);
-    GdipDeleteGraphics(g);
+fn scale_rd(dpi: i32, square: bool, v: i32) -> i32 {
+    if square { 0 } else { scale_p(dpi, v) }
 }
 
-unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, flags: u32) {
-    let old = SelectObject(dc, font as _);
-    SetTextColor(dc, color);
-    SetBkMode(dc, TRANSPARENT as i32);
-    let mut rr = r;
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut rr, flags | DT_NOPREFIX);
-    SelectObject(dc, old);
-}
-
-unsafe fn text_w(dc: HDC, font: isize, s: &str) -> i32 {
-    let old = SelectObject(dc, font as _);
-    let mut r: RECT = zeroed();
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-    SelectObject(dc, old);
-    r.right - r.left
-}
-
-pub(crate) unsafe fn frame(hwnd: HWND) {
-    let t = theme();
-    let set = |attr: u32, v: u32| {
-        DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as *const _, 4);
-    };
-    set(20, !winrust_common::style::style().light() as u32);
-    set(35, t.side);
-    set(36, t.fg);
-    set(34, t.sep);
-    set(33, if t.square { 1 } else { 2 });
-}
-
-pub(crate) fn refresh_fonts() {
-    let mono = winrust_common::style::style().mono();
-    APP.with_borrow_mut(|a| {
-        if a.fonts[0] != 0 && a.fonts_dpi == a.dpi && a.mono == mono {
-            return;
-        }
-        let mk = |h: f32, w: i32, face: &str| unsafe {
-            CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize
-        };
-        let (face, icons) = (winrust_common::style::ui_face(), winrust_common::style::icon_face());
-        let new = [mk(14.0, 400, face), mk(22.0, 600, face), mk(15.0, 400, icons), mk(11.5, 400, face), mk(12.0, 600, face), mk(12.5, 600, face)];
-        for f in a.fonts.into_iter().filter(|&f| f != 0) {
-            unsafe { DeleteObject(f as _) };
-        }
-        (a.fonts, a.fonts_dpi, a.mono) = (new, a.dpi, mono);
-    });
-}
-
-pub(crate) fn destroy_fonts() {
-    APP.with_borrow_mut(|a| {
-        for f in a.fonts.iter_mut() {
-            if *f != 0 {
-                unsafe { DeleteObject(*f as _) };
-                *f = 0;
-            }
-        }
-        a.fonts_dpi = 0;
-    });
-}
-
-pub(crate) unsafe fn paint(hwnd: HWND) {
-    refresh_fonts();
-    let mut rc: RECT = zeroed();
-    GetClientRect(hwnd, &mut rc);
-    let (items, info) = APP.with_borrow_mut(|a| {
-        let items = visible_items(a);
-        let (page, limit) = scroll_bounds(&items, (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
-        a.scroll = a.scroll.clamp(0, limit);
-        (items, SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-            nMax: limit + page - 1, nPage: page as u32, nPos: a.scroll, ..Default::default() })
-    });
-    // Changing scrollbar visibility changes the client width and can re-enter the window proc.
-    SetScrollInfo(hwnd, SB_VERT, &info, 1);
-    let mut ps: PAINTSTRUCT = zeroed();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    GetClientRect(hwnd, &mut rc);
-    let (cw, ch) = (rc.right, rc.bottom);
-    let mem = CreateCompatibleDC(hdc);
-    let bmp = CreateCompatibleBitmap(hdc, cw, ch);
-    let ob = SelectObject(mem, bmp);
-    let t = theme();
-    let on_accent = contrast_on(t.accent);
-    let bgb = CreateSolidBrush(t.bg);
-    FillRect(mem, &rc, bgb);
-    DeleteObject(bgb);
-
-    APP.with_borrow(|a| {
-        let p = |v: i32| (v as f64 * a.dpi as f64 / 96.0).round() as i32;
-        let pr = |r: [i32; 4]| RECT { left: p(r[0]), top: p(r[1]), right: p(r[2]), bottom: p(r[3]) };
-        let rd = |v: i32| if t.square { 0 } else { p(v) };
-        let cw_log = (cw as f64 * 96.0 / a.dpi as f64).round() as i32;
-        let ch_log = (ch as f64 * 96.0 / a.dpi as f64).round() as i32;
-        let (f_body, f_title, f_ico, f_sm, f_bold, f_cap) = (a.fonts[0], a.fonts[1], a.fonts[2], a.fonts[3], a.fonts[4], a.fonts[5]);
-
+pub(super) unsafe fn draw_sidebar(mem: HDC, a: &App, t: &Theme, on_accent: u32, ch: i32, ch_log: i32) {
+    let p = |v: i32| scale_p(a.dpi, v);
+    let pr = |r: [i32; 4]| scale_pr(a.dpi, r);
+    let rd = |v: i32| scale_rd(a.dpi, t.square, v);
+    let (f_body, f_ico, f_sm, f_bold) = (a.fonts[0], a.fonts[2], a.fonts[3], a.fonts[4]);
         // sidebar
         shape(mem, RECT { left: 0, top: 0, right: p(SIDE_W), bottom: ch }, t.side, 0);
         shape(mem, RECT { left: p(SIDE_W) - 1, top: 0, right: p(SIDE_W), bottom: ch }, t.sep, 0);
@@ -262,6 +116,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
         text(mem, f_sm, t!("Показать неустановленные", "Show uninstalled", ja: "未インストールを表示", pt: "Mostrar não instalados", zh: "显示未安装工具", tw: "顯示未安裝", uk: "Показати невстановлені"), RECT { left: chk.right + p(8), top: sar.top, right: sar.right - p(4), bottom: sar.bottom }, t.dim, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
+}
+
+pub(super) unsafe fn draw_header(mem: HDC, a: &App, t: &Theme, items: &[Item], cw_log: i32) {
+    let p = |v: i32| scale_p(a.dpi, v);
+    let pr = |r: [i32; 4]| scale_pr(a.dpi, r);
+    let rd = |v: i32| scale_rd(a.dpi, t.square, v);
+    let (f_title, f_sm, f_bold) = (a.fonts[1], a.fonts[3], a.fonts[4]);
         // main header
         let head_l = p(SIDE_W + 24);
         let act_count = items.iter().filter(|i| matches!(i, Item::Action(_))).count();
@@ -280,6 +141,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let rlbl = if a.armed_reset { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique novamente", zh: "再次点击确认", tw: "再按一下確認", uk: "Натисніть ще раз") } else { t!("Сбросить всё", "Reset defaults", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", tw: "重設為預設值", uk: "Скинути все") };
         text(mem, f_bold, rlbl, rr_btn, if a.armed_reset { 0x00FFFFFF } else { t.fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
+}
+
+pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, items: &[Item], cw: i32, ch: i32, cw_log: i32) {
+    let p = |v: i32| scale_p(a.dpi, v);
+    let pr = |r: [i32; 4]| scale_pr(a.dpi, r);
+    let rd = |v: i32| scale_rd(a.dpi, t.square, v);
+    let (f_body, f_ico, f_sm, f_bold, f_cap) = (a.fonts[0], a.fonts[2], a.fonts[3], a.fonts[4], a.fonts[5]);
         // scrollable list
         let clip_r = RECT { left: p(SIDE_W + 12), top: p(HEAD_H), right: cw - p(12), bottom: ch - p(FOOT_H) };
         let saved = SaveDC(mem);
@@ -290,7 +158,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         if items.is_empty() {
             text(mem, f_body, t!("Ничего не найдено. Установите инструменты или очистите поиск.", "Nothing matches. Install tools or clear the search.", ja: "一致する項目がありません。ツールを導入するか検索をクリアしてください。", pt: "Nada encontrado. Instale ferramentas ou limpe a pesquisa.", zh: "没有匹配项。请先安装工具或清空搜索词。", tw: "找不到相符項目。請安裝工具或清除搜尋條件。", uk: "Нічого не знайдено. Встановіть інструменти або очистьте пошук."), RECT { left: p(row_l), top: p(HEAD_H + 30), right: p(row_r), bottom: p(HEAD_H + 90) }, t.dim, DT_LEFT | DT_WORDBREAK);
         }
-        for it in &items {
+        for it in items {
             let h_log = item_height(it);
             let top = p(y_log);
             let bot = p(y_log + h_log);
@@ -396,6 +264,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
         RestoreDC(mem, saved);
 
+}
+
+pub(super) unsafe fn draw_footer(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
+    let p = |v: i32| scale_p(a.dpi, v);
+    let f_sm = a.fonts[3];
         // footer status bar
         shape(mem, RECT { left: p(SIDE_W), top: ch - p(FOOT_H), right: cw, bottom: ch - p(FOOT_H) + 1 }, t.sep, 0);
         let (fmsg, fcol) = match &a.status {
@@ -404,11 +277,4 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             None => (t!("Изменения применяются сразу · ПКМ для меню · Esc сбрасывает поиск", "Changes apply immediately · Right-click for menu · Esc clears search", ja: "変更は即座に反映 · 右クリックでメニュー · Esc で検索をクリア", pt: "Alterações valem na hora · Botão direito para menu · Esc limpa a pesquisa", zh: "修改立即生效（无需重启）· 右键打开菜单 · Esc 清空搜索", tw: "變更立即生效 · 按右鍵開啟選單 · 按 Esc 清除搜尋", uk: "Зміни застосовуються одразу · ПКМ для меню · Esc скидає пошук"), t.dim),
         };
         text(mem, f_sm, fmsg, RECT { left: p(SIDE_W + 24), top: ch - p(FOOT_H), right: cw - p(24), bottom: ch }, fcol, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    });
-
-    BitBlt(hdc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, ob);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    EndPaint(hwnd, &ps);
 }
