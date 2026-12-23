@@ -2,7 +2,7 @@ use crate::{data::*, suspect};
 use std::collections::{HashMap, HashSet};
 use super::{
     Page, Row, dec, exe_from_command, fmt_cpu, fmt_disk_ru, fmt_mem_ru,
-    rows::{child_name, cmp_cells, friendly, host_of, is_webview, matches, proc_row, section, sort_pairs},
+    rows::{child_name, friendly, host_of, is_webview, matches, proc_row, section, sort_pairs, sort_rows},
 };
 
 pub struct BuildCtx<'a> {
@@ -181,11 +181,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
         _ => vec![],
     };
     if !matches!(c.page, Page::Processes | Page::Users | Page::Boost) {
-        let (ci, desc) = c.sort;
-        rows.sort_by(|a, b| {
-            let o = cmp_cells(a, b, ci);
-            if desc { o.reverse() } else { o }
-        });
+        sort_rows(&mut rows, c.sort, |r| r);
     }
     rows
 }

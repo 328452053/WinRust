@@ -130,24 +130,32 @@ pub fn skip_header(rows: &[Row], t: usize, down: bool) -> usize {
     ahead.or_else(|| if down { (0..t).rev().find(|&i| !rows[i].header) } else { (t + 1..rows.len()).find(|&i| !rows[i].header) }).unwrap_or(t)
 }
 
-pub(super) fn cmp_cells(a: &Row, b: &Row, ci: usize) -> std::cmp::Ordering {
-    let (x, y) = (a.sortv.get(ci).copied().unwrap_or(f64::NAN), b.sortv.get(ci).copied().unwrap_or(f64::NAN));
-    if x.is_nan() || y.is_nan() {
-        a.cells.get(ci).map(|s| s.to_lowercase()).cmp(&b.cells.get(ci).map(|s| s.to_lowercase()))
-    } else {
-        x.total_cmp(&y)
+pub(super) fn sort_rows<T>(rows: &mut [T], (ci, desc): (usize, bool), row: impl Fn(&T) -> &Row) {
+    if rows.len() < 2 {
+        return;
     }
+    let number = |item: &T| row(item).sortv.get(ci).copied().unwrap_or(f64::NAN);
+    let text = |item: &T| row(item).cells.get(ci).map(|s| s.to_lowercase());
+    // Cache Unicode lowercase keys once per row only for entirely textual columns.
+    if rows.iter().all(|item| number(item).is_nan()) {
+        if desc {
+            rows.sort_by_cached_key(|item| std::cmp::Reverse(text(item)));
+        } else {
+            rows.sort_by_cached_key(text);
+        }
+        return;
+    }
+    rows.sort_by(|a, b| {
+        let (x, y) = (number(a), number(b));
+        let o = if x.is_nan() || y.is_nan() { text(a).cmp(&text(b)) } else { x.total_cmp(&y) };
+        if desc { o.reverse() } else { o }
+    });
 }
 
 pub(super) fn sort_pairs(v: &mut [(Row, Vec<Row>)], sort: (usize, bool)) {
-    let (ci, desc) = sort;
-    let ord = |a: &Row, b: &Row| {
-        let o = cmp_cells(a, b, ci);
-        if desc { o.reverse() } else { o }
-    };
-    v.sort_by(|a, b| ord(&a.0, &b.0));
-    for (_, kids) in v.iter_mut() {
-        kids.sort_by(|a, b| ord(a, b));
+    sort_rows(v, sort, |pair| &pair.0);
+    for (_, kids) in v {
+        sort_rows(kids, sort, |r| r);
     }
 }
 
@@ -175,3 +183,27 @@ pub fn keep_order(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
     ranked.into_iter().map(|(_, _, r)| r).collect()
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_sort_preserves_ties_and_keeps_children_with_their_group() {
+        let named = |name: &str| Row { cells: vec![name.into()], sortv: vec![f64::NAN], ..Default::default() };
+        let mut groups = [
+            (named("????"), vec![named("a"), named("B"), named("b")]),
+            (Row::default(), vec![]),
+            (named("?????"), vec![]),
+            (named("????"), vec![]),
+        ];
+        sort_pairs(&mut groups, (0, true));
+        assert_eq!(groups.each_ref().map(|g| g.0.cells.first().map(String::as_str)),
+                   [Some("?????"), Some("????"), Some("????"), None]);
+        let names = |kids: &[Row]| kids.iter().map(|r| r.cells[0].clone()).collect::<Vec<_>>();
+        assert_eq!(names(&groups[1].1), ["B", "b", "a"]);
+        sort_pairs(&mut groups, (0, false));
+        assert!(groups[0].0.cells.is_empty());
+        assert_eq!(names(&groups[1].1), ["a", "B", "b"]);
+    }
+}
