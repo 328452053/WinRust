@@ -1,6 +1,6 @@
 # topbar
 
-The taskbar replacement. `main.rs` holds types, shared state, the window procedure and `main`; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
+The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, while `bar_state.rs`, `layout_state.rs`, `bar_proc.rs`, `bar_timer.rs`, `bar_input.rs`, `bar_click.rs`, and `startup.rs` hold the bar's core state, dispatch, and startup loop; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
 
 | File under `src/` | What |
 |---|---|
@@ -10,6 +10,11 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
 | `appmenu/` | the right click menu of a button and moving the bar between monitors. |
 | `apps/` | programs, shortcuts, package ids and their icons. |
+| `bar_click.rs` | primary bar click dispatch. |
+| `bar_input.rs` | mouse, wheel, button drag, and capture handlers for the main bar window. |
+| `bar_proc.rs` | main bar window procedure (`wndproc`). |
+| `bar_state.rs` | core bar constants, option table, and shared thread-local/atomic state. |
+| `bar_timer.rs` | `WM_TIMER` dispatch for the main bar window. |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
 | `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Arrow/Blur), Pin, Edit, Save, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
 | `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
@@ -38,6 +43,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
+| `layout_state.rs` | layout structs, drag/slide state, shell hook helpers, and attention blink state. |
 | `link.rs` | Which network icon the bar shows: the connection in use, not just any adapter that happens to be connected. Pu |
 | `mac/anim.rs` | macOS dock periodic tick and bounce animations. |
 | `mac/corner.rs` | macOS dock hot-corner window and window overlap helpers. |
@@ -71,6 +77,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `snap/` | snapping, sticking and tiling windows. |
 | `snip.rs` | which capture hotkey the bar takes for itself |
 | `start_pins/` | Start menu Pinned Start Apps and Pinned Groups: pure data model, persistence, and drop-zone math (tested on the host). |
+| `startup.rs` | process startup, CLI modes (`--restore`, `--shot`, `--clip`, `--preview`), and main message loop. |
 | `status.rs` | volume, battery, network and other status readings |
 | `switcher.rs` | the Alt+Tab grid. |
 | `taskbar.rs` | hiding the stock Windows taskbar and bringing it back. |
