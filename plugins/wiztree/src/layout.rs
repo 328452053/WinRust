@@ -23,8 +23,16 @@ pub(crate) fn build(recs: HashMap<u32, Rec>) -> Tree {
             kids.entry(r.parent).or_default().push(id);
         }
     }
-    for v in kids.values_mut() {
-        v.sort_by_key(|id| (std::cmp::Reverse(tot[id]), *id));
+    // Look up each size once per sort. Reuse the keys across folders and keep only ids in the tree.
+    let mut keys = Vec::new();
+    for ids in kids.values_mut() {
+        if ids.len() < 2 { continue; }
+        keys.clear();
+        keys.extend(ids.iter().map(|&id| (std::cmp::Reverse(tot[&id]), id)));
+        keys.sort_unstable();
+        for (slot, &(_, id)) in ids.iter_mut().zip(&keys) {
+            *slot = id;
+        }
     }
     Tree { recs, tot, kids }
 }
@@ -157,4 +165,21 @@ pub(crate) fn color(name: &str, dir: bool) -> u32 {
         ((v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0) as u8
     };
     rgb(f(5.0), f(3.0), f(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equal_sizes_keep_id_order_across_pages() {
+        let recs = (100..401).rev().map(|id| (id, Rec {
+            parent: ROOT, name: id.to_string(), dir: false, alloc: 10, logical: 0,
+        })).collect();
+        let tree = build(recs);
+        let first = page(&tree, ROOT, 0);
+        assert_eq!(first.items[0], (OTHER, 20));
+        assert!(first.items[1..].iter().copied().eq((100..399).map(|id| (id, 10))));
+        assert_eq!(page(&tree, ROOT, MAX_CELLS - 1).items, [(399, 10), (400, 10)]);
+    }
 }
