@@ -126,12 +126,25 @@ pub fn scaled(img: &Img, w: i32, h: i32) -> Option<Vec<u8>> {
 pub fn turned(img: &Img, cw: bool) -> Img {
     let (w, h) = (img.w as usize, img.h as usize);
     let mut out = vec![0u8; img.bgra.len()];
-    for y in 0..h {
+    // Read four scanlines together to write four adjacent pixels per destination row.
+    let src = img.bgra.as_chunks::<4>().0;
+    let dst = out.as_chunks_mut::<4>().0;
+    let end = h / 4 * 4;
+    for y in (0..end).step_by(4) {
+        let nx = if cw { h - y - 4 } else { y };
+        let row = |i: usize| &src[i * w..(i + 1) * w];
+        let (a, b, c, d) = (row(y), row(y + 1), row(y + 2), row(y + 3));
         for x in 0..w {
-            // the new picture is h wide and w tall
+            let ny = if cw { x } else { w - 1 - x };
+            let pos = ny * h + nx;
+            let pixels = if cw { [d[x], c[x], b[x], a[x]] } else { [a[x], b[x], c[x], d[x]] };
+            dst[pos..pos + 4].copy_from_slice(&pixels);
+        }
+    }
+    for y in end..h {
+        for x in 0..w {
             let (nx, ny) = if cw { (h - 1 - y, x) } else { (y, w - 1 - x) };
-            let (s, d) = ((y * w + x) * 4, (ny * h + nx) * 4);
-            out[d..d + 4].copy_from_slice(&img.bgra[s..s + 4]);
+            dst[ny * h + nx] = src[y * w + x];
         }
     }
     Img { w: img.h, h: img.w, bgra: out }
@@ -211,6 +224,22 @@ mod tests {
         assert_eq!(right.len(), 16 * 16 * 4);
         assert!(right.as_chunks::<4>().0.iter().all(|p| p.iter().zip([255u8, 0, 0, 255]).all(|(&a, b)| a.abs_diff(b) <= 1)), "cropped right half stays blue");
         assert_eq!(scaled_rect(&img, 40, 0, 32, 32, 16, 16), None);
+    }
+
+    #[test]
+    fn quarter_turns_preserve_every_pixel_across_partial_bands() {
+        let (w, h) = (67, 35);
+        let bgra = (0..w * h).flat_map(|i| [i as u8, (i >> 8) as u8, 42, 255]).collect();
+        let img = Img { w, h, bgra };
+        for cw in [true, false] {
+            let rotated = turned(&img, cw);
+            assert_eq!((rotated.w, rotated.h), (h, w));
+            for (i, pixel) in rotated.bgra.chunks_exact(4).enumerate() {
+                let (x, y) = (i as i32 % h, i as i32 / h);
+                let original = if cw { (h - 1 - x) * w + y } else { x * w + (w - 1 - y) };
+                assert_eq!(pixel, [original as u8, (original >> 8) as u8, 42, 255]);
+            }
+        }
     }
 
     #[test]
