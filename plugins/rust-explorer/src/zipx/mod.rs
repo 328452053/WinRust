@@ -359,6 +359,23 @@ mod tests {
     }
 
     #[test]
+    fn browsing_merges_mixed_paths_and_keeps_the_explicit_folder_time() {
+        let d = tmp("browse_merge");
+        let z = d.join("o.zip");
+        let mut w = Writer::new(fs::File::create(&z).unwrap());
+        w.add_dir(r"\root\café\one", (1, 0x21)).unwrap();
+        w.add_dir("root/café", (2, 0x21)).unwrap();
+        w.add_dir("root/café/two", (3, 0x21)).unwrap();
+        w.add_dir("rooted/other", (4, 0x21)).unwrap();
+        w.finish().unwrap();
+        let rows = list_dir(&z, "/root/").unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].name.as_str(), rows[0].dir, rows[0].time), ("café", true, (2, 0x21)));
+        assert_eq!(list_dir(&z, "root/café").unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn browses_an_archive_like_folders() {
         let d = tmp("browse");
         for (n, c) in [("a.txt", "A"), ("b.txt", "BB")] {

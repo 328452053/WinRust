@@ -1,8 +1,9 @@
 use super::*; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
+use std::borrow::Cow;
+
 struct Entry {
-    name: String,
     time: (u16, u16),
     method: u16,
     flags: u16,
@@ -29,7 +30,9 @@ fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>>
     Ok(v)
 }
 
-fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
+// Browsing can borrow UTF-8 names directly from the directory buffer. Only extraction
+// needs to keep every entry after the directory has been validated.
+fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
     #[cfg(windows)]
     let code_page = unsafe { windows_sys::Win32::Globalization::GetACP() };
     #[cfg(not(windows))]
@@ -54,7 +57,7 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
         return Err(bad("central directory is too big"));
     }
     let cd = read_at(f, start, size as usize)?;
-    let (mut v, mut i) = (vec![], 0usize);
+    let mut i = 0usize;
     for _ in 0..count {
         if i + 46 > cd.len() || u32_at(&cd, i) != 0x0201_4b50 {
             return Err(bad("broken central directory"));
@@ -65,7 +68,6 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
             return Err(bad("broken central directory"));
         }
         let mut e = Entry {
-            name: decode_name(&cd[i + 46..i + 46 + nl], flags, code_page),
             time: (u16_at(&cd, i + 12), u16_at(&cd, i + 14)),
             method,
             flags,
@@ -91,22 +93,22 @@ fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
             }
             x = &x[4 + sz..];
         }
-        v.push(e);
+        visit(decode_name(&cd[i + 46..i + 46 + nl], flags, code_page), e);
         i += 46 + nl + el + cl;
     }
-    Ok(v)
+    Ok(())
 }
 
 pub(super) const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
 /// Preserve UTF-8 first. Chinese Windows tools can write unflagged CP936 names;
 /// try it strictly only on a CP936 system, then retain the ZIP CP437 fallback.
-pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> String {
+pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> {
     #[cfg(not(windows))]
     let _ = code_page;
     match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b).into_owned(),
+        Ok(s) => Cow::Borrowed(s),
+        Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b),
         Err(_) => {
             #[cfg(windows)]
             if code_page == 936 {
@@ -117,13 +119,13 @@ pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> String {
                     let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
                     if written > 0 {
                         if let Ok(name) = String::from_utf16(&wide[..written as usize]) {
-                            return name;
+                            return Cow::Owned(name);
                         }
                     }
                 }
             }
             let high: Vec<char> = CP437_HIGH.chars().collect();
-            b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect()
+            Cow::Owned(b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect())
         }
     }
 }
@@ -158,24 +160,30 @@ pub struct Item {
 /// of a file's path are listed too.
 pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
-    let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
     let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.trim_matches('/')) };
-    let mut m: std::collections::BTreeMap<String, Item> = Default::default();
-    for e in entries {
-        let name = e.name.replace('\\', "/");
-        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else { continue };
-        let Some(first) = rest.split('/').next().filter(|f| !f.is_empty()) else { continue };
-        let deeper = rest.trim_end_matches('/').len() > first.len() || rest.ends_with('/');
-        let item = m.entry(first.to_string()).or_insert(Item { name: first.to_string(), dir: deeper, size: 0, time: (0, 0x21) });
-        if deeper {
-            item.dir = true;
-            if rest.trim_end_matches('/') == first { item.time = e.time; } // the folder's own entry
+    let mut rows = std::collections::BTreeMap::<String, _>::new();
+    central_directory(&mut f, |name, e| {
+        let normalized;
+        let name = if name.contains('\\') {
+            normalized = name.replace('\\', "/");
+            normalized.as_str()
+        } else { name.as_ref() };
+        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else { return };
+        let mut parts = rest.splitn(2, '/');
+        let Some(first) = parts.next().filter(|n| !n.is_empty()) else { return };
+        let (dir, size, time) = match rows.get_mut(first) {
+            Some(row) => row,
+            None => rows.entry(first.to_owned()).or_insert((false, 0, (0, 0x21))),
+        };
+        if let Some(s) = parts.next() {
+            *dir = true;
+            if s.trim_end_matches('/').is_empty() { *time = e.time; }
         } else {
-            item.size = e.usize;
-            item.time = e.time;
+            *size = e.usize;
+            *time = e.time;
         }
-    }
-    Ok(m.into_values().collect())
+    }).map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|(name, (dir, size, time))| Item { name, dir, size, time }).collect())
 }
 
 /// `C:\a\b.zip\x\y` -> (`C:\a\b.zip`, "x/y"): a path that goes into a .zip FILE (so it is no real folder path). The
@@ -220,25 +228,26 @@ pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: im
 
 fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
-    let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
+    let mut entries = vec![];
+    central_directory(&mut f, |name, e| entries.push((name.into_owned(), e))).map_err(|e| e.to_string())?;
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    total(entries.iter().filter(|e| pick(&e.name).is_some()).map(|e| e.usize).sum());
+    total(entries.iter().filter(|(name, _)| pick(name).is_some()).map(|(_, e)| e.usize).sum());
     let mut dirs = vec![];
-    for e in entries {
-        let Some(rel) = pick(&e.name) else { continue };
+    for (name, e) in entries {
+        let Some(rel) = pick(&name) else { continue };
         let Some(path) = safe_path(out, &rel)? else { continue };
-        if e.name.ends_with('/') || e.name.ends_with('\\') {
-            fs::create_dir_all(&path).map_err(|x| format!("{}: {x}", e.name))?;
+        if name.ends_with('/') || name.ends_with('\\') {
+            fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;
             dirs.push((path, from_dos(e.time)));
             continue;
         }
         if e.flags & 1 != 0 {
-            return Err(format!("{}: encrypted entries are not supported", e.name));
+            return Err(format!("{name}: encrypted entries are not supported"));
         }
-        let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{}: {x}", e.name) };
+        let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
         let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
         if u32_at(&lh, 0) != 0x0403_4b50 {
-            return Err(format!("{}: broken local header", e.name));
+            return Err(format!("{name}: broken local header"));
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
@@ -271,7 +280,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
                 (crc, n)
             }
             8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
-            m => return Err(format!("{}: compression method {m} is not supported", e.name)),
+            m => return Err(format!("{name}: compression method {m} is not supported")),
         };
         let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
         if let Some(t) = from_dos(e.time) {
@@ -279,7 +288,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         }
         drop(file);
         if crc != e.crc || size != e.usize {
-            return Err(format!("{}: the data is damaged (checksum or size differs)", e.name));
+            return Err(format!("{name}: the data is damaged (checksum or size differs)"));
         }
     }
     for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
