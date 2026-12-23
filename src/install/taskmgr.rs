@@ -17,7 +17,7 @@ pub(crate) fn tm_dir() -> PathBuf {
 
 // Image File Execution Options "Debugger": Windows starts our exe instead of taskmgr.exe (the system file stays untouched, so this is fully reversible).
 pub(crate) fn tm_install() -> Result<(), String> {
-    if let Some(old) = reg_str(TM_KEY, "Debugger").filter(|_| !tm_installed() && reg_str(TM_STATE, "Debugger").is_none()) {
+    if let Some(old) = i18n::reg::get_text(TM_KEY, "Debugger").filter(|_| !tm_installed() && reg_str(TM_STATE, "Debugger").is_none()) {
         run("reg", &["add", TM_STATE, "/v", "Debugger", "/t", "REG_SZ", "/d", &old, "/f"])?;
     }
     with_payload(&["Task manager.exe", "rs-du.exe", "debloat.exe"], |d| {
@@ -48,7 +48,7 @@ pub(crate) fn tm_uninstall() -> Result<(), String> {
     let _ = crate::task::delete("rtaskmgr");
     // registry first: with the exe gone, taskmgr.exe would not start at all. Only our value: the key may hold
     // other IFEO settings (e.g. mitigation policies) that are not ours to remove. The replacement found at install comes back.
-    match reg_str(TM_STATE, "Debugger") {
+    match i18n::reg::get_text(TM_STATE, "Debugger") { // native read: reg.exe prints in the OEM code page
         Some(old) => run("reg", &["add", TM_KEY, "/v", "Debugger", "/t", "REG_SZ", "/d", &old, "/f"])?,
         None if tm_installed() => run("reg", &["delete", TM_KEY, "/v", "Debugger", "/f"])?,
         None => {}

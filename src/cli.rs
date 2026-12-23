@@ -177,7 +177,11 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["uninstall", n] => match plugin_index(n) {
             None => return { say(&tf!("неизвестный плагин: {n}", "unknown plugin: {n}", ja: "不明なプラグイン: {n}", pt: "plugin desconhecido: {n}", zh: "未知插件：{n}", es: "plugin desconocido: {n}", de: "unbekanntes Plugin: {n}", fr: "composant inconnu : {n}", tr: "bilinmeyen plugin(sanırım): {n}", tw: "未知的外掛程式：{n}", uk: "невідомий плагін: {n}")); 2 },
             Some(i) if !(PLUGINS[i].installed)() && !leftovers(n) => return { say(&tf!("{n} не установлен", "{n} is not installed", ja: "{n} はインストールされていません", pt: "{n} não está instalado", zh: "{n} 未安装", es: "{n} no está instalado", de: "{n} ist nicht installiert", fr: "{n} n’est pas installé", tr: "{n} inik değil", tw: "{n} 尚未安裝", uk: "{n} не встановлено")); 0 },
-            Some(i) => uninstall_plugin(i),
+            Some(i) => match linked(PLUGINS[i].name, false).and_then(|(dep, _)| plugin_index(dep)).filter(|&d| (PLUGINS[d].installed)()) {
+                // the window switches the dependent off first; without its bar the replaced Explorer has no taskbar
+                Some(d) => return { say(&tf!("сначала удалите {}: он не работает без {n}", "uninstall {} first: it needs {n}", tw: "請先解除安裝 {}：它需要 {n}", uk: "спочатку видаліть {}: він не працює без {n}", PLUGINS[d].name)); 2 },
+                None => uninstall_plugin(i),
+            },
         },
         ["autoupdate"] => autoupdate(None),
         ["autoupdate", "apply"] => autoupdate_apply(),

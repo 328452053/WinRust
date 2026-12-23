@@ -137,7 +137,8 @@ pub fn auto_loop() {
             }
             unsafe { CloseHandle(h) };
         }
-        changed.retain(|p, _| seen.contains_key(p)); // exited
+        // exited, or no longer tracked (became exempt): give the latter its priority back
+        changed.retain(|p, c| seen.contains_key(p) || { restore(*p, *c); false });
         cpu = seen;
     }
 }

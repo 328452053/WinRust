@@ -124,8 +124,13 @@ name = Screenshot %Y-%m-%d %H-%M-%S
 # link = attachments.0.url
 ";
 
-fn shot_text() -> String {
-    std::fs::read_to_string(shot::cfg_file()).unwrap_or_else(|_| SHOT_TEMPLATE.replace('\n', "\r\n"))
+/// None when the file exists but cannot be read: writing the template over it would lose the user's settings.
+fn shot_text() -> Option<String> {
+    match std::fs::read_to_string(shot::cfg_file()) {
+        Ok(s) => Some(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(SHOT_TEMPLATE.replace('\n', "\r\n")),
+        Err(_) => None,
+    }
 }
 
 /// Opens the tray hide list (one exe name or icon GUID per line) in Notepad, writing a template on first use.
@@ -142,7 +147,7 @@ pub(super) unsafe fn edit_hide_file() {
 unsafe fn edit_shot_file() {
     let file = shot::cfg_file();
     if !file.is_file() {
-        let _ = std::fs::write(&file, shot_text());
+        if let Some(text) = shot_text() { let _ = std::fs::write(&file, text); }
     }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
@@ -193,7 +198,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
         }),
         Row::new(t!("Папка", "Folder", ja: "フォルダー", pt: "Pasta", zh: "文件夹", tw: "資料夾", uk: "Тека"), Kind::Action, |_| {
             if let Some(path) = pick_folder(WIN.get()) {
-                let _ = std::fs::write(shot::cfg_file(), shotcfg::with_line(&shot_text(), "folder", &path));
+                if let Some(text) = shot_text() { let _ = std::fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path)); }
             }
         }).hint(shot::folder(&c).to_string_lossy()),
         Row::new(t!("Шаблон имени и загрузка (текстовый файл)", "Name template and upload (text file)", ja: "ファイル名とアップロード (テキスト)", pt: "Nome do arquivo e envio (arquivo de texto)", zh: "文件名模板与上传（文本文件）", tw: "檔名範本與上傳（文字檔）", uk: "Шаблон імені та завантаження (текстовий файл)"), Kind::Action, |_| edit_shot_file()).hint(if c.name.is_empty() { shotcfg::DEFAULT_NAME.to_string() } else { c.name.clone() }),

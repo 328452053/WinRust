@@ -47,7 +47,7 @@ mod service_trim;
 pub(crate) use folder_bindings::rx_folders_bak;
 use folder_bindings::{export_folder_binding, folder_verb_exists, our_folder_binding, restore_folder_bindings};
 use service_trim::{
-    apply_service_trim, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
+    apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
 };
 
@@ -161,6 +161,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         } else {
             WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
         }
+        give_back_services();
         if first_setup {
             apply_service_trim();
             remove_dword(RX_SETUP_PENDING)?;

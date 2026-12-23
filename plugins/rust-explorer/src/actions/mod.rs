@@ -233,7 +233,8 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
             let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
             let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
             let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            if (r as isize) <= 32 {
+            // declined UAC prompt: no means no
+            if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
                 // a type that has no "open" verb keeps the default one
                 ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
             }

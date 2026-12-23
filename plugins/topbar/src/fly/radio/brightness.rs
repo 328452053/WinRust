@@ -42,8 +42,14 @@ pub(in crate::fly) fn read_brightness() -> i32 {
 }
 
 pub(in crate::fly) fn set_brightness(v: i32) {
+    static WANT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WANT.store(v.clamp(0, 100), std::sync::atomic::Ordering::SeqCst);
     std::thread::spawn(move || {
-        let b = v.clamp(0, 100) as u8;
+        let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        let v = WANT.swap(-1, std::sync::atomic::Ordering::SeqCst);
+        if v < 0 { return; } // an earlier writer already took the newest level
+        let b = v as u8;
         if lcd_io(0x23_049C, Some([3, b, b])).is_none() {
             crate::wmi::set_brightness(b);
         }

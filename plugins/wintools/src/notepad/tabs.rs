@@ -174,6 +174,10 @@ pub(super) fn open_request(h: HWND, lp: LPARAM) -> LRESULT {
     if c.dwData != OPEN_MAGIC || c.lpData.is_null() {
         return 0;
     }
+    // a modal box ("Save changes?") is up: switching tabs under it would make its answer act on another tab
+    if unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(h) } == 0 {
+        return 0;
+    }
     let bytes = unsafe { std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize) };
     let u: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     let Some(i) = tab_of(Path::new(&from_w(&u))) else { return 0 };

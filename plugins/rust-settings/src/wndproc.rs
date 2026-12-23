@@ -262,7 +262,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                             APP.with_borrow_mut(|a| a.msg = Some(t!("Windows не приняла такое расположение", "Windows did not accept that arrangement", ja: "Windows がその配置を受け付けませんでした", pt: "O Windows não aceitou essa disposição", zh: "Windows 未接受该排列", es: "Windows no aceptó esa disposición", de: "Windows hat diese Anordnung nicht akzeptiert", fr: "Windows n’a pas accepté cette disposition", tr: "Windows bu ekran düzenini kabul etmedi", tw: "Windows 未接受該排列方式", uk: "Windows не прийняла таке розташування").into()));
                         }
                     } else {
-                        display::select_monitor(d.idx); // a click picks the display the rows below act on
+                        if APP.with_borrow(|a| a.pending == 0) { display::select_monitor(d.idx); } // a click picks the display the rows below act on
                     }
                     refresh_page(hwnd);
                     InvalidateRect(hwnd, null(), 0);

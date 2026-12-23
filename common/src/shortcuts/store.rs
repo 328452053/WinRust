@@ -75,7 +75,10 @@ pub fn reload() {
     if let (Some(f), Some(leg)) = (file(), legacy_launcher_file()) {
         migrate_legacy_launcher_hotkey(&f, &leg);
     }
-    store(&parse_table(&file().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default()));
+    match file().map(std::fs::read_to_string) {
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {} // unreadable: keep the table, not the defaults
+        r => store(&parse_table(&r.and_then(Result::ok).unwrap_or_default())),
+    }
 }
 
 /// No file access: for hook callbacks. The defaults until the first `reload`/`get`.
@@ -131,6 +134,9 @@ pub(super) fn write_atomic(path: &std::path::Path, text: &str) -> Result<(), Str
 
 fn save(t: &Table) -> Result<(), String> {
     let f = file().ok_or("no APPDATA")?;
+    if let Err(e) = std::fs::read_to_string(&f) {
+        if e.kind() != std::io::ErrorKind::NotFound { return Err(format!("{}: {e}", f.display())); }
+    }
     let text = format_table(t);
     if text.is_empty() {
         let _ = std::fs::remove_file(&f);

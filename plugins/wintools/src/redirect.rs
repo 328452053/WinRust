@@ -69,7 +69,12 @@ pub fn pass_through(program: &str) {
             DebugSetProcessKillOnExit(0);
             DebugActiveProcessStop(pi.dwProcessId);
             CloseHandle(pi.hThread);
+            // the caller waits on us (`regedit /s`, `start /wait`): wait too and hand on the exit code
+            let mut code = 0;
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            GetExitCodeProcess(pi.hProcess, &mut code);
             CloseHandle(pi.hProcess);
+            std::process::exit(code as i32);
         } else if GetLastError() == ERROR_ELEVATION_REQUIRED {
             // ask UAC for ourselves with the same arguments; elevated, the start above succeeds
             if let Ok(me) = std::env::current_exe() {
