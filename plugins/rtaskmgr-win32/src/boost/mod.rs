@@ -1,17 +1,21 @@
 //! Страница «Ускорение»: профили «Игра»/«Работа», кэш памяти, лишние процессы оболочки и группы debloat
 //! (апдейтеры, исключения Defender, NTFS, блокировка рекламы в hosts, фоновая работа, VBS). Всё обратимо; долгие действия идут в фоновом потоке,
 //! результат забирает такт окна (`take_done`).
-use crate::sys;
 use std::{
     fs,
     os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Command,
-    ptr::null_mut,
     sync::Mutex,
 };
-use winapi::shared::minwindef::HKEY;
-use winapi::um::{winnt::{KEY_READ, REG_SZ}, winreg::*};
+
+mod profiles;
+mod shell;
+
+#[cfg(test)]
+pub use profiles::parse_profile;
+use profiles::{active_profile, profile_off, profile_on};
+use shell::{SHELL_EXES, debugger, ours, shell_blocked, shell_set};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Id {
@@ -105,7 +109,7 @@ fn program_files() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into()))
 }
 
-fn program_data() -> PathBuf {
+pub(super) fn program_data() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()))
 }
 
@@ -233,244 +237,12 @@ pub fn undo_all() -> Vec<String> {
     errs
 }
 
-// ---------- профили ----------
-
-/// (имя процесса, аргументы для запуска обратно; None — не запускать: помощник или пакетное приложение, оно встанет само)
-type ProcSpec = (&'static str, Option<&'static str>);
-
-const GAME_SVCS: &[&str] = &["wuauserv", "BITS", "DoSvc", "UsoSvc", "Spooler", "WSearch", "DiagTrack", "MapsBroker", "WerSvc"];
-const GAME_PROCS: &[ProcSpec] = &[
-    ("onedrive.exe", Some("/background")),
-    ("teams.exe", None),
-    ("ms-teams.exe", None),
-    ("dropbox.exe", Some("/systemstartup")),
-    ("googledrivefs.exe", Some("")),
-    ("phoneexperiencehost.exe", None),
-    ("widgets.exe", None),
-    ("adobecollabsync.exe", None),
-    ("creative cloud.exe", None),
-];
-const WORK_SVCS: &[&str] = &["Steam Client Service", "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "EABackgroundService", "EpicOnlineServices"];
-const WORK_PROCS: &[ProcSpec] = &[
-    ("steam.exe", Some("-silent")),
-    ("steamwebhelper.exe", None),
-    ("epicgameslauncher.exe", Some("-silent")),
-    ("epicwebhelper.exe", None),
-    ("battle.net.exe", Some("")),
-    ("eadesktop.exe", Some("")),
-    ("upc.exe", Some("")),
-    ("galaxyclient.exe", Some("")),
-    ("overwolf.exe", None),
-    ("xboxpcapp.exe", None),
-    ("gamebar.exe", None),
-    ("gamebarftserver.exe", None),
-];
-
-fn profile_file() -> PathBuf {
-    program_data().join(r"WinRust\profile.txt")
-}
-
-/// Файл профиля: первая строка game/work, дальше `svc|<имя>` (остановлено нами) и `run|<команда>` (закрыто нами).
-pub fn parse_profile(text: &str) -> Option<(Id, Vec<String>, Vec<String>)> {
-    let mut lines = text.lines();
-    let id = match lines.next()?.trim() {
-        "game" => Id::Game,
-        "work" => Id::Work,
-        _ => return None,
-    };
-    let (mut svcs, mut runs) = (vec![], vec![]);
-    for l in lines {
-        if let Some(s) = l.strip_prefix("svc|") {
-            svcs.push(s.to_string());
-        } else if let Some(r) = l.strip_prefix("run|") {
-            runs.push(r.to_string());
-        }
-    }
-    Some((id, svcs, runs))
-}
-
-fn profile_text(id: Id, svcs: &[&str], runs: &[String]) -> String {
-    let mut text = format!("{}\n", id.key());
-    for s in svcs {
-        text += &format!("svc|{s}\n");
-    }
-    for r in runs {
-        text += &format!("run|{r}\n");
-    }
-    text
-}
-
-/// profile.txt лежит в ProgramData, где файл может создать любой, а мы по нему запускаем службы и программы от админа:
-/// верим только файлу, которым владеет администратор или SYSTEM (так создаёт его повышенный диспетчер).
-fn admin_owned(path: &Path) -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::{
-        Foundation::LocalFree,
-        Security::{Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT}, IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, WinBuiltinAdministratorsSid, WinLocalSystemSid},
-    };
-    let p: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let (mut owner, mut sd): (PSID, PSECURITY_DESCRIPTOR) = (null_mut(), null_mut());
-    if unsafe { GetNamedSecurityInfoW(p.as_ptr(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, null_mut(), null_mut(), null_mut(), &mut sd) } != 0 {
-        return false;
-    }
-    let ok = unsafe { IsWellKnownSid(owner, WinBuiltinAdministratorsSid) != 0 || IsWellKnownSid(owner, WinLocalSystemSid) != 0 };
-    unsafe { LocalFree(sd) };
-    ok
-}
-
-fn read_profile() -> Option<(Id, Vec<String>, Vec<String>)> {
-    let f = profile_file();
-    if !admin_owned(&f) {
-        return None;
-    }
-    fs::read_to_string(f).ok().and_then(|t| parse_profile(&t))
-}
-
-fn write_profile(text: &str) -> Result<(), String> {
-    let f = profile_file();
-    // чужой файл перезаписывать нельзя: владелец остался бы прежним
-    if f.exists() && !admin_owned(&f) {
-        fs::remove_file(&f).map_err(|e| e.to_string())?;
-    }
-    fs::create_dir_all(f.parent().unwrap()).and_then(|_| fs::write(&f, text)).map_err(|e| e.to_string())
-}
-
-fn active_profile() -> Option<Id> {
-    read_profile().map(|p| p.0)
-}
-
-/// Все процессы: (PID, имя в нижнем регистре, путь к exe).
-fn processes() -> Vec<(u32, String, Option<String>)> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let Ok(mut s) = System::new() else { return vec![] };
-    s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
-    s.processes().iter().map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().to_lowercase(), p.exe().map(|e| e.display().to_string()))).collect()
-}
-
-fn profile_on(id: Id, donors: &[u32]) -> Result<String, String> {
-    if active_profile().is_some() {
-        profile_off(donors)?;
-    }
-    let (svcs, procs) = if id == Id::Game { (GAME_SVCS, GAME_PROCS) } else { (WORK_SVCS, WORK_PROCS) };
-    let running: Vec<String> = sys::services().into_iter().filter(|s| s.running).map(|s| s.name).collect();
-    let svcs: Vec<&str> = svcs.iter().copied().filter(|s| running.iter().any(|r| r.eq_ignore_ascii_case(s))).collect();
-    // (pid, команда для запуска обратно)
-    let targets: Vec<(u32, Option<String>)> = processes()
-        .into_iter()
-        .filter_map(|(pid, name, exe)| {
-            let (_, again) = procs.iter().find(|p| p.0 == name)?;
-            let cmd = again.zip(exe).map(|(args, exe)| if args.is_empty() { format!("\"{exe}\"") } else { format!("\"{exe}\" {args}") });
-            Some((pid, cmd))
-        })
-        .collect();
-    let add = |runs: &mut Vec<String>, cmd: &String| {
-        if !runs.contains(cmd) {
-            runs.push(cmd.clone());
-        }
-    };
-    // файл отмены — до изменений: не записался (или нас прервали), значит, ничего не тронуто без следа
-    let mut runs: Vec<String> = vec![];
-    targets.iter().filter_map(|t| t.1.as_ref()).for_each(|c| add(&mut runs, c));
-    write_profile(&profile_text(id, &svcs, &runs))?;
-    let stopped: Vec<&str> = svcs.into_iter().filter(|s| sys::service_ctl(s, false).is_ok()).collect();
-    let mut closed = 0;
-    runs.clear();
-    for (pid, cmd) in &targets {
-        if sys::kill(*pid) {
-            closed += 1;
-            if let Some(c) = cmd {
-                add(&mut runs, c);
-            }
-        }
-    }
-    write_profile(&profile_text(id, &stopped, &runs))?;
-    let stopped = stopped.len();
-    Ok(tf!("остановлено служб: {stopped}, закрыто процессов: {closed}", "{stopped} services stopped, {closed} processes closed", ja: "{stopped} 個のサービスを停止、{closed} 個のプロセスを終了しました", pt: "{stopped} serviços parados, {closed} processos fechados", zh: "已停止 {stopped} 个服务，关闭 {closed} 个进程", es: "{stopped} servicios detenidos, {closed} procesos cerrados", de: "{stopped} Dienste beendet, {closed} Prozesse geschlossen", fr: "{stopped} services arrêtés, {closed} processus fermés", tr: "{stopped} hizmet durduruldu, {closed} işlem kapatıldı", tw: "已停止 {stopped} 項服務，關閉 {closed} 個處理程序", uk: "зупинено служб: {stopped}, закрито процесів: {closed}"))
-}
-
-fn profile_off(donors: &[u32]) -> Result<String, String> {
-    let f = profile_file();
-    let Some((_, svcs, runs)) = read_profile() else {
-        return Ok(t!("профиль не был включён", "no profile was on", ja: "オンのプロファイルはありませんでした", pt: "nenhum perfil estava ligado", zh: "当时没有启用任何配置", es: "no había ningún perfil activo", de: "kein Profil war aktiv", fr: "aucun profil n’était activé", tr: "açık profil yoktu", tw: "目前未啟用任何設定檔", uk: "жоден профіль не був увімкнений").into());
-    };
-    let started = svcs.iter().filter(|s| sys::service_ctl(s, true).is_ok()).count();
-    let mut launched = 0;
-    for r in &runs {
-        if sys::run_unelevated(donors, r) {
-            launched += 1;
-        } else if let Some(exe) = r.strip_prefix('"').and_then(|x| x.split('"').next()) {
-            // без донора: программа запускается с обычными правами, но без аргументов
-            launched += winrust_common::launch::program(exe) as usize;
-        }
-    }
-    fs::remove_file(&f).map_err(|e| e.to_string())?;
-    Ok(tf!("запущено служб: {started}, программ: {launched}", "{started} services and {launched} programs started again", ja: "{started} 個のサービスと {launched} 個のプログラムを再び起動しました", pt: "{started} serviços e {launched} programas iniciados de novo", zh: "已重新启动 {started} 个服务和 {launched} 个程序", es: "{started} servicios y {launched} programas iniciados de nuevo", de: "{started} Dienste und {launched} Programme wieder gestartet", fr: "{started} services et {launched} programmes redémarrés", tr: "{started} hizmet ve {launched} program yeniden başlatıldı", tw: "已重新啟動 {started} 項服務與 {launched} 個程式", uk: "запущено служб: {started}, програм: {launched}"))
-}
-
-// ---------- процессы оболочки ----------
-
-const SHELL_EXES: [&str; 4] = ["StartMenuExperienceHost.exe", "Widgets.exe", "WidgetService.exe", "PhoneExperienceHost.exe"];
-const IFEO: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
-
-/// Вместо процесса Windows запускает systray.exe: он ничего не показывает и сразу завершается.
-fn noop_debugger() -> String {
-    format!(r"{}\System32\systray.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()))
-}
-
-fn w(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-
-fn debugger(exe: &str) -> Option<String> {
-    let mut k: HKEY = null_mut();
-    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, w(&format!(r"{IFEO}\{exe}")).as_ptr(), 0, KEY_READ, &mut k) } != 0 {
-        return None;
-    }
-    let mut buf = [0u16; 1024];
-    let mut len = (buf.len() * 2) as u32;
-    let mut ty = 0u32;
-    let rc = unsafe { RegQueryValueExW(k, w("Debugger").as_ptr(), null_mut(), &mut ty, buf.as_mut_ptr() as *mut u8, &mut len) };
-    unsafe { RegCloseKey(k) };
-    (rc == 0 && ty == REG_SZ).then(|| String::from_utf16_lossy(&buf[..len as usize / 2]).trim_end_matches('\0').to_string())
-}
-
-fn ours(v: &str) -> bool {
-    v.to_lowercase().ends_with(r"\system32\systray.exe")
-}
-
-fn shell_blocked() -> bool {
-    SHELL_EXES.iter().all(|e| debugger(e).is_some_and(|d| ours(&d)))
-}
-
-fn shell_set(on: bool) -> Result<String, String> {
-    let mut n = 0;
-    for exe in SHELL_EXES {
-        let key = w(&format!(r"{IFEO}\{exe}"));
-        let cur = debugger(exe);
-        let rc = if on {
-            if cur.as_deref().is_some_and(|d| !ours(d)) {
-                continue; // чужой Debugger (отладчик, другая программа): не наш
-            }
-            let v = w(&noop_debugger());
-            let rc = unsafe { RegSetKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), w("Debugger").as_ptr(), REG_SZ, v.as_ptr() as *const _, (v.len() * 2) as u32) };
-            processes().iter().filter(|p| p.1.eq_ignore_ascii_case(exe)).for_each(|p| { sys::kill(p.0); });
-            rc
-        } else if cur.as_deref().is_some_and(ours) {
-            unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), w("Debugger").as_ptr()) }
-        } else {
-            continue;
-        };
-        if rc != 0 {
-            return Err(tf!("{exe}: ошибка реестра {rc}", "{exe}: registry error {rc}", ja: "{exe}: レジストリ エラー {rc}", pt: "{exe}: erro de registro {rc}", zh: "{exe}：注册表错误 {rc}", es: "{exe}: error del registro {rc}", de: "{exe}: Registrierungsfehler {rc}", fr: "{exe} : erreur de registre {rc}", tr: "{exe}: kayıt defteri hatası {rc}", tw: "{exe}：登錄檔錯誤 {rc}", uk: "{exe}: помилка реєстру {rc}"));
-        }
-        n += 1;
-    }
-    Ok(if on { tf!("заблокировано процессов: {n}", "{n} processes blocked", ja: "{n} 個のプロセスをブロックしました", pt: "{n} processos bloqueados", zh: "已阻止 {n} 个进程", es: "{n} procesos bloqueados", de: "{n} Prozesse blockiert", fr: "{n} processus bloqués", tr: "{n} işlem engellendi", tw: "已封鎖 {n} 個處理程序", uk: "заблоковано процесів: {n}") } else { tf!("разблокировано процессов: {n}", "{n} processes unblocked", ja: "{n} 個のプロセスのブロックを解除しました", pt: "{n} processos desbloqueados", zh: "已解除阻止 {n} 个进程", es: "{n} procesos desbloqueados", de: "{n} Prozesse freigegeben", fr: "{n} processus débloqués", tr: "{n} işlemin engeli kaldırıldı", tw: "已解除封鎖 {n} 個處理程序", uk: "розблоковано процесів: {n}") })
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use super::profiles::{GAME_PROCS, WORK_PROCS, admin_owned, profile_text};
 
     #[test]
     fn profile_file_round_trip() {
