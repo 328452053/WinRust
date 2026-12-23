@@ -42,7 +42,7 @@ def check():
     groups = {
         'plugins/topbar/src/emoji.rs': ('const CATS:', '\n];', 1),
         'src/main.rs': ('const PLUGINS:', '\n];', 1),
-        'common/src/style.rs': ('pub const START_LINKS:', '\n];', 2),
+        'common/src/style/glass.rs': ('pub const START_LINKS:', '\n];', 2),
         'plugins/rust-search/src/run.rs': ('pub const KNOWN:', '\n];', 2),
         'plugins/oxid-settings/src/accent.rs': ('const ACCENTS:', '\n];', 1),
         'plugins/wintools/src/gui/mod.rs': ('const TOOLS:', '\n];', 2),
