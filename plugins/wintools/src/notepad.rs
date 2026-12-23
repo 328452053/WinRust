@@ -454,7 +454,7 @@ fn external_choice(owner: HWND, name: &str) -> Choice {
         ShowWindow(h, SW_SHOW);
         SetFocus(reload);
         let mut m: MSG = std::mem::zeroed();
-        while ASK.get() == 0 && GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+        while ASK.get() == 0 && winrust_common::msg::next(&mut m) {
             if IsDialogMessageW(h, &m) == 0 {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);

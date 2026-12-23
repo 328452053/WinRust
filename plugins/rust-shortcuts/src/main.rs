@@ -120,7 +120,7 @@ fn main() {
             frame(hwnd);
         }
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             let translate = match m.message {
                 WM_KEYDOWN => APP.with_borrow(|a| state::should_translate_key(a, false)),
                 WM_SYSKEYDOWN => APP.with_borrow(|a| state::should_translate_key(a, true)),

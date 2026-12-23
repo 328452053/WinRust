@@ -303,7 +303,7 @@ pub(crate) unsafe fn run(video: bool) {
         super::force_fg(hw);
         SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

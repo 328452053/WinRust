@@ -347,7 +347,7 @@ fn toast(title: &str, body: &str, open: Option<String>) {
         ShowWindow(h, SW_SHOWNOACTIVATE);
         SetTimer(h, 1, 15, None);
         let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             DispatchMessageW(&m);
         }
     }

@@ -241,7 +241,7 @@ pub(super) fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) 
         ShowWindow(hw, SW_SHOW);
         InvalidateRect(hw, null(), 0);
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

@@ -347,7 +347,7 @@ fn show_custom_popup(version: &str) {
         DwmSetWindowAttribute(hwnd, 33, (&corner as *const i32).cast(), 4);
         SetTimer(hwnd, TIMER_DISMISS, 20_000, None);
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

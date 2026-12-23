@@ -111,6 +111,10 @@ pub(super) fn wait_for_result(finished: impl Fn() -> bool) {
         let mut msg = MSG::default();
         while !finished() && IsWindow(hw) != 0 {
             let got = GetMessageW(&mut msg, hw, 0, 0);
+            if got < 0 && IsWindow(hw) != 0 { // one failed call at a UAC prompt (#1533) must not cancel the copy
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                continue;
+            }
             if got <= 0 {
                 jobs::cancel();
                 if got == 0 { PostQuitMessage(msg.wParam as i32); }

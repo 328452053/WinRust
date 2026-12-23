@@ -2418,7 +2418,7 @@ fn search_host_guard() {
         SetWinEventHook(0x8000, 0x8000, null_mut(), Some(created), 0, 0, 0x0002);
         SetTimer(null_mut(), 0, 30_000, None);
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             if m.message == WM_TIMER {
                 kill_search_host();
             }
@@ -2494,7 +2494,7 @@ fn main() {
             std::thread::spawn(search_host_guard);
         }
         let mut msg: MSG = zeroed();
-        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }

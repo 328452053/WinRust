@@ -82,7 +82,7 @@ unsafe fn session(r: Rt, sound: bool) -> Result<Film, String> {
         result
     });
     let mut m: MSG = zeroed();
-    while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+    while winrust_common::msg::next(&mut m) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

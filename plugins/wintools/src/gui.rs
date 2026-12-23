@@ -156,7 +156,7 @@ pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
     unsafe {
         ShowWindow(main, SW_SHOW);
         let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut m) {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0; // AltGr is Ctrl+Alt: it types letters
             if m.message == WM_KEYDOWN && GetAncestor(m.hwnd, GA_ROOT) == main {
                 if let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == m.wParam) {
@@ -352,7 +352,7 @@ pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
         SetFocus(edit);
         send(edit, EM_SETSEL, 0, -1);
         let mut m: MSG = std::mem::zeroed();
-        while PROMPT.get() == 0 && GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while PROMPT.get() == 0 && winrust_common::msg::next(&mut m) {
             if IsDialogMessageW(h, &m) == 0 {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
