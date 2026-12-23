@@ -33,7 +33,7 @@ def check():
     disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
     if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
         yield 'Disk response time must precede the busy percentage.'
-    actions = (ROOT / 'common/src/shortcuts.rs').read_text(encoding='utf-8').split('actions! {', 1)[1].split('\n}', 1)[0]
+    actions = (ROOT / 'common/src/shortcuts/catalog.rs').read_text(encoding='utf-8').split('actions! {', 1)[1].split('\n}', 1)[0]
     for row in actions.splitlines():
         fields = re.findall(STRING, row)
         if fields and (len(fields) < 7 or fields[6] == '""'):
