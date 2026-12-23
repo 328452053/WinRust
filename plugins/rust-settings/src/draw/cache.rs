@@ -1,0 +1,111 @@
+//! Cached GDI drawing resources: offscreen backbuffer, program icons, and scaled wallpaper.
+
+use super::*;
+
+thread_local! {
+    /// The window's picture, kept between paints: (bitmap, width, height).
+    pub(super) static SURFACE: std::cell::Cell<Option<(HBITMAP, i32, i32)>> = const { std::cell::Cell::new(None) };
+    /// (page, scroll in device px, list layout) of the rows in that picture.
+    pub(super) static SCROLLED: std::cell::Cell<Option<(usize, i32, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+thread_local! {
+    /// Program icons of the Apps page by (file, index, size): loaded when a row is first drawn, then kept for the
+    /// process (null: the file has no such icon).
+    static PROGRAM_ICONS: RefCell<std::collections::HashMap<(String, i32, i32), HICON>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// The icon of an installed program at `px` pixels, or the generic program icon.
+pub(super) unsafe fn program_icon(src: &Option<(String, i32)>, px: i32) -> HICON {
+    unsafe {
+        let ic = src.as_ref().map_or(null_mut(), |(file, index)| {
+            PROGRAM_ICONS.with_borrow_mut(|m| {
+                *m.entry((file.clone(), *index, px)).or_insert_with(|| {
+                    let mut ic: HICON = null_mut();
+                    let w = wide(file);
+                    let ok = windows_sys::Win32::UI::Shell::SHDefExtractIconW(w.as_ptr(), *index, 0, &mut ic, null_mut(), px as u32 & 0xFFFF) == 0;
+                    if ok { ic } else { null_mut() }
+                })
+            })
+        });
+        if ic.is_null() { LoadIconW(null_mut(), IDI_APPLICATION) } else { ic }
+    }
+}
+
+type WallKey = ((Option<std::path::PathBuf>, Option<std::time::SystemTime>), i32, i32);
+
+thread_local! {
+    /// The scaled pictures (the wallpaper, the video previews): decoding them on every repaint would make hovering crawl.
+    static THUMBS: RefCell<std::collections::HashMap<WallKey, HBITMAP>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// The picture scaled to `w`x`h`; the desktop colour where there is none (or GDI+ cannot read it).
+unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i32) -> HBITMAP {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    unsafe {
+        let (mem, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
+        let old = SelectObject(mem, bmp);
+        FillRect(mem, &RECT { left: 0, top: 0, right: w, bottom: h }, GetSysColorBrush(COLOR_DESKTOP));
+        if let Some(path) = path.filter(|p| live::is_video(p)) {
+            if let Some(frame) = live::thumbnail(path, w.max(h) * 2) {
+                let mut info: BITMAP = std::mem::zeroed();
+                GetObjectW(frame as _, size_of::<BITMAP>() as i32, &mut info as *mut _ as _);
+                let src = CreateCompatibleDC(dc);
+                let was = SelectObject(src, frame as _);
+                let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(info.bmWidth, info.bmHeight, w, h);
+                SetStretchBltMode(mem, HALFTONE);
+                StretchBlt(mem, 0, 0, w, h, src, x, y, cw, ch, SRCCOPY);
+                SelectObject(src, was);
+                DeleteDC(src);
+                DeleteObject(frame as _);
+            }
+        } else if let Some(path) = path {
+            let (mut img, mut g) = (null_mut(), null_mut());
+            if GdipLoadImageFromFile(wide(&path.to_string_lossy()).as_ptr(), &mut img) == Ok {
+                let (mut iw, mut ih) = (0, 0);
+                GdipGetImageWidth(img, &mut iw);
+                GdipGetImageHeight(img, &mut ih);
+                if GdipCreateFromHDC(mem, &mut g) == Ok {
+                    let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(iw as i32, ih as i32, w, h);
+                    GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
+                    GdipDrawImageRectRectI(g, img, 0, 0, w, h, x, y, cw, ch, UnitPixel, null(), 0, null_mut());
+                    GdipDeleteGraphics(g);
+                }
+                GdipDisposeImage(img); // releases the file
+            }
+        }
+        SelectObject(mem, old);
+        DeleteDC(mem);
+        bmp
+    }
+}
+
+/// The picture `source` (path, time it was written) in `r`, corners of diameter `d`.
+pub(super) unsafe fn picture(dc: HDC, r: RECT, d: i32, source: (Option<std::path::PathBuf>, Option<std::time::SystemTime>)) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let key = (source, w, h);
+    unsafe {
+        let bmp = THUMBS.with_borrow_mut(|m| match m.get(&key) {
+            Some(&b) => b,
+            None => {
+                let b = scaled_wallpaper(dc, key.0 .0.as_deref(), w, h);
+                m.insert(key.clone(), b);
+                b
+            }
+        });
+        let mem = CreateCompatibleDC(dc);
+        let old = SelectObject(mem, bmp);
+        let saved = SaveDC(dc);
+        let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
+        ExtSelectClipRgn(dc, rgn, RGN_AND);
+        BitBlt(dc, r.left, r.top, w, h, mem, 0, 0, SRCCOPY);
+        RestoreDC(dc, saved);
+        DeleteObject(rgn as _);
+        SelectObject(mem, old);
+        DeleteDC(mem);
+    }
+}
+
