@@ -29,7 +29,7 @@ def check():
     for key in ('Text file', 'Media file'):
         if f'"{key}"' not in keys:
             yield f'Missing file association label: {key}'
-    data = (ROOT / 'plugins/rtaskmgr-win32/src/data.rs').read_text(encoding='utf-8')
+    data = (ROOT / 'plugins/rtaskmgr-win32/src/data/hints.rs').read_text(encoding='utf-8')
     disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
     if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
         yield 'Disk response time must precede the busy percentage.'
