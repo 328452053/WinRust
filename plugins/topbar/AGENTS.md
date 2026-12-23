@@ -59,7 +59,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
 | `placement/` | the work area and how windows fit around the bar. |
-| `popups.rs` | the small flyout popup and the hover tooltips. |
+| `popups.rs` + `popups/` | the small flyout popup and the hover tooltips (`fly_wnd.rs`, `notice.rs`, `notice_draw.rs`, `overflow.rs`, `tip_wnd.rs`, `vol_osd.rs`). |
 | `power.rs` | the power button, its menus and the keys in front of the pins. |
 | `preview_material.rs` | Per-pixel background for the two window preview popups. A normal DWM window, rather than a layered window, kee |
 | `quick/` | the quick settings states and switches |
