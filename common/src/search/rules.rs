@@ -59,8 +59,24 @@ pub fn excludes() -> Vec<Exclude> {
 
 /// A result path (`D:\a\b.txt`) one of the rules hides. Other lines (`... 5 more`) are never hidden.
 pub fn hidden(rules: &[Exclude], path: &str) -> bool {
+    if rules.is_empty() {
+        return false;
+    }
     let mut it = path.split('\\');
     let Some(d) = it.next().and_then(|r| r.strip_suffix(':')).filter(|r| r.len() == 1).and_then(|r| r.chars().next()) else { return false };
+    // Content search checks every candidate against names like .git and node_modules.
+    // Scan once without collecting components, sharing Unicode lowercase work across rules.
+    if rules.iter().all(|r| r.drive.is_none() && r.parts.len() == 1) {
+        return it.filter(|c| !c.is_empty()).any(|c| {
+            let ascii = c.is_ascii();
+            let mut lower = None;
+            rules.iter().any(|r| {
+                let name = r.parts[0].as_str();
+                c.eq_ignore_ascii_case(name)
+                    || (!ascii && lower.get_or_insert_with(|| c.to_lowercase()).as_str() == name)
+            })
+        });
+    }
     let comps: Vec<&str> = it.filter(|c| !c.is_empty()).collect();
     rules.iter().any(|r| r.hides(d, &comps))
 }
@@ -142,4 +158,19 @@ pub fn pin_first(paths: &mut Vec<String>, q: &str, pins: &[String], exists: impl
     front.append(paths);
     *paths = front;
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_name_filter_agrees_with_component_matching() {
+        let rules = parse_excludes(".git\nnode_modules\n\u{e4}rger\nk");
+        for path in [r"C:\", r"C:\src\\.GIT\config", r"C:\node_modules.txt", "C:\\src\\\u{c4}RGER", "C:\\\u{212a}", r"C:\src\file"] {
+            let comps: Vec<_> = path.split('\\').skip(1).filter(|c| !c.is_empty()).collect();
+            assert_eq!(hidden(&rules, path), rules.iter().any(|r| r.hides('C', &comps)), "{path}");
+        }
+        assert!(!hidden(&rules, r"relative\.git"));
+    }
 }
