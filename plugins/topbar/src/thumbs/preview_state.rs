@@ -116,18 +116,25 @@ thread_local! {
     pub(super) static PV_HOLD: Cell<PreviewHold> = const { Cell::new(PreviewHold::Hover) };
 }
 
+/// Executable and AppUserModelID are alternative matches. Only open the shell property store on a miss.
+pub(super) fn matches_media_window(app_id: &str, exe: &str, aumid: impl FnOnce() -> String) -> bool {
+    crate::quick::media_matches_app(app_id, exe, "") || crate::quick::media_matches_app(app_id, "", &aumid())
+}
+
 /// Which of `wins` belong to the active SMTC media session: only these cards carry the transport strip, so the
 /// controls never sit on a window the media does not belong to. The session names its app (an AppUserModelID or exe);
 /// when several windows of that app could be the player and the track title is distinctive, only the windows whose own
 /// title carries the track count.
 unsafe fn media_for(wins: &[HWND]) -> Vec<bool> {
-    let Some(m) = crate::quick::MEDIA.lock().ok().and_then(|g| g.clone()) else {
+    let Some((app_id, title)) = crate::quick::MEDIA.lock().ok().and_then(|g| {
+        g.as_ref().filter(|m| !m.app_id.trim().is_empty()).map(|m| (m.app_id.clone(), m.title.clone()))
+    }) else {
         return vec![false; wins.len()];
     };
-    let matched: Vec<bool> = wins.iter().map(|&w| crate::quick::media_matches_app(&m.app_id, &exe_of(w), &win_aumid(w))).collect();
-    if matched.iter().filter(|&&on| on).count() > 1 && m.title.trim().len() >= 4 {
+    let matched: Vec<bool> = wins.iter().map(|&w| matches_media_window(&app_id, &exe_of(w), || win_aumid(w))).collect();
+    if matched.iter().filter(|&&on| on).count() > 1 && title.trim().len() >= 4 {
         let titles: Vec<String> = wins.iter().map(|&w| win_title(w)).collect();
-        narrow_by_title(&matched, &titles, &m.title)
+        narrow_by_title(&matched, &titles, &title)
     } else {
         matched
     }

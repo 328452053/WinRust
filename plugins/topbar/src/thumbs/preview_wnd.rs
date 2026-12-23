@@ -53,6 +53,10 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
 
 unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32) {
     let media = media_flags(&cards);
+    layout_with_media(pv, cards, cx, media);
+}
+
+unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: Vec<bool>) {
     let group_n = cards.iter().filter(|c| c.is_group()).count();
     let win_n = cards.len() - group_n;
     let pad = sc(GAP);
@@ -120,8 +124,9 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if IsWindowVisible(hwnd) == 0 { return 0; }
             let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media.clone(), p.cx));
             if cards.is_empty() { return 0; }
-            if media_flags(&cards) != had_media {
-                layout_cards(hwnd, cards, cx);
+            let media = media_flags(&cards);
+            if media != had_media {
+                layout_with_media(hwnd, cards, cx, media);
             } else if had_media.iter().any(|&b| b) {
                 InvalidateRect(hwnd, null(), 0);
             }

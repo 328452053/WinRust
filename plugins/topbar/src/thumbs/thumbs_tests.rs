@@ -9,6 +9,14 @@ use super::preview_state::{
 
 
 #[test]
+fn media_matching_only_reads_the_window_app_id_when_needed() {
+    use super::preview_state::matches_media_window;
+    assert!(matches_media_window("Player", r"C:\Apps\player.exe", || panic!("unexpected property read")));
+    assert!(matches_media_window("Package!Player", "ApplicationFrameHost.exe", || "package!player".into()));
+    assert!(!matches_media_window("Package!Player", "ApplicationFrameHost.exe", || "package!other".into()));
+}
+
+#[test]
 fn native_frame_is_centered_and_can_hide_the_icon_underneath() {
     let area = RECT { left: 10, top: 28, right: 210, bottom: 128 };
     let skinny = fit_thumbnail(area, SIZE { cx: 30, cy: 300 }).unwrap();
