@@ -1,12 +1,22 @@
 //! Автозагрузка: ключи Run в реестре и папки Startup; включение/выключение через StartupApproved
 //! (так же, как это делает штатный диспетчер задач).
-use std::{fs, path::PathBuf, ptr::null_mut};
+use std::{fs, ptr::null_mut};
 use winapi::shared::minwindef::HKEY;
 use winapi::um::{
-    winnt::{KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ},
+    winnt::{KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ},
     winreg::*,
 };
 use winrust_common::{reg, startup::{self, Scope}};
+
+mod boot_log;
+mod sources;
+
+pub use boot_log::{BootLog, boot_impact, boot_log};
+#[cfg(test)]
+pub use boot_log::parse_boot_log;
+#[cfg(test)]
+pub use sources::{parse_task, third_party_image};
+use sources::{SERVICES_KEY, SVC_OFF, create, dword, services, tasks};
 
 struct Source {
     label: &'static str,
@@ -55,16 +65,16 @@ impl Item {
     }
 }
 
-fn w(s: &str) -> Vec<u16> {
+pub(super) fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-fn open(r: HKEY, path: &str, access: u32) -> Option<HKEY> {
+pub(super) fn open(r: HKEY, path: &str, access: u32) -> Option<HKEY> {
     let mut k: HKEY = null_mut();
     (unsafe { RegOpenKeyExW(r, w(path).as_ptr(), 0, access, &mut k) } == 0).then_some(k)
 }
 
-fn from_utf16_bytes(b: &[u8]) -> String {
+pub(super) fn from_utf16_bytes(b: &[u8]) -> String {
     let u: Vec<u16> = b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&u).trim_end_matches('\0').to_string()
 }
@@ -138,235 +148,6 @@ fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
     }
 }
 
-fn xml_unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
-}
-
-/// Текст первого элемента `<tag>` внутри `xml`.
-fn tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let rest = &xml[xml.find(&open)? + open.len()..];
-    Some(&rest[..rest.find(&format!("</{tag}>"))?])
-}
-
-/// (команда, включена) из XML задачи; None — задача не запускается при входе или загрузке, или не запускает программу.
-pub fn parse_task(xml: &str) -> Option<(String, bool)> {
-    let triggers = tag(xml, "Triggers")?;
-    if !triggers.contains("<LogonTrigger") && !triggers.contains("<BootTrigger") {
-        return None;
-    }
-    let exec = tag(xml, "Exec")?;
-    let cmd = xml_unescape(tag(exec, "Command")?.trim());
-    let args = tag(exec, "Arguments").map(|a| xml_unescape(a.trim())).unwrap_or_default();
-    let quoted = if cmd.contains(' ') && !cmd.starts_with('"') { format!("\"{cmd}\"") } else { cmd };
-    let enabled = !tag(xml, "Settings").is_some_and(|s| s.contains("<Enabled>false</Enabled>"));
-    Some((if args.is_empty() { quoted } else { format!("{quoted} {args}") }, enabled))
-}
-
-fn decode_task_file(b: &[u8]) -> String {
-    match b {
-        [0xFF, 0xFE, rest @ ..] => from_utf16_bytes(rest),
-        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        _ => String::from_utf8_lossy(b).into_owned(),
-    }
-}
-
-/// Файлы задач лежат в System32\Tasks (читает только администратор); папка \Microsoft — сама Windows, её не показываем.
-fn tasks() -> Vec<Item> {
-    let Some(root) = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(r"System32\Tasks")) else { return vec![] };
-    let mut out = vec![];
-    let mut stack = vec![root.clone()];
-    while let Some(dir) = stack.pop() {
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                if dir != root || !e.file_name().eq_ignore_ascii_case("Microsoft") {
-                    stack.push(p);
-                }
-            } else if let Some((command, enabled)) = fs::read(&p).ok().and_then(|b| parse_task(&decode_task_file(&b))) {
-                let rel = p.strip_prefix(&root).map(|r| format!("\\{}", r.display())).unwrap_or_default();
-                out.push(Item { name: rel, command, source: TASK, enabled });
-            }
-        }
-    }
-    out
-}
-
-// ---------- службы ----------
-
-const SERVICES_KEY: &str = r"SYSTEM\CurrentControlSet\Services";
-/// Службы, отключённые здесь (Start 2 → 3): имя значения = имя службы.
-const SVC_OFF: &str = r"SOFTWARE\WinRust\rtaskmgr\StartupSvc";
-
-fn create(r: HKEY, path: &str) -> Option<HKEY> {
-    let mut k: HKEY = null_mut();
-    (unsafe { RegCreateKeyExW(r, w(path).as_ptr(), 0, null_mut(), 0, KEY_SET_VALUE, null_mut(), &mut k, null_mut()) } == 0).then_some(k)
-}
-
-fn dword(k: HKEY, name: &str) -> Option<u32> {
-    let mut v = 0u32;
-    let mut len = 4u32;
-    let mut ty = 0u32;
-    let rc = unsafe { RegQueryValueExW(k, w(name).as_ptr(), null_mut(), &mut ty, &mut v as *mut u32 as *mut u8, &mut len) };
-    (rc == 0 && ty == REG_DWORD).then_some(v)
-}
-
-fn sz(k: HKEY, name: &str) -> Option<String> {
-    let mut buf = vec![0u8; 4096];
-    let mut len = buf.len() as u32;
-    let mut ty = 0u32;
-    let rc = unsafe { RegQueryValueExW(k, w(name).as_ptr(), null_mut(), &mut ty, buf.as_mut_ptr(), &mut len) };
-    (rc == 0 && (ty == REG_SZ || ty == REG_EXPAND_SZ)).then(|| from_utf16_bytes(&buf[..len as usize]))
-}
-
-fn subkeys(r: HKEY, path: &str) -> Vec<String> {
-    let Some(k) = open(r, path, KEY_READ) else { return vec![] };
-    let mut out = vec![];
-    for i in 0.. {
-        let mut name = [0u16; 256];
-        let mut n = name.len() as u32;
-        if unsafe { RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut n, null_mut(), null_mut(), null_mut(), null_mut()) } != 0 {
-            break;
-        }
-        out.push(String::from_utf16_lossy(&name[..n as usize]));
-    }
-    unsafe { RegCloseKey(k) };
-    out
-}
-
-/// Имена всех значений ключа (любого типа).
-fn value_names(k: HKEY) -> Vec<String> {
-    let mut out = vec![];
-    for i in 0.. {
-        let mut name = [0u16; 512];
-        let mut n = name.len() as u32;
-        if unsafe { RegEnumValueW(k, i, name.as_mut_ptr(), &mut n, null_mut(), null_mut(), null_mut(), null_mut()) } != 0 {
-            break;
-        }
-        out.push(String::from_utf16_lossy(&name[..n as usize]));
-    }
-    out
-}
-
-/// Сторонняя ли служба: программа не из папки Windows и не svchost.
-pub fn third_party_image(image: &str) -> bool {
-    let i = image.to_lowercase();
-    !(i.is_empty() || i.contains("\\windows\\") || i.starts_with("system32") || i.starts_with("\\systemroot") || i.starts_with("%systemroot%") || i.contains("svchost.exe"))
-}
-
-fn services() -> Vec<Item> {
-    let ours = open(HKEY_LOCAL_MACHINE, SVC_OFF, KEY_READ).map_or(vec![], |k| {
-        let v = value_names(k);
-        unsafe { RegCloseKey(k) };
-        v
-    });
-    let mut out = vec![];
-    for name in subkeys(HKEY_LOCAL_MACHINE, SERVICES_KEY) {
-        let Some(k) = open(HKEY_LOCAL_MACHINE, &format!(r"{SERVICES_KEY}\{name}"), KEY_READ) else { continue };
-        let (start, ty, image) = (dword(k, "Start"), dword(k, "Type").unwrap_or(0), sz(k, "ImagePath").unwrap_or_default());
-        unsafe { RegCloseKey(k) };
-        let mine = ours.iter().any(|o| o.eq_ignore_ascii_case(&name));
-        if ty & 0x30 == 0 || !third_party_image(&image) || !(start == Some(2) || mine && start == Some(3)) {
-            continue;
-        }
-        out.push(Item { name, command: image, source: SERVICE, enabled: start == Some(2) });
-    }
-    out
-}
-
-// ---------- журнал загрузки ----------
-
-/// Из журнала Microsoft-Windows-Diagnostics-Performance (его ведёт сама Windows, читает только администратор).
-#[derive(Default, Debug, PartialEq)]
-pub struct BootLog {
-    /// (дата, полная загрузка мс, основная фаза до рабочего стола мс), новые первыми
-    pub boots: Vec<(String, u32, u32)>,
-    /// (имя файла или службы в нижнем регистре, понятное имя, на сколько замедлил загрузку мс): по одному на имя, худшее
-    pub slow: Vec<(String, String, u32)>,
-}
-
-fn data_field<'a>(ev: &'a str, name: &str) -> Option<&'a str> {
-    let key = format!("<Data Name='{name}'>");
-    let rest = &ev[ev.find(&key)? + key.len()..];
-    Some(&rest[..rest.find("</Data>")?])
-}
-
-pub fn parse_boot_log(xml: &str) -> BootLog {
-    let mut log = BootLog::default();
-    for ev in xml.split("<Event ").skip(1) {
-        let id = tag(ev, "EventID").and_then(|s| s.trim().parse::<u32>().ok());
-        let num = |n: &str| data_field(ev, n).and_then(|v| v.trim().parse::<u32>().ok());
-        match id {
-            Some(100) => {
-                let date = ev.split("SystemTime='").nth(1).map(|s| s.chars().take(16).collect::<String>().replace('T', " ")).unwrap_or_default();
-                if let Some(b) = num("BootTime") {
-                    log.boots.push((date, b, num("MainPathBootTime").unwrap_or(0)));
-                }
-            }
-            Some(101 | 103) => {
-                let (Some(name), Some(deg)) = (data_field(ev, "Name"), num("DegradationTime")) else { continue };
-                let name = xml_unescape(name).to_lowercase();
-                let friendly = data_field(ev, "FriendlyName").map(xml_unescape).unwrap_or_default();
-                match log.slow.iter_mut().find(|s| s.0 == name) {
-                    Some(s) => s.2 = s.2.max(deg),
-                    None => log.slow.push((name, friendly, deg)),
-                }
-            }
-            _ => {}
-        }
-    }
-    log.slow.sort_by(|a, b| b.2.cmp(&a.2));
-    log
-}
-
-/// Читается один раз за запуск программы: записи меняются только с новой загрузкой Windows.
-pub fn boot_log() -> &'static BootLog {
-    static LOG: std::sync::OnceLock<BootLog> = std::sync::OnceLock::new();
-    LOG.get_or_init(|| parse_boot_log(&events_xml("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[(EventID=100 or EventID=101 or EventID=103)]]", 200)))
-}
-
-/// The newest `max` events of a channel as XML, one `<Event>` after another (what `wevtutil qe /f:xml /rd:true` prints).
-fn events_xml(channel: &str, query: &str, max: usize) -> String {
-    use windows_sys::Win32::System::EventLog::*;
-    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let mut out = String::new();
-    unsafe {
-        let q = EvtQuery(0, w(channel).as_ptr(), w(query).as_ptr(), EvtQueryChannelPath | EvtQueryReverseDirection);
-        if q == 0 {
-            return out; // no such channel, or no right to read it
-        }
-        let mut buf: Vec<u16> = vec![0; 8192];
-        let mut left = max;
-        while left > 0 {
-            let mut evs = [0isize; 32];
-            let mut n = 0u32;
-            if EvtNext(q, evs.len().min(left) as u32, evs.as_mut_ptr(), 2000, 0, &mut n) == 0 {
-                break; // ERROR_NO_MORE_ITEMS
-            }
-            for &e in &evs[..n as usize] {
-                let (mut used, mut props) = (0u32, 0u32);
-                if EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr().cast(), &mut used, &mut props) == 0 {
-                    buf.resize(used as usize / 2 + 1, 0); // too small: grow once and render again
-                    if EvtRender(0, e, EvtRenderEventXml, (buf.len() * 2) as u32, buf.as_mut_ptr().cast(), &mut used, &mut props) == 0 {
-                        used = 0;
-                    }
-                }
-                let len = (used as usize / 2).saturating_sub(1); // without the closing NUL
-                out.push_str(&String::from_utf16_lossy(&buf[..len]));
-                EvtClose(e);
-            }
-            left -= n as usize;
-        }
-        EvtClose(q);
-    }
-    out
-}
-
-/// Насколько элемент автозагрузки замедлил загрузку (по журналу), мс.
-pub fn boot_impact(it: &Item, log: &BootLog) -> Option<u32> {
-    let key = if it.source == SERVICE { it.name.to_lowercase() } else { it.exe_name()? };
-    log.slow.iter().find(|s| s.0 == key).map(|s| s.2)
-}
 
 const SELF_NAME: &str = "RTaskMgr";
 
@@ -390,6 +171,8 @@ pub fn set_self_autostart(on: bool, exe: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::boot_log::events_xml;
+    use super::sources::decode_task_file;
 
     #[test]
     fn reads_the_live_event_log() {
