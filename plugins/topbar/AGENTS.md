@@ -52,7 +52,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
-| `placement.rs` | the work area and how windows fit around the bar. |
+| `placement/` | the work area and how windows fit around the bar. |
 | `popups.rs` | the small flyout popup and the hover tooltips. |
 | `power.rs` | the power button, its menus and the keys in front of the pins. |
 | `preview_material.rs` | Per-pixel background for the two window preview popups. A normal DWM window, rather than a layered window, kee |
