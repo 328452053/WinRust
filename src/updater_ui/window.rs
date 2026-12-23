@@ -1,7 +1,9 @@
 use super::{layout::{*, ID_CHECK, ID_UPDATE}, paint::{paint, restart_banner}, restart::*, workers::*};
 use crate::*;
 use i18n::install::stale_components;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(debug_assertions)]
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
