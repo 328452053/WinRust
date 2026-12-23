@@ -27,6 +27,8 @@ powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings o
 
 - Do **not** run `cargo fmt` expecting anything: the code is hand-formatted and `rustfmt.toml` disables it. Match the lines around yours.
 - `cargo test` alone tests only the installer's test targets. Use `--workspace`, or `check.ps1`.
+- `python -X utf8 scripts/check-adr-lines.py` (CI) enforces the ADR-0001 300-line ceiling; files already over it are
+  listed in `GRANDFATHERED` there and may shrink, not grow.
 - The installer has `test = false` (its manifest demands admin). A testable installer module gets its own `[[test]]` in `Cargo.toml`.
 - In unit tests texts are always Russian: use `lang!()` / `en!()` there, not `lang()`.
 
