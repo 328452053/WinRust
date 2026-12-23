@@ -1,0 +1,220 @@
+use super::*;
+
+pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
+    let mut more = if flipped {
+        tf!(" для «{}»", " for \u{201C}{}\u{201D}", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", tw: "（依「{}」）", uk: " для «{}»", flip_layout(q))
+    } else {
+        String::new()
+    };
+    if cut {
+        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит");
+    }
+    more
+}
+
+/// The same keys typed in the other layout (QWERTY <-> ЙЦУКЕН): "сфкпщ" -> "cargo", "ljrevtyns" -> "документы".
+pub(crate) fn flip_layout(q: &str) -> String {
+    let en: Vec<char> = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~".chars().collect();
+    let ru: Vec<char> = "йцукенгшщзхъфывапролджэячсмитьбюёЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ".chars().collect();
+    q.chars().map(|c| en.iter().position(|&x| x == c).map(|i| ru[i]).or_else(|| ru.iter().position(|&x| x == c).map(|i| en[i])).unwrap_or(c)).collect()
+}
+
+/// True when the search text asks for wildcard matching: `*` (any run of characters) or `?` (one character).
+pub(super) fn has_wildcards(q: &str) -> bool {
+    q.contains(['*', '?'])
+}
+
+/// Case-insensitive wildcard match for file names: `*` is any run of characters (also none), `?` is exactly one
+/// character; every other character is literal. Used when the search text has `*` or `?`, like Windows search.
+pub(super) fn wildcard_match(name: &str, pattern: &str) -> bool {
+    let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
+    let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
+    let (mut ni, mut pi) = (0usize, 0usize);
+    let mut star: Option<usize> = None; // the last `*` seen, to retry the rest from the next character
+    let mut mark = 0usize;
+    while ni < n.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
+            ni += 1;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            mark = ni;
+            pi += 1;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ni = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' { pi += 1; }
+    pi == p.len()
+}
+
+/// Breadth-first search using `FindFirstFileExW` (`FindExInfoBasic`, `FIND_FIRST_EX_LARGE_FETCH` with fallback to `0`)
+/// so deep trees and SMB network shares need zero extra `fs::metadata` round-trips per hit.
+/// Streams primary hits through `on_batch` and returns `(layout_flipped_fallback_if_primary_empty, cut, used_flipped)`.
+pub(super) fn walk_local_search(
+    dir: &Path,
+    q: &str,
+    max_hits: usize,
+    max_ms: Option<u128>,
+    cancelled: impl Fn() -> bool,
+    mut on_batch: impl FnMut(Vec<Row>),
+) -> (Vec<Row>, bool, bool) {
+    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
+    struct Search(HANDLE);
+    impl Drop for Search {
+        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
+    }
+    const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
+    let q_low = q.to_lowercase();
+    let wildcard = has_wildcards(&q_low);
+    let alt = flip_layout(&q_low);
+    let t0 = std::time::Instant::now();
+    let mut last_flush = t0;
+    let mut batch = Vec::new();
+    let mut other = Vec::new();
+    let mut hits = 0usize;
+    let mut cut = false;
+    let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    'walk: while let Some(d) = queue.pop_front() {
+        if cancelled() { break; }
+        if in_recycle_bin(&d.to_string_lossy()) { continue; }
+        if max_ms.is_some_and(|ms| t0.elapsed().as_millis() > ms) { cut = true; break; }
+        let pat = find_pattern_wide(&d);
+        let mut h = unsafe { FindFirstFileExW(pat.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, ptr::null(), FIND_FIRST_EX_LARGE_FETCH) };
+        if h == INVALID_HANDLE_VALUE {
+            h = unsafe { FindFirstFileExW(pat.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, ptr::null(), 0) };
+        }
+        if h == INVALID_HANDLE_VALUE { continue; }
+        let search = Search(h);
+        loop {
+            if cancelled() { break 'walk; }
+            if hits >= max_hits || max_ms.is_some_and(|ms| t0.elapsed().as_millis() > ms) {
+                cut = true;
+                break 'walk;
+            }
+            let raw_name = data.cFileName.split(|&c| c == 0).next().unwrap_or(&[]);
+            if raw_name != [b'.' as u16] && raw_name != [b'.' as u16, b'.' as u16] && !raw_name.is_empty() {
+                let name = String::from_utf16_lossy(raw_name);
+                let full = d.join(&name);
+                let is_dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                let recycle = is_dir && name.eq_ignore_ascii_case("$Recycle.Bin");
+                if is_dir && !recycle && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
+                    queue.push_back(full.clone());
+                }
+                if recycle {
+                    if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
+                    continue;
+                }
+                let lower = name.to_lowercase();
+                let make_row = || {
+                    let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
+                    let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
+                    Row { name: full.to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                };
+                let matched = if wildcard { wildcard_match(&name, &q_low) } else { lower.contains(&q_low) };
+                if matched {
+                    batch.push(make_row());
+                    hits += 1;
+                    if batch.len() >= 16 || last_flush.elapsed().as_millis() >= 150 {
+                        on_batch(std::mem::take(&mut batch));
+                        last_flush = std::time::Instant::now();
+                    }
+                } else if !wildcard && hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt) {
+                    other.push(make_row());
+                }
+            }
+            if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
+        }
+    }
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    if hits == 0 && !other.is_empty() {
+        (other, cut, true)
+    } else {
+        (Vec::new(), cut, false)
+    }
+}
+
+/// Files and folders under `dir` whose name contains `q` (any case), as rows with absolute names.
+/// Synchronous wrapper kept for unit tests; interactive searches stream in the background via `start_local_search`.
+#[cfg(test)]
+pub(crate) fn local_search(dir: &Path, q: &str) -> (Vec<Row>, bool, bool) {
+    let mut out = Vec::new();
+    let (fallback, cut, flipped) = walk_local_search(dir, q, 500, Some(1500), || false, |batch| out.extend(batch));
+    if flipped { (fallback, cut, true) } else { (out, cut, false) }
+}
+
+/// Wide `\\?\\` path for the file APIs (local drives): deep subfolders pass the MAX_PATH limit. Forward slashes
+/// become backslashes.
+pub(super) fn wide_path(p: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut out = Vec::new();
+    if matches!(p.components().next(), Some(std::path::Component::Prefix(k)) if matches!(k.kind(), std::path::Prefix::Disk(_))) {
+        out.extend(r"\\?\".encode_utf16());
+    }
+    out.extend(p.as_os_str().encode_wide().map(|c| if c == b'/' as u16 { b'\\' as u16 } else { c }));
+    out
+}
+
+/// A folder a walk can enter: it exists and is not a reparse point (a junction, a cloud placeholder, a symlink).
+pub(super) fn walkable(p: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT == 0)
+}
+
+/// What reading one directory gave: the bytes of its own files and the wide paths of its subfolders.
+pub(super) enum Listed { Ok(u64, Vec<Vec<u16>>), Unreadable, Cancelled }
+
+/// Reads one directory (`dir`: wide path, no trailing separator). `budget` lets a walker yield to the other threads
+/// every 32 directories. `FIND_FIRST_EX_LARGE_FETCH` asks for a big read buffer: far fewer system calls on folders
+/// with many entries. None of the subfolders is a reparse point: those are skipped.
+pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> bool) -> Listed {
+    use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE}, Storage::FileSystem::*};
+    struct Search(HANDLE);
+    impl Drop for Search {
+        fn drop(&mut self) { unsafe { FindClose(self.0) }; }
+    }
+    const SEP: u16 = b'\\' as u16;
+    const DOT: u16 = b'.' as u16;
+    if *budget == 0 {
+        std::thread::yield_now();
+        *budget = 32;
+    }
+    *budget -= 1;
+    if stale() { return Listed::Cancelled; }
+    let mut pattern = Vec::with_capacity(dir.len() + 3);
+    pattern.extend_from_slice(dir);
+    pattern.extend([SEP, b'*' as u16, 0]);
+    let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let h = unsafe { FindFirstFileExW(pattern.as_ptr(), FindExInfoBasic, &mut data as *mut _ as _, FindExSearchNameMatch, std::ptr::null(), FIND_FIRST_EX_LARGE_FETCH) };
+    if h == INVALID_HANDLE_VALUE { return if stale() { Listed::Cancelled } else { Listed::Unreadable }; }
+    let search = Search(h); // drop the search handle even on cancellation
+    let (mut bytes, mut subs) = (0u64, Vec::new());
+    loop {
+        if stale() { return Listed::Cancelled; }
+        let a = data.dwFileAttributes;
+        if a & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+            if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
+                bytes = bytes.saturating_add((u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow));
+            } else if let Some(name) = data.cFileName.split(|&c| c == 0).next() {
+                if name != [DOT] && name != [DOT, DOT] {
+                    let mut child = Vec::with_capacity(dir.len() + 1 + name.len());
+                    child.extend_from_slice(dir);
+                    child.push(SEP);
+                    child.extend_from_slice(name);
+                    subs.push(child);
+                }
+            }
+        }
+        if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
+    }
+    Listed::Ok(bytes, subs)
+}
+
+// Separate from GEN so same-folder refreshes do not abort and restart active walks.
