@@ -212,26 +212,51 @@ pub(crate) unsafe fn mon_id(mon: HMONITOR) -> isize {
 /// One entry per button and monitor, so every index-based click, menu and preview sees only that bar's windows (#350).
 /// The primary bar's entries come first (their number is returned); Start and pins stay on it even without windows.
 pub(crate) fn by_monitor(btns: Vec<Btn>, main: isize, of: impl Fn(HWND) -> isize) -> (Vec<Btn>, usize) {
-    let mut others: Vec<isize> = btns.iter().flat_map(|b| &b.wins).map(|&w| of(w)).filter(|&m| m != main).collect();
-    others.sort();
-    others.dedup();
-    let (mut out, mut primary) = (Vec::new(), 0);
-    for m in std::iter::once(main).chain(others) {
-        for (i, b) in btns.iter().enumerate() {
-            let wins: Vec<HWND> = b.wins.iter().copied().filter(|&w| of(w) == m).collect();
-            // secondary bars draw Start and idle pins from the primary entries
-            if !wins.is_empty() || (m == main && (i == 0 || b.pin.is_some())) {
-                out.push(Btn { pin: b.pin, wins, icon: b.icon, mon: if m == main { 0 } else { m }, title: b.title.clone() });
+    // Resolve each window once. Sorting secondary entries by monitor, then source button,
+    // preserves bar order even when a group's windows alternate between displays.
+    let mut secondary = std::collections::BTreeMap::new();
+    let mut out = Vec::with_capacity(btns.len());
+    for (i, mut b) in btns.into_iter().enumerate() {
+        b.wins.retain(|&w| {
+            let mon = of(w);
+            if mon == main {
+                return true;
             }
-        }
-        if m == main {
-            primary = out.len();
+            let entry = secondary.entry((mon, i)).or_insert_with(|| Btn {
+                pin: b.pin, wins: Vec::new(), icon: b.icon, mon, title: b.title.clone(),
+            });
+            entry.wins.push(w);
+            false
+        });
+        // Secondary bars draw Start and idle pins from the primary entries.
+        if i == 0 || b.pin.is_some() || !b.wins.is_empty() {
+            b.mon = 0;
+            out.push(b);
         }
     }
+    let primary = out.len();
+    out.extend(secondary.into_values());
     (out, primary)
 }
 
 /// How many of BTNS the primary bar shows.
 pub(crate) fn primary_n() -> usize {
     PRIMARY_N.get().min(BTNS.with_borrow(|b| b.len()))
+}
+
+#[cfg(test)]
+#[test]
+fn monitor_split_resolves_each_window_once_and_preserves_groups() {
+    let h = |n: usize| n as HWND;
+    let button = |wins| Btn { pin: None, wins, icon: null_mut(), mon: 0, title: String::new() };
+    let calls = Cell::new(0);
+    let buttons = vec![button(vec![]), button(vec![h(3), h(2), h(1), h(4)]), button(vec![h(5)])];
+    let (out, primary) = by_monitor(buttons, 1, |w| {
+        calls.set(calls.get() + 1);
+        match w as usize { 1 => 1, 2 | 5 => -2, _ => 3 }
+    });
+    assert_eq!(calls.get(), 5);
+    assert_eq!(primary, 2);
+    let groups: Vec<_> = out.into_iter().map(|b| (b.mon, b.wins)).collect();
+    assert_eq!(groups, [(0, vec![]), (0, vec![h(1)]), (-2, vec![h(2)]), (-2, vec![h(5)]), (3, vec![h(3), h(4)])]);
 }
