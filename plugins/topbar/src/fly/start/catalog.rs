@@ -88,17 +88,23 @@ fn folder_target(id: &str, roots: &mut std::collections::HashMap<String, String>
 /// The list with nothing typed: `first` (the pinned apps), then loose apps and folders A to Z; the open folder's apps under it.
 /// `keys[i]`: (the folder entry i is listed under, the folder whose row entry i is).
 pub(in crate::fly) fn grouped(keys: &[(Option<&str>, Option<&str>)], first: Vec<usize>, open: &str) -> Vec<usize> {
-    let has_row = |g: &str| keys.iter().any(|k| k.1 == Some(g));
+    // A folder row may follow its children. Index all rows, even those already listed in first.
+    let rows: std::collections::HashSet<&str> = keys.iter().filter_map(|k| k.1).collect();
+    let mut pinned = vec![false; if first.is_empty() { 0 } else { keys.len() }];
+    for &i in &first {
+        if let Some(slot) = pinned.get_mut(i) {
+            *slot = true;
+        }
+    }
+    let listed = |i: usize| pinned.get(i).copied().unwrap_or(false);
     let mut v = first;
-    let pinned = v.len();
-    for i in 0..keys.len() {
-        if v[..pinned].contains(&i) || keys[i].0.is_some_and(has_row) {
+    for (i, &(parent, row)) in keys.iter().enumerate() {
+        if listed(i) || parent.is_some_and(|g| rows.contains(g)) {
             continue;
         }
         v.push(i);
-        if let Some(g) = keys[i].1.filter(|g| *g == open) {
-            let own: Vec<usize> = (0..keys.len()).filter(|&k| keys[k].0 == Some(g) && !v[..pinned].contains(&k)).collect();
-            v.extend(own);
+        if row == Some(open) {
+            v.extend((0..keys.len()).filter(|&k| keys[k].0 == row && !listed(k)));
         }
     }
     v

@@ -3,6 +3,21 @@ use super::favorites::favorites_lead;
 use super::layout::search_visible;
 
 #[test]
+fn grouped_keeps_leading_apps_out_of_open_folders() {
+    let keys = [
+        (Some("Tools"), None),
+        (Some("Solo"), None),
+        (Some("Tools"), None),
+        (None, Some("Tools")),
+        (Some("Tools"), None),
+        (None, None),
+    ];
+    assert_eq!(grouped(&keys, vec![5, 2], "Tools"), [5, 2, 1, 3, 0, 4]);
+    assert_eq!(grouped(&keys, vec![5, 2], ""), [5, 2, 1, 3]);
+    assert_eq!(grouped(&keys, vec![3], "Tools"), [3, 1, 5]);
+}
+
+#[test]
 fn hidden_search_returns_for_typing_and_ime() {
     assert!(search_visible(false, true, false));
     assert!(!search_visible(true, true, false));
