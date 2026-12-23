@@ -37,32 +37,58 @@ fn info_icon(path: &PathBuf, is_dir: bool) -> i32 {
     if idx >= 0 { idx } else { zipx::split_zip(path).map_or(-1, |(arc, _)| icon_of(&arc, false)) }
 }
 
+/// Only the first item supplies metadata or an icon, even when thousands are selected.
+#[derive(Default)]
+struct SelectedRows {
+    first: Option<(String, bool, u64, u64, i32)>,
+    count: usize,
+    file_bytes: u64,
+}
+
+impl SelectedRows {
+    fn include(&mut self, row: &Row, drive_view: bool) {
+        if row.hdr { return; }
+        if self.first.is_none() {
+            self.first = Some((row.name.clone(), row.dir, row.size, row.time, row.icon));
+        }
+        self.count += 1;
+        if !drive_view && !row.dir { self.file_bytes += row.size; }
+    }
+}
+
 /// Reads the selection and the current folder into what the pane paints. Never call with ST borrowed.
 pub(super) fn snapshot() -> Info {
     let (list, dir, drive_view) = ST.with_borrow(|st| (st.list, st.dir.clone(), this_pc(&st.dir) && !ui::searching()));
-    let mut sel: Vec<(String, bool, u64, u64, i32)> = vec![];
+    let mut sel = SelectedRows::default();
     let mut i = -1isize;
     loop {
         i = put(list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
         if i < 0 { break; }
-        let row = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|k| st.rows.get(k)).filter(|r| !r.hdr).map(|r| (r.name.clone(), r.dir, r.size, r.time, r.icon)));
-        if let Some(r) = row { sel.push(r); }
+        ST.with_borrow(|st| {
+            if let Some(row) = st.rows.get(i as usize) { sel.include(row, drive_view); }
+        });
     }
     if drive_view {
-        if sel.len() == 1 {
-            let root = &sel[0].0;
+        if let Some((root, _, _, _, icon)) = sel.first.as_ref().filter(|_| sel.count == 1) {
             let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), "", None));
             let mut fields = vec![];
             if !kind.is_empty() { fields.push(Field { cap: type_label(), val: kind.to_string() }); }
             if let Some((_, total)) = cap { fields.push(Field { cap: size_label(), val: size_text(total) }); }
             fields.push(Field { cap: location_label(), val: pc_label().to_string() });
-            return Info { path: PathBuf::from(root), name: title, fields, icon: if sel[0].4 >= 0 { sel[0].4 } else { info_icon(&PathBuf::from(root), true) }, can_props: true, pic: false };
+            let path = PathBuf::from(root);
+            let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };
+            return Info { path, name: title, fields, icon, can_props: true, pic: false };
         }
-        let name = if sel.is_empty() { pc_label().to_string() } else { selected_title(sel.len()) };
+        let name = if sel.count == 0 { pc_label().to_string() } else { selected_title(sel.count) };
         return Info { path: PathBuf::from(THIS_PC), name, fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false };
     }
-    if sel.len() == 1 {
-        let (name, is_dir, size, time, icon) = &sel[0];
+    if let Some((name, is_dir, size, time, icon)) = &sel.first {
+        if sel.count > 1 {
+            let mut fields = vec![];
+            if sel.file_bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.file_bytes) }); }
+            let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
+            return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false };
+        }
         let path = dir.join(name);
         let display = shown_name(name, false);
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(display);
@@ -83,20 +109,6 @@ pub(super) fn snapshot() -> Info {
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
             can_props: name != BIN && !in_zip() && !sh::is_portable(&dir),
             pic,
-        };
-    }
-    if sel.len() > 1 {
-        let total: u64 = sel.iter().filter(|r| !r.1).map(|r| r.2).sum();
-        let first = dir.join(&sel[0].0);
-        let mut fields = vec![];
-        if total > 0 { fields.push(Field { cap: size_label(), val: size_text(total) }); }
-        return Info {
-            path: dir,
-            name: selected_title(sel.len()),
-            fields,
-            icon: if sel[0].4 >= 0 { sel[0].4 } else { info_icon(&first, sel[0].1) },
-            can_props: false,
-            pic: false,
         };
     }
     // nothing selected: the current folder itself
@@ -163,3 +175,27 @@ pub(super) unsafe fn paint_image(dc: HDC, bmp: HBITMAP, x: i32, y: i32, bw: i32,
 }
 
 pub(super) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_skips_headers_keeps_first_item_and_totals_only_files() {
+        let mut sel = SelectedRows::default();
+        let mut row = Row { name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
+        sel.include(&row, false);
+        assert!(sel.first.is_none());
+        row.hdr = false;
+        sel.include(&row, false);
+        row.dir = false;
+        row.name = "file".into();
+        for size in [9, 15] {
+            row.size = size;
+            sel.include(&row, false);
+        }
+        assert_eq!(sel.count, 3);
+        assert_eq!(sel.file_bytes, 24);
+        assert_eq!(sel.first, Some(("folder".into(), true, SIZE_UNKNOWN, 12, 7)));
+    }
+}
