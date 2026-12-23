@@ -262,5 +262,8 @@ fn folder_names_for_selects_only_matching_folders() {
     ];
     let picked = vec![PathBuf::from(r"C:\work\src"), PathBuf::from(r"C:\work\readme.md")];
     assert_eq!(folder_names_for(dir, &rows, &picked), vec![("src".to_string(), 0)]);
+    let picked = [dir.join("target"), dir.join("src"), dir.join("target")];
+    assert_eq!(folder_names_for(dir, &rows, &picked), vec![("src".to_string(), 0), ("target".to_string(), 0)]);
+    assert!(folder_names_for(dir, &rows, &[]).is_empty());
 }
 

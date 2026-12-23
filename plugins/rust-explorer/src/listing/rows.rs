@@ -13,12 +13,12 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
     if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
     let (sel, focus, asc) = ST.with_borrow(|st| {
-        let mut sel: Vec<String> = Vec::new();
+        let mut sel = std::collections::HashSet::new();
         let mut i = -1isize;
         loop {
             i = put(st.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
             let Some(r) = usize::try_from(i).ok().and_then(|i| st.rows.get(i)) else { break };
-            if !r.hdr && !sel.contains(&r.name) { sel.push(r.name.clone()); }
+            if !r.hdr { sel.insert(r.name.clone()); }
         }
         let fi = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         let focus = usize::try_from(fi).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
@@ -144,8 +144,10 @@ pub(super) fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
 
 /// Row `(name, time)` entries of the folders in `rows` whose full paths appear in `paths`.
 pub(crate) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<(String, u64)> {
+    if paths.is_empty() { return Vec::new(); }
+    let wanted: std::collections::HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
     rows.iter()
-        .filter(|r| r.dir && !r.hdr && paths.iter().any(|p| *p == dir.join(&r.name)))
+        .filter(|r| r.dir && !r.hdr && wanted.contains(dir.join(&r.name).as_path()))
         .map(|r| (r.name.clone(), r.time))
         .collect()
 }
