@@ -1,0 +1,225 @@
+use crate::*;
+
+pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if m == winrust_common::style::msg() {
+        winrust_common::style::reload();
+        apply_style(h);
+        InvalidateRect(h, null(), 0);
+        return 0;
+    }
+    if m == winrust_common::shortcuts::msg() {
+        reload_hotkeys(h);
+        return 0;
+    }
+    match m {
+        WM_HOTKEY if wp >= MOD_KEY0 as usize => {
+            if let Some(cmd) = st(|s| s.mod_keys.get(wp - MOD_KEY0 as usize).cloned()) {
+                run_mod_cmd(&cmd);
+            }
+            0
+        }
+        WM_HOTKEY if wp == 3 => {
+            store_win::open(h); // id 3: the topbar's Start banner opens the mod store window
+            0
+        }
+        WM_HOTKEY => {
+            // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
+            let run = wp == 2;
+            if IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0 && s.run == run) { hide(h) } else { show(h, run) }
+            0
+        }
+        WM_ACTIVATE => {
+            if (wp & 0xffff) as u32 == WA_INACTIVE && st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
+                hide(h);
+            }
+            0
+        }
+        WM_TIMER => {
+            match wp {
+                T_DEBOUNCE => {
+                    KillTimer(h, T_DEBOUNCE);
+                    refresh(h);
+                }
+                T_ANIM => step(h),
+                mods_rt::T_MODS => mods_rt::tick(),
+                T_CARET => {
+                    st(|s| s.caret = !s.caret);
+                    InvalidateRect(h, null(), 0);
+                }
+                T_SHORTCUTS => reload_hotkeys(h),
+                _ => {}
+            }
+            0
+        }
+        WM_CHAR => {
+            on_char(h, wp as u16);
+            0
+        }
+        mods_rt::WM_EXPAND => {
+            mods_rt::expand(wp);
+            0
+        }
+        0x031D => {
+            mods_rt::clipboard_changed(); // WM_CLIPBOARDUPDATE: a mod listens to `on clipboard`
+            0
+        }
+        WM_MODGOT => {
+            let (file, checked, text) = *Box::from_raw(lp as *mut (String, bool, Option<String>));
+            mod_got(h, &file, checked, text);
+            0
+        }
+        WM_PURGE => {
+            let p = *Box::from_raw(lp as *mut Purge);
+            set_purge(h, Some(p));
+            0
+        }
+        WM_KEYDOWN => {
+            // A held Enter must not open another prompt or retry a cancelled launch.
+            if wp == VK_RETURN as usize && lp & (1 << 30) != 0 && st(|s| s.run) { return 0; }
+            if st(|s| s.purge.is_some()) {
+                let idle = st(|s| matches!(s.purge, Some(Purge::Confirm { .. } | Purge::Done { .. })));
+                match wp as u16 {
+                    VK_ESCAPE if idle => close_purge(h),
+                    VK_ESCAPE => hide(h), // the work goes on; its result is shown on the next open
+                    VK_RETURN => purge_press(h, st(|s| match &s.purge {
+                        Some(Purge::Confirm { hot, .. } | Purge::Done { hot, .. }) => *hot,
+                        _ => 0,
+                    })),
+                    VK_LEFT | VK_RIGHT | VK_TAB => {
+                        let n = st(|s| purge_buttons(s).len());
+                        st(|s| {
+                            if let Some(Purge::Confirm { hot, .. } | Purge::Done { hot, .. }) = s.purge.as_mut() {
+                                *hot = if n > 1 { 1 - *hot } else { 0 };
+                            }
+                        });
+                        InvalidateRect(h, null(), 0);
+                    }
+                    _ => {}
+                }
+                return 0;
+            }
+            if st(|s| s.menu.is_some()) {
+                match wp as u16 {
+                    VK_ESCAPE => close_menu(h),
+                    VK_RETURN => {
+                        let admin = st(|s| s.run) && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_SHIFT as i32) < 0;
+                        run_menu(h, if admin { 1 } else { st(|s| s.menu.as_ref().map_or(0, |m| m.hot)) });
+                    }
+                    k @ (VK_UP | VK_DOWN) => {
+                        st(|s| {
+                            if let Some(m) = s.menu.as_mut() {
+                                m.hot = if k == VK_DOWN { (m.hot + 1) % m.len } else { (m.hot + m.len - 1) % m.len };
+                            }
+                        });
+                        InvalidateRect(h, null(), 0);
+                    }
+                    _ => {}
+                }
+                return 0;
+            }
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            match wp as u16 {
+                VK_ESCAPE => {
+                    if st(|s| s.rename.is_some()) { end_rename(h, None) } else { hide(h) }
+                }
+                VK_RETURN => {
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else { open(h, ctrl) }
+                }
+                VK_DOWN => move_sel(1),
+                VK_UP => move_sel(-1),
+                VK_NEXT => move_sel(MAX_ROWS as isize),
+                VK_PRIOR => move_sel(-(MAX_ROWS as isize)),
+                VK_BACK => backspace(h, ctrl),
+                // shortcut: no partial selection: copy/cut take the whole field (#289)
+                0x41 if ctrl => {
+                    st(|s| s.all = !s.text.is_empty());
+                    InvalidateRect(h, null(), 0);
+                }
+                VK_DELETE if st(|s| s.all) => backspace(h, false),
+                0x43 if ctrl => set_clip(&st(|s| String::from_utf16_lossy(&s.text))),
+                0x58 if ctrl => {
+                    set_clip(&st(|s| String::from_utf16_lossy(&std::mem::take(&mut s.text))));
+                    text_changed(h);
+                }
+                0x56 if ctrl => {
+                    st(|s| s.pending_input = None);
+                    get_clip().lines().next().unwrap_or("").encode_utf16().for_each(|c| on_char(h, c));
+                }
+                VK_TAB if st(|s| s.run) => {
+                    // completes the input with the selected row (a folder row ends in \, so its entries show next)
+                    if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
+                        st(|s| (s.text, s.caret) = (r.encode_utf16().collect(), true));
+                        text_changed(h);
+                    }
+                }
+                _ => return 0,
+            }
+            start_anim(h);
+            0
+        }
+        WM_MOUSEMOVE | WM_MOUSEWHEEL | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE | WM_LBUTTONUP | WM_RBUTTONUP => {
+            handle_pointer(h, m, wp, lp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
+        }
+        WM_PROGRAMS => {
+            let names = PROGRAMS.lock().unwrap().take();
+            if let Some(names) = names {
+                let update = st(|s| {
+                    s.programs = names;
+                    // Never move a selection or change the command under an open menu.
+                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
+                });
+                if update { text_changed(h); }
+            }
+            0
+        }
+        WM_RESULTS => {
+            let a = ANSWER.lock().unwrap().take();
+            // drop answers to queries the user has typed past, or that arrive after the card closed
+            if let Some((seq, res)) = a {
+                if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
+                    apply_results(h, res);
+                }
+            }
+            0
+        }
+        WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
+            place_ime(h);
+            DefWindowProcW(h, m, wp, lp)
+        }
+        // the input method changed (a different IME, a different keyboard layout, or the IME was switched on again): the old
+        // position is gone with it, so state it once more. Without this the candidate list of the newly picked IME opened at
+        // the screen's top-left corner, because a popup with no child controls has nothing for the IME to anchor to.
+        WM_INPUTLANGCHANGE | WM_IME_SETCONTEXT | WM_SETFOCUS => {
+            ime_follow(h);
+            DefWindowProcW(h, m, wp, lp)
+        }
+        // TSF input methods ask the window where the composition and the candidate list go instead of being told
+        WM_IME_REQUEST => {
+            let r = ime_request(h, wp, lp);
+            if r != 0 { r } else { DefWindowProcW(h, m, wp, lp) }
+        }
+        WM_ICONS => {
+            let done = std::mem::take(&mut *ICONS_DONE.lock().unwrap());
+            st(|s| {
+                for (p, i) in done {
+                    if let Some(old) = s.icons.insert(p, i).filter(|o| *o != 0 && *o != i) {
+                        DestroyIcon(old as _);
+                    }
+                }
+            });
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            paint(h);
+            0
+        }
+        WM_DESTROY => {
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(h, m, wp, lp),
+    }
+}
+
