@@ -1,11 +1,12 @@
 use crate::{app::*, data::*, ui::*};
 use std::collections::VecDeque;
-use super::{PerfItem, device_width, draw_graph, draw_vbar, graph_span, perf_items, perf_layout, split_header, tile_cols};
+use super::{PerfItem, device_width, graph::GraphBuffers, draw_vbar, graph_span, perf_items, perf_layout, split_header, tile_cols};
 
 impl App {
     pub fn draw_performance(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay) {
         let th = g.th;
         let items = perf_items(d);
+        let mut buffers = GraphBuffers::default();
         let sel_idx = items.iter().position(|i| i.kind == ui.perf_sel).unwrap_or(0);
         // «Сводка графиков»: только графики, без списка слева и без чисел под ними
         let summary = d.cfg.summary;
@@ -18,7 +19,7 @@ impl App {
                 g.round(r.inset(g.px(2.0)), g.px(6.0), Some(if sel { th.sel } else { th.hover }), None);
             }
             let thumb = R::new(r.l + g.px(10.0), r.t + g.px(10.0), r.l + g.px(10.0) + g.px(72.0), r.b - g.px(10.0));
-            draw_graph(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false);
+            buffers.draw(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false);
             let tx = thumb.r + g.px(10.0);
             g.text(R::new(tx, r.t + g.px(10.0), r.r - g.px(6.0), r.t + g.px(30.0)), &it.title, Font::Ui, th.text);
             g.text(R::new(tx, r.t + g.px(30.0), r.r - g.px(6.0), r.t + g.px(48.0)), &it.line1, Font::Small, th.dim);
@@ -41,7 +42,7 @@ impl App {
             g.text_right(R::new(split, m.t + g.px(10.0), m.r, m.t + g.px(40.0)), &it.device, Font::Big, th.text);
             let block_h = (m.h() - g.px(78.0)).max(g.px(60.0));
             let block = R::new(m.l, m.t + g.px(56.0), m.r, m.t + g.px(56.0) + block_h);
-            self.draw_graph_block(g, it, block);
+            self.draw_graph_block(g, it, block, &mut buffers);
             g.text(R::new(m.l, block.b + g.px(2.0), m.l + g.px(200.0), block.b + g.px(20.0)), &graph_span(d.tick_ms), Font::Small, th.dim);
             g.text_right(R::new(m.r - g.px(100.0), block.b + g.px(2.0), m.r, block.b + g.px(20.0)), "0", Font::Small, th.dim);
             return;
@@ -56,7 +57,7 @@ impl App {
             g.text_right(shift(R::new(split, m.t + g.px(10.0), m.r, m.t + g.px(40.0))), &it.device, Font::Big, th.text);
 
             let block = shift(pl.graph);
-            self.draw_graph_block(g, it, block);
+            self.draw_graph_block(g, it, block, &mut buffers);
             g.text(R::new(m.l, block.b + g.px(2.0), m.l + g.px(200.0), block.b + g.px(20.0)), &graph_span(d.tick_ms), Font::Small, th.dim);
             g.text_right(R::new(m.r - g.px(100.0), block.b + g.px(2.0), m.r, block.b + g.px(20.0)), "0", Font::Small, th.dim);
             if let Some((cap, segs)) = &it.composition {
@@ -98,14 +99,14 @@ impl App {
     }
 
     /// Графики страницы: один большой, два друг под другом или сетка 2×N.
-    fn draw_graph_block(&self, g: &G, it: &PerfItem, r: R) {
+    fn draw_graph_block(&self, g: &G, it: &PerfItem, r: R, buffers: &mut GraphBuffers) {
         let gap = g.px(10.0);
-        let one = |gs: &GraphSpec, rr: R| {
+        let mut one = |gs: &GraphSpec, rr: R| {
             let lab = g.px(18.0);
             let (lbl_r, rhs_l) = split_header(rr.l, rr.r, g.text_w(&gs.label, Font::Small) + g.px(4.0), g.text_w(&gs.right, Font::Small) + g.px(4.0), g.px(8.0));
             g.text(R::new(rr.l, rr.t, lbl_r, rr.t + lab), &gs.label, Font::Small, g.th.dim);
             g.text_right(R::new(rhs_l, rr.t, rr.r, rr.t + lab), &gs.right, Font::Small, g.th.dim);
-            draw_graph(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.shade, gs.ymax, true);
+            buffers.draw(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.shade, gs.ymax, true);
         };
         match it.layout {
             GLayout::Single => one(&it.graphs[0], r),
@@ -142,7 +143,7 @@ impl App {
                 let (cw, ch) = ((area.w() - tgap * (cols - 1)) / cols, (area.h() - tgap * (rows - 1)) / rows);
                 for (i, gs) in it.graphs.iter().enumerate() {
                     let (cx, cy) = (area.l + (i as i32 % cols) * (cw + tgap), area.t + (i as i32 / cols) * (ch + tgap));
-                    draw_graph(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.shade, gs.ymax, false);
+                    buffers.draw(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.shade, gs.ymax, false);
                 }
             }
         }

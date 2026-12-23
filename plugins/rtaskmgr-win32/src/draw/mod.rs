@@ -1,8 +1,7 @@
 //! Отрисовка страниц: боковая панель, шапка, таблицы, «Производительность», «Что тормозит», «Параметры».
 use crate::{data::*, model::*, ui::*};
-use std::collections::VecDeque;
-use winapi::shared::windef::POINT;
 
+mod graph;
 mod overlays;
 mod perf_items;
 mod perf_layout;
@@ -36,52 +35,6 @@ pub fn series_color(i: usize, dark: bool) -> Rgb {
 pub(super) fn device_width(total: i32, title_w: i32, device_w: i32, gap: i32) -> i32 {
     device_w.min((total - title_w - gap).max(0))
 }
-
-/// График: сетка, заливка под линией и сама линия; самое новое значение — справа.
-/// `shade` — слой одной заливкой, без линии (время ядра): рисуется поверх заливок рядов, но под их линиями.
-pub fn draw_graph(g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool) {
-    let th = g.th;
-    g.fill(r, th.bg.lerp(if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) }, 0.12));
-    if grid {
-        let (cols, rows) = (20, 10);
-        let gc = th.border.lerp(th.bg, 0.25);
-        for i in 1..cols {
-            g.vline(r.l + r.w() * i / cols, r.t, r.b, gc);
-        }
-        for i in 1..rows {
-            g.hline(r.l, r.r, r.t + r.h() * i / rows, gc);
-        }
-    }
-    g.with_clip(r.inset(1), || {
-        let points = |data: &VecDeque<f32>| -> Vec<POINT> {
-            let n = data.len();
-            let pt = |i: usize, v: f32| POINT {
-                x: r.r - ((n - 1 - i) as i32) * r.w() / (CAP as i32 - 1),
-                y: r.b - 1 - ((v / ymax.max(0.001)).clamp(0.0, 1.0) * (r.h() - 2) as f32) as i32,
-            };
-            data.iter().enumerate().map(|(i, &v)| pt(i, v)).collect()
-        };
-        let fill = |pts: &[POINT], color: Rgb| {
-            let mut poly = pts.to_vec();
-            poly.push(POINT { x: pts[pts.len() - 1].x, y: r.b });
-            poly.push(POINT { x: pts[0].x, y: r.b });
-            g.polygon(&poly, color);
-        };
-        let lines: Vec<(Vec<POINT>, Rgb)> = series.iter().filter(|(d, _)| d.len() >= 2).map(|(d, c)| (points(d), *c)).collect();
-        for (pts, color) in &lines {
-            fill(pts, th.bg.lerp(*color, 0.28));
-        }
-        if let Some((data, color)) = shade.filter(|(d, _)| d.len() >= 2) {
-            fill(&points(data), th.bg.lerp(color, 0.55));
-        }
-        for (pts, color) in &lines {
-            g.polyline(pts, *color, g.px(1.5).max(1));
-        }
-    });
-    let first = series.first().map_or(th.border, |s| s.1);
-    g.frame(r, th.bg.lerp(first, 0.75));
-}
-
 
 pub(super) fn agg_value(d: &Data, m: Metric) -> f64 {
     match m {
@@ -181,6 +134,7 @@ pub fn ru_date(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
     use super::*;
     use super::perf_items::rate;
 
