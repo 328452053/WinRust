@@ -44,7 +44,7 @@ def check():
         'src/main.rs': ('const PLUGINS:', '\n];', 1),
         'common/src/style.rs': ('pub const START_LINKS:', '\n];', 2),
         'plugins/rust-search/src/run.rs': ('pub const KNOWN:', '\n];', 2),
-        'plugins/oxid-settings/src/main.rs': ('const ACCENTS:', '\n];', 1),
+        'plugins/oxid-settings/src/accent.rs': ('const ACCENTS:', '\n];', 1),
         'plugins/wintools/src/gui/mod.rs': ('const TOOLS:', '\n];', 2),
         'src/install/wintools_links.rs': ('pub(crate) const WT_LINKS:', '\n];', 1),
     }
