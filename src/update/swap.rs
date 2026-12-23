@@ -50,9 +50,42 @@ pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+/// Removes a folder, trying again for up to `tries` x 100 ms: a program that was just ended holds its exe a little longer.
+pub(crate) fn remove_dir(dir: &Path, tries: u32) -> Result<(), String> {
+    for left in (0..tries).rev() {
+        match fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                if left == 0 {
+                    return Err(format!("{}: {e}", dir.display()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_removed_once_its_program_has_ended() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("busy");
+        let hold = |p: &Path| fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(p).unwrap();
+        let busy = hold(&d.join("a.exe"));
+        assert!(remove_dir(&d, 2).is_err() && d.join("a.exe").exists());
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(busy);
+        });
+        remove_dir(&d, 50).unwrap();
+        ends.join().unwrap();
+        assert!(!d.exists());
+        remove_dir(&d, 1).unwrap(); // nothing there: nothing to do
+    }
 
     fn dir(n: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("winrust-swap-{n}-{}", std::process::id()));

@@ -664,12 +664,18 @@ pub(crate) fn updater_sync() {
     if PLUGINS.iter().any(|p| (p.installed)()) {
         soft(t!("автообновление не включено", "automatic updates were not enabled", ja: "自動更新は有効になりませんでした", pt: "as atualizações automáticas não foram ativadas", zh: "未启用自动更新", es: "no se activaron las actualizaciones automáticas", de: "automatische Updates wurden nicht aktiviert", fr: "les mises à jour automatiques n’étaient pas activées", tr: "otomatik güncellemeler etkinleştirilmedi", tw: "未啟用自動更新", uk: "автооновлення не ввімкнено"), enable());
     } else {
+        let _ = crate::task::stop(TASK); // fails when the watcher is not running; what matters is that home() goes below
         let _ = crate::task::delete(TASK);
         let _ = fs::remove_file(start_lnk(UPDATER_LNK));
         let _ = fs::remove_file(i18n::install::updater_exe());
         notify_ui::unregister_toast();
         let _ = run("reg", &["delete", ARP, "/f"]);
-        let _ = fs::remove_dir_all(home()); // fails harmlessly if this very copy is running
+        // removed from "Installed apps" this very copy runs from there: its own exe has to stay
+        let own = env::current_exe().and_then(|p| p.canonicalize()).ok().zip(home().canonicalize().ok()).is_some_and(|(me, h)| me.starts_with(h));
+        let r = swap::remove_dir(&home(), if own { 1 } else { 50 });
+        if !own {
+            soft("WinRust", r);
+        }
     }
 }
 

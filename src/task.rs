@@ -109,6 +109,11 @@ pub fn run_prefix(prefix: &str) -> usize {
     started
 }
 
+/// Ends the running copies of a task: `delete` leaves them running (#1569).
+pub fn stop(name: &str) -> Result<(), String> {
+    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Stop(0)) }.map_err(|e| format!("task {name}: {e}"))
+}
+
 /// Removes a task; a missing one is not an error worth reporting (callers ignore the result).
 pub fn delete(name: &str) -> Result<(), String> {
     unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| format!("task {name}: {e}"))
@@ -130,6 +135,33 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "creates a real scheduled task of the current user for a moment"]
+    fn a_deleted_task_leaves_its_program_running_and_stop_ends_it() {
+        let who = std::process::Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().unwrap();
+        let sid = String::from_utf8_lossy(&who.stdout).trim().rsplit(',').next().unwrap().trim_matches('"').to_string();
+        let name = format!("WinRust-test-stop-{}", std::process::id());
+        let exe = std::env::temp_dir().join(format!("{name}.exe"));
+        std::fs::copy(r"C:\Windows\System32\ping.exe", &exe).unwrap();
+        // Windows refuses to open the exe of a running program for writing
+        let running = |want: bool| (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::fs::OpenOptions::new().write(true).open(&exe).is_err() == want
+        });
+        let task = Task { name: &name, exe: &exe, args: "-n 60 127.0.0.1", user: Some(&sid), highest: false, when: When::OnDemand };
+        let start = || task.register().and_then(|_| run(&name));
+        let first = start().map(|_| running(true));
+        let stopped = stop(&name).map(|_| running(false));
+        let _ = delete(&name);
+        let again = start().map(|_| running(true));
+        let deleted = delete(&name).map(|_| !running(false));
+        let _ = std::process::Command::new("taskkill").args(["/f", "/im", &format!("{name}.exe")]).output();
+        running(false);
+        let _ = std::fs::remove_file(&exe);
+        assert_eq!((first, stopped), (Ok(true), Ok(true)), "stop ends the program");
+        assert_eq!((again, deleted), (Ok(true), Ok(true)), "delete alone does not");
+    }
 
     #[test]
     fn xml_escapes_and_picks_the_settings() {
