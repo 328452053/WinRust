@@ -75,11 +75,16 @@ unsafe fn dwell(bar: isize, h: i32) {
     }
 }
 
+/// The bar is no drop target, so `poll` has to follow the mouse.
+pub(crate) fn needs_poll() -> bool {
+    !INSTALLED.get()
+}
+
 /// Drag hover for a bar that is no OLE drop target (an elevated bar refuses OLE drags from normal-rights apps):
 /// called on the language timer's tick, it watches the held mouse itself, so the bring still works at any
 /// integrity level. A bar with a live drop target does not need this (OLE asks DragOver on every move).
 pub(crate) unsafe fn poll() {
-    if INSTALLED.get() {
+    if !needs_poll() {
         return;
     }
     let mut under: Option<(windows_sys::Win32::Foundation::HWND, bool)> = None;

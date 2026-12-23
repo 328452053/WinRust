@@ -6,7 +6,8 @@
 //   defender   Defender exclusions for build caches and game libraries (opt-in: those folders are no longer scanned)
 //   ntfs       NTFS stops updating last-access times and creating 8.3 short names (after a reboot)
 //   dns        ad and tracker domains blocked in the hosts file
-//   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay
+//   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
+//              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
 // debloat --status <group>     prints on/off; exit code 0 = applied (its undo file exists)
 //
@@ -209,11 +210,26 @@ mod tests {
 
     #[test]
     fn undo_refuses_what_debloat_never_changes() {
-        for ours in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
+        for ours in ["svc|DiagTrack|auto", r"reg|HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-338388Value|-", r"task|\Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser Exp", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
             assert!(known(&parse_undo_line(ours).unwrap()), "{ours}");
         }
-        for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
+        for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"reg|HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager|SubscribedContent-1Value|-", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
             assert!(!known(&parse_undo_line(planted).unwrap()), "{planted}");
+        }
+    }
+
+    #[test]
+    fn undo_accepts_a_service_that_is_gone() {
+        let gone = upd_services().into_iter().map(|s| s.0).find(|s| !winrust_common::svc::exists(s));
+        if let Some(name) = gone {
+            assert!(restore_entry(UndoEntry::Service { name, mode: "demand" }), "{name}");
+        }
+    }
+
+    #[test]
+    fn suggestions_use_the_name_windows_reads() {
+        for (_, value, _, _) in regs().iter().filter(|r| r.0.ends_with("ContentDeliveryManager")) {
+            assert!(value.ends_with("Enabled"), "{value}");
         }
     }
 

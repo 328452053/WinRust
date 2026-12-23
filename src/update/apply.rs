@@ -1,3 +1,4 @@
+use super::watch::mark_notified;
 use super::*;
 
 /// Leftovers of earlier swaps whose program has exited since.
@@ -127,6 +128,9 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     }
     let outcome = combine_outcomes(r, own);
     if outcome.is_ok() {
+        if approved.is_some() {
+            mark_notified(&tracked_version()); // the person has just updated: no popup about the same version
+        }
         sync_updater_presence(&self_exe());
         save_state(None, outcome.as_deref().unwrap_or("Up to date"));
     } else if let Err(e) = &outcome {

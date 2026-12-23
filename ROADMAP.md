@@ -6,6 +6,12 @@ Each item says how far it was checked: **tests** (unit tests), **built** (compil
 
 ## Done
 
+### After v0.8.8
+
+- **Less work in the background** (*tests; not run on a live system*): the updater is a scheduled task that runs once an hour instead of a program that never ends; the search index is saved when the change journal has moved 16 MB (before: every 10 minutes, about 50 MB each time); the bar checks the input language 4 times a second instead of 12, except with a Chinese layout; debloat switches off the telemetry tasks and `background` gives Defender's scheduled scans low CPU priority, both reversible.
+- **Disk cleaner rs-du** (*tests; DISM and powercfg not run*): files in Temp younger than a day stay; two new items, only when chosen: old Windows components (DISM) and a hibernation file of half the size (Fast Startup stays, Hibernate goes); big files are called "not changed" instead of "not opened" when Windows does not record access times.
+- **Fixes** (*tests; not run on a live system*): debloat wrote four Start and Settings suggestions under names Windows does not read; undoing the Speed page no longer fails when a program was uninstalled together with its update service; the Game profile no longer slows the game after Alt+Tab; deleting with traces leaves registry lists that also name other paths; the update popup comes later instead of never when a game is in front.
+
 ### v0.8.8
 
 - **Also new** (*built, tests; not run on a live system*): snip toolbar with annotations and OCR, quarter snapping, Snap Groups, three-finger touchpad gestures, choice of the main bar's monitor, export and import of looks, search in bar settings, Bluetooth flyout, volume OSD; rust-explorer: details pane, Windows 11 style copy dialog with pause, Share submenu, search scopes; rust-shortcuts; auto-update hand-off fixes.

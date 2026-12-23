@@ -97,8 +97,7 @@ pub(super) struct CurlTransport;
 
 impl ReleaseTransport for CurlTransport {
     fn fetch(&self, url: &str, dst: &Path) -> Result<(), String> {
-        let curl = PathBuf::from(env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
-        let o = Command::new(&curl)
+        let o = Command::new(i18n::launch::system_program("curl.exe"))
             .args(["-sSL", "--retry", "2", "--max-time", "600", "-w", "%{http_code}", "-o", &dst.to_string_lossy(), url])
             .creation_flags(0x0800_0000)
             .output()

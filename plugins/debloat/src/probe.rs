@@ -1,4 +1,4 @@
-use crate::catalog::{BLOCK, Group, HOSTS_BEGIN, HOSTS_END, UPD_TASKS};
+use crate::catalog::{BLOCK, Group, HOSTS_BEGIN, HOSTS_END};
 use std::{
     env,
     fs,
@@ -67,9 +67,15 @@ pub(crate) fn parse_task_names(csv: &str) -> Vec<String> {
     v
 }
 
-pub(crate) fn updater_tasks() -> Vec<String> {
+pub(crate) fn starts_with_any(name: &str, list: &[&str]) -> bool {
+    let name = name.to_lowercase();
+    list.iter().any(|p| name.starts_with(&p.to_lowercase()))
+}
+
+/// The tasks of this Windows whose path starts with an entry of `list`.
+pub(crate) fn tasks(list: &[&str]) -> Vec<String> {
     let (_, out) = run("schtasks.exe", &["/query", "/fo", "csv", "/nh"]);
-    parse_task_names(&out).into_iter().filter(|n| UPD_TASKS.iter().any(|p| n.to_lowercase().starts_with(&p.to_lowercase()))).collect()
+    parse_task_names(&out).into_iter().filter(|n| starts_with_any(n, list)).collect()
 }
 
 /// The task's own Enabled flag (inside <Settings>; triggers carry their own flags).

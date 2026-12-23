@@ -1,4 +1,4 @@
-//! Automatic updates without a UAC prompt: a scheduled task runs `WinRust.exe autoupdate` as SYSTEM at boot and once a day.
+//! Automatic updates without a UAC prompt: a scheduled task runs `WinRust.exe autoupdate watch` as SYSTEM every hour.
 //! It reads the latest release's signed manifest (manifest.rs), downloads only the exes whose hash differs from the
 //! installed copy, checks each against the manifest and swaps it in. Nothing new is installed and no setting is changed:
 //! only files that are already in Program Files get replaced.
@@ -8,7 +8,7 @@
 use crate::*;
 mod engine;
 mod manifest;
-pub(crate) mod schedule;
+mod schedule;
 mod swap;
 use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, combine_outcomes, available_version, needs_update};
 use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
@@ -39,7 +39,5 @@ pub(crate) use settings::{
 };
 pub(crate) use release_targets::StaleCheck;
 pub(crate) use watch::{
-    NEWER, autoupdate_watch, current, internet_online, look_for_update,
+    NEWER, autoupdate_watch, current, internet_online, look_for_update, NOTIFY_SUPPRESSED,
 };
-#[cfg(debug_assertions)]
-pub(crate) use watch::autoupdate_watch_debug;

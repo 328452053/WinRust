@@ -17,8 +17,6 @@ pub(crate) struct Dialog {
 }
 thread_local! { pub(crate) static DIALOG: std::cell::RefCell<Option<Dialog>> = const { std::cell::RefCell::new(None) }; }
 
-/// Clickable thing under the cursor (ID_*). While a panel is up only its buttons count; while a job runs nothing does.
-
 pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
     JOB.store(which, Relaxed);
     BUSY.store(true, Relaxed);

@@ -1,6 +1,7 @@
 //! Hit testing, clicks and the window procedure.
 use super::*;
 
+/// Clickable thing under the cursor (ID_*). While a panel is up only its buttons count; while a job runs nothing does.
 pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     let (x, y) = ((lp & 0xFFFF) as i16 as f32, ((lp >> 16) & 0xFFFF) as i16 as f32);
     let mut rc: RECT = zeroed();
@@ -68,7 +69,6 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
 
 /// Runs `job` off the UI thread; its Ok/Err text becomes the status line and the done page follows. `which` = plugin
 /// index, n = rollback.
-
 pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
     if SETTINGS.get().is_some() {
         if id == ID_SWITCH {

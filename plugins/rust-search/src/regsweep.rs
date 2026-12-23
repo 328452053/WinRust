@@ -3,7 +3,7 @@
 //            the path, plus whole Uninstall / App Paths entries of a program that lived inside it;
 //   backup() writes all of them to a .reg file (double-click restores);
 //   delete() removes them.
-// Not covered: services, 8.3 short names, %ENV% forms, ROT13 UserAssist, binary blobs (ShellBags).
+// Not covered: lists that also name other paths, services, 8.3 short names, %ENV% forms, ROT13 UserAssist, binary blobs (ShellBags).
 use std::{fs, io, path::Path};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::DELETE, System::Registry::*};
 
@@ -87,6 +87,13 @@ fn refs(hay: &str, needle: &str) -> bool {
     false
 }
 
+/// True if `text` refers to `needle` and to nothing else that would be lost with it: every line of a REG_MULTI_SZ and every
+/// path of a `;` list has to be the deleted thing's. A search path that only mentions it stays as it is.
+fn only_refs(text: &str, needle: &str) -> bool {
+    let mut lines = text.split('\n').filter(|l| !l.trim().is_empty()).peekable();
+    lines.peek().is_some() && lines.all(|l| refs(l, needle) && l.split(';').filter(|p| p.contains('\\')).all(|p| refs(p, needle)))
+}
+
 /// True if the path `hay` starts with (quotes stripped) lies at or inside `needle`.
 fn under(hay: &str, needle: &str) -> bool {
     let h = hay.trim_start_matches([' ', '"']).to_lowercase();
@@ -153,7 +160,7 @@ fn owns(vals: &[Val], needle: &str) -> bool {
 
 unsafe fn walk(root: Root, key: HKEY, path: &str, needle: &str, depth: u32, hits: &mut Vec<Hit>) {
     for v in read_values(key) {
-        if refs(&v.name, needle) || v.text().is_some_and(|t| refs(&t, needle)) {
+        if refs(&v.name, needle) || v.text().is_some_and(|t| only_refs(&t, needle)) {
             hits.push(Hit { root, key: path.into(), value: Some(v.name) });
         }
     }
@@ -322,6 +329,17 @@ mod tests {
         assert_eq!(scan(p).into_iter().filter(|h| h.key.contains("rs-sweep-test-9f3a")).count(), 3, "restored exactly");
         let _ = fs::remove_file(bak);
         assert!(reg(&["delete", base, "/f"]));
+    }
+
+    #[test]
+    fn a_list_with_other_paths_is_left_alone() {
+        let n = r"c:\foo";
+        for gone in [r"C:\Foo", r"C:\Foo\a.dll;1", r"C:\Foo\a;C:\Foo\b", "C:\\Foo\\a\nC:\\Foo\\b", r#""C:\Foo\a.exe" /s"#] {
+            assert!(only_refs(gone, n), "{gone}");
+        }
+        for kept in ["", r"C:\A;C:\Foo;C:\B", r"%ProgramFiles%\A;C:\Foo", "C:\\Foo\nC:\\A", "C:\\Foo\nsetting", r"C:\Foobar"] {
+            assert!(!only_refs(kept, n), "{kept}");
+        }
     }
 
     #[test]

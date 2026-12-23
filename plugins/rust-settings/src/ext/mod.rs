@@ -24,9 +24,7 @@ pub(super) fn utf16(s: &[u16]) -> String {
 mod tests {
     use super::*;
     use super::apps::{expand, icon_spec, packed_guid, split_uninstall_cmd, uninstaller_exe};
-    use super::cleanup::{clean_dir, dir_bytes};
     use super::night::{Base, calibrated, gains, neutral, ramp, ramp_toward};
-    use std::time::Duration;
 
     #[test]
     fn proxy_and_pac_addresses_are_checked() {
@@ -61,19 +59,6 @@ mod tests {
         assert!(full < half && half < 65535);
         assert_eq!(ramp_toward(2500, 0.0)[2][255], 65535);
         assert_eq!(ramp_toward(2500, 1.0), ramp(2500));
-    }
-
-    #[test]
-    fn cleaning_removes_old_files_and_empty_folders_and_counts_them() {
-        let d = std::env::temp_dir().join(format!("rs-clean-test-{}", std::process::id()));
-        std::fs::create_dir_all(d.join("sub/deeper")).unwrap();
-        std::fs::write(d.join("a.tmp"), [0u8; 10]).unwrap();
-        std::fs::write(d.join("sub/deeper/b.tmp"), [0u8; 5]).unwrap();
-        assert_eq!(dir_bytes(&d, Duration::from_secs(3600)), 0); // too new for a real clean
-        assert_eq!(dir_bytes(&d, Duration::ZERO), 15);
-        assert_eq!(clean_dir(&d, Duration::ZERO), (15, 2));
-        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
-        std::fs::remove_dir(&d).unwrap();
     }
 
     #[test]

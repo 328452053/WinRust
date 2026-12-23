@@ -6,6 +6,12 @@ Chaque élément indique le niveau de vérification : **tests** (tests unitaires
 
 ## Terminé
 
+### Après v0.8.8
+
+- **Moins de travail en arrière-plan** (*testé ; jamais lancé sur un système réel*) : la mise à jour est une tâche planifiée lancée une fois par heure, et non plus un programme qui ne se termine jamais ; l’index de recherche est enregistré quand le journal des modifications a avancé de 16 Mo (avant : toutes les 10 minutes, environ 50 Mo à chaque fois) ; la barre vérifie la langue de saisie 4 fois par seconde au lieu de 12, sauf avec une disposition chinoise ; debloat désactive les tâches de télémétrie et `background` met les analyses planifiées de Defender en priorité basse, les deux de façon réversible.
+- **Nettoyeur de disque rs-du** (*testé ; DISM et powercfg jamais lancés*) : les fichiers de Temp de moins d’un jour restent ; deux nouveaux éléments, seulement sur demande : les anciens composants de Windows (DISM) et un fichier de veille prolongée réduit de moitié (le démarrage rapide reste, la veille prolongée disparaît) ; les gros fichiers sont dits « non modifiés » au lieu de « non ouverts » quand Windows n’enregistre pas les dates d’accès.
+- **Corrections** (*testé ; jamais lancé sur un système réel*) : debloat écrivait quatre suggestions de Démarrer et des Paramètres sous des noms que Windows ne lit pas ; annuler la page Vitesse n’échoue plus quand un programme a été désinstallé avec son service de mise à jour ; le profil Jeu ne ralentit plus le jeu après Alt+Tab ; la suppression avec traces laisse les listes du Registre qui citent aussi d’autres chemins ; la fenêtre de mise à jour vient plus tard au lieu de disparaître quand un jeu est au premier plan.
+
 ### v0.8.8
 
 - **Également nouveau** (*compilé, testé ; jamais lancé sur un système réel*) : outil de capture avec annotations et OCR, ancrage en quarts, groupes d’ancrage, gestes à trois doigts, choix de l’écran de la barre principale, export et import des apparences, recherche dans les réglages de la barre, menu Bluetooth, indicateur de volume ; rust-explorer : volet des détails, fenêtre de copie avec pause, menu Partager, choix de la portée de recherche ; rust-shortcuts ; corrections de la mise à jour automatique.

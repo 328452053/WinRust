@@ -265,7 +265,7 @@ fn main() {
     if args.first().map(String::as_str) == Some("--notify") {
         let ver = args.get(1).map(String::as_str).unwrap_or("latest");
         let force = cfg!(debug_assertions) && args.iter().any(|a| a == "--force");
-        notify_ui::show(ver, force);
+        if !notify_ui::show(ver, force) { std::process::exit(NOTIFY_SUPPRESSED as i32); }
         return;
     }
     if args.first().map(String::as_str) == Some("--updater") {

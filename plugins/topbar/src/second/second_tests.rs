@@ -303,10 +303,13 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
         unsafe {
             let [_, small, _, bold] = bar_fonts();
             let dc = CreateCompatibleDC(null_mut());
-            let (time, date) = clock_texts();
-            let required = clock_cell_w(text_size(dc, bold, &time).0, text_size(dc, small, &date).0);
+            let (texts, width) = loop {
+                let (texts, width) = (clock_texts(), clock_w());
+                if clock_texts() == texts { break (texts, width); } // else the clock ticked in between
+            };
+            let required = clock_cell_w(text_size(dc, bold, &texts.0).0, text_size(dc, small, &texts.1).0);
             DeleteDC(dc);
-            assert_eq!(clock_w() - sc(6), required, "secondary clock at {scale}x");
+            assert_eq!(width - sc(6), required, "secondary clock at {scale}x");
         }
     }
     SCALE.set(old);

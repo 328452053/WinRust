@@ -1,10 +1,9 @@
 //! Temporary files and Recycle Bin measurement and cleanup.
 
+use winrust_common::files::{TEMP_AGE, clean_dir, dir_bytes};
 use std::{
-    path::Path,
     ptr::null,
     sync::atomic::{AtomicU64, Ordering::Relaxed},
-    time::{Duration, SystemTime},
 };
 use windows_sys::Win32::Foundation::*;
 
@@ -14,48 +13,6 @@ pub(super) const BIN_UNSET: u64 = u64::MAX;
 pub(super) const BIN_BUSY: u64 = u64::MAX - 1;
 /// BIN_UNSET: not measured yet; BIN_BUSY: query in flight off the UI thread (#720).
 pub static BIN_BYTES: AtomicU64 = AtomicU64::new(BIN_UNSET);
-
-fn old_enough(m: &std::fs::Metadata, min_age: Duration) -> bool {
-    m.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|a| a >= min_age)
-}
-
-fn reparse(m: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    m.file_attributes() & 0x400 != 0
-}
-
-/// Deletes the files under `dir` that are at least `min_age` old (empty folders go too); files in use, links and junctions are
-/// left alone. Returns (bytes freed, files deleted).
-pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
-    let (mut bytes, mut files) = (0u64, 0u32);
-    let Ok(rd) = std::fs::read_dir(dir) else { return (0, 0) };
-    for e in rd.flatten() {
-        let Ok(m) = std::fs::symlink_metadata(e.path()) else { continue };
-        if reparse(&m) {
-            continue;
-        }
-        if m.is_dir() {
-            let (b, f) = clean_dir(&e.path(), min_age);
-            (bytes, files) = (bytes + b, files + f);
-            let _ = std::fs::remove_dir(e.path()); // only succeeds when empty
-        } else if old_enough(&m, min_age) && std::fs::remove_file(e.path()).is_ok() {
-            (bytes, files) = (bytes + m.len(), files + 1);
-        }
-    }
-    (bytes, files)
-}
-
-/// Bytes of the files under `dir` that `clean_dir` could delete.
-pub fn dir_bytes(dir: &Path, min_age: Duration) -> u64 {
-    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
-    rd.flatten()
-        .filter_map(|e| Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?)))
-        .filter(|(_, m)| !reparse(m))
-        .map(|(p, m)| if m.is_dir() { dir_bytes(&p, min_age) } else if old_enough(&m, min_age) { m.len() } else { 0 })
-        .sum()
-}
-
-const TEMP_AGE: Duration = Duration::from_secs(24 * 3600);
 
 fn temp_dir() -> std::path::PathBuf {
     std::env::temp_dir()

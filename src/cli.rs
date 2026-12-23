@@ -192,13 +192,6 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["autoupdate", "notify", "on"] => set_notify_only(true),
         ["autoupdate", "notify", "off"] => set_notify_only(false),
         #[cfg(debug_assertions)]
-        ["--debug-watch"] => autoupdate_watch_debug(10, &mut say),
-        #[cfg(debug_assertions)]
-        ["--debug-watch", secs] => match secs.parse::<u64>() {
-            Ok(n) => autoupdate_watch_debug(n, &mut say),
-            Err(_) => return { say("usage: WinRust Updater.exe --debug-watch [seconds]"); 2 },
-        },
-        #[cfg(debug_assertions)]
         ["--debug-check"] => {
             let online = internet_online();
             let ver = tracked_version();
