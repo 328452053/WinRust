@@ -552,6 +552,27 @@ fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
 
 const BIG: u64 = 256 << 20;
 
+/// Null-terminated wide path for CopyFileExW. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
+/// does for its own calls; shorter paths stay as they are. The prefix turns off normalization, so the path is made absolute first.
+fn copy_path(p: &Path) -> Vec<u16> {
+    use std::{os::windows::ffi::OsStrExt, path::{Component, Prefix}};
+    const LONG: usize = 248; // the limit for a folder: MAX_PATH less an 8.3 name
+    let plain = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let short = plain(p);
+    if short.len() < LONG { return short; }
+    let Ok(full) = std::path::absolute(p) else { return short; };
+    let wide = plain(&full);
+    let (prefix, skip) = match full.components().next() {
+        Some(Component::Prefix(k)) => match k.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2), // without the two leading separators
+            _ => return wide, // already verbatim, or a device
+        },
+        _ => return wide,
+    };
+    prefix.encode_utf16().chain(wide[skip..].iter().copied()).collect()
+}
+
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
 /// Only on separate SSDs (`unbuffered`): on a spinning disk unbuffered I/O makes the head seek between the small
 /// alternating reads of the source and writes of the copy, cutting a same-disk copy to ~58 MB/s where the cached
@@ -565,9 +586,9 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
         // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
         if !prog.wait() { 1 } else { 0 }
     }
-    let w = |p: &Path| -> Vec<u16> { std::os::windows::ffi::OsStrExt::encode_wide(p.as_os_str()).chain([0]).collect() };
+    let (from, to) = (copy_path(src), copy_path(dst));
     let run = |flags: u32, state: &mut (&Progress, u64)| -> std::io::Result<()> {
-        let ok = unsafe { CopyFileExW(w(src).as_ptr(), w(dst).as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
+        let ok = unsafe { CopyFileExW(from.as_ptr(), to.as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
         if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     };
     let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
@@ -1369,6 +1390,37 @@ mod tests {
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
         assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn only_long_paths_get_the_verbatim_prefix() {
+        let s = |p: &str| String::from_utf16(copy_path(Path::new(p)).strip_suffix(&[0]).unwrap()).unwrap();
+        let long = "x".repeat(250);
+        assert_eq!(s(r"C:\a\b.txt"), r"C:\a\b.txt");
+        assert_eq!(s(r"\\srv\share\b.txt"), r"\\srv\share\b.txt");
+        assert_eq!(s(&format!(r"C:\{long}")), format!(r"\\?\C:\{long}"));
+        assert_eq!(s(&format!(r"C:/a/../{long}")), format!(r"\\?\C:\{long}"), "normalized before the prefix");
+        assert_eq!(s(&format!(r"\\srv\share\{long}")), format!(r"\\?\UNC\srv\share\{long}"));
+        assert_eq!(s(&format!(r"\\?\C:\{long}")), format!(r"\\?\C:\{long}"), "never twice");
+    }
+
+    #[test]
+    fn files_deeper_than_max_path_are_copied() {
+        let d = tmp("longpath");
+        // the folder names alone are 200 characters, so both sides pass MAX_PATH (260) wherever the temp folder is
+        let deep: PathBuf = ["n".repeat(100), "m".repeat(100)].iter().collect();
+        let name = format!("{}.txt", "f".repeat(60));
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(src.join(&deep)).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join(&deep).join(&name), b"deep").unwrap();
+        let p = Progress::new(String::new());
+        let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
+        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        let copied = dst.join("src").join(&deep).join(&name);
+        assert!(copied.as_os_str().len() > 260);
+        assert_eq!(fs::read(&copied).unwrap(), b"deep");
         fs::remove_dir_all(&d).unwrap();
     }
 
