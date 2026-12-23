@@ -26,9 +26,38 @@ pub(super) fn has_wildcards(q: &str) -> bool {
 
 /// Case-insensitive wildcard match for file names: `*` is any run of characters (also none), `?` is exactly one
 /// character; every other character is literal. Used when the search text has `*` or `?`, like Windows search.
+struct Wildcard {
+    pattern: Vec<char>,
+    name: Vec<char>,
+}
+
+impl Wildcard {
+    fn new(pattern: &str) -> Self {
+        Self { pattern: pattern.chars().flat_map(char::to_lowercase).collect(), name: Vec::new() }
+    }
+
+    fn matches(&mut self, name: &str) -> bool {
+        self.name.clear();
+        self.name.extend(name.chars().flat_map(char::to_lowercase));
+        matches_chars(&self.name, &self.pattern)
+    }
+}
+
+#[cfg(test)]
 pub(super) fn wildcard_match(name: &str, pattern: &str) -> bool {
-    let n: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
-    let p: Vec<char> = pattern.chars().flat_map(char::to_lowercase).collect();
+    Wildcard::new(pattern).matches(name)
+}
+
+#[test]
+fn wildcard_reuses_buffer_across_different_length_names() {
+    let mut wildcard = Wildcard::new("*??.TXT");
+    assert!(wildcard.matches("long-name.txt"));
+    assert!(!wildcard.matches("\u{97f3}.txt"));
+    assert!(wildcard.matches("\u{130}.txt")); // lowercase expands to i and a combining dot
+    assert!(!wildcard.matches("a.txt"));
+}
+
+fn matches_chars(n: &[char], p: &[char]) -> bool {
     let (mut ni, mut pi) = (0usize, 0usize);
     let mut star: Option<usize> = None; // the last `*` seen, to retry the rest from the next character
     let mut mark = 0usize;
@@ -70,7 +99,7 @@ pub(super) fn walk_local_search(
     }
     const FIND_FIRST_EX_LARGE_FETCH: u32 = 2;
     let q_low = q.to_lowercase();
-    let wildcard = has_wildcards(&q_low);
+    let mut wildcard = has_wildcards(&q_low).then(|| Wildcard::new(&q_low));
     let alt = flip_layout(&q_low);
     let t0 = std::time::Instant::now();
     let mut last_flush = t0;
@@ -110,13 +139,19 @@ pub(super) fn walk_local_search(
                     if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
                     continue;
                 }
-                let lower = name.to_lowercase();
+                let (matched, fallback) = if let Some(pattern) = &mut wildcard {
+                    (pattern.matches(&name), false)
+                } else {
+                    let lower = name.to_lowercase();
+                    let primary = lower.contains(&q_low);
+                    let flipped = !primary && hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt);
+                    (primary, flipped)
+                };
                 let make_row = || {
                     let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
                     Row { name: full.to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
-                let matched = if wildcard { wildcard_match(&name, &q_low) } else { lower.contains(&q_low) };
                 if matched {
                     batch.push(make_row());
                     hits += 1;
@@ -124,7 +159,7 @@ pub(super) fn walk_local_search(
                         on_batch(std::mem::take(&mut batch));
                         last_flush = std::time::Instant::now();
                     }
-                } else if !wildcard && hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt) {
+                } else if fallback {
                     other.push(make_row());
                 }
             }
