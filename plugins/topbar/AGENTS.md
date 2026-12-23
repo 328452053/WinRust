@@ -39,6 +39,14 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
 | `link.rs` | Which network icon the bar shows: the connection in use, not just any adapter that happens to be connected. Pu |
+| `mac/anim.rs` | macOS dock periodic tick and bounce animations. |
+| `mac/corner.rs` | macOS dock hot-corner window and window overlap helpers. |
+| `mac/draw.rs` | macOS dock paint pass. |
+| `mac/icons.rs` | macOS dock GDI+ icon bitmap cache and drawing. |
+| `mac/labels.rs` | macOS dock app names, hover labels, and clock text. |
+| `mac/mod.rs` | macOS dock sizing, status layout, bell, width animation, and submodule re-exports. |
+| `mac/shapes.rs` | macOS dock rounded primitives and vector glyphs. |
+| `mac/system.rs` | macOS dock welcome page, user avatar, DIB helper, and update-aware power actions. |
 | `notif.rs` | The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses |
 | `options.rs` | the settings files and use counters. |
 | `paint.rs` | drawing the bar. |
