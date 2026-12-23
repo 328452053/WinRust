@@ -1,0 +1,263 @@
+use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::*}};
+use super::{Op, Outcome, DeleteResult, Deleted, DeleteSink, failed, finish, perform, is_portable, portable::ITEMS, clip::{Pidls, preferred_drop_effect}};
+
+pub(super) fn wide(p: &PathBuf) -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() }
+
+/// The shell item of a path: a file, or something on a phone (listed before).
+pub(super) fn item(p: &PathBuf) -> Result<IShellItem> {
+    match ITEMS.with_borrow(|m| m.get(p).cloned()) {
+        Some(it) => Ok(it),
+        None => unsafe { SHCreateItemFromParsingName(PCWSTR(wide(p).as_ptr()), None) },
+    }
+}
+
+fn has_format(data: &IDataObject, name: PCWSTR) -> bool {
+    unsafe {
+        let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(name) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        data.QueryGetData(&fmt) == S_OK
+    }
+}
+
+pub(super) fn has_virtual_files(data: &IDataObject) -> bool {
+    has_format(data, w!("FileGroupDescriptorW")) || has_format(data, w!("FileGroupDescriptor"))
+}
+
+/// Pastes clipboard items without filesystem paths: shell items from portable devices (#160)
+/// and virtual files such as RDP clipboard transfers (`FileGroupDescriptorW` + `FileContents`, #617).
+pub fn paste_items(h: *mut c_void, to: &PathBuf) -> Outcome {
+    unsafe {
+        let data = match OleGetClipboard() { Ok(d) => d, Err(e) => return Outcome::Failed(e.message()) };
+        match paste_data_object(HWND(h), &data, to) {
+            Ok(true) => Outcome::Done,
+            Ok(false) => Outcome::Cancelled,
+            Err(e) => Outcome::Failed(e.message()),
+        }
+    }
+}
+
+/// Ok(true) = done, Ok(false) = cancelled in a Shell prompt.
+pub(super) fn paste_data_object(h: HWND, data: &IDataObject, to: &PathBuf) -> Result<bool> {
+    unsafe {
+        let dest = item(to)?;
+        let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+        fo.SetOwnerWindow(h)?;
+        fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?; // a taken name is asked about, like Explorer (#433)
+        if fo.CopyItems(data, &dest).is_ok() {
+            fo.PerformOperations()?;
+            return Ok(!fo.GetAnyOperationsAborted()?.as_bool());
+        }
+        if has_virtual_files(data) {
+            drop_onto_folder(h, data, &dest)?;
+            return Ok(true);
+        }
+        Err(DV_E_FORMATETC.into())
+    }
+}
+
+/// Delegates a virtual clipboard data object (e.g. `FileGroupDescriptorW` + `FileContents` from RDP)
+/// to the destination folder's own shell `IDropTarget`, matching Explorer's Paste path.
+fn drop_onto_folder(h: HWND, data: &IDataObject, dest: &IShellItem) -> Result<()> {
+    unsafe {
+        let folder: IShellFolder = dest.BindToHandler(None, &BHID_SFObject)?;
+        let target: IDropTarget = folder.CreateViewObject(h)?;
+        let mut eff = preferred_drop_effect(data)
+            .map(|v| DROPEFFECT(v & (DROPEFFECT_COPY.0 | DROPEFFECT_MOVE.0)))
+            .filter(|&e| e != DROPEFFECT_NONE)
+            .unwrap_or(DROPEFFECT_COPY | DROPEFFECT_MOVE);
+        target.DragEnter(data, MODIFIERKEYS_FLAGS(0), POINTL::default(), &mut eff)?;
+        if eff == DROPEFFECT_NONE {
+            let _ = target.DragLeave();
+            return Err(E_FAIL.into());
+        }
+        target.Drop(data, MODIFIERKEYS_FLAGS(0), POINTL::default(), &mut eff)
+    }
+}
+
+// Use the provider's file names, not display labels (which can hide extensions) or parsing IDs.
+fn provider_conflicts(folder: &IShellItem, paths: &[PathBuf]) -> Option<Vec<bool>> { unsafe {
+    use std::collections::HashMap;
+    use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+    const FILE_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x41cf5ae0_f75a_4806_bd87_59c7d9248eb9), pid: 100 }; // System.FileName
+    let sources: Vec<_> = paths.iter().map(|p| {
+        (p.is_absolute() && crate::copy_conflicts::regular(&std::fs::symlink_metadata(p).ok()?)).then_some(())?;
+        p.file_name()?.to_str()
+    }).collect::<Option<_>>()?;
+    let sf: IShellFolder = folder.BindToHandler(None, &BHID_SFObject).ok()?;
+    let flags = SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | SHCONTF_INCLUDEHIDDEN.0 | SHCONTF_INCLUDESUPERHIDDEN.0;
+    let mut iter = None;
+    let hr = sf.EnumObjects(HWND::default(), flags as u32, &mut iter);
+    if hr == S_FALSE && iter.is_none() { return Some(vec![false; paths.len()]); }
+    if hr != S_OK { return None; }
+    let iter = iter?;
+    let mut names = HashMap::with_capacity(sources.len());
+    for &source in &sources {
+        if names.insert(source.to_lowercase(), (source, false)).is_some() { return None; }
+    }
+    loop {
+        let mut pidls = Pidls(vec![std::ptr::null_mut(); 32]);
+        let mut n = 0;
+        let hr = iter.Next(&mut pidls.0, Some(&mut n));
+        let n = n as usize;
+        // A Shell folder may return a short, nonempty S_OK batch. Only S_FALSE marks the end.
+        if !((hr == S_OK && (1..=pidls.0.len()).contains(&n)) || (hr == S_FALSE && n < pidls.0.len())) { return None; }
+        for &pidl in &pidls.0[..n] {
+            if pidl.is_null() { return None; }
+            let child: IShellItem2 = SHCreateItemWithParent(None, &sf, pidl).ok()?;
+            let value = child.GetString(&FILE_NAME).ok()?;
+            if value.is_null() { return None; }
+            let name = value.to_string();
+            CoTaskMemFree(Some(value.0.cast()));
+            let name = name.ok()?;
+            if Path::new(&name).file_name()?.to_str()? != name { return None; }
+            if let Some((source, taken)) = names.get_mut(&name.to_lowercase()) {
+                if *taken || *source != name || child.GetAttributes(SFGAO_FOLDER).ok()?.contains(SFGAO_FOLDER) { return None; }
+                *taken = true;
+            }
+        }
+        if hr == S_FALSE { break; } // Never use a partial result after an error.
+    }
+    Some(sources.into_iter().map(|source| names[&source.to_lowercase()].1).collect())
+} }
+
+#[cfg(test)]
+pub fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Option<Vec<bool>> { unsafe {
+    OleInitialize(None).unwrap();
+    let result = item(dir).ok().and_then(|d| provider_conflicts(&d, files));
+    OleUninitialize();
+    result
+} }
+
+/// Copy / move into `to`, or erase. Must not be called while ST is borrowed (the shell pumps messages).
+/// A name that is taken in `to` gets Explorer's own box (replace, skip, decide for each); a copy into the folder it came
+/// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
+/// name people open (#433).
+pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome {
+    unsafe {
+        let run = || -> Result<IFileOperation> {
+            let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOperationFlags(match op {
+                Op::Erase => FILEOPERATION_FLAGS(0), // no undo and no FOF_NOCONFIRMATION: Windows' "delete permanently?" box
+                _ => FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR,
+            })?;
+            let dest = if matches!(op, Op::Erase) { None } else { Some(item(to)?) };
+            let mut selected = None;
+            if let Some(d) = dest.as_ref().filter(|_| matches!(op, Op::Copy) && is_portable(to)) {
+                if let Some(taken) = provider_conflicts(d, from) {
+                    let keep = crate::copy_conflicts::prompt(h, from, to, &taken).map_err(|msg| {
+                        crate::actions::warn(h, &msg);
+                        Error::from(E_ABORT)
+                    })?;
+                    selected = Some(keep.filter(|k| !k.is_empty()).ok_or(E_ABORT)?);
+                }
+            }
+            for (i, p) in from.iter().enumerate() {
+                if selected.as_ref().is_some_and(|keep| keep.binary_search(&i).is_err()) { continue; }
+                let it = item(p)?;
+                match (op, &dest) {
+                    (Op::Copy, Some(d)) => fo.CopyItem(&it, d, PCWSTR::null(), None)?,
+                    (Op::Move, Some(d)) => fo.MoveItem(&it, d, PCWSTR::null(), None)?,
+                    _ => fo.DeleteItem(&it, None)?,
+                }
+            }
+            Ok(fo)
+        };
+        match run() {
+            Ok(fo) => perform(fo),
+            Err(e) => failed(e),
+        }
+    }
+}
+
+/// Moves one item to an exact destination path through the shell. Using the destination's name directly avoids
+/// a staging move under the source's current name, which may already exist in the destination folder.
+pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+    unsafe {
+        let run = || -> Result<IFileOperation> {
+            let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?;
+            let dest = item(&to.parent().ok_or_else(Error::empty)?.to_path_buf())?;
+            let name = to.file_name().ok_or_else(Error::empty)?;
+            let name: Vec<u16> = name.encode_wide().chain([0]).collect();
+            fo.MoveItem(&item(&from.to_path_buf())?, &dest, PCWSTR(name.as_ptr()), None)?;
+            Ok(fo)
+        };
+        match run() {
+            Ok(fo) => perform(fo),
+            Err(e) => Outcome::Failed(e.message()),
+        }
+    }
+}
+
+/// Copies one item to an exact destination path through the shell (used when redoing a paste).
+pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+    unsafe {
+        let run = || -> Result<IFileOperation> {
+            let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?;
+            let dest = item(&to.parent().ok_or_else(Error::empty)?.to_path_buf())?;
+            let name = to.file_name().ok_or_else(Error::empty)?;
+            let name: Vec<u16> = name.encode_wide().chain([0]).collect();
+            fo.CopyItem(&item(&from.to_path_buf())?, &dest, PCWSTR(name.as_ptr()), None)?;
+            Ok(fo)
+        };
+        match run() {
+            Ok(fo) => perform(fo),
+            Err(e) => Outcome::Failed(e.message()),
+        }
+    }
+}
+
+/// Delete to the Recycle Bin with a progress sink, so the undo record knows exactly which items succeeded and
+/// where the shell put them without scanning every drive twice.
+pub fn delete_recycle(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
+    let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
+    unsafe {
+        let run = || -> Result<IFileOperation> {
+            let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            fo.SetOwnerWindow(HWND(h))?;
+            // The job owns errors and progress, but never approves elevation or permanent deletion.
+            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT)?;
+            fo.DeleteItem(&item(from)?, None)?;
+            let sink: IFileOperationProgressSink = DeleteSink { items: items.clone(), job }.into();
+            let cookie = fo.Advise(&sink)?;
+            let result = fo.PerformOperations();
+            let _ = fo.Unadvise(cookie);
+            result?;
+            Ok(fo)
+        };
+        let result = run();
+        let Deleted { deleted, new_paths, failure } = std::mem::take(&mut *items.lock().unwrap());
+        // PerformOperations may return S_OK despite a failing PostDeleteItem.
+        let (outcome, locked) = match (failure, result) {
+            (Some((hr, path)), _) if crate::in_use::locked(hr.0) =>
+                (failed(Error::from_hresult(hr)), Some(path.unwrap_or_else(|| from.clone()))),
+            (_, Err(e)) if crate::in_use::locked(e.code().0) => (failed(e), Some(from.clone())),
+            (Some((hr, _)), _) => (failed(Error::from_hresult(hr)), None),
+            (_, Err(e)) => (failed(e), None),
+            (_, Ok(fo)) => (finish(&fo, Ok(())), None),
+        };
+        DeleteResult { outcome, new_paths, deleted, locked }
+    }
+}
+
+/// Rename through the shell: a file in use gets its "Try again" box and a taken name is asked about (#385).
+/// Like `fileop`, not while ST is borrowed.
+pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> Outcome {
+    unsafe {
+        let run = || -> Result<IFileOperation> {
+            let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            fo.SetOwnerWindow(HWND(h))?;
+            fo.SetOperationFlags(FOF_ALLOWUNDO)?;
+            fo.RenameItem(&item(from)?, PCWSTR(wide(&PathBuf::from(new)).as_ptr()), None)?;
+            Ok(fo)
+        };
+        match run() {
+            Ok(fo) => perform(fo),
+            Err(e) => Outcome::Failed(e.message()),
+        }
+    }
+}
