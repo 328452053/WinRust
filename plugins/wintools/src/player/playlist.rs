@@ -51,9 +51,9 @@ pub(super) fn folder_of(file: &Path) -> Vec<PathBuf> {
 }
 
 /// The neighbour of `cur` in the playlist, wrapping around.
-pub fn neighbour(files: &[PathBuf], cur: &Path, step: isize) -> Option<PathBuf> {
-    let i = files.iter().position(|f| f == cur)?;
-    Some(files[(i as isize + step).rem_euclid(files.len() as isize) as usize].clone())
+pub fn neighbour(files: &[PathBuf], cur: usize, step: isize) -> Option<PathBuf> {
+    files.get(cur)?;
+    Some(files[(cur as isize + step).rem_euclid(files.len() as isize) as usize].clone())
 }
 
 

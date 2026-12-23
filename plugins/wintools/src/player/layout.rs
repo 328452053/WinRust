@@ -92,7 +92,7 @@ pub(super) fn layout(h: HWND) {
         let top = g.playlist.top + px(45);
         g.visible = (((g.playlist.bottom - px(6) - top) / px(32)).max(0)) as usize;
         let count = LIST.with_borrow(Vec::len);
-        let cur = FILE.with_borrow(|f| f.as_ref().and_then(|f| LIST.with_borrow(|l| l.iter().position(|x| x == f))));
+        let cur = CURRENT.get();
         let vis = g.visible;
         UI.with_borrow_mut(|u| {
             if let Some(i) = cur {

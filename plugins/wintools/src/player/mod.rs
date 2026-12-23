@@ -50,12 +50,28 @@ mod tests {
     }
 
     #[test]
+    fn current_row_tracks_file_and_list_changes() {
+        use super::state::{CURRENT, set_current, set_list};
+
+        set_list(vec!["a".into(), "b".into(), "b".into()]);
+        set_current("b".into());
+        assert_eq!(CURRENT.get(), Some(1));
+        set_list(vec!["a".into()]);
+        assert_eq!(CURRENT.get(), None);
+        set_list(vec!["b".into(), "a".into()]);
+        assert_eq!(CURRENT.get(), Some(0));
+        set_current("a".into());
+        assert_eq!(CURRENT.get(), Some(1));
+    }
+
+    #[test]
     fn playlist_wraps_and_skips_other_files() {
         let f = |n: &str| PathBuf::from(n);
         let all = vec![f("b.MP3"), f("a.mp4"), f("c.txt")];
-        assert_eq!(neighbour(&all, &f("b.MP3"), 1), Some(f("a.mp4")));
-        assert_eq!(neighbour(&all, &f("a.mp4"), -1), Some(f("b.MP3")));
-        assert_eq!(neighbour(&all, &f("z"), 1), None);
+        assert_eq!(neighbour(&all, 0, 1), Some(f("a.mp4")));
+        assert_eq!(neighbour(&all, 1, -1), Some(f("b.MP3")));
+        assert_eq!(neighbour(&all, 0, -1), Some(f("c.txt")));
+        assert_eq!(neighbour(&[], 0, 1), None);
         assert_eq!(m3u("#EXTM3U\r\na.mp3\r\nhttp://x/y\r\n", &f("d")), [f("d").join("a.mp3")]);
         assert_eq!(clock(3723 * TICKS), "1:02:03");
     }

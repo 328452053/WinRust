@@ -87,7 +87,8 @@ pub(super) enum ScreenKind {
 
 thread_local! {
     pub(super) static PLAYER: RefCell<Option<IMFPMediaPlayer>> = const { RefCell::new(None) };
-    pub(super) static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    pub(super) static CURRENT: Cell<Option<usize>> = const { Cell::new(None) };
+    static FILE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     pub(super) static SCREEN: RefCell<ScreenKind> = const { RefCell::new(ScreenKind::Empty) };
     pub(super) static GEOM: RefCell<Geom> = const { RefCell::new(EMPTY_GEOM) };
     pub(super) static UI: RefCell<UiState> = const { RefCell::new(UiState { hot: Part::None, open: None, pressed: None, drag: None, tracking: false, scroll: 0 }) };
@@ -107,6 +108,24 @@ thread_local! {
     pub(super) static FULL: Cell<Option<RECT>> = const { Cell::new(None) }; // window rect to come back to
     pub(super) static MENUS: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) }; // the drop-downs of the painted top bar
     pub(super) static TITLES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // their labels
+}
+
+// Keep the first matching row even when a replacement list is installed before open succeeds.
+fn refresh_current() {
+    CURRENT.set(FILE.with_borrow(|file| {
+        file.as_ref().and_then(|p| LIST.with_borrow(|files| files.iter().position(|f| f == p)))
+    }));
+}
+
+pub(super) fn set_current(path: PathBuf) {
+    FILE.set(Some(path));
+    refresh_current();
+}
+
+pub(super) fn set_list(files: Vec<PathBuf>) {
+    LIST.set(files);
+    refresh_current();
+    UI.with_borrow_mut(|u| u.scroll = 0);
 }
 
 pub(super) const RATES: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];

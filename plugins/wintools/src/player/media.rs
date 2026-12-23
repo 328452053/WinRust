@@ -71,11 +71,11 @@ pub(super) fn open(h: HWND, p: PathBuf) {
     if RATE.get() != 1.0 {
         set_rate(RATE.get());
     }
-    if !LIST.with_borrow(|l| l.contains(&p)) {
+    set_current(p.clone());
+    if CURRENT.get().is_none() {
         set_list(folder_of(&p));
     }
-    let at = LIST.with_borrow(|l| l.iter().position(|f| f == &p));
-    FILE.set(Some(p.clone()));
+    let at = CURRENT.get();
     let kind = if is_video(&p) {
         ScreenKind::Video
     } else {
@@ -95,16 +95,11 @@ pub(super) fn open(h: HWND, p: PathBuf) {
 }
 
 pub(super) fn step(h: HWND, by: isize) {
-    let Some(cur) = FILE.with_borrow(Clone::clone) else { return };
-    let files = LIST.with_borrow(Clone::clone);
-    if let Some(p) = neighbour(&files, &cur, by) {
+    let Some(cur) = CURRENT.get() else { return };
+    let next = LIST.with_borrow(|files| neighbour(files, cur, by));
+    if let Some(p) = next {
         open(h, p);
     }
-}
-
-pub(super) fn set_list(files: Vec<PathBuf>) {
-    LIST.set(files);
-    UI.with_borrow_mut(|u| u.scroll = 0);
 }
 
 pub(super) fn read_text(p: &Path) -> Option<String> {
@@ -135,8 +130,9 @@ pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
         }
         return;
     }
-    set_list(files.clone());
-    open(h, files.swap_remove(0));
+    let first = files[0].clone();
+    set_list(files);
+    open(h, first);
 }
 
 pub(super) fn save_list(h: HWND) {

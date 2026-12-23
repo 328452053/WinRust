@@ -95,7 +95,7 @@ pub(super) fn paint_playlist(dc: HDC, g: &Geom) {
         label(dc, t!("Нет файлов", "No tracks", ja: "曲がありません", pt: "Nenhuma faixa", zh: "没有曲目", es: "Sin pistas", de: "Keine Titel", fr: "Aucune piste", tr: "Parça yok", tw: "沒有曲目", uk: "Немає файлів"), r(g.playlist.left, top, g.playlist.right, top + px(48)), c.dim, 9, 400, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    let cur = FILE.with_borrow(|f| f.as_ref().and_then(|f| LIST.with_borrow(|l| l.iter().position(|x| x == f))));
+    let cur = CURRENT.get();
     let hot = UI.with_borrow(|u| u.hot);
     let scroll = UI.with_borrow(|u| u.scroll);
     let rh = px(32);
