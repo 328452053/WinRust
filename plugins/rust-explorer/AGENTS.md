@@ -1,38 +1,52 @@
 # rust-explorer
 
-The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, the window procedure and `main`. Test with `scripts\check.ps1 -p rust-explorer`; look at it with `scripts\shot-window.ps1 rust-explorer out.png C:\Windows`.
+The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports shared state and runs `main()`; `state.rs` holds shared types/TLS state, `wndproc.rs` holds the main window procedure, `wall.rs` paints desktop wallpaper, `main_helpers.rs` holds startup/fullscreen helpers, and `main_tests.rs` holds tests. Test with `scripts\check.ps1 -p rust-explorer`; look at it with `scripts\shot-window.ps1 rust-explorer out.png C:\Windows`.
 
-| File under `src/` | What |
+| Path under `src/` | What |
 |---|---|
-| `actions.rs` | open, new, rename, paste, properties and ZIP handling. |
-| `appchooser.rs` | the "Choose an app" window of "Open with…" (#667): search field, every app that can open the file (Windows' handlers + Start menu programs), "Browse…" last. |
+| `actions/` | open, new, rename, paste, properties and ZIP handling (`mod.rs`, submodules). |
+| `appchooser/` | the "Choose an app" window of "Open with…" (#667): search field, handlers + Start menu programs, "Browse…" last. |
 | `clipcue.rs` | the cue on files waiting on the clipboard (#681): cut = dimmed icon, copy = outline. |
-| `desk_alpha.rs` | Unified Windows 11-style desktop compositor for rust-explorer --desktop. Replaces LWA_COLORKEY with 32-bit pre |
-| `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translu |
+| `desk/` | desktop icon layout, drag-and-drop and Wallpaper Engine host. |
+| `desk_alpha/` | Unified Windows 11-style 32-bit ARGB desktop compositor (`mod.rs`, `font.rs`, `label.rs`, `render.rs`, `input.rs`). |
+| `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
-| `desktop.rs` | the desktop: icon options and its background menu. |
-| `details.rs` | the details pane on the right of the list (icon, name, type / size / location / date modified, Properties button; folders without size; selectable text), toggled from the toolbar. |
+| `desktop/` | the desktop: icon options and its background menu. |
+| `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `edits.rs` | the subclassed edit boxes. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
-| `finding.rs` | search, folder sizes and network drives. |
+| `finding/` | search, folder sizes and network drives (`mod.rs`, `net.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
-| `handlers.rs` | the big arms of the window procedure |
-| `jobs.rs` | Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big |
-| `listing.rs` | reading a folder into rows, sorting and grouping them. |
-| `menu.rs` | WinRust menu drawing on top of native, keyboard-accessible popup menus. Desktop item menus reuse it without re |
-| `menus.rs` | the context menus and "open terminal here". |
-| `navigate.rs` | going to folders, the address bar, tabs and drive names. |
-| `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (IAssocHandler) and "Choose another app…". |
-| `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. / Compare paths that have |
+| `handlers/` | the big arms of the window procedure. |
+| `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`). |
+| `layouts/` | desktop icon history, manual checkpoints and undo restore. |
+| `listing/` | reading a folder into rows, sorting and grouping them. |
+| `main.rs` | module declarations, re-exports and `fn main()`. |
+| `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
+| `main_tests.rs` | unit tests moved out of `main.rs`. |
+| `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
+| `menus/` | the context menus and "open terminal here". |
+| `navigate/` | going to folders, the address bar, tabs and drive names. |
+| `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "New file type…". |
+| `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
+| `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. |
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |
-| `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). Explorer shows one there, so our desktop shows its own: |
-| `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar. shortcut: a |
-| `recycle.rs` | rust-explorer --bin: the Recycle Bin window. It reads the bin itself ($Recycle.Bin\<user SID>\$I* on every loc |
+| `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). |
+| `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). |
+| `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
+| `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`). |
 | `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by a background thread. |
-| `shellwin.rs` | Makes the file manager findable as a shell window, so `SHOpenFolderAndSelectItems` ("Show in folder" in browse |
+| `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `clip.rs`, `menu_util.rs`, `menu.rs`, `drop_util.rs`, `drop.rs`, `tab_drop.rs`). |
+| `share/` | Windows share dialog integration. |
+| `shellwin.rs` | Makes the file manager findable as a shell window (`SHOpenFolderAndSelectItems`). |
 | `startup.rs` | the command line and handing a folder to an open window. |
-| `ui.rs` | the look of the window: tabs, toolbar, address pill, status line, the themed file list |
-| `thumbq.rs` | which picture of a folder is made next: the rows on screen first, cached ones before those to make, then their neighbours (pure, tested). |
-| `undo.rs` | Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window (rename, new folder / file, recycle, paste). |
+| `state.rs` | shared types (`Row`, `Hist`, `Tab`, `State`), constants (`MENU_*`, `BIN`) and TLS state. |
+| `thumbq.rs` | which picture of a folder is made next: on-screen rows first (pure, tested). |
+| `ui/` | window look and controls (`mod.rs`, `frame.rs`, `thumb_rename.rs`, `list_draw.rs`, `groups.rs`, `columns.rs`, `marquee.rs`, `list_proc.rs`, `layout.rs`, `paint.rs`, `status.rs`, `tips.rs`, `chrome.rs`, `nav_pins.rs`, `drives.rs`, `nav_layout.rs`, `nav_paint.rs`, `tests.rs`). |
+| `undo/` | Ctrl+Z / Ctrl+Y undo and redo of file operations. |
 | `viewmode.rs` | the named views (extra large, large, medium, small icons, details) and their menu. |
-| `zipx.rs` | Our own ZIP: CRC-32, inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. No crates. shortc |
+| `wall.rs` | desktop wallpaper painting. |
+| `wndproc.rs` | main window procedure (`proc`). |
+| `zipx/` | Our own ZIP engine (`mod.rs`, `huffman.rs`, `deflate.rs`, `inflate.rs`, `write.rs`, `read.rs`). |
+
+`picker/src/` holds the file-only Open dialog: `lib.rs` (public API, `View`, `run`, `open`), `window.rs` (window procedure, layout, controls, navigation, shortcuts), `listing.rs`, `paint.rs` and `main.rs`.
