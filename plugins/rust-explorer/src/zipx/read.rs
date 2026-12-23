@@ -1,0 +1,289 @@
+use super::*; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+// ---------- ZIP container: reading ----------
+
+struct Entry {
+    name: String,
+    time: (u16, u16),
+    method: u16,
+    flags: u16,
+    crc: u32,
+    csize: u64,
+    usize: u64,
+    offset: u64,
+}
+
+fn u16_at(b: &[u8], i: usize) -> u16 {
+    u16::from_le_bytes([b[i], b[i + 1]])
+}
+fn u32_at(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+}
+fn u64_at(b: &[u8], i: usize) -> u64 {
+    u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
+}
+
+fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>> {
+    f.seek(SeekFrom::Start(pos))?;
+    let mut v = vec![0; n];
+    f.read_exact(&mut v)?;
+    Ok(v)
+}
+
+fn central_directory<F: Read + Seek>(f: &mut F) -> io::Result<Vec<Entry>> {
+    #[cfg(windows)]
+    let code_page = unsafe { windows_sys::Win32::Globalization::GetACP() };
+    #[cfg(not(windows))]
+    let code_page = 0;
+    let end = f.seek(SeekFrom::End(0))?;
+    let tail_len = end.min(22 + 65535);
+    let tail = read_at(f, end - tail_len, tail_len as usize)?;
+    let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad("not a ZIP archive"))?;
+    let eocd = end - tail_len + at as u64;
+    let (mut count, mut size, mut start) = (u16_at(&tail, at + 10) as u64, u32_at(&tail, at + 12) as u64, u32_at(&tail, at + 16) as u64);
+    if (count == 0xFFFF || size == U32_MAX || start == U32_MAX) && eocd >= 20 {
+        let loc = read_at(f, eocd - 20, 20)?;
+        if u32_at(&loc, 0) == 0x0706_4b50 {
+            let z = read_at(f, u64_at(&loc, 8), 56)?;
+            if u32_at(&z, 0) != 0x0606_4b50 {
+                return Err(bad("broken ZIP64 directory"));
+            }
+            (count, size, start) = (u64_at(&z, 32), u64_at(&z, 40), u64_at(&z, 48));
+        }
+    }
+    if size > 1 << 30 {
+        return Err(bad("central directory is too big"));
+    }
+    let cd = read_at(f, start, size as usize)?;
+    let (mut v, mut i) = (vec![], 0usize);
+    for _ in 0..count {
+        if i + 46 > cd.len() || u32_at(&cd, i) != 0x0201_4b50 {
+            return Err(bad("broken central directory"));
+        }
+        let (flags, method) = (u16_at(&cd, i + 8), u16_at(&cd, i + 10));
+        let (nl, el, cl) = (u16_at(&cd, i + 28) as usize, u16_at(&cd, i + 30) as usize, u16_at(&cd, i + 32) as usize);
+        if i + 46 + nl + el + cl > cd.len() {
+            return Err(bad("broken central directory"));
+        }
+        let mut e = Entry {
+            name: decode_name(&cd[i + 46..i + 46 + nl], flags, code_page),
+            time: (u16_at(&cd, i + 12), u16_at(&cd, i + 14)),
+            method,
+            flags,
+            crc: u32_at(&cd, i + 16),
+            csize: u32_at(&cd, i + 20) as u64,
+            usize: u32_at(&cd, i + 24) as u64,
+            offset: u32_at(&cd, i + 42) as u64,
+        };
+        let mut x = &cd[i + 46 + nl..i + 46 + nl + el];
+        while x.len() >= 4 {
+            let (id, sz) = (u16_at(x, 0), u16_at(x, 2) as usize);
+            if x.len() < 4 + sz {
+                break;
+            }
+            if id == 1 {
+                let mut f = &x[4..4 + sz];
+                for field in [&mut e.usize, &mut e.csize, &mut e.offset] {
+                    if *field == U32_MAX && f.len() >= 8 {
+                        *field = u64_at(f, 0);
+                        f = &f[8..];
+                    }
+                }
+            }
+            x = &x[4 + sz..];
+        }
+        v.push(e);
+        i += 46 + nl + el + cl;
+    }
+    Ok(v)
+}
+
+pub(super) const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
+
+/// Preserve UTF-8 first. Chinese Windows tools can write unflagged CP936 names;
+/// try it strictly only on a CP936 system, then retain the ZIP CP437 fallback.
+pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> String {
+    #[cfg(not(windows))]
+    let _ = code_page;
+    match std::str::from_utf8(b) {
+        Ok(s) => s.to_string(),
+        Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b).into_owned(),
+        Err(_) => {
+            #[cfg(windows)]
+            if code_page == 936 {
+                use windows_sys::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
+                // Each input byte contributes at most one UTF-16 unit in CP936.
+                let mut wide = vec![0u16; b.len()];
+                if let Ok(len) = i32::try_from(b.len()) {
+                    let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
+                    if written > 0 {
+                        if let Ok(name) = String::from_utf16(&wide[..written as usize]) {
+                            return name;
+                        }
+                    }
+                }
+            }
+            let high: Vec<char> = CP437_HIGH.chars().collect();
+            b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect()
+        }
+    }
+}
+
+/// The path of an entry under `out`, or None for one that would land outside it (zip-slip) or has no name.
+pub(super) fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let mut p = out.to_path_buf();
+    let mut any = false;
+    for c in name.replace('\\', "/").split('/') {
+        match c {
+            "" | "." => continue,
+            ".." => return Err(format!("{name}: the name leads out of the folder")),
+            _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: bad name")),
+            _ => {
+                p.push(c);
+                any = true;
+            }
+        }
+    }
+    Ok(any.then_some(p))
+}
+
+/// One row of an archive browsed like a folder.
+pub struct Item {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+    pub time: (u16, u16),
+}
+
+/// What is directly inside the folder `inner` ('/' separated, "" = the top) of the archive. Folders that exist only as a part
+/// of a file's path are listed too.
+pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
+    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
+    let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.trim_matches('/')) };
+    let mut m: std::collections::BTreeMap<String, Item> = Default::default();
+    for e in entries {
+        let name = e.name.replace('\\', "/");
+        let Some(rest) = name.trim_start_matches('/').strip_prefix(&prefix) else { continue };
+        let Some(first) = rest.split('/').next().filter(|f| !f.is_empty()) else { continue };
+        let deeper = rest.trim_end_matches('/').len() > first.len() || rest.ends_with('/');
+        let item = m.entry(first.to_string()).or_insert(Item { name: first.to_string(), dir: deeper, size: 0, time: (0, 0x21) });
+        if deeper {
+            item.dir = true;
+            if rest.trim_end_matches('/') == first { item.time = e.time; } // the folder's own entry
+        } else {
+            item.size = e.usize;
+            item.time = e.time;
+        }
+    }
+    Ok(m.into_values().collect())
+}
+
+/// `C:\a\b.zip\x\y` -> (`C:\a\b.zip`, "x/y"): a path that goes into a .zip FILE (so it is no real folder path). The
+/// archive itself gives ("", ...).
+pub fn split_zip(p: &Path) -> Option<(PathBuf, String)> {
+    let anc: Vec<&Path> = p.ancestors().collect();
+    let a = anc.iter().rev().find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && a.is_file())?;
+    let inner = p.strip_prefix(a).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    Some((a.to_path_buf(), inner))
+}
+
+/// A DOS time as FILETIME ticks (what the file list sorts and shows); 0 for none.
+pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
+    from_dos(t).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() * 10_000_000 + 116_444_736_000_000_000)
+}
+
+/// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
+/// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
+pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    extract_where(archive, out, |n| Some(n.to_string()), total, step)
+}
+
+/// Only the entries under the given archive paths (files or folders, '/' separated): each lands in `out` under its own name,
+/// with the path above it cut off. Used to take a few things out of an archive that is browsed like a folder.
+pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), String> {
+    extract_some_with(archive, names, out, |_| {}, |_| true)
+}
+
+/// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
+pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
+    let pick = |n: &str| -> Option<String> {
+        let n = n.replace('\\', "/");
+        let n = n.trim_start_matches('/');
+        let entry = n.trim_end_matches('/');
+        // the entry itself or a folder above it was chosen: look up each of its prefixes
+        let end = entry.match_indices('/').map(|(i, _)| i).chain([entry.len()]).find(|&end| chosen.contains(&entry[..end]))?;
+        Some(n[entry[..end].rfind('/').map_or(0, |i| i + 1)..].to_string())
+    };
+    extract_where(archive, out, pick, total, step)
+}
+
+fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let entries = central_directory(&mut f).map_err(|e| e.to_string())?;
+    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    total(entries.iter().filter(|e| pick(&e.name).is_some()).map(|e| e.usize).sum());
+    let mut dirs = vec![];
+    for e in entries {
+        let Some(rel) = pick(&e.name) else { continue };
+        let Some(path) = safe_path(out, &rel)? else { continue };
+        if e.name.ends_with('/') || e.name.ends_with('\\') {
+            fs::create_dir_all(&path).map_err(|x| format!("{}: {x}", e.name))?;
+            dirs.push((path, from_dos(e.time)));
+            continue;
+        }
+        if e.flags & 1 != 0 {
+            return Err(format!("{}: encrypted entries are not supported", e.name));
+        }
+        let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{}: {x}", e.name) };
+        let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
+        if u32_at(&lh, 0) != 0x0403_4b50 {
+            return Err(format!("{}: broken local header", e.name));
+        }
+        let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
+        f.seek(SeekFrom::Start(data)).map_err(ctx)?;
+        if let Some(d) = path.parent() {
+            fs::create_dir_all(d).map_err(ctx)?;
+        }
+        // entries that differ only in case (or repeat) must not overwrite each other
+        let path = match (path.parent(), path.file_name()) {
+            (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
+            _ => path,
+        };
+        let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
+        let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
+        let (crc, size) = match e.method {
+            0 => {
+                let mut src = src;
+                let (mut crc, mut n, mut buf) = (0u32, 0u64, vec![0u8; 1 << 16]);
+                loop {
+                    let k = src.read(&mut buf).map_err(ctx)?;
+                    if k == 0 {
+                        break;
+                    }
+                    crc = crc32(crc, &buf[..k]);
+                    n += k as u64;
+                    w.write_all(&buf[..k]).map_err(ctx)?;
+                    if !step(k as u64) {
+                        return Err("cancelled".into());
+                    }
+                }
+                (crc, n)
+            }
+            8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
+            m => return Err(format!("{}: compression method {m} is not supported", e.name)),
+        };
+        let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
+        if let Some(t) = from_dos(e.time) {
+            let _ = file.set_modified(t);
+        }
+        drop(file);
+        if crc != e.crc || size != e.usize {
+            return Err(format!("{}: the data is damaged (checksum or size differs)", e.name));
+        }
+    }
+    for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
+        set_mtime(&p, t); // last and deepest first: writing into a folder changes its time
+    }
+    Ok(())
+}
