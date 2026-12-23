@@ -83,18 +83,41 @@ pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {
 pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     let low = |c: char| c.to_lowercase().next().unwrap_or(c);
     let n: Vec<char> = needle.chars().map(low).collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut out, mut i, mut count) = (String::new(), 0, 0);
-    while i < t.len() {
-        if !n.is_empty() && t.len() - i >= n.len() && t[i..i + n.len()].iter().map(|&c| low(c)).eq(n.iter().copied()) {
+    if n.is_empty() {
+        return (text.to_owned(), 0);
+    }
+
+    // KMP fallback lengths let repeated prefixes reuse comparisons without buffering the document.
+    let mut prefix = vec![0; n.len()];
+    let mut matched = 0;
+    for i in 1..n.len() {
+        while matched > 0 && n[i] != n[matched] {
+            matched = prefix[matched - 1];
+        }
+        matched += usize::from(n[i] == n[matched]);
+        prefix[i] = matched;
+    }
+
+    let (mut out, mut copied, mut count) = (String::with_capacity(text.len()), 0, 0);
+    matched = 0;
+    for (i, c) in text.char_indices() {
+        let folded = low(c);
+        while matched > 0 && folded != n[matched] {
+            matched = prefix[matched - 1];
+        }
+        matched += usize::from(folded == n[matched]);
+        if matched == n.len() {
+            let end = i + c.len_utf8();
+            // Case variants can differ in byte length. Walk back only over this non-overlapping match.
+            let (start, _) = text[..end].char_indices().nth_back(n.len() - 1).unwrap();
+            out.push_str(&text[copied..start]);
             out.push_str(with);
-            i += n.len();
+            copied = end;
             count += 1;
-        } else {
-            out.push(t[i]);
-            i += 1;
+            matched = 0;
         }
     }
+    out.push_str(&text[copied..]);
     (out, count)
 }
 

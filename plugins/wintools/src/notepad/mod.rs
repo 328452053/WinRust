@@ -107,6 +107,13 @@ mod tests {
     }
 
     #[test]
+    fn replace_reuses_partial_matches_and_keeps_original_byte_boundaries() {
+        assert_eq!(replace_all("aaabaaaab", "aab", "X"), ("aXaaX".to_string(), 2));
+        assert_eq!(replace_all("🙂Kİki!", "ki", "x"), ("🙂xx!".to_string(), 2));
+        assert_eq!(replace_all("aBaBa", "aba", ""), ("Ba".to_string(), 1));
+    }
+
+    #[test]
     fn replaces_every_match_in_any_case() {
         assert_eq!(replace_all("Да да дА!", "да", "нет"), ("нет нет нет!".to_string(), 3));
         assert_eq!(replace_all("aaa", "aa", "b"), ("ba".to_string(), 1));
