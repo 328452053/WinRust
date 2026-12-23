@@ -204,12 +204,11 @@ pub fn free_name(p: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
     (2..).map(|n| p.with_file_name(format!("{stem} ({n}){ext}"))).find(|c| !taken(c)).unwrap()
 }
 
-/// Move without MOVEFILE_REPLACE_EXISTING: a name that appears between free_name and the move must not be overwritten.
-fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
+/// Same-volume move without MOVEFILE_REPLACE_EXISTING: a file that appeared at the destination must never be overwritten.
+pub(crate) fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use crate::jobs::long_path;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) };
+    let ok = unsafe { MoveFileExW(long_path(from).as_ptr(), long_path(to).as_ptr(), 0) };
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
@@ -562,7 +561,7 @@ pub fn run() {
         winrust_common::icons::apply(h, 1);
         ShowWindow(h, SW_SHOWNORMAL);
         let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+        while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -941,6 +940,23 @@ mod tests {
         super::restore_into(&d.join("$RAB.txt"), &d.join("to")).unwrap();
         assert!(d.join("to").join("note.txt").is_file() && !d.join("$IAB.txt").exists());
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_move_past_max_path_works_and_never_overwrites() {
+        let d = std::env::temp_dir().join(format!("rx-long-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let deep = d.join("n".repeat(100)).join("m".repeat(100));
+        std::fs::create_dir_all(&deep).unwrap();
+        let (from, to) = (d.join("a.txt"), deep.join(format!("{}.txt", "f".repeat(60))));
+        std::fs::write(&from, "a").unwrap();
+        super::move_no_replace(&from, &to).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "a");
+        std::fs::write(&from, "b").unwrap();
+        let e = super::move_no_replace(&from, &to).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "a");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

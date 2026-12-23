@@ -297,15 +297,6 @@ fn recreate_created(path: &Path, dir: bool) -> Result<(), String> {
     r.map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Same-volume undo/redo move without MOVEFILE_REPLACE_EXISTING: a file that appeared at the destination must never be overwritten.
-fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) };
-    if ok != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-}
-
 enum Step {
     Done,
     Cancelled,
@@ -318,7 +309,7 @@ fn move_back_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = orig.parent() else { return Step::Failed(orig.display().to_string()); };
     if let Err(e) = fs::create_dir_all(parent) { return Step::Failed(format!("{}: {e}", parent.display())); }
     if jobs::same_volume(cur, orig) {
-        match move_no_replace(cur, orig) {
+        match recycle::move_no_replace(cur, orig) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(orig)),
             Err(e) => Step::Failed(format!("{}: {e}", orig.display())),
@@ -339,7 +330,7 @@ fn move_forward_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = cur.parent() else { return Step::Failed(cur.display().to_string()); };
     if fs::symlink_metadata(parent).is_err() { return Step::Failed(not_found_text(parent)); }
     if jobs::same_volume(orig, cur) {
-        match move_no_replace(orig, cur) {
+        match recycle::move_no_replace(orig, cur) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(cur)),
             Err(e) => Step::Failed(format!("{}: {e}", cur.display())),

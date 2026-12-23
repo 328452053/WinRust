@@ -552,9 +552,9 @@ fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
 
 const BIG: u64 = 256 << 20;
 
-/// Null-terminated wide path for CopyFileExW. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
+/// Null-terminated wide path for the Win32 file calls. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
 /// does for its own calls; shorter paths stay as they are. The prefix turns off normalization, so the path is made absolute first.
-fn copy_path(p: &Path) -> Vec<u16> {
+pub(crate) fn long_path(p: &Path) -> Vec<u16> {
     use std::{os::windows::ffi::OsStrExt, path::{Component, Prefix}};
     const LONG: usize = 248; // the limit for a folder: MAX_PATH less an 8.3 name
     let plain = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
@@ -586,7 +586,7 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
         // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
         if !prog.wait() { 1 } else { 0 }
     }
-    let (from, to) = (copy_path(src), copy_path(dst));
+    let (from, to) = (long_path(src), long_path(dst));
     let run = |flags: u32, state: &mut (&Progress, u64)| -> std::io::Result<()> {
         let ok = unsafe { CopyFileExW(from.as_ptr(), to.as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
         if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
@@ -726,13 +726,12 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress
 }
 
 fn keep_attributes(src: &Path, dst: &Path) {
-    use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+    use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::*;
     let Ok(m) = fs::metadata(src) else { return };
     let marks = m.file_attributes() & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
     if marks != 0 {
-        let path: Vec<u16> = dst.as_os_str().encode_wide().chain([0]).collect();
-        unsafe { SetFileAttributesW(path.as_ptr(), marks) };
+        unsafe { SetFileAttributesW(long_path(dst).as_ptr(), marks) };
     }
 }
 
@@ -1395,7 +1394,7 @@ mod tests {
 
     #[test]
     fn only_long_paths_get_the_verbatim_prefix() {
-        let s = |p: &str| String::from_utf16(copy_path(Path::new(p)).strip_suffix(&[0]).unwrap()).unwrap();
+        let s = |p: &str| String::from_utf16(long_path(Path::new(p)).strip_suffix(&[0]).unwrap()).unwrap();
         let long = "x".repeat(250);
         assert_eq!(s(r"C:\a\b.txt"), r"C:\a\b.txt");
         assert_eq!(s(r"\\srv\share\b.txt"), r"\\srv\share\b.txt");
