@@ -24,7 +24,8 @@ pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String
         }
         return;
     }
-    let widths: Vec<i32> = words.iter().map(|(w, _)| text_size(dc, font, w).0).collect();
+    // every digit as wide as a 0: the notch keeps its width, and so its glass, from one second to the next
+    let widths: Vec<i32> = words.iter().map(|(w, _)| text_size(dc, font, &w.replace(|c: char| c.is_ascii_digit(), "0")).0).collect();
     let tw = widths.iter().sum::<i32>() + (words.len() as i32 - 1).max(0) * sc(WORD_GAP);
     let n = apps.len() as i32;
     let icons = n * sc(ICON) + (n - 1).max(0) * sc(GAP);

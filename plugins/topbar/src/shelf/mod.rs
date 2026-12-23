@@ -36,6 +36,7 @@ struct State {
     w: i32,
     h: i32,
     sig: u64,      // what the kept picture shows (0: none)
+    still: u64,    // the same without the time
     v: f32,        // how far out it is, 0..1
     at: u64,       // when v was last moved
     look: u64,     // when the glass last looked behind itself
@@ -48,7 +49,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, v: 0.0, at: 0, look: 0, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
+        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
     }) };
 }
 
@@ -67,6 +68,11 @@ pub(crate) fn out(v: f32, p: f32, dt: f32, active: bool) -> f32 {
     } else {
         v.min(1.0 - smooth(0.0, 0.12, p))
     }
+}
+
+/// The glass looks behind itself again (`every` 0: only for a change). A new time is no change: it may show seconds.
+fn looks_again(changed: bool, resting: bool, since: u64, every: u64) -> bool {
+    changed || resting && every > 0 && since >= every
 }
 
 /// The typing language as the notch names it: two letters of the dock's label ("ENG" is "EN", "ARA" is "AR"); a label
@@ -188,23 +194,26 @@ pub(crate) unsafe fn update() {
     if pct >= 0 {
         words.push((format!("{pct}%"), if pct <= 20 && !ac { rgb(255, 105, 97) } else { quiet }));
     }
-    words.push((time, p_.text));
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     (apps.iter().map(|(i, f)| (*i as isize, *f)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
     (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
+    let still = hs.finish();
+    time.hash(&mut hs);
     let sig = hs.finish() | 1;
-    // the glass looks behind itself again when the picture is made anew, and now and then while it rests (not on its
+    words.push((time, p_.text));
+    // the glass looks behind itself again when more than the time changed, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
-    let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && v >= 1.0 && p <= 0.0 && look_ms() > 0 && t.saturating_sub(s.look) >= look_ms()));
+    let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));
     if fresh || look {
-        if look || ST.with_borrow(|s| s.sig != 0) {
+        if look {
             liquid::refresh(hwnd);
         }
         // a look alone (the same icons and words over new glass): the picture on screen goes over to the new one
         let old = ST.with_borrow(|s| if look && !fresh && s.shown && !s.bits.is_null() { std::slice::from_raw_parts(s.bits, (s.w * s.h) as usize).to_vec() } else { Vec::new() });
         render(hwnd, &apps, &words, p_.accent, p_.text);
         ST.with_borrow_mut(|s| {
-            (s.sig, s.look, s.fade) = (sig, t, None);
+            s.look = if look || s.sig == 0 { t } else { s.look }; // a new second over the same glass is not a look
+            (s.sig, s.still, s.fade) = (sig, still, None);
             if !old.is_empty() && old.len() == (s.w * s.h) as usize && !s.bits.is_null() {
                 let px = std::slice::from_raw_parts_mut(s.bits, old.len());
                 if px[..] != old[..] && winrust_common::motion::enabled() {
@@ -303,6 +312,15 @@ mod tests {
         assert!(out(1.0, 0.05, 15.0, true) < 1.0); // the dock stands up: back in
         assert_eq!(out(1.0, 0.12, 15.0, true), 0.0); // and gone before the dock is seen
         assert_eq!(out(1.0, 0.0, 15.0, false), 0.0); // a fullscreen app, or the setting off
+    }
+
+    #[test]
+    fn a_new_second_alone_does_not_copy_the_screen() {
+        assert!(!looks_again(false, true, 1000, 2000)); // only the time changed, the last look is fresh
+        assert!(looks_again(false, true, 2000, 2000)); // the setting's time is up
+        assert!(looks_again(true, false, 0, 2000)); // another app in front: at once
+        assert!(!looks_again(false, false, 9000, 2000)); // on its way: the dock is still in the picture
+        assert!(!looks_again(false, true, 9000, 0)); // the setting: never by itself
     }
 
     #[test]

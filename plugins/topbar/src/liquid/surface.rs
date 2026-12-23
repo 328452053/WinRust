@@ -7,8 +7,8 @@ use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
 use super::tilt_fill::{TILT, show_tilted};
 
 /// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels) with its glass: the whole client area is one shape
-/// with corners of `radius` px. `live`: the surface stays on screen (the dock), so its screen copy spans the screen's
-/// width (the dock's width changes) and is taken again after `refresh`.
+/// with corners of `radius` px. `live`: the surface stays on screen (the dock, its notch), so its screen copy is taken
+/// again after `refresh`. The dock's copy spans the screen's width: its width changes.
 pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat, live: bool) {
     if bits.is_null() || w <= 0 || h <= 0 {
         return;
@@ -31,7 +31,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let (vr, vb) = (vx + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy + GetSystemMetrics(SM_CYVIRTUALSCREEN));
     let scene = Area { left: wr.left - m, top: wr.top - m, right: wr.left + w + m, bottom: wr.top + h + m };
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
-    let want = if live { Area { left: vx, right: vr, ..need } } else { need };
+    let want = if id == crate::BAR.load(Relaxed) { Area { left: vx, right: vr, ..need } } else { need };
     let use_gpu = gpu && ready();
     if use_gpu {
         let (have, shown) = CACHE.with_borrow(|c| {

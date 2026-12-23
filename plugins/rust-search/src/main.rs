@@ -62,7 +62,7 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     };
     unsafe { CloseHandle(h) };
     eprintln!("{how} {} entries in {:?}, serving {}", idx.len(), t.elapsed(), pipe_name(drive));
-    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, dirty: how == "scanned" }));
+    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: (how == "loaded").then_some(usn) }));
 
     let sh = idx.clone();
     thread::spawn(move || maintain(drive, sh));
@@ -280,23 +280,23 @@ mod tests {
 
     #[test]
     fn saving_does_not_hold_index_lock_or_lose_journal_changes() {
-        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, dirty: true });
+        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: None });
         save_with(&sh, |bytes| {
             let (_, jid, usn) = Index::read_from(bytes).unwrap();
             assert_eq!((jid, usn), (42, 100));
             let mut g = sh.try_lock().expect("queries must run during disk I/O");
-            g.usn += 1;
-            g.dirty = true;
+            g.usn += SAVE_STEP;
             Ok(())
         }).unwrap();
-        assert!(sh.lock().unwrap().dirty);
+        assert_eq!(sh.lock().unwrap().saved, Some(100));
         assert!(save_with(&sh, |_| Err(io::Error::other("disk full"))).is_err());
-        assert!(sh.lock().unwrap().dirty);
+        assert_eq!(sh.lock().unwrap().saved, None);
         save_with(&sh, |bytes| {
-            assert_eq!(Index::read_from(bytes).unwrap().2, 101);
+            assert_eq!(Index::read_from(bytes).unwrap().2, 100 + SAVE_STEP);
             Ok(())
         }).unwrap();
-        save_with(&sh, |_| panic!("clean index was written twice")).unwrap();
+        sh.lock().unwrap().usn += SAVE_STEP - 1;
+        save_with(&sh, |_| panic!("written again before the journal moved far enough")).unwrap();
     }
 
     #[test]

@@ -102,7 +102,7 @@ pub(crate) struct Shared {
     pub(crate) idx: Index,
     pub(crate) jid: u64,
     pub(crate) usn: i64,
-    pub(crate) dirty: bool, // changed since the last snapshot
+    pub(crate) saved: Option<i64>, // the journal position of the last snapshot; None: none that fits, write one
 }
 
 /// Applies journal changes to the shared index. Returns only when the journal can no longer be followed.
@@ -139,7 +139,6 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
                     g.idx.insert(frn, parent, &name);
                 }
             });
-            g.dirty = true;
         }
         g.usn = usn;
     }
@@ -166,7 +165,7 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
                 r
             }) {
                 Ok((idx, j)) => {
-                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, dirty: true };
+                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
                     eprintln!("{}", winrust_common::t!("index rebuilt", "index rebuilt", tw: "已重建索引", uk: "індекс перебудовано"));
                     break;
                 }
@@ -192,21 +191,21 @@ pub(crate) fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index,
     (jid == j.UsnJournalID && usn >= j.FirstUsn && usn <= j.NextUsn).then_some((idx, usn))
 }
 
-/// Only the periodic writer calls this. Consume the dirty flag while the journal position and
-/// names are consistent. A newer journal event sets it again, even if the older save succeeds.
+/// Only the periodic writer calls this. The position is noted while it and the names are consistent, so journal events
+/// that come during the write count towards the next snapshot. A failed write leaves `saved` at None: tried again.
 pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let mut bytes = Vec::new();
     {
         let mut g = sh.lock().unwrap();
-        if !g.dirty {
+        if g.saved.is_some_and(|at| g.usn - at < SAVE_STEP) {
             return Ok(());
         }
-        // Reserve exactly one snapshot, transiently. A failed allocation leaves the index dirty.
+        // Reserve exactly one snapshot, transiently. A failed allocation leaves `saved` as it was.
         bytes.try_reserve_exact(48 + 12 * g.idx.ents.len() + g.idx.arena.len()).map_err(io::Error::other)?;
         g.idx.write_to(&mut bytes, g.jid, g.usn)?;
-        g.dirty = false;
+        g.saved = Some(g.usn);
     }
-    persist(&bytes).inspect_err(|_| sh.lock().unwrap().dirty = true)
+    persist(&bytes).inspect_err(|_| sh.lock().unwrap().saved = None)
 }
 
 /// Queries and journal updates can run while the filesystem writes and renames the snapshot.
@@ -223,5 +222,9 @@ pub(crate) fn save(drive: char, sh: &Mutex<Shared>) {
     }
 }
 
-pub(crate) const SAVE_EVERY: Duration = Duration::from_secs(600);
+pub(crate) const SAVE_EVERY: Duration = Duration::from_secs(600); // how often the writer looks whether a snapshot is due
+/// How far the journal (its positions are bytes) runs on before the whole index, some 80 MB, is written again: a start
+/// replays that much in a moment. Half of Windows' default journal of 32 MB: further back, the snapshot's position could
+/// already be overwritten, and the start would have to scan the drive.
+pub(crate) const SAVE_STEP: i64 = 16 << 20;
 
