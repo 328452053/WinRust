@@ -3,7 +3,7 @@
 use super::*;
 use crate::in_use::{Choice, Lookup, Notice, Owner};
 use std::rc::Rc;
-use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, GetMonitorInfoW, HDC, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action { None, Pause, Cancel, Reply(Choice), Previous, Next, Switch, Close, Confirm, Back }
