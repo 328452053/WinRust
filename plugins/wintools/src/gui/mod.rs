@@ -1,10 +1,7 @@
 //! The few Win32 wrappers every tool here needs: a window, native controls, a list, a tree, dialogs.
 //! Rule for callers: never hold a RefCell borrow across a call here that can pump or send messages.
 use crate::theme::{self, ui_font};
-use std::{
-    cell::Cell,
-    ptr::{null, null_mut},
-};
+use std::ptr::{null, null_mut};
 pub use windows_sys::Win32::{
     Foundation::*,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -12,7 +9,7 @@ pub use windows_sys::Win32::{
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
-    UI::{Controls::Dialogs::*, HiDpi::GetDpiForSystem},
+    UI::HiDpi::GetDpiForSystem,
 };
 
 /// Resource id of this tool's icon (app.rc), set once by main.
@@ -206,165 +203,12 @@ pub fn menu(h: HWND, items: &[(&str, &[Item])]) {
     }
 }
 
-// ---- list view (report mode) ----
-pub fn list(parent: HWND, id: usize, cols: &[(&str, i32)]) -> HWND {
-    let h = ctl(parent, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id);
-    send(h, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
-    for (i, (name, width)) in cols.iter().enumerate() {
-        let mut t = w(name);
-        let mut c: LVCOLUMNW = unsafe { std::mem::zeroed() };
-        c.mask = LVCF_TEXT | LVCF_WIDTH;
-        c.cx = px(*width);
-        c.pszText = t.as_mut_ptr();
-        send(h, LVM_INSERTCOLUMNW, i, &c as *const _ as isize);
-    }
-    h
-}
 
-pub fn row(h: HWND, cells: &[&str]) {
-    let at = send(h, LVM_GETITEMCOUNT, 0, 0) as i32;
-    for (col, cell) in cells.iter().enumerate() {
-        let mut t = w(cell);
-        let mut it: LVITEMW = unsafe { std::mem::zeroed() };
-        it.mask = LVIF_TEXT;
-        it.iItem = at;
-        it.iSubItem = col as i32;
-        it.pszText = t.as_mut_ptr();
-        send(h, if col == 0 { LVM_INSERTITEMW } else { LVM_SETITEMW }, 0, &it as *const _ as isize);
-    }
-}
+mod controls;
+mod dialogs;
 
-pub fn clear(h: HWND) {
-    send(h, LVM_DELETEALLITEMS, 0, 0);
-}
-
-pub fn selected(h: HWND) -> Option<usize> {
-    let i = send(h, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-    (i >= 0).then_some(i as usize)
-}
-
-/// The notification code and source id of a WM_NOTIFY.
-pub fn notification(lp: LPARAM) -> (usize, u32) {
-    let n = unsafe { &*(lp as *const NMHDR) };
-    (n.idFrom, n.code)
-}
-
-// ---- tree view ----
-pub fn tree(parent: HWND, id: usize) -> HWND {
-    ctl(parent, "SysTreeView32", "", WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id)
-}
-
-/// Adds a node; `has_children` shows the [+] before they are loaded. `parent` 0 = top level.
-pub fn node(h: HWND, parent: HTREEITEM, label: &str, param: isize, has_children: bool) -> HTREEITEM {
-    let mut t = w(label);
-    let mut ins: TVINSERTSTRUCTW = unsafe { std::mem::zeroed() };
-    ins.hParent = if parent == 0 { TVI_ROOT } else { parent };
-    ins.hInsertAfter = TVI_LAST;
-    let item = unsafe { &mut ins.Anonymous.item };
-    item.mask = TVIF_TEXT | TVIF_PARAM | TVIF_CHILDREN;
-    item.pszText = t.as_mut_ptr();
-    item.lParam = param;
-    item.cChildren = has_children as i32;
-    send(h, TVM_INSERTITEMW, 0, &ins as *const _ as isize) as HTREEITEM
-}
-
-pub fn tree_next(h: HWND, rel: u32, item: HTREEITEM) -> HTREEITEM {
-    send(h, TVM_GETNEXTITEM, rel as usize, item) as HTREEITEM
-}
-
-pub fn tree_param(h: HWND, item: HTREEITEM) -> Option<isize> {
-    let mut it: TVITEMW = unsafe { std::mem::zeroed() };
-    it.mask = TVIF_PARAM;
-    it.hItem = item;
-    (item != 0 && send(h, TVM_GETITEMW, 0, &mut it as *mut _ as isize) != 0).then_some(it.lParam)
-}
-
-pub fn expand(h: HWND, item: HTREEITEM) {
-    send(h, TVM_EXPAND, TVE_EXPAND as usize, item);
-}
-
-// ---- dialogs ----
-fn file_dialog(owner: HWND, save: bool, initial: &str, filter: &str) -> Option<std::path::PathBuf> {
-    let mut buf = vec![0u16; 32768];
-    for (d, s) in buf.iter_mut().zip(initial.encode_utf16().take(32000)) {
-        *d = s;
-    }
-    // the first filter's extension, added when the typed name has none (else "notes" saves with no .txt)
-    let def_ext = filter.split('|').next().and_then(|p| p.strip_prefix("*.")).filter(|e| !e.is_empty() && *e != "*").map(w);
-    let filter = w(&filter.replace('|', "\0"));
-    let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    o.hwndOwner = owner;
-    o.lpstrFilter = filter.as_ptr();
-    o.lpstrFile = buf.as_mut_ptr();
-    o.nMaxFile = buf.len() as u32;
-    o.lpstrDefExt = def_ext.as_ref().map_or(std::ptr::null(), |e| e.as_ptr());
-    o.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | if save { OFN_OVERWRITEPROMPT } else { OFN_FILEMUSTEXIST };
-    let ok = unsafe { if save { GetSaveFileNameW(&mut o) } else { GetOpenFileNameW(&mut o) } } != 0;
-    ok.then(|| from_w(&buf).into())
-}
-
-pub fn open_file(owner: HWND, filter: &str) -> Option<std::path::PathBuf> {
-    winrust_picker::choose(owner, filter, || file_dialog(owner, false, "", filter))
-}
-
-pub fn save_file(owner: HWND, initial: &str, filter: &str) -> Option<std::path::PathBuf> {
-    file_dialog(owner, true, initial, filter)
-}
-
-thread_local!(static PROMPT: Cell<i32> = const { Cell::new(0) }); // 0 open, 1 OK, 2 cancel
-
-unsafe extern "system" fn prompt_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_COMMAND if (wp & 0xffff) == IDOK as usize || (wp & 0xffff) == IDCANCEL as usize => {
-            PROMPT.set(if (wp & 0xffff) == IDOK as usize { 1 } else { 2 });
-            0
-        }
-        WM_CLOSE => {
-            PROMPT.set(2);
-            0
-        }
-        _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
-    }
-}
-
-/// A modal one-line input box. None = cancelled.
-pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
-    let h = window("wintools-prompt", title, 420, 140, prompt_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
-    // not id 1: that is IDOK, and the edit's focus notice would press it
-    let edit = ctl(h, "EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 100);
-    send(edit, EM_SETLIMITTEXT, 0x10000, 0);
-    let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
-    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", tw: "取消", uk: "Скасувати"), WS_TABSTOP, 0, IDCANCEL as usize);
-    let (cx, cy) = client(h);
-    place(edit, px(12), px(16), cx - px(24), px(24));
-    place(ok, cx - px(196), cy - px(40), px(90), px(28));
-    place(no, cx - px(100), cy - px(40), px(90), px(28));
-    theme::attach(h);
-    PROMPT.set(0);
-    unsafe {
-        let mut r: RECT = std::mem::zeroed();
-        GetWindowRect(owner, &mut r);
-        SetWindowPos(h, null_mut(), r.left + px(80), r.top + px(80), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-        EnableWindow(owner, 0);
-        crate::anim::open(h);
-        ShowWindow(h, SW_SHOW);
-        SetFocus(edit);
-        send(edit, EM_SETSEL, 0, -1);
-        let mut m: MSG = std::mem::zeroed();
-        while PROMPT.get() == 0 && winrust_common::msg::next(&mut m) {
-            if IsDialogMessageW(h, &m) == 0 {
-                TranslateMessage(&m);
-                DispatchMessageW(&m);
-            }
-        }
-        let r = (PROMPT.get() == 1).then(|| text(edit));
-        EnableWindow(owner, 1);
-        DestroyWindow(h);
-        SetForegroundWindow(owner);
-        r
-    }
-}
+pub use controls::*;
+pub use dialogs::*;
 
 pub const MAIN: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 
