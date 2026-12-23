@@ -163,7 +163,7 @@ mod ops;
 mod run;
 mod steps;
 pub(super) use ops::{delete_in_background, delete_to_bin, move_to, shell_paste, wait_for_deletes};
-pub(super) use run::{redo_last, undo_last};
+pub(super) use run::{redo_last, undo_last, warn_busy};
 #[cfg(test)]
 use steps::remove_created;
 

@@ -31,11 +31,17 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             let mut remaining = Vec::new();
             let mut failed_text = Vec::new();
             for it in items {
-                if let Err(e) = recycle::restore(it) {
-                    failed_text.push(format!("{}: {e}", it.orig.display()));
-                    remaining.push(it.clone());
-                } else {
-                    completed.push(it.clone());
+                match recycle::restore(it) {
+                    Err(e) => {
+                        failed_text.push(format!("{}: {e}", it.orig.display()));
+                        remaining.push(it.clone());
+                    }
+                    // the old name may be taken: redo must recycle what came back, not the newer file there
+                    Ok(to) => {
+                        let mut back = it.clone();
+                        back.orig = to;
+                        completed.push(back);
+                    }
                 }
             }
             UndoOutcome {
@@ -118,6 +124,9 @@ fn unsupported_text() -> &'static str {
 fn wait_text() -> &'static str {
     t!("Дождитесь окончания текущей операции", "Wait for the current file operation to finish", ja: "現在のファイル操作が終わるまでお待ちください", pt: "Aguarde o término da operação de arquivo atual", zh: "请等待当前文件操作完成", es: "Espere a que termine la operación de archivo actual", de: "Warten Sie, bis der aktuelle Dateivorgang beendet ist", fr: "Attendez la fin de l’opération de fichier en cours", tr: "Mevcut dosya işleminin bitmesini bekleyin", tw: "請等待目前的檔案操作完成", ko: "현재 파일 작업이 끝날 때까지 기다리세요", uk: "Дочекайтеся завершення поточної операції")
 }
+
+/// A delete cannot be queued behind the running job: say so instead of doing nothing.
+pub(crate) fn warn_busy(h: HWND) { warn(h, wait_text()); }
 
 /// Ctrl+Z: undo the last operation recorded by this window.
 pub(crate) fn undo_last(h: HWND) {

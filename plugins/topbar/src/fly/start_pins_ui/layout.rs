@@ -18,7 +18,7 @@ pub(super) fn all_grid() -> bool {
     crate::opt(crate::Opt::StartGrid) != 0 && QUERY.with_borrow(|q| q.is_empty())
 }
 
-pub(super) fn visible_pin_count(query_empty: bool) -> usize {
+pub(in crate::fly) fn visible_pin_count(query_empty: bool) -> usize {
     let pin_count = if query_empty { lock_pins().items.len() } else { 0 };
     crate::start_pins::visible_pin_count(crate::opt(crate::Opt::NoStartPins), query_empty, pin_count)
 }

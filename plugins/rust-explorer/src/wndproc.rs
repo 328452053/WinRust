@@ -266,7 +266,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         if !desk() && !ui::searching() {
                             ui::folder_size_fits(main, n);
                             // sorted by Size: sort again once the burst of sizes settles, with the same items selected
-                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, 12, 120, None); }
+                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 120, None); }
                         }
                         details::refresh();
                     }
@@ -372,10 +372,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
-            WM_TIMER if !desk() && wp == 12 => {
-                KillTimer(h, 12);
+            WM_TIMER if !desk() && wp == RESORT_TIMER => {
+                KillTimer(h, RESORT_TIMER);
                 // a name box was open: try again shortly
-                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, 12, 300, None); }
+                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, RESORT_TIMER, 300, None); }
                 0
             }
             // waits out a drag or an open name box

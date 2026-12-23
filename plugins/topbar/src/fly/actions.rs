@@ -44,7 +44,7 @@ pub(super) fn enter_target(hw: HWND) -> Act {
 }
 
 /// Resolve the live pointer against Start, not the last WM_MOUSEMOVE (the window may not have received one).
-unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
+pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
     let mut pt: POINT = zeroed();
     if GetCursorPos(&mut pt) == 0 || WindowFromPoint(pt) != hw {
         return (false, None);

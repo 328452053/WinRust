@@ -13,6 +13,7 @@ thread_local! {
 }
 
 pub(crate) const MOVE_TIMER: usize = 12;
+pub(crate) const RESORT_TIMER: usize = 13; // sharing MOVE_TIMER's id made the re-sort unreachable
 
 fn clipboard_sequence() -> u32 {
     unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() }

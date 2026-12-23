@@ -1,5 +1,6 @@
 //! Start and taskbar pins use the shell item's own elevation verb. AppContainer apps may have no such verb.
 use super::*;
+use super::start_pins_ui::visible_pin_count;
 use windows::{
     Win32::UI::{
         Shell::{BHID_SFUIObject, CMINVOKECOMMANDINFO, CMF_NORMAL, GCS_VERBA, IContextMenu, IShellItem, SHCreateItemFromParsingName},
@@ -104,9 +105,12 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
     let held = |key: u16| unsafe { GetKeyState(key as i32) < 0 };
     if !chord(held(VK_CONTROL), held(VK_SHIFT), [VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(held)) { return false; }
     if msg.lParam & (1 << 30) != 0 { return true; }
+    // outside the macOS layout the keyboard selection counts the pins first; a hovered row does not
+    let hovered = matches!(unsafe { pointer_target(FH.get()) }, (true, Some(Act::App(_))));
+    let pins = if crate::mac() || hovered { 0 } else if style() == i18n::style::Style::Win7 { win7_rows().0 } else { visible_pin_count(QUERY.with_borrow(|q| q.is_empty())) };
     let index = match enter_target(FH.get()) {
         Act::Fav(ai) => Some(ai),
-        Act::App(i) => filtered().get(i).copied(),
+        Act::App(i) => i.checked_sub(pins).and_then(|i| filtered().get(i).copied()),
         _ => None,
     };
     let Some(app) = index.and_then(|i| APPS.lock().unwrap().get(i).cloned()) else { return true };

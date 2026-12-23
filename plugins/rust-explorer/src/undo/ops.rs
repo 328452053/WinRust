@@ -80,7 +80,7 @@ fn recycle_paths(h: HWND, paths: &[PathBuf]) -> (bool, Option<HistoryEvent>) {
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the
 /// shell through the operation's progress sink; WM_JOB records the undo and reloads.
 pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
-    let _ = jobs::recycle_delete(h as isize, paths.to_vec());
+    if !jobs::recycle_delete(h as isize, paths.to_vec()) { super::run::warn_busy(h); }
 }
 
 /// The last window closed while files are still being deleted: the process stays until they are done.
