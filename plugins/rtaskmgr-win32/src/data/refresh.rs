@@ -88,16 +88,18 @@ impl Data {
                 self.svc_pids.entry(s.pid).or_default().push(s.name.clone());
             }
         }
-        let titles = if self.every(2) { Some(sys::window_titles()) } else { None };
+        // A fresh snapshot replaces all old titles, including those of windows that closed.
+        let fresh = self.every(2).then(sys::window_titles);
+        let mut titles = process_titles(fresh, self.procs.drain(..).map(|p| (p.pid, p.title)));
+        self.procs.reserve(cur.len());
 
-        // ---- подозрительность ----
+        // ---- processes and suspicious activity ----
         static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
-        let mut reasons: HashMap<u32, Vec<suspect::Reason>> = HashMap::new();
         for p in self.sys.processes().values() {
             let pid = p.pid().as_u32();
             let exe = p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty());
-            let parent = p.parent().and_then(|pp| self.sys.process(pp)).map(|x| x.name().to_string_lossy().into_owned());
+            let parent = p.parent().and_then(|pp| self.sys.process(pp)).map(|x| x.name().to_string_lossy());
             let entry = self.susp_info.entry(pid).or_insert((0, 0));
             if self.secs >= entry.1 {
                 // «файла нет» подтверждаем двумя проверками подряд (через 3 с), иначе проверяем раз в минуту
@@ -111,45 +113,26 @@ impl Data {
                 _ => suspect::Sig::Unknown,
             };
             let name = p.name().to_string_lossy().into_owned();
-            let r = suspect::assess(&suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir });
-            if !r.is_empty() {
-                reasons.insert(pid, r);
-            }
+            let reasons = suspect::assess(&suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir });
+            let d = p.disk_usage();
+            self.procs.push(Proc {
+                pid,
+                ppid: p.parent().map_or(0, |x| x.as_u32()),
+                name,
+                exe,
+                cpu: cur.get(&pid).copied().unwrap_or(0.0),
+                avg: self.ema.get(&pid).copied().unwrap_or(0.0),
+                mem: p.memory(),
+                commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
+                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / dt },
+                net: self.net.get(&pid).copied().unwrap_or(0.0),
+                gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
+                reasons,
+                user: self.user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
+                title: titles.remove(&pid),
+            });
         }
         self.susp_info.retain(|k, _| cur.contains_key(k));
-
-        // ---- список процессов ----
-        let old_titles: HashMap<u32, String> = self.procs.iter().filter_map(|p| p.title.clone().map(|t| (p.pid, t))).collect();
-        let user_cache = &mut self.user_cache;
-        let procs: Vec<Proc> = self
-            .sys
-            .processes()
-            .values()
-            .map(|p| {
-                let pid = p.pid().as_u32();
-                let d = p.disk_usage();
-                Proc {
-                    pid,
-                    ppid: p.parent().map_or(0, |x| x.as_u32()),
-                    name: p.name().to_string_lossy().into_owned(),
-                    exe: p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty()),
-                    cpu: cur.get(&pid).copied().unwrap_or(0.0),
-                    avg: self.ema.get(&pid).copied().unwrap_or(0.0),
-                    mem: p.memory(),
-                    commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
-                    disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / dt },
-                    net: self.net.get(&pid).copied().unwrap_or(0.0),
-                    gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
-                    reasons: reasons.get(&pid).cloned().unwrap_or_default(),
-                    user: user_cache.entry(pid).or_insert_with(|| sys::process_user(pid).unwrap_or_else(|| t!("СИСТЕМА", "SYSTEM", ja: "SYSTEM", pt: "SYSTEM", zh: "SYSTEM", tw: "SYSTEM", uk: "СИСТЕМА").into())).clone(),
-                    title: match &titles {
-                        Some(t) => t.get(&pid).cloned(),
-                        None => old_titles.get(&pid).cloned(),
-                    },
-                }
-            })
-            .collect();
-        self.procs = procs;
         self.user_cache.retain(|k, _| cur.contains_key(k));
         self.efficiency.retain(|p| cur.contains_key(p));
         self.suspended.retain(|p| cur.contains_key(p));
@@ -269,4 +252,20 @@ impl Data {
         notes
     }
 
+}
+
+fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {
+    fresh.unwrap_or_else(|| old.filter_map(|(pid, title)| title.map(|t| (pid, t))).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_keep_previous_titles_between_snapshots() {
+        let old = || [(2, None), (7, Some(String::from("editor")))].into_iter();
+        assert_eq!(process_titles(None, old()), HashMap::from([(7, String::from("editor"))]));
+        assert!(process_titles(Some(HashMap::new()), old()).is_empty());
+    }
 }
