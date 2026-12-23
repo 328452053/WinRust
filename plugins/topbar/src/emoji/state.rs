@@ -1,6 +1,7 @@
 use super::*;
 use super::input::wnd_proc;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Once;
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
@@ -47,6 +48,7 @@ pub(super) fn push_mru(v: &mut Vec<&'static str>, ch: &'static str) {
     v.truncate(MRU_CAP);
 }
 
+#[cfg(test)]
 pub(super) fn filter_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str]) -> Vec<&'static str> {
     filter_localized(sym_mode, cat, query, mru, lang!() == winrust_common::Lang::ZhTw)
 }
@@ -165,8 +167,38 @@ pub(super) fn entry_name(sym_mode: bool, ch: &str) -> &'static str {
     pool.iter().find(|e| e.ch == ch).map(|e| e.name).unwrap_or("")
 }
 
-pub(super) fn current_items() -> Vec<&'static str> {
-    QUERY.with_borrow(|q| MRU.with_borrow(|mru| filter_items(SYM_MODE.get(), CAT.get(), q, mru)))
+// Paint and input handlers share the last result without holding a borrow across Win32 calls.
+struct ItemCache {
+    sym_mode: bool,
+    cat: u8,
+    query: String,
+    tw: bool,
+    items: Rc<[&'static str]>,
+}
+
+fn cached_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Rc<[&'static str]> {
+    thread_local! {
+        static CACHE: RefCell<Option<ItemCache>> = const { RefCell::new(None) };
+    }
+    let query = query.trim();
+    let recent = !sym_mode && cat == 0 && query.is_empty();
+    CACHE.with_borrow_mut(|cache| {
+        if let Some(last) = cache.as_ref() {
+            if last.sym_mode == sym_mode && last.cat == cat && last.tw == tw
+                && last.query.eq_ignore_ascii_case(query) && (!recent || last.items.as_ref() == mru)
+            {
+                return Rc::clone(&last.items);
+            }
+        }
+        let items = Rc::from(filter_localized(sym_mode, cat, query, mru, tw));
+        *cache = Some(ItemCache { sym_mode, cat, query: query.to_owned(), tw, items: Rc::clone(&items) });
+        items
+    })
+}
+
+pub(super) fn current_items() -> Rc<[&'static str]> {
+    let tw = lang!() == winrust_common::Lang::ZhTw;
+    QUERY.with_borrow(|q| MRU.with_borrow(|mru| cached_items(SYM_MODE.get(), CAT.get(), q, mru, tw)))
 }
 
 pub(super) unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT, bool, u32)]) -> bool {
@@ -237,4 +269,25 @@ pub unsafe fn show() {
     SetWindowPos(hw, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW);
     InvalidateRect(hw, null(), 0);
     force_fg(hw);
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn reuses_equivalent_searches_and_refreshes_changed_inputs() {
+        let first = cached_items(false, 1, " Crab ", &[], false);
+        assert!(Rc::ptr_eq(&first, &cached_items(false, 1, "crab", &[], false)));
+        assert!(cached_items(false, 1, "螃蟹", &[], false).is_empty());
+        assert!(cached_items(false, 1, "螃蟹", &[], true).contains(&"🦀"));
+        assert!(first.contains(&"🦀"));
+
+        for (sym, cat, mru) in [
+            (false, 1, &["🔥", "👍"]), (false, 0, &["🔥", "👍"]),
+            (false, 0, &["👍", "🔥"]), (true, 0, &["👍", "🔥"]),
+        ] {
+            assert_eq!(cached_items(sym, cat, "", mru, false).as_ref(), filter_items(sym, cat, "", mru));
+        }
+    }
 }
