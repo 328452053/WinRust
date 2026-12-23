@@ -1,5 +1,5 @@
 use crate::{
-    APP, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED,
+    APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
     cache, decode, frame, go, load, open, title, view, wide,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor, zoomed};
@@ -21,7 +21,8 @@ use windows_sys::Win32::{
 
 /// Moves the current file to the Recycle Bin (Explorer asks first) and shows the next picture.
 fn delete_current(hwnd: HWND) {
-    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    // the previous picture stays on screen while the next one decodes: never delete what was not shown yet
+    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).filter(|_| a.note != "...").cloned()) else { return };
     let mut from = wide(&p.to_string_lossy());
     from.push(0); // the list ends with a double NUL
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
@@ -81,7 +82,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_IMG => {
                 let (g, r) = *Box::from_raw(lp as *mut (u32, Result<decode::Img, String>));
-                if g == GEN.load(Relaxed) {
+                DECODING.fetch_sub(1, Relaxed);
+                if g != GEN.load(Relaxed) {
+                    start_decode(hwnd); // skipped while the decoders were busy
+                } else {
                     cancel_hq(hwnd);
                     APP.with_borrow_mut(|a| match r {
                         Ok(i) => {

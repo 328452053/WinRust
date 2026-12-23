@@ -40,10 +40,17 @@ pub(super) fn parse(text: &str, drive: char) -> Vec<Row> {
     }).filter(|r: &Row| r.2.starts_with(&root) && !r.2.components().any(|c| c == std::path::Component::ParentDir)).collect()
 }
 
-fn manifest(drive: char) -> (PathBuf, Vec<Row>) {
+/// None when a list exists but cannot be read: treating that as empty would let `save` erase it.
+fn manifest(drive: char) -> Option<(PathBuf, Vec<Row>)> {
     let m = mpath(drive);
-    let rows = parse(&fs::read_to_string(&m).unwrap_or_default(), drive);
-    (m, rows)
+    match read_list(&m) {
+        Ok(text) => { let rows = parse(&text, drive); Some((m, rows)) }
+        Err(e) => { eprintln!("{}: {e}", m.display()); None }
+    }
+}
+
+pub(super) fn read_list(m: &Path) -> std::io::Result<String> {
+    match fs::read_to_string(m) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()), r => r }
 }
 
 pub(super) fn save(m: &Path, rows: &[Row]) {
@@ -55,7 +62,7 @@ pub(super) fn remove(p: &Path) { let _ = if p.is_dir() { fs::remove_dir_all(p) }
 
 /// Deletes quarantined items older than 30 days (all of them with `all`). This is when the space really comes back.
 pub fn purge(drive: char, all: bool) {
-    let (m, rows) = manifest(drive);
+    let Some((m, rows)) = manifest(drive) else { return };
     let (mut keep, mut freed) = (vec![], 0);
     for r in rows {
         if all || now().saturating_sub(r.0) > QUAR_DAYS * 86400 {
@@ -73,7 +80,7 @@ pub fn purge(drive: char, all: bool) {
 
 /// Puts quarantined items back where they were.
 pub fn restore(drive: char) {
-    let (m, rows) = manifest(drive);
+    let Some((m, rows)) = manifest(drive) else { return };
     let mut keep = vec![];
     for r in rows {
         if !r.2.exists() { continue; }

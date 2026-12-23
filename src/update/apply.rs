@@ -3,6 +3,7 @@ use super::*;
 /// Leftovers of earlier swaps whose program has exited since.
 pub(super) fn sweep() {
     let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
+    names.clone().flat_map(targets).for_each(|t| super::swap::recover(&t));
     let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
     for d in dirs {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() {

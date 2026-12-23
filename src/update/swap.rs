@@ -18,6 +18,13 @@ fn aside(dst: &Path) -> PathBuf {
     with_ext(dst, &format!("old{t}"))
 }
 
+/// A swap cut between its two renames leaves no exe, only `.old` and `.new`: puts the old one back.
+pub(crate) fn recover(t: &Path) {
+    if t.try_exists().is_ok_and(|e| !e) {
+        let _ = fs::rename(with_ext(t, "old"), t);
+    }
+}
+
 pub(crate) fn swap_all(new: &Path, targets: &[PathBuf]) -> Result<(), String> {
     let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     for t in targets {
@@ -116,6 +123,18 @@ mod tests {
         assert!(swap_all(&n, &[a.clone(), b]).is_err());
         assert_eq!(fs::read_to_string(&a).unwrap(), "old");
         assert!(!d.join("a.exe.new").exists() && !d.join("b.exe.new").exists());
+    }
+
+    #[test]
+    fn an_interrupted_swap_gets_its_exe_back() {
+        let d = dir("cut");
+        let t = d.join("a.exe");
+        fs::write(with_ext(&t, "old"), "old").unwrap();
+        recover(&t);
+        assert_eq!(fs::read_to_string(&t).unwrap(), "old");
+        fs::write(with_ext(&t, "old"), "stale").unwrap();
+        recover(&t);
+        assert_eq!(fs::read_to_string(&t).unwrap(), "old");
     }
 
     #[test]

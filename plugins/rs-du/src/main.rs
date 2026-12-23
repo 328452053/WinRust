@@ -40,10 +40,15 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-fn wipe(p: &Path) {
+/// Empties a folder. Entries touched within `min_age` stay: running programs and installers still need them.
+fn wipe(p: &Path, min_age: std::time::Duration) {
     if let Ok(rd) = fs::read_dir(p) {
         for e in rd.flatten() {
             let q = e.path();
+            if !min_age.is_zero() && !older(&q, min_age) {
+                if e.file_type().is_ok_and(|t| t.is_dir()) { wipe(&q, min_age); let _ = fs::remove_dir(&q); } // only empty ones go
+                continue;
+            }
             let _ = match e.file_type() {
                 Ok(t) if t.is_dir() => fs::remove_dir_all(&q),
                 Ok(t) if std::os::windows::fs::FileTypeExt::is_symlink_dir(&t) => fs::remove_dir(&q), // the link, not its target
@@ -51,6 +56,13 @@ fn wipe(p: &Path) {
             }; // locked/in-use: skipped
         }
     }
+}
+
+/// Neither written nor created within `age` (a folder: nothing inside it either).
+fn older(p: &Path, age: std::time::Duration) -> bool {
+    let Ok(m) = p.symlink_metadata() else { return false };
+    let own = [m.modified(), m.created()].into_iter().flatten().all(|t| t.elapsed().is_ok_and(|e| e >= age));
+    own && (!m.is_dir() || fs::read_dir(p).into_iter().flatten().flatten().all(|e| older(&e.path(), age)))
 }
 
 fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize, usize)> {
@@ -176,7 +188,9 @@ mod tests {
         fs::write(d.join("a/b/f"), [0u8; 100]).unwrap();
         fs::write(d.join("g"), [0u8; 50]).unwrap();
         assert_eq!(dir_size(&d), 150);
-        wipe(&d);
+        wipe(&d, std::time::Duration::from_secs(3600));
+        assert_eq!(dir_size(&d), 150, "new files stay");
+        wipe(&d, std::time::Duration::ZERO);
         assert!(d.is_dir() && dir_size(&d) == 0 && fs::read_dir(&d).unwrap().count() == 0);
         fs::remove_dir(&d).unwrap();
     }

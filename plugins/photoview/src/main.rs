@@ -32,6 +32,7 @@ pub(crate) const FULL_SCALE_MAX_PIXELS: i64 = 4_000_000; // <= 16 MB caches full
 pub(crate) const BG: [u8; 3] = [24, 22, 22]; // BGR of rgb(22, 22, 24), the shared graphite
 
 pub(crate) static GEN: AtomicU32 = AtomicU32::new(0); // newest load; older decodes that finish late are dropped
+pub(crate) static DECODING: AtomicU32 = AtomicU32::new(0);
 pub(crate) static SCALE_GEN: AtomicU32 = AtomicU32::new(0); // newest HQ scale; older results are dropped
 
 #[derive(Default)]
@@ -75,7 +76,7 @@ pub(crate) fn open(hwnd: HWND, path: &Path) {
 
 pub(crate) fn load(hwnd: HWND) {
     render::cancel_hq(hwnd);
-    let Some(path) = APP.with_borrow_mut(|a| {
+    let Some(_) = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
         a.small.clear();
         a.immediate_hq = true;
@@ -84,15 +85,26 @@ pub(crate) fn load(hwnd: HWND) {
     }) else {
         return;
     };
-    let g = GEN.fetch_add(1, Relaxed) + 1;
+    GEN.fetch_add(1, Relaxed);
+    start_decode(hwnd);
+    unsafe { InvalidateRect(hwnd, null(), 0) };
+    title(hwnd);
+}
+
+/// Decodes the current picture. At most two at once, so holding an arrow key cannot pile up gigabytes.
+pub(crate) fn start_decode(hwnd: HWND) {
+    if DECODING.load(Relaxed) >= 2 {
+        return; // the one that finishes next starts the newest
+    }
+    let Some(path) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    DECODING.fetch_add(1, Relaxed);
+    let g = GEN.load(Relaxed);
     let h = hwnd as isize;
     std::thread::spawn(move || {
         decode::com_init();
         let r = decode::decode(&path.to_string_lossy(), BG).map_err(|e| e.message());
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
-    title(hwnd);
 }
 
 pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
