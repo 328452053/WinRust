@@ -1,0 +1,178 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+use super::*;
+use super::nav_pins::NAV;
+use std::cell::{Cell, RefCell};
+
+/// The installed Linux distributions, from the registry: asking the \\wsl.localhost share would start them.
+pub(crate) fn wsl_distros() -> Vec<String> {
+    use windows_sys::Win32::System::Registry::*;
+    const LXSS: &str = r"Software\Microsoft\Windows\CurrentVersion\Lxss";
+    let (mut out, mut k) = (vec![], ptr::null_mut());
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, w(LXSS).as_ptr(), 0, KEY_READ, &mut k) != 0 { return out; }
+        for i in 0.. {
+            let (mut name, mut n) = ([0u16; 64], 64u32);
+            if RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut n, ptr::null(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) != 0 { break; }
+            let key = format!(r"HKCU\{LXSS}\{}", String::from_utf16_lossy(&name[..n as usize]));
+            out.extend(winrust_common::reg::get_text(&key, "DistributionName").filter(|d| !d.starts_with("docker-desktop")));
+        }
+        RegCloseKey(k);
+    }
+    out
+}
+
+pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+
+thread_local! { pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
+
+pub(crate) fn drive_inventory() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+    let mut drives = Vec::new();
+    unsafe {
+        let mask = GetLogicalDrives();
+        for i in 0..26u32 {
+            if mask & (1 << i) == 0 { continue; }
+            let letter = (b'A' + i as u8) as char;
+            let root = format!("{letter}:\\");
+            let path = w(&root);
+            let (kind, icon) = match GetDriveTypeW(path.as_ptr()) {
+                2 => (t!("Съёмный диск", "Removable drive", ja: "リムーバブル ドライブ", pt: "Unidade removível", zh: "可移动驱动器", tw: "卸除式磁碟機", uk: "Знімний диск"), SIID_DRIVEREMOVE),
+                3 => (t!("Локальный диск", "Local disk", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘", es: "Disco local", de: "Lokaler Datenträger", fr: "Disque local", tr: "Yerel disk", tw: "本機磁碟", uk: "Локальний диск"), SIID_DRIVEFIXED),
+                4 => (t!("Сетевой диск", "Network drive", ja: "ネットワーク ドライブ", pt: "Unidade de rede", zh: "网络驱动器", tw: "網路磁碟機", uk: "Мережевий диск"), SIID_DRIVENET),
+                5 => (t!("Оптический диск", "Optical drive", ja: "光学ドライブ", pt: "Unidade ótica", zh: "光驱", tw: "光碟機", uk: "Оптичний дисковод"), SIID_DRIVECD),
+                6 => (t!("RAM-диск", "RAM disk", ja: "RAM ディスク", pt: "Disco RAM", zh: "内存盘", tw: "RAM 磁碟", uk: "RAM-диск"), SIID_DRIVEFIXED),
+                _ => continue,
+            };
+            // Do not query a network share's metadata: an unavailable share can stall the UI.
+            let mut label = [0u16; 64];
+            let mut cap = None;
+            if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
+                ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) != 0
+            {
+                let (mut free, mut total) = (0u64, 0u64);
+                if GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut total, ptr::null_mut()) != 0 && total > 0 {
+                    cap = Some((free, total));
+                }
+            }
+            let mut label = wstr(label.as_ptr());
+            if icon == SIID_DRIVENET {
+                // the local redirector's table, not the server: a dead share answers at once (#1109)
+                let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
+                let mut len = remote.len() as u32;
+                if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
+                    label = share_title(&wstr(remote.as_ptr())).unwrap_or_default();
+                }
+            }
+            let name = if label.is_empty() { kind } else { &label };
+            // The drive's own icon, as Explorer shows it (Windows logo on the system drive, Google Drive, a stick's autorun icon).
+            // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
+            let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
+            let sys = if sys >= 0 { sys } else { stock_icon(icon) };
+            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
+        }
+    }
+    drives
+}
+
+/// `\\server\share` as Explorer names a mapped drive: `share (\\server)`.
+pub(crate) fn share_title(remote: &str) -> Option<String> {
+    let (server, share) = remote.strip_prefix(r"\\")?.trim_end_matches('\\').split_once('\\')?;
+    (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
+}
+
+/// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
+pub(crate) fn own_icon(root: &[u16]) -> i32 {
+    let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let ok = unsafe { SHGetFileInfoW(root.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) };
+    if ok != 0 { fi.iIcon } else { -1 }
+}
+
+/// System image-list index of a stock icon; -1 = none.
+pub(crate) fn stock_icon(id: SHSTOCKICONID) -> i32 {
+    let mut info = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+    if unsafe { SHGetStockIconInfo(id, SHGSI_SYSICONINDEX, &mut info) } >= 0 { info.iSysImageIndex } else { -1 }
+}
+
+/// The icon a drive row shows: its own, else the stock icon of its kind (both looked up once, in drive_inventory).
+pub(crate) fn drive_icon(d: &Drive) -> i32 { d.sys }
+
+/// The system image list's small icons (the same list the file list draws from).
+pub(crate) fn small_icons() -> isize {
+    thread_local! { static IL: Cell<isize> = const { Cell::new(0) }; }
+    if IL.get() == 0 {
+        let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+        IL.set(unsafe { SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) } as isize);
+    }
+    IL.get()
+}
+
+pub fn drive_rows() -> Vec<Row> {
+    DRIVES.with_borrow(|drives| drives.iter().map(|d| {
+        Row { name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
+    }).collect())
+}
+
+/// Title, kind and (free, total) bytes of the drive with root `root`, from the last drive_inventory.
+pub(crate) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u64, u64)>)> {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
+}
+
+pub fn drive_text(root: &str, column: i32) -> String {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map_or_else(String::new, |d| match column {
+        0 => d.title.clone(),
+        1 => d.cap.map_or_else(String::new, |(free, _)| size_text(free)),
+        2 => d.kind.into(),
+        _ => d.cap.map_or_else(String::new, |(_, total)| size_text(total)),
+    }))
+}
+
+pub fn nav_init(h: HWND) {
+    NAVWND.set(h as isize);
+    NAVPINHOT.set(false);
+    let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
+    let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
+    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ")), NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", es: "Inicio", de: "Start", fr: "Accueil", tr: "Ana sayfa", tw: "首頁", ko: "홈", uk: "Головна").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
+    let rows = pin_rows();
+    let pin_count = rows.len();
+    v.extend(rows);
+    if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
+        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
+    }
+    v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
+    v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
+    let drives = drive_inventory();
+    v.extend(drives.iter().map(|d| NavItem {
+        title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" }, cap: d.cap,
+    }));
+    DRIVES.set(drives);
+    v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None });
+    for d in wsl_distros() {
+        v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None });
+    }
+    if !crate::sh::portable_devices().is_empty() {
+        v.push(NavItem { title: crate::sh::PORTABLE.into(), path: PathBuf::from(crate::sh::PORTABLE), glyph: "\u{E8EA}", cap: None }); // cell phone glyph
+    }
+    NAV.with_borrow_mut(|n| *n = v);
+    PIN_COUNT.set(pin_count);
+}
+
+/// Not a folder: the left-pane row that opens the "Map network drive" dialog.
+pub const MAPDRIVE: &str = "::mapdrive";
+
+pub fn nav_path(i: usize) -> Option<PathBuf> {
+    NAV.with_borrow(|n| n.get(i).map(|x| x.path.clone()).filter(|p| !p.as_os_str().is_empty()))
+}
+
+pub fn nav_dirty() {
+    let h = NAVWND.get() as HWND;
+    if !h.is_null() { unsafe { InvalidateRect(h, ptr::null(), 0) }; }
+}
+
+#[cfg(test)]
+mod share_title_tests {
+    #[test]
+    fn a_mapped_drive_is_named_like_in_explorer() {
+        assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
+        assert_eq!(super::share_title(r"\\nas"), None);
+    }
+}
