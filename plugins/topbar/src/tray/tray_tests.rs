@@ -28,6 +28,29 @@ mod tray_cases {
     }
 
     #[test]
+    fn tray_slots_count_instances_but_share_one_overflow_slot() {
+        let icon = |uid, key: &str, hidden| TIcon {
+            hwnd: null_mut(), uid, guid: [0; 16], pid: 0, icon: null_mut(), cb: 0, ver: 0, hidden,
+            standard_tip: false, tip: String::new(), key: key.into(), overflow_key: uid.to_string(),
+        };
+        let apps = TAPPS.replace(vec![icon(1, "a", false), icon(2, "a", false), icon(3, "b", false),
+            icon(4, "c", false), icon(5, "d", true)]);
+        let shown = SHOWN.replace(Some(vec!["a".into(), "d".into()]));
+        let all = TEST_SHOW_ALL.replace(Some(false));
+        assert_eq!((tray_count(), chevron_shown()), (3, true));
+        SHOWN.set(None);
+        assert_eq!((tray_count(), chevron_shown()), (1, true));
+        TEST_SHOW_ALL.set(Some(true));
+        assert_eq!((tray_count(), chevron_shown()), (4, false));
+        TEST_SHOW_ALL.set(Some(false));
+        TAPPS.with_borrow_mut(|icons| icons.retain(|x| x.hidden));
+        assert_eq!((tray_count(), chevron_shown()), (0, false));
+        TEST_SHOW_ALL.set(all);
+        SHOWN.set(shown);
+        TAPPS.set(apps);
+    }
+
+    #[test]
     fn single_kept_icon_without_hidden_icons_stays_inside_its_one_slot() {
         let prior_shown = SHOWN.replace(Some(vec!["deepseek.exe".into()]));
         let prior_apps = TAPPS.replace(vec![TIcon {

@@ -51,14 +51,21 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
     }
 }
 
+fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool) -> R) -> R {
+    let all = show_all_icons();
+    SHOWN.with_borrow(|shown| TAPPS.with_borrow(|icons| f(icons, shown.as_deref().unwrap_or_default(), all)))
+}
+
+fn kept(icon: &TIcon, shown: &[String], all: bool) -> bool {
+    all || shown.contains(&icon.key)
+}
+
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout ("every icon" keeps none there).
 pub(crate) fn bar_idx() -> Vec<usize> {
-    let shown = SHOWN.with_borrow(|s| s.clone());
-    let all = show_all_icons();
-    TAPPS.with_borrow(|t| {
-        let mut v: Vec<usize> = t.iter().enumerate().filter(|(_, x)| !x.hidden && (all || shown.as_ref().is_some_and(|s| s.contains(&x.key)))).map(|(i, _)| i).collect();
+    with_tray(|t, shown, all| {
+        let mut v: Vec<usize> = t.iter().enumerate().filter(|(_, x)| !x.hidden && kept(x, shown, all)).map(|(i, _)| i).collect();
         // the saved list is also the order (#821); icons not in it keep the order they registered in, after the others
-        v.sort_by_key(|&i| shown.as_ref().and_then(|s| s.iter().position(|k| *k == t[i].key)).unwrap_or(usize::MAX));
+        v.sort_by_key(|&i| shown.iter().position(|k| *k == t[i].key).unwrap_or(usize::MAX));
         v
     })
 }
@@ -108,12 +115,20 @@ pub(crate) fn windows_promoted() -> Option<Vec<String>> {
 }
 /// True when the chevron has something to show: at least one tray icon lives only in its flyout.
 pub(crate) fn chevron_shown() -> bool {
-    !over_idx().is_empty()
+    with_tray(|icons, shown, all| !all && icons.iter().any(|x| !x.hidden && !kept(x, shown, all)))
 }
 
 /// Bar slots of the tray: the icons kept on the bar, plus the chevron when it is shown.
 pub(crate) fn tray_count() -> usize {
-    bar_idx().len() + usize::from(chevron_shown())
+    // Layout needs only the slot count. Leave both saved orders untouched.
+    with_tray(|icons, shown, all| {
+        let mut count = 0;
+        let mut overflow = false;
+        for icon in icons.iter().filter(|x| !x.hidden) {
+            if kept(icon, shown, all) { count += 1; } else { overflow = true; }
+        }
+        count + usize::from(overflow)
+    })
 }
 
 /// Bar slot of tray icon `k` (0-based among the icons kept on the bar): the chevron takes slot 0 when it is shown.
@@ -199,9 +214,9 @@ pub(crate) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, t
 
 /// Indices into TAPPS of the icons only the flyout shows (everything not kept on the bar).
 pub(crate) fn over_idx() -> Vec<usize> {
-    let bar = bar_idx();
-    TAPPS.with_borrow(|t| {
-        let mut cells: Vec<_> = (0..t.len()).filter(|i| !t[*i].hidden && !bar.contains(i)).collect();
+    with_tray(|t, shown, all| {
+        if all { return Vec::new(); }
+        let mut cells: Vec<_> = (0..t.len()).filter(|&i| !t[i].hidden && !kept(&t[i], shown, all)).collect();
         OVER_ORDER.with_borrow(|order| {
             if !order.keys.is_empty() {
                 cells.sort_by_key(|&i| order.keys.iter().position(|k| *k == t[i].overflow_key).unwrap_or(usize::MAX));
