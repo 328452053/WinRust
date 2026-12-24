@@ -1,5 +1,5 @@
-use super::value::{Key, kind, open, parse, show, split, units};
-use super::{SHOWN, current, list_h, path_of, show_values, tree_h};
+use super::value::{Key, kind, open, parse, show, split};
+use super::{SHOWN, current, list_h, multi, path_of, show_values, tree_h};
 use crate::gui::*;
 use std::os::windows::process::CommandExt;
 use std::ptr::{null, null_mut};
@@ -96,11 +96,18 @@ pub(super) fn edit_value(h: HWND) {
     let (_, path) = current();
     let Some((name, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())) else { return };
     let title = format!("{} ({})", if name.is_empty() { "@" } else { &name }, kind(ty));
-    // `|` separates the lines in the box: saving a line that holds one would cut it in two
-    if ty == 7 && String::from_utf16_lossy(&units(&data)).contains('|') {
-        return info(h, t!("В строках есть знак |, здесь это значение не изменить без порчи", "A line holds a | character: editing it here would break the value", tw: "其中一行包含「|」字元：在此編輯會損毀該登錄值", uk: "У рядках є символ |: редагування тут зіпсує значення", es: "Una línea contiene el carácter |: editarla aquí rompería el valor"));
+    let shown = if ty == 7 { multi::lines(&data) } else { show(ty, &data) };
+    if ty == 7 && multi::holds_breaks(&data) {
+        info(h, t!("Внутри одной из строк есть перенос: здесь она занимает несколько строк, и после изменения каждая сохранится отдельно", "A string in this value holds a line break: it takes several lines here, and saving a change makes each line its own string", ja: "この値には改行を含む文字列があります。ここでは複数行で表示され、変更を保存すると各行が別々の文字列になります", pt: "Uma cadeia deste valor contém uma quebra de linha: aqui ela ocupa várias linhas e, ao salvar uma alteração, cada linha vira uma cadeia separada", zh: "此值中有字符串包含换行符：它在此处显示为多行，保存更改后每一行都会成为单独的字符串", es: "Una cadena de este valor contiene un salto de línea: aquí ocupa varias líneas y, al guardar un cambio, cada línea será una cadena distinta", de: "Eine Zeichenfolge in diesem Wert enthält einen Zeilenumbruch: Sie belegt hier mehrere Zeilen, und beim Speichern einer Änderung wird jede Zeile zu einer eigenen Zeichenfolge", fr: "Une chaîne de cette valeur contient un saut de ligne : elle occupe ici plusieurs lignes et, si vous enregistrez une modification, chaque ligne devient une chaîne distincte", tr: "Bu değerdeki bir dize satır sonu içeriyor: burada birkaç satır kaplar ve bir değişiklik kaydedildiğinde her satır ayrı bir dize olur", tw: "此值中有字串包含換行字元：它在此處會顯示為多行，儲存變更後每一行都會成為個別的字串", ko: "이 값에 줄 바꿈이 포함된 문자열이 있습니다. 여기서는 여러 줄로 표시되며, 변경 내용을 저장하면 각 줄이 별도의 문자열이 됩니다", uk: "Усередині одного з рядків є розрив: тут він займає кілька рядків, і після зміни кожен збережеться окремо"));
     }
-    let Some(s) = prompt(h, &title, &show(ty, &data)) else { return };
+    let Some(s) = (if ty == 7 { prompt_lines(h, &title, &shown) } else { prompt(h, &title, &shown) }) else { return };
+    // OK without a change writes nothing: the stored bytes can differ from what `parse` makes (no final terminator, an odd byte)
+    if s == shown {
+        return;
+    }
+    if ty == 7 && multi::has_empty(&s) {
+        info(h, t!("Пустые строки будут убраны: значение этого типа не может их содержать", "Empty lines will be removed: a value of this type cannot hold empty strings", ja: "空の行は削除されます。この種類の値に空の文字列を含めることはできません", pt: "As linhas vazias serão removidas: um valor deste tipo não pode conter cadeias vazias", zh: "空行将被删除：此类型的值不能包含空字符串", es: "Se quitarán las líneas vacías: un valor de este tipo no puede contener cadenas vacías", de: "Leere Zeilen werden entfernt: Ein Wert dieses Typs kann keine leeren Zeichenfolgen enthalten", fr: "Les lignes vides seront supprimées : une valeur de ce type ne peut pas contenir de chaînes vides", tr: "Boş satırlar kaldırılacak: bu türdeki bir değer boş dize içeremez", tw: "空白行將被移除：此類型的值不能包含空字串", ko: "빈 줄은 제거됩니다. 이 형식의 값에는 빈 문자열을 넣을 수 없습니다", uk: "Порожні рядки буде прибрано: значення цього типу не може їх містити"));
+    }
     match parse(ty, &s) {
         Some(d) => set_value(h, &path, &name, ty, &d),
         None => info(h, t!("Не похоже на значение этого типа", "That is not a value of this type", tw: "此內容不符合該類型的格式", uk: "Не схоже на значення цього типу", es: "Ese no es un valor de este tipo")),

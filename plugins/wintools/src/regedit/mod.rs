@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::cell::{Cell, RefCell};
 use winrust_common::{reg, t};
 
+mod multi;
 mod ops;
 mod value;
 
@@ -277,9 +278,10 @@ mod tests {
 
     #[test]
     fn typed_values_round_trip() {
-        for (ty, s) in [(1, "a b"), (2, "%TEMP%\\x"), (7, "a|b"), (7, ""), (4, "0x1f"), (11, "0xffffffffff"), (3, "00 ff 10")] {
+        for (ty, s) in [(1, "a b"), (2, "%TEMP%\\x"), (7, "a"), (7, ""), (4, "0x1f"), (11, "0xffffffffff"), (3, "00 ff 10")] {
             assert_eq!(show(ty, &parse(ty, s).unwrap()), s);
         }
+        assert_eq!(show(7, &parse(7, "a\r\nb").unwrap()), "a|b");
         assert_eq!(parse(4, "10"), Some(vec![10, 0, 0, 0]));
         assert_eq!(parse(4, "0x100000000"), None);
         assert_eq!(parse(3, "abc"), None);

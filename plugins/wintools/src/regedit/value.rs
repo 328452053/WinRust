@@ -46,7 +46,7 @@ pub(super) fn units(b: &[u8]) -> Vec<u16> {
     b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 
-/// Data as the text the edit box takes back (see `parse`).
+/// Data as the text the edit box takes back (see `parse`); a multi-string has its own box (`multi::lines`), this is its text for the list and the search.
 pub fn show(ty: u32, b: &[u8]) -> String {
     match ty {
         1 | 2 => reg::text(ty, b).unwrap_or_default(),
@@ -84,7 +84,7 @@ fn hex(b: &[u8], max: usize) -> String {
     s
 }
 
-/// The typed text back to bytes. Numbers: decimal or 0x..; binary: hex pairs; multi-string: lines split by |.
+/// The typed text back to bytes. Numbers: decimal or 0x..; binary: hex pairs; multi-string: one string per line.
 pub fn parse(ty: u32, s: &str) -> Option<Vec<u8>> {
     let num = |s: &str| {
         let s = s.trim();
@@ -93,8 +93,7 @@ pub fn parse(ty: u32, s: &str) -> Option<Vec<u8>> {
     let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
     Some(match ty {
         1 | 2 => utf16(&format!("{s}\0")),
-        7 if s.is_empty() => vec![0, 0],
-        7 => utf16(&format!("{}\0\0", s.replace('|', "\0"))),
+        7 => super::multi::bytes(s),
         4 => u32::try_from(num(s)?).ok()?.to_le_bytes().to_vec(),
         11 => num(s)?.to_le_bytes().to_vec(),
         _ => {
