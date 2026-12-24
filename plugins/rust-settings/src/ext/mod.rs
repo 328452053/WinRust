@@ -6,7 +6,7 @@ mod night;
 mod proxy_vpn;
 mod sched;
 
-pub use apps::{App, programs, uninstall};
+pub use apps::{App, read_programs, take_programs, uninstall};
 pub use cleanup::{TEMP_BYTES, bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
 pub use night::{NIGHT, NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};
 pub use proxy_vpn::{
@@ -23,8 +23,21 @@ pub(super) fn utf16(s: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::apps::{expand, icon_spec, packed_guid, split_uninstall_cmd, uninstaller_exe};
+    use super::apps::{Read, begin_read, expand, finish_read, icon_spec, packed_guid, split_uninstall_cmd, uninstaller_exe};
     use super::night::{Base, calibrated, gains, neutral, ramp, ramp_toward};
+
+    #[test]
+    fn a_list_read_for_an_earlier_visit_is_dropped() {
+        let read = std::sync::Mutex::new(Read::default());
+        let first = begin_read(&read);
+        let second = begin_read(&read);
+        assert!(!finish_read(&read, first, vec![]));
+        assert!(read.lock().unwrap().1.is_none());
+        assert!(finish_read(&read, second, vec![]));
+        assert!(read.lock().unwrap().1.is_some());
+        begin_read(&read);
+        assert!(read.lock().unwrap().1.is_none()); // opened again: the page waits for the new list
+    }
 
     #[test]
     fn proxy_and_pac_addresses_are_checked() {
@@ -119,6 +132,7 @@ mod tests {
 #[cfg(test)]
 mod live {
     use super::*;
+    use super::apps::programs;
     use super::cleanup::bin_bytes;
 
     #[test]

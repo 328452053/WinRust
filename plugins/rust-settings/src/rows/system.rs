@@ -137,7 +137,10 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         NET_PAGE => Some(network_rows()),
         BT_PAGE => Some(bt_rows()),
         APPS_PAGE => {
-            let list = apps.get_or_insert_with(ext::programs);
+            if let Some(list) = ext::take_programs() { *apps = Some(list); }
+            let Some(list) = apps else {
+                return Some(vec![Row::Header(t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…").into())]);
+            };
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed))))
         }
         WU_PAGE => Some(wu_rows()),

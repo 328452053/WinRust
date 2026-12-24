@@ -49,7 +49,10 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
         // Reads below can pump messages: the first paint of the page must already know that it is new.
         fx::FX.with_borrow_mut(|f| f.enter());
         match i {
-            APPS_PAGE => open_app_search(hwnd),
+            APPS_PAGE => {
+                open_app_search(hwnd);
+                ext::read_programs(ping);
+            }
             0 => bright::refresh(ping),
             NET_PAGE => {
                 wifi::scan();
