@@ -50,30 +50,37 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     // settings the user edits (the store's gear opens the file) and the mod's own memory
     {
         let c = ctx.clone();
-        e.register_fn("setting", move |key: &str, default: Dynamic| -> String {
+        e.register_fn("setting", move |key: &str, default: Dynamic| -> Dynamic {
             let f = c.settings_file();
             let mut kv = kv_read(&f);
             match kv.iter().find(|(k, _)| k == key) {
-                Some((_, v)) => v.clone(),
+                Some((_, v)) => value_of(v.clone(), default),
                 None => {
-                    let d = default.to_string();
+                    let d = text_of(&default);
                     kv.push((key.to_string(), d.clone()));
                     kv_write(&f, &kv, &format!("# {}: change the values, the mod reads them the next time it uses them\n", c.name));
-                    d
+                    value_of(d, default)
                 }
             }
         });
+        // setting("n", 5) was text once: a mod may still convert it
+        e.register_fn("parse_int", |n: i64| n);
+        e.register_fn("parse_float", |n: f64| n);
+        e.register_fn("parse_float", |n: i64| n as f64);
         let c = ctx.clone();
         e.register_fn("save", move |key: &str, value: Dynamic| {
             let f = c.file("data", "txt");
             let mut kv = kv_read(&f);
             kv.retain(|(k, _)| k != key);
-            kv.push((key.to_string(), escape(&value.to_string())));
+            kv.push((key.to_string(), escape(&text_of(&value))));
             kv_write(&f, &kv, "");
         });
         let c = ctx.clone();
         e.register_fn("load", move |key: &str, default: Dynamic| -> Dynamic {
-            kv_read(&c.file("data", "txt")).into_iter().find(|(k, _)| k == key).map_or(default, |(_, v)| unescape(&v).into())
+            match kv_read(&c.file("data", "txt")).into_iter().find(|(k, _)| k == key) {
+                Some((_, v)) => value_of(unescape(&v), default),
+                None => default,
+            }
         });
     }
 

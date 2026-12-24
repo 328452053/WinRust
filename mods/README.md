@@ -65,8 +65,8 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 | `say(text)`, `say(title, text)` | a message box | |
 | `open(target)` | a web page (`https://...`), a Settings page (`ms-settings:...`), a shell folder (`shell:Downloads`, a name only), a folder or a document. Never a program or a script: returns `false` | |
 | `now()`, `today()`, `time()` | `"2026-11-29 12:34:56"`, `"2026-11-29"`, `"12:34"` | |
-| `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file | |
-| `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts | |
+| `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file. It comes back as the kind of value `default` is: a number, `true` / `false`, an array or a map, else text. So compare it with `5` or `true`, not with `"5"` or `"true"`. Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
+| `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts; `load` goes by the kind of `default` too | |
 | `print(x)` | a line in the mod's log | |
 | `copy(text)`, `paste()` | the clipboard | `clipboard` |
 | `windows()`, `active()` | the open windows / the one in front: `w.title`, `w.app` (`"chrome"`), `w.pid` | `windows` |

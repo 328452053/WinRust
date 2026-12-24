@@ -33,6 +33,8 @@ type Res<T> = Result<T, Box<EvalAltResult>>;
 mod engine;
 #[path = "script/host.rs"]
 mod host;
+#[path = "script/store.rs"]
+mod store;
 #[path = "script/syntax.rs"]
 mod syntax;
 pub use engine::friendly;
@@ -40,6 +42,7 @@ pub use host::{Host, NullHost, Perms, Win, may_open, perms_of};
 pub use syntax::pre;
 use engine::engine;
 use host::{need, url_host};
+use store::{text_of, value_of};
 
 // ---------------------------------------------------------------- the registry a script fills when it loads
 
