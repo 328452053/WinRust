@@ -14,6 +14,7 @@ thread_local! {
     static SHOTS: RefCell<Vec<NoticeShot>> = const { RefCell::new(Vec::new()) }; // the shots the notice's bar still holds, newest first
     static SEL: Cell<usize> = const { Cell::new(0) }; // which of them the bar shows
     static DEADLINE: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; // when the shown one fades away
+    static HELD: Cell<Option<std::time::Duration>> = const { Cell::new(None) }; // what was left when the pointer came onto the bar
 }
 
 const NOTICE_MAX: usize = 5; // the bar keeps the newest five
@@ -65,6 +66,7 @@ pub(super) unsafe fn notice_as(bar: HWND, path: &str, plain: String, video: bool
 unsafe fn arm(bar: HWND) {
     if show_tip(String::new(), crate::barmon::left() + crate::barmon::width() / 2, true) {
         DEADLINE.set(Some(std::time::Instant::now() + std::time::Duration::from_millis(NOTICE_MS)));
+        HELD.set(None);
         SetTimer(bar, 6, 50, None); // timer 6 ticks the fade line (twice a second per cent: it slides, not steps) and, in the end, takes the bar away
     } else {
         forget_notice(); // a fullscreen app holds the tip down: nothing is on screen to hold on to
@@ -121,6 +123,12 @@ pub(crate) fn notice_remaining() -> f32 {
     }
 }
 
+/// A tick with the pointer on the bar: the new deadline, and what was left when the pointer arrived (`left`).
+fn hold(deadline: std::time::Instant, left: Option<std::time::Duration>, now: std::time::Instant) -> (std::time::Instant, std::time::Duration) {
+    let left = left.unwrap_or_else(|| deadline.saturating_duration_since(now));
+    (now + left, left)
+}
+
 /// The shown picture leaves the bar (its fade ran out, or a button took it); the next older one, if any,
 /// takes its place. Returns the file of the one that left.
 fn take_sel() -> Option<PathBuf> {
@@ -159,9 +167,12 @@ pub(crate) unsafe fn notice_tick(bar: HWND) {
     }
     if popups::pointer_on_tip() {
         if let Some(t) = DEADLINE.get() {
-            DEADLINE.set(Some(t + std::time::Duration::from_millis(120))); // the fade holds while the pointer rests on the bar
+            let (t, left) = hold(t, HELD.get(), std::time::Instant::now()); // the fade holds while the pointer rests on the bar
+            DEADLINE.set(Some(t));
+            HELD.set(Some(left));
         }
     } else if let Some(t) = DEADLINE.get() {
+        HELD.set(None);
         if std::time::Instant::now() >= t {
             take_sel();
             if notice_on() {
@@ -235,5 +246,23 @@ pub(crate) unsafe fn notice_btn(bar: HWND, b: NoticeBtn) {
             });
             arm(bar);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_pointer_holds_the_countdown_and_adds_no_time() {
+        let t0 = Instant::now();
+        let (mut deadline, mut left, mut now) = (t0 + Duration::from_secs(5), None, t0);
+        for _ in 0..600 {
+            now += Duration::from_millis(50); // half a minute of timer ticks
+            let held = hold(deadline, left, now);
+            (deadline, left) = (held.0, Some(held.1));
+        }
+        assert_eq!(deadline - now, Duration::from_millis(4950), "what was left when the pointer arrived");
     }
 }
