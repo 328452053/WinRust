@@ -130,6 +130,7 @@ pub(crate) unsafe fn run(video: bool) {
         top_press_anim: None,
         sel_pressed: false,
         sel_press_anim: None,
+        crosshair: crosshair(),
         cursor: IDC_CROSS,
         app: crate::window_name(GetForegroundWindow()),
         f_ui,
@@ -160,7 +161,9 @@ pub(crate) unsafe fn run(video: bool) {
     DeleteObject(orig);
     DeleteObject(dim);
     DeleteObject(dim_sel);
-    if let Some((r, win)) = ST.take().and_then(|s| s.film) {
+    let state = ST.take().unwrap();
+    if !state.crosshair.is_null() { DestroyCursor(state.crosshair); }
+    if let Some((r, win)) = state.film {
         if win != 0 {
             crate::force_fg(win as HWND);
         }

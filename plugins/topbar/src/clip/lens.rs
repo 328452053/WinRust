@@ -55,10 +55,17 @@ unsafe fn sample(s: &St, f: impl FnOnce(POINT, i32, i32, HDC, u32)) {
     DeleteDC(src);
 }
 
+fn visible(s: &St, x: i32, y: i32) -> bool {
+    enabled() && !s.video && s.mode == Mode::Region && s.tool.is_none()
+        && s.hover_top.is_none() && s.hover_sel.is_none()
+        && !current_top_bar(s).bar.contains((x, y))
+        && !current_sel_bar(s).is_some_and(|sb| sb.bar.contains((x, y)))
+}
 pub(super) unsafe fn copy_color(hw: HWND) -> bool {
     let mut copied = false;
     ST.with_borrow(|slot| if let Some(s) = slot {
-        sample(s, |_, _, _, _, c| {
+        sample(s, |_, x, y, _, c| {
+            if !visible(s, x, y) { return; }
             copied = crate::hist::set_text(hw, &value(c, crate::opt(crate::Opt::ColorRgb) != 0));
         });
     });
@@ -66,9 +73,8 @@ pub(super) unsafe fn copy_color(hw: HWND) -> bool {
 }
 
 pub(super) unsafe fn paint(dc: HDC, s: &St) {
-    if !enabled() || s.video || s.mode != Mode::Region || s.tool.is_some() || s.hover_top.is_some() || s.hover_sel.is_some() { return; }
     sample(s, |p, x, y, src, c| {
-        if current_top_bar(s).bar.contains((x,y)) || current_sel_bar(s).is_some_and(|sb| sb.bar.contains((x,y))) { return; }
+        if !visible(s, x, y) { return; }
         let mut info: MONITORINFO = zeroed();
         info.cbSize = size_of::<MONITORINFO>() as _;
         GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut info);

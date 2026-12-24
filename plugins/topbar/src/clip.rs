@@ -94,6 +94,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) sel_pressed: bool,
     pub(in crate::clip) sel_press_anim: Option<(f32, f32, Instant)>,
     pub(in crate::clip) cursor: *const u16,
+    crosshair: HCURSOR,
     pub(in crate::clip) app: String, // foreground program when the overlay opened, for %window
     pub(in crate::clip) f_ui: HFONT,
     pub(in crate::clip) f_ico: HFONT,
@@ -164,6 +165,53 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
     }
 }
 
+// Monochrome AND/XOR masks give a solid white stroke and black outline on
+// every background, including during capture when the overlay isn't repainted.
+unsafe fn crosshair() -> HCURSOR {
+    let (w,h) = (GetSystemMetrics(SM_CXCURSOR), GetSystemMetrics(SM_CYCURSOR));
+    let stride = ((w+15)/16*2) as usize;
+    let mut and = vec![0xffu8; stride*h as usize];
+    let mut xor = vec![0u8; and.len()];
+    let edge = (w.min(h)/32).max(1);
+    for y in 0..h {
+        for x in 0..w {
+            let (dx,dy) = ((x-w/2).abs(),(y-h/2).abs());
+            let (a,b) = (dx.min(dy),dx.max(dy));
+            if a > 2*edge-1 || b < 2*edge || b >= w.min(h)/2-1 { continue; }
+            let i = y as usize*stride+x as usize/8;
+            let bit = 0x80 >> (x%8);
+            and[i] &= !bit;
+            if a < edge && b > 2*edge && b < w.min(h)/2-2 { xor[i] |= bit; }
+        }
+    }
+    CreateCursor(GetModuleHandleW(null()), w/2,h/2,w,h,and.as_ptr().cast(),xor.as_ptr().cast())
+}
+
+unsafe fn set_pointer(id: *const u16) {
+    let cross = ST.with_borrow(|s| s.as_ref().map_or(null_mut(), |s| s.crosshair));
+    SetCursor(if id == IDC_CROSS && !cross.is_null() { cross } else { LoadCursorW(null_mut(),id) });
+}
+
+fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> Option<SelAction> {
+    if shift || alt || !selected { return None; }
+    match (ctrl, key) {
+        (true, 0x43) | (false, VK_RETURN) => Some(SelAction::Copy),
+        (true, 0x53) => Some(SelAction::Save),
+        (true, 0x5A) => Some(SelAction::Undo),
+        _ => None,
+    }
+}
+
+#[test]
+fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
+    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_RETURN, false)] {
+        assert!(capture_key(vk, ctrl, false, false, false).is_none());
+        assert!(capture_key(vk, ctrl, true, false, true).is_none());
+        assert!(capture_key(vk, ctrl, false, true, true).is_none());
+        assert!(capture_key(vk, ctrl, false, false, true).is_some());
+    }
+    assert!(capture_key(0x43, false, false, false, true).is_none());
+}
 pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
     match h {
         Handle::NW | Handle::SE => IDC_SIZENWSE,

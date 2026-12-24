@@ -180,7 +180,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
         }
     });
-    SetCursor(LoadCursorW(null_mut(), cursor));
+            set_pointer(cursor);
     if changed {
         InvalidateRect(hw, null(), 0);
     }
