@@ -59,7 +59,7 @@ pub(crate) fn in_seen_order(wins: &mut [HWND]) {
     SEEN.with_borrow(|s| wins.sort_by_key(|&w| s.iter().position(|&x| x == w as isize)));
 }
 
-fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
+pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     SEEN.with_borrow_mut(|s| note_seen(s, &wins.iter().map(|&w| w as isize).collect::<Vec<_>>()));
     let split = uncombine();
     let ordered = if split {
@@ -164,6 +164,7 @@ fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     let slots: Vec<Option<DragButton>> = btns.iter().skip(1).map(key_for_button).collect();
     let keys: Vec<&DragButton> = slots.iter().flatten().collect();
     BUTTON_ORDER.with_borrow_mut(|order| {
+        super::drag::keep_places(order, &btns);
         order.retain(|key| keys.contains(&key));
         for &key in &keys {
             if !order.contains(key) {
