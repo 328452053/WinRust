@@ -7,12 +7,18 @@ pub(super) unsafe fn draw_rrect_f(dc: HDC, r: RectF, fill_col: u32, border_col: 
     if w <= 0.0 || h <= 0.0 {
         return;
     }
+    let rad = if crate::style().square() { 0.0 } else { rad };
     let mut g: *mut GpGraphics = null_mut();
     if rad <= 0.0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         let br = CreateSolidBrush(fill_col);
         let wr = RECT { left: r.left.round() as i32, top: r.top.round() as i32, right: r.right.round() as i32, bottom: r.bottom.round() as i32 };
         FillRect(dc, &wr, br);
         DeleteObject(br);
+        if let Some(bc) = border_col {
+            let edge = CreateSolidBrush(bc);
+            FrameRect(dc, &wr, edge);
+            DeleteObject(edge);
+        }
         return;
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -125,10 +131,11 @@ pub(super) unsafe fn draw_selection_chrome(dc: HDC, r: Rect, accent: u32, show_h
             GdipCreateSolidFill(argb(accent, 255), &mut br_acc);
             GdipCreateSolidFill(0xFFFF_FFFF, &mut br_wht);
             if !br_acc.is_null() && !br_wht.is_null() {
+                let dot = if crate::style().square() { GdipFillRectangle } else { GdipFillEllipse };
                 for (hx, hy) in [(r.left, r.top), (r.right, r.top), (r.left, r.bottom), (r.right, r.bottom)] {
                     let (fx, fy) = (hx as f32, hy as f32);
-                    GdipFillEllipse(g, br_acc as *mut GpBrush, fx - outer_d / 2.0, fy - outer_d / 2.0, outer_d, outer_d);
-                    GdipFillEllipse(g, br_wht as *mut GpBrush, fx - inner_d / 2.0, fy - inner_d / 2.0, inner_d, inner_d);
+                    dot(g, br_acc as *mut GpBrush, fx - outer_d / 2.0, fy - outer_d / 2.0, outer_d, outer_d);
+                    dot(g, br_wht as *mut GpBrush, fx - inner_d / 2.0, fy - inner_d / 2.0, inner_d, inner_d);
                 }
             }
             if !br_acc.is_null() {

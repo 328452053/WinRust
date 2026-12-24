@@ -29,7 +29,7 @@ pub(crate) unsafe fn show(bar: HWND, saved: bool) {
     let k = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(bar) as i32;
     let (w, h) = (320*k/96, 44*k/96);
     SetWindowLongPtrW(hw, GWLP_USERDATA, saved as isize);
-    SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w+1, h+1, h/2, h/2), 0);
+    SetWindowRgn(hw, if crate::style().square() { null_mut() } else { CreateRoundRectRgn(0, 0, w+1, h+1, h/2, h/2) }, 0);
     SetWindowPos(hw, HWND_TOPMOST, (area.left + area.right - w)/2, area.bottom - h*2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(hw, null(), 0);
     SetTimer(hw, 1, 2400, None);
