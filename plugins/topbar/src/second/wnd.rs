@@ -33,9 +33,9 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
                     if !crate::click_group(&wins) {
-                        let at = wins.iter().position(|&w| w == GetForegroundWindow());
-                        let w = wins[at.map_or(0, |a| (a + 1) % wins.len())];
-                        bring(w);
+                        if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
+                            bring(w);
+                        }
                     }
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows

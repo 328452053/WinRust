@@ -17,7 +17,7 @@ pub(crate) fn refresh_buttons() {
 
 thread_local! {
     // every window in the order it first appeared: the previews keep it, whatever was focused since (#832)
-    static SEEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub(super) static SEEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Windows 7 labels a button with the app's name (which the taskbar groups by), not one window's title. A pinned

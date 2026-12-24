@@ -31,8 +31,37 @@ pub(crate) use layout::{layout, hit};
 #[cfg(test)]
 use build::note_seen;
 
+/// The window that cycling through a button's windows shows next: the first one while none of them is in front. A pinned
+/// app's `wins` are in z-order, which every switch changes: walked like that, only the top two would take turns.
+pub(crate) fn next_in_group(wins: &[HWND], fg: HWND) -> Option<HWND> {
+    let mut stable = wins.to_vec();
+    in_seen_order(&mut stable);
+    match stable.iter().position(|&w| w == fg) {
+        Some(i) => Some(stable[(i + 1) % stable.len()]),
+        None => wins.first().copied(),
+    }
+}
+
 #[cfg(test)]
 mod seen_tests {
+    #[test]
+    fn cycling_a_button_reaches_every_window_whatever_the_z_order() {
+        use super::{HWND, next_in_group};
+        let mut z: Vec<HWND> = [1usize, 2, 3].map(|w| w as HWND).to_vec();
+        super::build::SEEN.with_borrow_mut(|s| super::note_seen(s, &[1, 2, 3]));
+        let mut visited = Vec::new();
+        for _ in 0..3 {
+            let next = next_in_group(&z, z[0]).unwrap();
+            visited.push(next as usize);
+            z.retain(|&w| w != next); // a pin lists its windows in z-order: the one just shown comes first
+            z.insert(0, next);
+        }
+        visited.sort();
+        assert_eq!(visited, [1, 2, 3]);
+        assert_eq!(next_in_group(&z, 9usize as HWND), Some(z[0])); // none of them in front: the most recent one
+        assert_eq!(next_in_group(&[], z[0]), None);
+    }
+
     #[test]
     fn a_press_only_becomes_a_drag_after_leaving_its_button() {
         use super::{ButtonDrag, DragButton::Window, sc};

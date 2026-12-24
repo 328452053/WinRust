@@ -120,9 +120,9 @@ pub(super) unsafe fn win_num(n: usize) {
         }
         return;
     }
-    let i = wins.iter().position(|&w| w == GetForegroundWindow());
-    let w = i.map_or(wins[0], |i| wins[(i + 1) % wins.len()]);
-    if wins.len() == 1 && i.is_some() {
+    let fg = GetForegroundWindow();
+    let Some(w) = buttons::next_in_group(&wins, fg) else { return };
+    if wins.len() == 1 && w == fg {
         note_minimize(w);
         ShowWindowAsync(w, SW_MINIMIZE);
     } else {
