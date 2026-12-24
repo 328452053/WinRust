@@ -58,6 +58,7 @@ mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
 mod quiet; // "Do not disturb"
 mod rem; // reminders of the calendar
+mod days; // days off, moved working days and day names of the calendar, from the user's file
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
 mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge

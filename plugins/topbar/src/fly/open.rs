@@ -80,6 +80,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             Kind::Cal => {
                 reset_notes();
                 crate::notif::refresh();
+                crate::days::refresh();
             }
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process

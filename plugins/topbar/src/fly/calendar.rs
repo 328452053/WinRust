@@ -99,6 +99,21 @@ pub(super) fn pick_day() -> (i32, i32, i32) {
     if p.0 == 0 { let n = crate::rem::now(); (n.0, n.1, n.2) } else { p }
 }
 
+/// The heading over the reminders: the picked day, with its name or kind when the user's file marks it. The name needs the
+/// room of the word "Reminders".
+pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day>) -> String {
+    let date = format!("{} {}", picked.2, month_title(picked.0, picked.1));
+    let Some(day) = day else {
+        return format!("{} · {date}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"));
+    };
+    let kind = if day.off {
+        t!("Выходной", "Day off", ja: "休日", pt: "Dia de folga", zh: "休息日", es: "Día libre", de: "Freier Tag", fr: "Jour chômé", tr: "Tatil günü", tw: "休假日", ko: "쉬는 날", uk: "Вихідний")
+    } else {
+        t!("Рабочий день", "Working day", ja: "出勤日", pt: "Dia útil", zh: "工作日", es: "Día laborable", de: "Arbeitstag", fr: "Jour travaillé", tr: "İş günü", tw: "上班日", ko: "근무일", uk: "Робочий день")
+    };
+    format!("{date} · {}", if day.label.is_empty() { kind } else { &day.label })
+}
+
 /// The input pill, its Add button, and the delete button of reminder row `i`.
 pub(super) fn rem_input(w: i32) -> RECT { r(16, CAL_H + 38, w - 108, CAL_H + 68) }
 
@@ -155,6 +170,8 @@ pub(super) struct CalendarPage {
     mini: bool,
     scale: i32,
     pub(super) marks: u32,
+    pub(super) days: Vec<crate::days::Day>, // the shown month's marked days (topbar-days.txt)
+    pub(super) picked_day: Option<crate::days::Day>,
     pub(super) reminders: Vec<crate::rem::Rem>,
     pub(super) notes: Option<Vec<crate::notif::Note>>,
     pub(super) first: usize,
@@ -229,6 +246,8 @@ pub(super) fn refresh_calendar() -> bool {
     let next = CalendarPage {
         month, today: (n.0, n.1, n.2), picked, mini, scale: sc(96),
         marks: crate::rem::marked_days(month),
+        days: crate::days::of_month(month),
+        picked_day: crate::days::on(picked),
         reminders: if mini { Vec::new() } else { crate::rem::on_day(picked) },
         notes, first, total, reading: READING.get(),
     };
@@ -258,7 +277,18 @@ pub(super) unsafe fn hover_calendar(hw: HWND) {
 
 #[cfg(test)]
 mod scroll_tests {
-    use super::note_start;
+    use super::{day_heading, note_start};
+
+    #[test]
+    fn heading_names_only_a_day_from_the_file() {
+        let mut day = crate::days::Day { date: (2026, 10, 1), off: true, label: "National Day".into() };
+        assert_eq!(day_heading(day.date, None), "Напоминания · 1 Октябрь 2026");
+        assert_eq!(day_heading(day.date, Some(&day)), "1 Октябрь 2026 · National Day");
+        day.label.clear();
+        assert_eq!(day_heading(day.date, Some(&day)), "1 Октябрь 2026 · Выходной");
+        day.off = false;
+        assert_eq!(day_heading(day.date, Some(&day)), "1 Октябрь 2026 · Рабочий день");
+    }
 
     #[test]
     fn notification_page_stays_full_and_reclamps_after_dismissals() {
