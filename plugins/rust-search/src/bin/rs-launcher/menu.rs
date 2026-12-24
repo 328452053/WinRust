@@ -216,7 +216,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
         let taken = new.to_lowercase() != cur.to_lowercase() && fs::symlink_metadata(&dst).is_ok();
         let renamed = if taken { Err(std::io::ErrorKind::AlreadyExists.into()) } else { fs::rename(&old, &dst) };
         if let Err(e) = renamed {
-            ask_box(h, &format!("Cannot rename:\n{e}"), MB_OK | MB_ICONERROR);
+            ask_box(h, &format!("{}:\n{e}", winrust_common::t!("Не удалось переименовать", "Cannot rename", zh: "无法重命名", tw: "無法重新命名", ja: "名前を変更できません", pt: "Não foi possível renomear", cs: "Nelze přejmenovat", es: "No se puede cambiar el nombre", de: "Umbenennen nicht möglich", fr: "Impossible de renommer", tr: "Yeniden adlandırılamadı", ko: "이름을 바꿀 수 없습니다", uk: "Не вдалося перейменувати")), MB_OK | MB_ICONERROR);
             return;
         }
         recent::rename(&old, &dst);
@@ -254,7 +254,7 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
     let p = p.to_string();
     std::thread::spawn(move || {
         if let Err(e) = recycle(&p) {
-            note(&format!("Cannot delete:\n{e}"), MB_OK | MB_ICONERROR);
+            note(&format!("{}:\n{e}", winrust_common::t!("Не удалось удалить", "Cannot delete", zh: "无法删除", tw: "無法刪除", ja: "削除できません", pt: "Não foi possível excluir", cs: "Nelze odstranit", es: "No se puede eliminar", de: "Löschen nicht möglich", fr: "Suppression impossible", tr: "Silinemedi", ko: "삭제할 수 없습니다", uk: "Не вдалося видалити")), MB_OK | MB_ICONERROR);
         }
     });
 }

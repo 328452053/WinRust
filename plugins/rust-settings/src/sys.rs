@@ -112,7 +112,7 @@ fn native_file(owner: HWND, filter: &str) -> Option<String> {
 
 /// Lets the user pick a picture and sets it as the wallpaper. Err(()) when cancelled or refused.
 pub fn pick_wallpaper(owner: HWND) -> Result<(), ()> {
-    let mut file = wide(&pick_file(owner, "Images\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp").ok_or(())?);
+    let mut file = wide(&pick_file(owner, &format!("{}\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp", winrust_common::t!("Изображения", "Images", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення"))).ok_or(())?);
     // SPI_SETDESKWALLPAPER writes the registry value and tells the desktop (rust-explorer follows it like explorer)
     let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, file.as_mut_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) };
     if ok != 0 { Ok(()) } else { Err(()) }

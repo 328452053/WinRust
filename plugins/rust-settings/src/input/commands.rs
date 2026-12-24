@@ -71,7 +71,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 match winrust_common::style::set_custom_ui_font(&name) {
                     Ok(()) => {
                         sync_ui_font_row(hwnd);
-                        say(tf!("Шрифт изменён: {}", "UI font changed: {}", tw: "介面字型已變更：{}", uk: "Шрифт змінено: {}", name));
+                        say(tf!("Шрифт изменён: {}", "UI font changed: {}", zh: "界面字体已改为 {}", tw: "介面字型已變更：{}", uk: "Шрифт змінено: {}", name));
                     }
                     Err(e) => say(e),
                 }
@@ -81,7 +81,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             match winrust_common::style::set_custom_ui_font("") {
                 Ok(()) => {
                     sync_ui_font_row(hwnd);
-                    say(t!("Шрифт интерфейса сброшен", "UI font reset to default", tw: "介面字型已重設為預設值", uk: "Шрифт інтерфейсу скинуто").into());
+                    say(t!("Шрифт интерфейса сброшен", "UI font reset to default", zh: "界面字体已恢复默认", tw: "介面字型已重設為預設值", uk: "Шрифт інтерфейсу скинуто").into());
                 }
                 Err(e) => say(e),
             }
@@ -89,7 +89,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
         Cmd::Wallpaper => {
                         if sys::pick_wallpaper(hwnd).is_ok() {
                             winrust_common::live_wallpaper::off();
-                            say(t!("Обои изменены", "Wallpaper changed", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into());
+                            say(t!("Обои изменены", "Wallpaper changed", zh: "壁纸已更换", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into());
                         }
                     }
                     Cmd::Video(v) => {
@@ -98,7 +98,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::AddVideo => {
-                        if let Some(file) = sys::pick_file(hwnd, live::FILTER) {
+                        if let Some(file) = sys::pick_file(hwnd, &live::filter()) {
                             match live::add(std::path::Path::new(&file)) {
                                 Ok(()) => {
                                     APP.with_borrow_mut(|a| a.pages = pages()); // the list has a new row
