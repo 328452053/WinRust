@@ -52,7 +52,7 @@ fn kill_shell_explorer() -> bool {
 /// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
 /// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
 pub(crate) fn start_app_runtime() {
-    if unsafe { !GetShellWindow().is_null() } { return; }
+    if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
@@ -165,7 +165,10 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
-        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30)) && unsafe { GetShellWindow().is_null() } {
+        // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
+            && (unsafe { GetShellWindow().is_null() } || (killed && !winrust_common::settings::explorer_lent()))
+        {
             start_app_runtime();
             runtime_check = Some(Instant::now());
         }
