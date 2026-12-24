@@ -140,7 +140,7 @@ pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
             ".." => return Err(format!("{name}: {}", winrust_common::t!("Имя ведёт за пределы папки", "the name leads out of the folder", zh: "路径超出目标文件夹", tw: "路徑超出目的資料夾", ja: "パスが展開先の外を指しています", pt: "Caminho fora da pasta de destino", cs: "Cesta vede mimo cílovou složku", es: "La ruta sale de la carpeta de destino", de: "Pfad außerhalb des Zielordners", fr: "Chemin hors du dossier cible", tr: "Yol hedef klasörün dışında", ko: "대상 폴더를 벗어난 경로", uk: "Шлях виходить за межі теки"))),
             _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: {}", winrust_common::t!("Неверное имя", "bad name", zh: "文件名无效", tw: "檔名無效", ja: "ファイル名が無効です", pt: "Nome inválido", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", ko: "잘못된 이름", uk: "Хибне ім’я"))),
             _ => {
-                p.push(c);
+                p.push(plain_name(c));
                 any = true;
             }
         }
@@ -254,11 +254,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         if let Some(d) = path.parent() {
             fs::create_dir_all(d).map_err(ctx)?;
         }
-        // entries that differ only in case (or repeat) must not overwrite each other
-        let path = match (path.parent(), path.file_name()) {
-            (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
-            _ => path,
-        };
+        let path = unused(path);
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {

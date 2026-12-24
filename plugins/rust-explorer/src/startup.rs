@@ -9,7 +9,7 @@ const FORWARDED: &str = "--wr-session-child";
 /// from an elevated shell may otherwise start chat clients with elevated rights as well.
 pub(super) fn forward_file_window() -> bool {
     if !winrust_common::proc::elevated() { return false; }
-    let args: Vec<_> = env::args().skip(1).collect();
+    let args: Vec<_> = winrust_common::launch::args().skip(1).collect();
     if args.last().is_some_and(|a| a == FORWARDED) { return false; }
     let Ok(exe) = env::current_exe() else { return false };
     let mut refs: Vec<_> = args.iter().map(String::as_str).collect();
@@ -20,7 +20,7 @@ pub(super) fn forward_file_window() -> bool {
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
 /// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
 pub(super) fn start_target() -> (PathBuf, Option<String>) {
-    parse_start_target(env::args().skip(1).filter(|a| a != FORWARDED))
+    parse_start_target(winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED))
 }
 
 pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
@@ -99,7 +99,7 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
 pub(super) fn normalize_launch_path(raw: &str) -> PathBuf {
     let trimmed = raw.trim().trim_matches('"');
     let without_sep = trimmed.trim_end_matches(['\\', '/']);
-    if without_sep.len() == 2 && without_sep.as_bytes()[1] == b':' {
+    if without_sep.strip_prefix(r"\\?\").unwrap_or(without_sep).as_bytes().get(1..) == Some(b":") {
         PathBuf::from(format!("{without_sep}\\"))
     } else if !without_sep.is_empty() {
         PathBuf::from(without_sep)

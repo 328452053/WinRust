@@ -159,7 +159,7 @@ pub(super) fn walk_local_search(
                 let is_dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 let recycle = is_dir && entry.name.eq_ignore_ascii_case("$Recycle.Bin");
                 if is_dir && !recycle && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
-                    queue.push_back(d.join(&entry.name));
+                    queue.push_back(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)));
                 }
                 if recycle {
                     if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
@@ -177,7 +177,7 @@ pub(super) fn walk_local_search(
                 let make_row = || {
                     let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
-                    Row { name: d.join(&entry.name).to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { name: crate::exact::show_name(d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name)).as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());

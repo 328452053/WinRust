@@ -36,7 +36,7 @@ pub(super) unsafe fn look(row: usize) {
 fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
     if r.thumb != -2 || r.hdr { return; }
     r.thumb = -1;
-    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: dir.join(&r.name), make: false });
+    thumbq::THUMBS.push(thumbq::Ask { era: wm::LISTING.current(), row: i, path: crate::exact::row_path(dir, &r.name), make: false });
 }
 
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)

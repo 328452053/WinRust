@@ -2,7 +2,8 @@ use super::*;
 use super::volume::{copy_file, io_threads, long_path};
 use super::under::Under;
 use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, walk_in};
-use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
+use crate::exact as fs;
+use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 
@@ -132,7 +133,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     for src in from {
         if !p.wait() { return Ok(Copied::Cancelled); }
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
-        let top = free_name_beside(to, &name, src.is_dir(), &mut taken);
+        let top = free_name_beside(to, &name, fs::is_dir(src), &mut taken);
         tops.push((src.clone(), top.clone()));
         walk_in(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel), false).map_err(|e| format!("{}: {e}", src.display()))?;
         if !p.wait() { return Ok(Copied::Cancelled); }

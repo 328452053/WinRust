@@ -3,7 +3,7 @@ use super::*;
 
 /// Named shell locations arrive as `::{GUID}` or `shell:...`, not file-system paths.
 pub(crate) fn namespace_target() -> Option<String> {
-    env::args().skip(1).find_map(|a| {
+    winrust_common::launch::args().skip(1).find_map(|a| {
         let t = a.trim_matches('"').rsplit(',').next().unwrap_or("").to_string(); // `/e,::{...}`
         let l = t.to_lowercase();
         (l.starts_with("::{") || l.starts_with("shell:")).then_some(t)
@@ -12,7 +12,7 @@ pub(crate) fn namespace_target() -> Option<String> {
 
 /// `--bin`, or the Recycle Bin's own address (`::{645FF040-...}`, `shell:RecycleBinFolder`) from Start, search or a shortcut.
 pub(crate) fn bin_wanted() -> bool {
-    env::args().any(|a| a == "--bin") || namespace_target().is_some_and(|t| { let l = t.to_lowercase(); l.contains("645ff040-5081-101b-9f08-00aa002f954e") || l.ends_with("recyclebinfolder") })
+    winrust_common::launch::args().any(|a| a == "--bin") || namespace_target().is_some_and(|t| { let l = t.to_lowercase(); l.contains("645ff040-5081-101b-9f08-00aa002f954e") || l.ends_with("recyclebinfolder") })
 }
 
 pub(crate) fn focus_is_text_input(root: HWND) -> bool {

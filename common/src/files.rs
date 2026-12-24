@@ -114,6 +114,13 @@ pub fn dir_bytes(dir: &Path, min_age: Duration) -> u64 {
         .sum()
 }
 
+/// `NUL`, `CON`, `COM1`...: in any folder Windows takes the name for a device, not a file.
+pub fn is_device_name(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    matches!(n.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || n.strip_prefix("COM").or_else(|| n.strip_prefix("LPT")).is_some_and(|d| matches!(d, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

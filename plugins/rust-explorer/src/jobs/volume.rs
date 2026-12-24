@@ -1,7 +1,8 @@
 use super::*;
 use super::copy::{Copied, copy_now};
 use super::walk::{JobError, JobProduct, spawn};
-use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicU8, AtomicU32, Ordering::Relaxed}}};
+use crate::exact as fs;
+use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU8, AtomicU32, Ordering::Relaxed}}};
 use winrust_common::{t};
 use crate::in_use;
 use crate::undo::UndoAction;
@@ -129,6 +130,7 @@ pub(crate) fn long_path(p: &Path) -> Vec<u16> {
     use std::{os::windows::ffi::OsStrExt, path::{Component, Prefix}};
     const LONG: usize = 248; // the limit for a folder: MAX_PATH less an 8.3 name
     let plain = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let p = &*fs::exact(p);
     let short = plain(p);
     if short.len() < LONG { return short; }
     let Ok(full) = std::path::absolute(p) else { return short; };
@@ -162,7 +164,7 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
         let ok = unsafe { CopyFileExW(from.as_ptr(), to.as_ptr(), Some(cb), state as *mut _ as _, std::ptr::null_mut(), flags) } != 0;
         if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     };
-    let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
+    let existed = fs::symlink_metadata(dst).is_ok(); // a file that was there before is never removed below
     let mut state: (&Progress, u64) = (p, 0);
     let raw = unbuffered && size >= BIG;
     let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if raw { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);

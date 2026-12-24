@@ -163,7 +163,7 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
     if winrust_common::shortcuts::current_mods() & winrust_common::shortcuts::MOD_ALT != 0 && !paths.is_empty() {
         // Alt+drag: a shortcut in the folder icon under the pointer, or in the desktop folder itself (#1017)
         let to = if tgt >= 0 && !sel.contains(&(tgt as usize)) {
-            ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| r.dir).map(|r| st.dir.join(&r.name)))
+            ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| r.dir).map(|r| crate::exact::row_path(&st.dir, &r.name)))
         } else {
             (tgt < 0).then(|| ST.with_borrow(|st| st.dir.clone()))
         };
@@ -182,7 +182,7 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
         }
     }
     if tgt >= 0 && !sel.contains(&(tgt as usize)) {
-        let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(std::path::Path::new(&r.name)))).map(|r| (st.dir.join(&r.name), r.dir)));
+        let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(std::path::Path::new(&r.name)))).map(|r| (crate::exact::row_path(&st.dir, &r.name), r.dir)));
         if let Some((t, is_dir)) = target.filter(|_| !paths.is_empty()) {
             let _ = dir;
             use winrust_common::shortcuts::{current_mods, MOD_CONTROL};

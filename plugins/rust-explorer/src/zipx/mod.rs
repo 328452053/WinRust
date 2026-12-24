@@ -116,6 +116,25 @@ use write::{set_mtime};
 #[cfg(test)]
 use read::{CP437_HIGH, decode_name};
 
+/// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
+fn plain_name(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_control() || "<>\"|?*".contains(c) { '_' } else { c }).collect();
+    if s.ends_with(['.', ' ']) {
+        s.pop();
+        s.push('_');
+    }
+    if winrust_common::files::is_device_name(&s) { s.insert(0, '_'); }
+    s
+}
+
+/// Entries that differ only in case, repeat or were renamed to one name must not overwrite each other.
+pub(crate) fn unused(path: std::path::PathBuf) -> std::path::PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(d), Some(n)) if path.is_file() => crate::jobs::free_name(d, &n.to_string_lossy(), false),
+        _ => path,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,5 +486,23 @@ mod tests {
             inflate(&ours[..], &mut back, &mut |_| true).unwrap();
             println!("BENCH {name} {} B: ours {} B in {:?} (inflate {:?}), zip crate {} B in {:?}", data.len(), ours.len(), t_ours, t.elapsed(), theirs, t_theirs);
         }
+    }
+
+    #[test]
+    fn names_windows_cannot_store_are_unpacked_under_another() {
+        let d = std::env::temp_dir().join(format!("winrust-zipnames-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
+        fs::write(d.join("x"), "x").unwrap();
+        for n in ["NUL", "q?.txt", "q*.txt", "dir./foo.", "aux.h", "ok.txt"] {
+            w.add_prepared(prepare(n.into(), &d.join("x")).unwrap()).unwrap();
+        }
+        w.finish().unwrap();
+        extract(&d.join("o.zip"), &d.join("out"), |_| {}, |_| true).unwrap();
+        for n in ["_NUL", "q_.txt", "q_ (2).txt", "dir_/foo_", "aux.h", "ok.txt"] {
+            assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 }

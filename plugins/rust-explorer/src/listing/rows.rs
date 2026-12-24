@@ -96,7 +96,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
     let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
     for (n, d) in dirs.iter().enumerate() {
-        let Ok(rd) = fs::read_dir(d) else { if n == 0 { return None } else { continue } };
+        let Ok(rd) = exact::read_dir(d) else { if n == 0 { return None } else { continue } };
         for e in rd.flatten() {
             let m = e.metadata().ok();
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
@@ -105,7 +105,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
                 m
             };
             if (desk() || !SHOW_HIDDEN.load(Relaxed)) && m.as_ref().is_some_and(|m| m.file_attributes() & 2 != 0) { continue; } // FILE_ATTRIBUTE_HIDDEN
-            let name = if n == 0 { e.file_name().to_string_lossy().into_owned() } else { e.path().to_string_lossy().into_owned() };
+            let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(e.path().as_os_str()) };
             rows.push(row(name, m.as_ref()));
         }
     }
@@ -118,7 +118,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
 pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
     if unc_server(dir).is_some() { return None; } // bare \\server: not a file-system folder, do not wait on the network
-    fs::metadata(dir).and_then(|m| m.modified()).ok()
+    exact::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
@@ -148,7 +148,7 @@ pub(crate) fn folder_names_for(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> V
     if paths.is_empty() { return Vec::new(); }
     let wanted: std::collections::HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
     rows.iter()
-        .filter(|r| r.dir && !r.hdr && wanted.contains(dir.join(&r.name).as_path()))
+        .filter(|r| r.dir && !r.hdr && wanted.contains(crate::exact::row_path(dir, &r.name).as_path()))
         .map(|r| (r.name.clone(), r.time))
         .collect()
 }

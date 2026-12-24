@@ -13,6 +13,8 @@ use winrust_common::{t, tf};
 use super::in_use::{self, Choice, Conflicts};
 #[cfg(test)]
 use std::{fs, path::PathBuf};
+#[cfg(test)]
+mod exact_tests;
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...

@@ -37,7 +37,7 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
     let Some((arc, names)) = zip_names(paths) else { return };
     match id {
         1 => if let [p] = paths {
-            let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && st.dir.join(&r.name) == *p));
+            let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
             unsafe { activate(h, p.clone(), is_dir) };
         },
         2 => match materialize(&arc, &names) {

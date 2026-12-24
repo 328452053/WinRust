@@ -1,4 +1,5 @@
 use crate::*;
+use crate::exact as fs;
 use super::{OPERATING, STACK, UndoAction, Take, drain_pending, steps::{copy_forward, move_back, move_forward, not_found_text, recreate_created, remove_created}};
 
 pub(super) struct UndoOutcome {

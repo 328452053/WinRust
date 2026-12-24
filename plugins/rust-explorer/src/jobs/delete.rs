@@ -2,7 +2,8 @@ use super::*;
 use super::copy::{remove_entry};
 use super::volume::{io_threads};
 use super::walk::{JobError, JobProduct, begin, complete, outermost, spawn, walk_in};
-use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}}};
+use crate::exact as fs;
+use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 use crate::undo::UndoAction;
 

@@ -1,7 +1,8 @@
 use super::*;
 use super::volume::{seek_penalty};
 use super::walk::{Entry, JobProduct, free_name, spawn, walk};
-use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
+use crate::exact as fs;
+use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 
 // ---------- ZIP / 7z ----------
@@ -30,7 +31,7 @@ pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(),
     for src in from {
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy();
         // search results and the desktop can hold same-named items from different folders: "x.txt", "x (2).txt"...
-        let is_dir = src.is_dir();
+        let is_dir = fs::is_dir(src);
         let name = (1..).map(|n| crate::new_entry_name(&name, is_dir, n)).find(|n| taken.insert(n.to_lowercase())).unwrap();
         walk(src, PathBuf::from(name), &mut entries).map_err(|e| format!("{}: {e}", src.display()))?;
     }
@@ -154,6 +155,7 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
         let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
             let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };
+            let path = if entry.is_directory() { path } else { crate::zipx::unused(path) };
             sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path)
         });
         if p.cancelled() { return Err("cancelled".into()); }

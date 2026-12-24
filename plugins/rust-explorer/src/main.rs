@@ -29,7 +29,7 @@ mod handlers;
 use handlers::*;
 mod zipx; // our own ZIP engine (deflate, inflate, container)
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
-mod in_use;
+mod in_use; mod exact; // exact: files whose name an ordinary path cannot say
 mod progress; // the Windows 11 style file-operation dialog: percentage, speed, remaining time, Pause / Resume and Cancel
 mod shellwin; // registers the window as a shell window: "Show in folder" from other apps selects the file
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
@@ -104,8 +104,8 @@ mod desk;
 
 fn main() {
     winrust_common::crash::log_panics("rust-explorer");
-    if env::args().nth(1).as_deref() == Some("--settings") {
-        return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
+    if winrust_common::launch::args().nth(1).as_deref() == Some("--settings") {
+        return winrust_common::settings::open_and_wait(&winrust_common::launch::args().nth(2).unwrap_or_default());
     }
     let bin = bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
@@ -127,7 +127,7 @@ fn main() {
         }
         return;
     }
-    let desktop = env::args().nth(1).as_deref() == Some("--desktop");
+    let desktop = winrust_common::launch::args().nth(1).as_deref() == Some("--desktop");
     if !desktop && !bin && startup::forward_file_window() { return; }
     let _desktop_guard = if desktop {
         match claim_desktop_instance() {
@@ -137,7 +137,7 @@ fn main() {
     } else {
         None
     };
-    let new_window = env::args().skip(1).any(|arg| arg == "--new-window");
+    let new_window = winrust_common::launch::args().skip(1).any(|arg| arg == "--new-window");
     if !bin && !new_window && !desktop && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
     if !bin { pins::import_explorer_once(&pins::known_folders()); }

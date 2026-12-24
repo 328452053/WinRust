@@ -80,7 +80,7 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
 pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, Option<String>) {
     if !desk() { return sh::rename(h as _, from, new); }
     let was_renaming = RENAMING.swap(true, Relaxed);
-    let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
+    let old = ST.with_borrow(|st| st.rows.iter().find(|r| crate::exact::row_path(&st.dir, &r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
     let before = old.as_ref().and_then(|_| rename_entry(from));
     let (outcome, name) = sh::rename(h as _, from, new);

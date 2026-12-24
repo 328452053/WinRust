@@ -1,5 +1,6 @@
 use super::*;
-use std::{fs, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}}};
+use crate::exact as fs;
+use std::{path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}}};
 use winrust_common::{t};
 use crate::undo::UndoAction;
 
@@ -112,7 +113,7 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
             if stop.is_some_and(|s| s.load(Relaxed)) {
                 break;
             }
-            walk_in(&e.path(), rel.join(e.file_name()), out, stop, links)?;
+            walk_in(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links)?;
         }
     } else if md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
         // a directory link: skipped on purpose
@@ -182,7 +183,7 @@ fn same_or_inside(to: &Path, src: &Path) -> bool {
 
 /// Plain paths on a drive (not shell items like a phone or a library), and the destination not inside a source.
 pub fn can_fast_copy(from: &[PathBuf], to: &Path) -> bool {
-    to.is_dir() && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !same_or_inside(to, p))
+    fs::is_dir(to) && to.has_root() && !from.is_empty() && from.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok() && !same_or_inside(to, p))
 }
 
 /// `p` is the very item sitting at `dst` (same folder, maybe spelled differently: clipboard and address bar can differ).
@@ -206,7 +207,7 @@ pub fn writable(dir: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
     let t = dir.join(format!(".winrust-{}.tmp", std::process::id()));
-    fs::OpenOptions::new().write(true).create_new(true).share_mode(0).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(t).is_ok()
+    fs::OpenOptions::new().write(true).create_new(true).share_mode(0).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(fs::exact(&t)).is_ok()
 }
 
 /// Same volume: a move is a rename there, the shell does that instantly.

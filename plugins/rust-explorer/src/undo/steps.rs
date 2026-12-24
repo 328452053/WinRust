@@ -1,4 +1,5 @@
 use crate::*;
+use crate::exact as fs;
 use super::{UndoAction, run::UndoOutcome};
 
 pub(super) fn already_exists_text(path: &Path) -> String {
@@ -41,7 +42,7 @@ pub(super) fn recreate_created(path: &Path, dir: bool) -> Result<(), String> {
     let r = if dir {
         fs::create_dir(path)
     } else {
-        fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop)
+        fs::OpenOptions::new().write(true).create_new(true).open(fs::exact(path)).map(drop)
     };
     r.map_err(|e| format!("{}: {e}", path.display()))
 }

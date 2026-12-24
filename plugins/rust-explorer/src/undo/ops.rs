@@ -1,4 +1,5 @@
 use crate::*;
+use crate::exact as fs;
 use super::{HistoryEvent, UndoAction, record, record_unsupported};
 
 pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
