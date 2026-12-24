@@ -293,13 +293,13 @@ mod tile_tests {
 
     #[test]
     fn saved_order_survives_junk_and_moves() {
-        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9]);
-        // an order saved before the VPN tile came keeps its places, the VPN tile last
-        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9]);
+        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10]);
+        // an order saved before the VPN tile came keeps its places, the newer tiles last
+        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10]);
         let o = parse_order("");
-        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9]);
-        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9]);
+        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10]);
         assert_eq!(moved(o, 4, 4), o);
     }
 
@@ -333,14 +333,14 @@ mod tile_tests {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
         let vis = visible_order(base, none);
-        assert_eq!(vis, vec![3, 4, 5, 7, 8]);
+        assert_eq!(vis, vec![3, 4, 5, 7, 8, 10]);
         assert_eq!(tile_rows_for(vis.len()), 2);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
-        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7]);
-        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7]);
+        assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10]);
+        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10]);
         // the VPN tile shows only where there is a VPN to switch
-        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..10).collect::<Vec<u8>>());
+        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..11).collect::<Vec<u8>>());
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
     }

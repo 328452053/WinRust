@@ -209,6 +209,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     close();
                 }
             }
+                10 => {
+                    if crate::quick::toggle_windows_theme() {
+                        quick_changed();
+                    } else {
+                        open(&wide("ms-settings:colors"));
+                        close();
+                    }
+                }
             _ => {}
         },
         Act::NightMenu => {

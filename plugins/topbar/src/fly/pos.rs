@@ -26,7 +26,7 @@ pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the 
 pub(super) const SCAN_MS: u64 = 4000;
 
 /// Quick settings: how many slider rows (volume, plus brightness on a laptop).
-pub(super) const TILES: u8 = 10; // a grid 3 wide
+pub(super) const TILES: u8 = 11; // a grid 3 wide
 
 // the tiles can be dragged into another order (#166)
 thread_local! {

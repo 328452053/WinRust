@@ -93,7 +93,7 @@ const Q_ROUND_Y: i32 = QM + 2 * (60 + 8) + 2;
 const Q_OUT: i32 = 40; // the sound output's row under the volume slider
 /// The order when nothing was moved: Wi-Fi, Bluetooth, the hotspot and airplane mode wide; then energy saver, night
 /// light, accessibility, live captions and projecting.
-const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9];
+const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9, 10];
 
 /// The sound output's capsule in the glass panel: `y` is the top of its row, right under the volume slider.
 pub(super) fn out_row(w: i32, y: i32) -> RECT {
