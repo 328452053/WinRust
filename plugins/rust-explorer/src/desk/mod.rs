@@ -6,6 +6,11 @@ use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}};
 
 pub const SPAWN_WORKERW: u32 = 0x052C; // what wallpaper apps send to "Progman" to get a window behind the icons
 
+/// The view style of the desktop's icon list. It must not scroll: a list smaller than its icons (it is filled at 0x0, and a
+/// monitor can be unplugged) would scroll to the first of them and stay there when it grows, so every icon would be drawn
+/// that far up and left of its cell.
+pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN;
+
 struct DragItem {
     cell: (i32, i32),
     icon: (i32, i32),
@@ -322,6 +327,57 @@ mod tests {
             let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 20, 6, 5, 6, 10_000, 10_000);
             assert!(tile.left >= left, "{icon}px icon in a {cell}px cell: tile starts at {}, left of {left}", tile.left);
             assert!(tile.right <= left + cell, "{icon}px icon in a {cell}px cell: tile ends past its cell");
+        }
+    }
+
+    /// A real list with the desktop's style, never shown: filled before it has a size, then sized, made smaller than its
+    /// icons and sized again. Every icon must stay in the middle of its cell.
+    #[test]
+    fn icons_stay_on_their_cells_when_the_list_is_resized() {
+        use super::super::*;
+        struct Handles { host: HWND, il: HIMAGELIST }
+        impl Drop for Handles {
+            fn drop(&mut self) {
+                unsafe {
+                    if !self.host.is_null() { DestroyWindow(self.host); } // and the list in it
+                    if self.il != 0 { ImageList_Destroy(self.il); }
+                }
+            }
+        }
+        const ICON: i32 = 48;
+        const CELL: (i32, i32) = (78, 98);
+        // the primary has a monitor on its left and starts lower than it, so the first icon is far from the list's corner
+        let cells = [(1920, 208), (1920, 208 + CELL.1), (1920 + CELL.0, 208)];
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = GetModuleHandleW(ptr::null());
+            let mut own = Handles { host: ptr::null_mut(), il: 0 };
+            own.host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 3840, 1288, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            assert!(!own.host.is_null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | super::LIST_VIEW | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, own.host, ptr::null_mut(), inst, ptr::null());
+            assert!(!list.is_null());
+            own.il = ImageList_Create(ICON, ICON, ILC_COLOR32 | ILC_MASK, 1, 1);
+            assert_ne!(own.il, 0);
+            put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, own.il as isize);
+            put(list, LVM_SETICONSPACING, 0, ((CELL.1 as isize) << 16) | CELL.0 as isize);
+            for i in 0..cells.len() {
+                let text = w("App");
+                let it = LVITEMW { mask: LVIF_TEXT, iItem: i as i32, pszText: text.as_ptr() as *mut u16, ..std::mem::zeroed() };
+                assert_eq!(put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize), i as isize);
+            }
+            for (cw, ch) in [(0, 0), (3840, 1288), (800, 600), (3840, 1288)] {
+                MoveWindow(list, 0, 0, cw, ch, 0);
+                for (i, &(x, y)) in cells.iter().enumerate() {
+                    let p = POINT { x: x + super::cell_inset(CELL.0, ICON), y };
+                    put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
+                }
+                for (i, &(x, y)) in cells.iter().enumerate() {
+                    let mut r = RECT { left: LVIR_ICON as i32, ..Default::default() };
+                    assert_ne!(put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize), 0);
+                    let centre = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    assert_eq!(centre, (x + CELL.0 / 2, y + ICON / 2), "icon {i} in a {cw}x{ch} list");
+                }
+            }
         }
     }
 }
