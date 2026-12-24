@@ -8,7 +8,7 @@ pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
 
 /// Validates a user-pinned path before allowing elevated `runas` from topbar: must be in the discovered Start catalog
 /// or canonicalize to an existing local (non-UNC) file so a tampered `%APPDATA%\topbar-start.txt` cannot elevate arbitrary targets.
-fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
+pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     if lock_apps().iter().any(|a| a.path_str.eq_ignore_ascii_case(path)) {
         return Some((wide(path), path.to_string()));
     }

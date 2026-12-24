@@ -98,6 +98,16 @@ impl Launcher {
 
 fn chord(ctrl: bool, shift: bool, other: bool) -> bool { ctrl && shift && !other }
 
+#[derive(Debug, PartialEq)]
+enum StartRow { Pin(usize), App(usize) }
+
+/// What the selection `sel` stands for when `pins` pins come before the list. `covered`: a group card or the power menu
+/// lies over the page, so nothing on it is highlighted.
+fn start_row(sel: usize, pins: usize, covered: bool) -> Option<StartRow> {
+    if covered { return None; }
+    Some(sel.checked_sub(pins).map_or(StartRow::Pin(sel), StartRow::App))
+}
+
 // Intercept before TranslateMessage so a cancelled prompt cannot also trigger ordinary Enter.
 pub(crate) fn start_admin_key(msg: &MSG) -> bool {
     if msg.message != WM_KEYDOWN || msg.wParam != VK_RETURN as usize
@@ -108,9 +118,23 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
     // outside the macOS layout the keyboard selection counts the pins first; a hovered row does not
     let hovered = matches!(unsafe { pointer_target(FH.get()) }, (true, Some(Act::App(_))));
     let pins = if crate::mac() || hovered { 0 } else if style() == i18n::style::Style::Win7 { win7_rows().0 } else { visible_pin_count(QUERY.with_borrow(|q| q.is_empty())) };
+    let covered = !crate::mac() && (OPEN_PIN_GROUP.get().is_some() || POWER_MENU.get());
     let index = match enter_target(FH.get()) {
         Act::Fav(ai) => Some(ai),
-        Act::App(i) => i.checked_sub(pins).and_then(|i| filtered().get(i).copied()),
+        Act::App(i) => match start_row(i, pins, covered) {
+            Some(StartRow::Pin(i)) => {
+                let pin = lock_pins().items.get(i).cloned();
+                if let Some(crate::start_pins::StartItem::App(path)) = pin {
+                    // the same check as the pin's right click menu: the pin list is a file the user can write
+                    if let Some(admin) = menus::safe_admin_target(&path).and_then(|(w, s)| Launcher::for_app(w, &s)) {
+                        admin.launch();
+                    }
+                }
+                return true;
+            }
+            Some(StartRow::App(i)) => filtered().get(i).copied(),
+            None => None,
+        },
         _ => None,
     };
     let Some(app) = index.and_then(|i| APPS.lock().unwrap().get(i).cloned()) else { return true };
@@ -141,6 +165,14 @@ mod tests {
         for mask in 0..8 {
             assert_eq!(chord(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0), mask == 3);
         }
+    }
+
+    #[test]
+    fn elevated_enter_finds_the_selected_pin_or_app() {
+        let rows = [(0, 3), (2, 3), (3, 3), (0, 0)].map(|(sel, pins)| start_row(sel, pins, false));
+        assert_eq!(rows, [StartRow::Pin(0), StartRow::Pin(2), StartRow::App(0), StartRow::App(0)].map(Some));
+        // the highlight is on the card or menu that covers the page
+        assert_eq!([start_row(1, 3, true), start_row(3, 3, true)], [None, None]);
     }
 
     #[test]
