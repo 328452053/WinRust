@@ -60,7 +60,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
                 crate::quick::refresh();
             }
             Kind::Cal => {
-                READING.set(None);
+                reset_notes();
                 crate::notif::refresh();
             }
             Kind::Start => {
