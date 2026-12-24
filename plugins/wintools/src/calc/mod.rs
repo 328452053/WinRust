@@ -1,6 +1,7 @@
 //! Standard, scientific, programmer and unit converter modes, with history and memory.
 use crate::gui::*;
 mod eval;
+mod num;
 mod ui;
 
 use ui::{Mode, proc, set_mode};
@@ -15,7 +16,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::eval::{clean, convert, eval, show};
+    use super::eval::{calc_with, clean, convert, eval, show};
 
     #[test]
     fn whole_numbers_keep_every_digit_up_to_the_exact_limit() {
@@ -26,6 +27,19 @@ mod tests {
         // fractions and larger numbers are rounded as before
         assert_eq!(show(1234567890123456.5), "(1.23456789012346*10^15)");
         assert_eq!(show(9e15), "(9*10^15)");
+    }
+
+    #[test]
+    fn whole_numbers_of_64_bits_are_exact() {
+        for (s, v) in [("0xffffffffffffffff", "18446744073709551615"), ("1<<62", "4611686018427387904"), ("1<<63", "9223372036854775808"), ("9007199254740993", "9007199254740993"), ("2^53+1", "9007199254740993"),
+            ("2^64-1", "18446744073709551615"), ("-2^63", "-9223372036854775808"), ("20!", "2432902008176640000"), ("9007199254740993/3", "3002399751580331"), ("7/2", "3.5"), ("2^-1", "0.5"),
+            ("~0xffffffff", "-4294967296"), ("2^64", "(1.84467440737096*10^19)"), ("1,000+1", "1001"), ("1,234,567.5*2", "2469135"), ("0.5*4", "2"),
+            ("200+10%", "220"), ("200-10%-20", "160"), ("50%*200", "100"), ("200*10%", "20"), ("-5%", "-0.05")] {
+            assert_eq!(calc_with(s, false).map(|n| n.show()).as_deref(), Some(v), "{s}");
+        }
+        assert!(["1<<64", "0x10000000000000000", "5 mod 0", "2^64 and 1"].iter().all(|s| calc_with(s, false).is_none()));
+        assert_eq!(calc_with("1,000+1", true).unwrap().show(), "2");
+        assert!(calc_with("-1", false).unwrap().bases().starts_with("HEX  FFFFFFFFFFFFFFFF\r\nDEC  -1\r\n"));
     }
 
     #[test]

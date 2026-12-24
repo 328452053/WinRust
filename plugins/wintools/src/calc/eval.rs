@@ -1,3 +1,4 @@
+use super::num::Num;
 use winrust_common::t;
 
 pub(super) const FUNCS: [&str; 10] = ["sqrt", "asin", "acos", "atan", "sin", "cos", "tan", "abs", "log", "ln"];
@@ -5,15 +6,20 @@ pub(super) const WORDS: [&str; 6] = ["exp", "pi", "xor", "and", "or", "e"];
 
 /// Operators by rising precedence: or, xor, and, shifts, then + -, * /, ^, functions. Trigonometry is in degrees.
 /// None = bad expression or no finite result.
-pub fn eval(s: &str) -> Option<f64> {
-    let s = s.replace(',', ".").replace('×', "*").replace('÷', "/").replace('−', "-");
+#[cfg(test)]
+pub fn eval(s: &str) -> Option<f64> { calc(s).map(|n| n.v) }
+
+pub fn calc(s: &str) -> Option<Num> { calc_with(s, winrust_common::numbers::decimal_comma()) }
+
+pub(super) fn calc_with(s: &str, decimal_comma: bool) -> Option<Num> {
+    let s = winrust_common::numbers::points(s, decimal_comma).replace('×', "*").replace('÷', "/").replace('−', "-");
     let s: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
     if s.len() > 1000 {
         return None; // also bounds the recursion below
     }
     let mut p = Parser { s, i: 0, depth: 0 };
     let v = p.or()?;
-    (p.i == p.s.len() && v.is_finite()).then_some(v)
+    (p.i == p.s.len() && v.v.is_finite()).then_some(v)
 }
 
 pub(super) fn int(v: f64) -> Option<i64> {
@@ -35,106 +41,113 @@ impl Parser {
         }
         hit
     }
-    fn or(&mut self) -> Option<f64> {
+    fn or(&mut self) -> Option<Num> {
         let mut v = self.xor()?;
         while self.eat("or") || self.eat("|") {
-            v = (int(v)? | int(self.xor()?)?) as f64;
+            v = (v.bits()? | self.xor()?.bits()?).into();
         }
         Some(v)
     }
-    fn xor(&mut self) -> Option<f64> {
+    fn xor(&mut self) -> Option<Num> {
         let mut v = self.and()?;
         while self.eat("xor") {
-            v = (int(v)? ^ int(self.and()?)?) as f64;
+            v = (v.bits()? ^ self.and()?.bits()?).into();
         }
         Some(v)
     }
-    fn and(&mut self) -> Option<f64> {
+    fn and(&mut self) -> Option<Num> {
         let mut v = self.shift()?;
         while self.eat("and") || self.eat("&") {
-            v = (int(v)? & int(self.shift()?)?) as f64;
+            v = (v.bits()? & self.shift()?.bits()?).into();
         }
         Some(v)
     }
-    fn shift(&mut self) -> Option<f64> {
+    fn shift(&mut self) -> Option<Num> {
         let mut v = self.sum()?;
         loop {
             let left = self.eat("<<");
             if !left && !self.eat(">>") {
                 return Some(v);
             }
-            let (a, n) = (int(v)?, int(self.sum()?).filter(|n| (0..63).contains(n))?);
-            v = if left { a.checked_mul(1i64 << n)? } else { a >> n } as f64;
+            let (a, n) = (v.bits()?, self.sum()?.bits().filter(|n| (0..64).contains(n))?);
+            v = Num::from(if left { a << n } else { a >> n });
+            v.bits()?; // more than 64 bits
         }
     }
-    fn sum(&mut self) -> Option<f64> {
+    fn sum(&mut self) -> Option<Num> {
         let mut v = self.product()?;
         loop {
-            if self.eat("+") {
-                v += self.product()?;
-            } else if self.eat("-") {
-                v -= self.product()?;
-            } else {
+            let plus = self.eat("+");
+            if !plus && !self.eat("-") {
                 return Some(v);
             }
+            let r = match winrust_common::numbers::percent_term(&self.s[self.i..]) {
+                Some((p, n)) => {
+                    self.i += n;
+                    v.mul(p.into()).div(100.0.into())
+                }
+                None => self.product()?,
+            };
+            v = if plus { v.add(r) } else { v.sub(r) };
         }
     }
-    fn product(&mut self) -> Option<f64> {
+    fn product(&mut self) -> Option<Num> {
         let mut v = self.unary()?;
         loop {
             if self.eat("*") {
-                v *= self.unary()?;
+                v = v.mul(self.unary()?);
             } else if self.eat("/") {
-                v /= self.unary()?;
+                v = v.div(self.unary()?);
             } else if self.eat("mod") {
-                v %= self.unary()?;
+                v = v.rem(self.unary()?);
             } else {
                 return Some(v);
             }
         }
     }
-    fn unary(&mut self) -> Option<f64> {
+    fn unary(&mut self) -> Option<Num> {
         self.depth += 1;
         if self.depth > 100 {
             return None; // a pasted wall of brackets must not overflow the stack
         }
         let v = if self.eat("-") {
-            -self.unary()?
+            let x = self.unary()?;
+            Num::from(0).sub(x)
         } else if self.eat("+") {
             self.unary()?
         } else if self.eat("~") {
-            !int(self.unary()?)? as f64
+            (!self.unary()?.bits()?).into()
         } else {
             self.power()?
         };
         self.depth -= 1;
         Some(v)
     }
-    fn power(&mut self) -> Option<f64> {
+    fn power(&mut self) -> Option<Num> {
         let mut v = self.atom()?;
         loop {
             if self.eat("%") {
-                v /= 100.0;
+                v = v.div(100.0.into());
             } else if self.eat("!") {
-                let n = int(v).filter(|n| (0..=170).contains(n))?;
-                v = (1..=n).map(|i| i as f64).product();
+                let n = v.bits().filter(|n| (0..=170).contains(n))?;
+                v = (1..=n).fold(1.into(), |v, i| v.mul(i.into()));
             } else {
                 break;
             }
         }
         if self.eat("^") {
-            v = v.powf(self.unary()?);
+            v = v.pow(self.unary()?);
         }
         Some(v)
     }
     /// Brackets end a function's argument: in "sin(30)^2" the power belongs to the sine, not to the angle.
-    fn argument(&mut self) -> Option<f64> {
+    fn argument(&mut self) -> Option<Num> {
         if self.s.get(self.i) == Some(&'(') { self.atom() } else { self.unary() }
     }
-    fn atom(&mut self) -> Option<f64> {
+    fn atom(&mut self) -> Option<Num> {
         for f in FUNCS {
             if self.eat(f) {
-                let x = self.argument()?;
+                let x = self.argument()?.v;
                 return Some(match f {
                     "sqrt" => x.sqrt(),
                     // whole multiples of 180 come out as exactly zero
@@ -148,20 +161,20 @@ impl Parser {
                     "abs" => x.abs(),
                     "log" => x.log10(),
                     _ => x.ln(),
-                });
+                }.into());
             }
         }
         if self.eat("√") {
-            return Some(self.argument()?.sqrt());
+            return Some(self.argument()?.v.sqrt().into());
         }
         if self.eat("exp") {
-            return Some(self.argument()?.exp());
+            return Some(self.argument()?.v.exp().into());
         }
         if self.eat("pi") || self.eat("π") {
-            return Some(std::f64::consts::PI);
+            return Some(std::f64::consts::PI.into());
         }
         if self.eat("e") {
-            return Some(std::f64::consts::E);
+            return Some(std::f64::consts::E.into());
         }
         if self.eat("(") {
             let v = self.or()?;
@@ -174,14 +187,15 @@ impl Parser {
                 while self.s.get(self.i).is_some_and(|c| c.is_digit(radix)) && !self.s[self.i..].starts_with(&['a', 'n', 'd']) {
                     self.i += 1;
                 }
-                return i64::from_str_radix(&self.s[start..self.i].iter().collect::<String>(), radix).ok().map(|v| v as f64);
+                return u64::from_str_radix(&self.s[start..self.i].iter().collect::<String>(), radix).ok().map(|v| i128::from(v).into());
             }
         }
         let start = self.i;
         while self.s.get(self.i).is_some_and(|c| c.is_ascii_digit() || *c == '.') {
             self.i += 1;
         }
-        self.s[start..self.i].iter().collect::<String>().parse().ok()
+        let s: String = self.s[start..self.i].iter().collect();
+        s.parse::<i128>().map(Num::from).ok().or_else(|| s.parse::<f64>().map(Num::from).ok())
     }
 }
 
@@ -238,11 +252,6 @@ pub fn show(v: f64) -> String {
     } else {
         format!("{}", r + 0.0)
     }
-}
-
-/// The result in the four bases; empty for fractions.
-pub(super) fn bases(v: f64) -> String {
-    int(v).map_or(String::new(), |i| format!("HEX  {i:X}\r\nDEC  {i}\r\nOCT  {i:o}\r\nBIN  {i:b}"))
 }
 
 /// (category, units as (name, size in the base unit)). Temperature is handled apart.

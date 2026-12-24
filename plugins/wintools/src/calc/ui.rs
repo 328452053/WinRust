@@ -1,4 +1,4 @@
-use super::eval::{FUNCS, bases, categories, clean, convert, eval, show};
+use super::{eval::{FUNCS, categories, clean, convert, show, calc}, num::Num};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
@@ -28,7 +28,7 @@ pub(super) const EXTRA0: usize = 200; // SCI or PROG
 
 thread_local! {
     pub(super) static MODE: Cell<Mode> = const { Cell::new(Mode::Standard) };
-    pub(super) static STORED: Cell<f64> = const { Cell::new(0.0) };
+    pub(super) static STORED: Cell<Num> = Cell::default();
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // results, as the history list shows them
 }
@@ -49,9 +49,9 @@ pub(super) fn equals(h: HWND) {
     if s.is_empty() {
         return;
     }
-    match eval(&s) {
+    match calc(&s) {
         Some(v) => {
-            let r = show(v);
+            let r = v.show();
             if r != s {
                 let line = format!("{s} = {r}");
                 send(item(HISTORY), LB_INSERTSTRING, 0, w(&line).as_ptr() as isize);
@@ -64,13 +64,13 @@ pub(super) fn equals(h: HWND) {
 }
 
 pub(super) fn update() {
-    let v = eval(&text(item(FIELD)));
+    let v = calc(&text(item(FIELD)));
     if MODE.get() == Mode::Programmer {
-        set_text(item(BASES), &v.map_or(String::new(), bases));
+        set_text(item(BASES), &v.map_or(String::new(), Num::bases));
     }
     if MODE.get() == Mode::Converter {
         let sel = |id| send(item(id), CB_GETCURSEL, 0, 0).max(0) as usize;
-        let out = v.map_or(String::new(), |v| show(convert(sel(CAT), v, sel(FROM), sel(TO))));
+        let out = v.map_or(String::new(), |v| show(convert(sel(CAT), v.v, sel(FROM), sel(TO))));
         set_text(item(RESULT), &out);
     }
 }
@@ -158,11 +158,12 @@ pub(super) fn press(h: HWND, key: &str) {
         "=" => equals(h),
         "⌫" => put(&s.chars().take(s.chars().count().saturating_sub(1)).collect::<String>()),
         "±" => put(&s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).map_or_else(|| format!("-({s})"), str::to_string)),
-        "MC" => STORED.set(0.0),
-        "MR" => put(&format!("{s}{}", show(STORED.get()))),
+        "MC" => STORED.set(Num::default()),
+        "MR" => put(&format!("{s}{}", STORED.get().show())),
         "M+" | "M−" => {
-            if let Some(v) = eval(&s) {
-                STORED.set(STORED.get() + if key == "M+" { v } else { -v });
+            if let Some(v) = calc(&s) {
+                let m = STORED.get();
+                STORED.set(if key == "M+" { m.add(v) } else { m.sub(v) });
             }
         }
         k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
