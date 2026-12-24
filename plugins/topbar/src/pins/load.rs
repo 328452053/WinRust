@@ -59,6 +59,23 @@ pub(super) fn real_dir(dir: &std::path::Path) -> bool {
     })
 }
 
+const LINK_SIGNATURE: [u8; 20] = [0x4C, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+
+fn has_link_header(mut input: impl std::io::Read) -> bool {
+    let mut header = [0; 0x4c];
+    input.read_exact(&mut header).is_ok() && header.starts_with(&LINK_SIGNATURE)
+}
+
+fn copy_pin(source: &std::path::Path, dest: &std::path::Path) {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    // Hold the source against writes and renames from the header check until the copy finishes.
+    let Ok(mut file) = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(source) else { return };
+    if has_link_header(&mut file) {
+        let _ = std::fs::copy(source, dest);
+    }
+}
+
 /// Windows keeps every taskbar pin, in order, as serialized shortcuts in `Taskband\FavoritesResolve` (also those with no
 /// .lnk in the TaskBar folder: Steam, Chrome app shortcuts, #93). Each one is written out as a .lnk of our own, named by
 /// target and arguments so the name stays the same between runs. Returns (key = target + args, file) in the taskbar's order.
@@ -74,8 +91,7 @@ unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
         return vec![];
     }
     // every entry starts with the ShellLink header (size 0x4C + the shell link CLSID)
-    const HEAD: [u8; 20] = [0x4C, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-    let starts: Vec<usize> = (0..blob.len().saturating_sub(HEAD.len())).filter(|&i| blob[i..i + HEAD.len()] == HEAD).collect();
+    let starts: Vec<usize> = (0..blob.len().saturating_sub(LINK_SIGNATURE.len())).filter(|&i| blob[i..i + LINK_SIGNATURE.len()] == LINK_SIGNATURE).collect();
     let dir = appdata_file("topbar-taskband");
     let _ = std::fs::create_dir_all(&dir);
     // copies from an earlier run: a pin removed in Windows since must not linger
@@ -105,7 +121,7 @@ unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
             // Windows still lists this pin but its file is gone (deleted by hand or a cleaner): bring back our last copy
             if !real.is_file() {
                 if let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file()) {
-                    let _ = std::fs::copy(bk, &real);
+                    copy_pin(&bk, &real);
                 }
             }
             let rk = pin_key(&wide(&real.to_string_lossy()));
@@ -141,7 +157,7 @@ pub(crate) unsafe fn load_pins() {
     let _ = std::fs::create_dir_all(&bk);
     for f in &files {
         if let Some(n) = f.file_name() {
-            let _ = std::fs::copy(f, bk.join(n));
+            copy_pin(f, &bk.join(n));
         }
     }
     files.sort_by_cached_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
@@ -188,3 +204,11 @@ pub(crate) unsafe fn load_pin_files(files: Vec<PathBuf>, replacement: Option<&st
     pins
 }
 
+#[test]
+fn backup_requires_a_complete_shell_link_header() {
+    let mut header = [0; 0x4c];
+    assert!(!has_link_header(&header[..]));
+    header[..LINK_SIGNATURE.len()].copy_from_slice(&LINK_SIGNATURE);
+    assert!(!has_link_header(&header[..header.len() - 1]));
+    assert!(has_link_header(&header[..]));
+}
