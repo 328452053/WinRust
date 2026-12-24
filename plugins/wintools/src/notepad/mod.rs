@@ -43,6 +43,7 @@ pub fn run(path: Option<PathBuf>) {
 mod tests {
     use super::codec::{Enc, decode, encode, nul_preview, replace_all};
     use super::conflict::{Change, diff};
+    use super::state::Doc;
     use std::path::PathBuf;
     use super::tabs::{norm_key, same_key};
 
@@ -82,6 +83,15 @@ mod tests {
         assert_eq!(same_key(&p), same_key(&p.parent().unwrap().join(".").join(p.file_name().unwrap())));
         let _ = std::fs::remove_file(&p);
         assert_ne!(same_key(&p), same_key(&p.with_extension("md")));
+    }
+
+    #[test]
+    fn cloning_a_tab_shares_its_disk_bytes_instead_of_copying_them() {
+        let bytes = vec![b'x'; 1 << 20];
+        let d = Doc { edit: 0, tab: 0, path: None, enc: Enc::Utf8, lf: false, disk: Some(bytes.clone().into()) };
+        let copy = d.clone();
+        assert!(std::rc::Rc::ptr_eq(d.disk.as_ref().unwrap(), copy.disk.as_ref().unwrap()));
+        assert_eq!(copy.disk.as_deref(), Some(bytes.as_slice()));
     }
 
     #[test]

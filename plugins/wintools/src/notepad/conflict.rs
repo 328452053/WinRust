@@ -116,7 +116,7 @@ pub(super) fn reload(d: &mut Doc, bytes: Vec<u8>) -> bool {
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
-    (d.enc, d.lf, d.disk) = (enc, lf, Some(bytes));
+    (d.enc, d.lf, d.disk) = (enc, lf, Some(bytes.into()));
     let updated = d.clone();
     DOCS.with_borrow_mut(|all| all[CUR.get()] = updated);
     titles();

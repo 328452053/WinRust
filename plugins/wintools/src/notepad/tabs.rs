@@ -135,7 +135,7 @@ pub(super) fn save(ask: bool) -> bool {
         info(main, &format!("{}: {e}", p.display()));
         return false;
     }
-    d.disk = Some(bytes);
+    d.disk = Some(bytes.into());
     let e = d.edit as HWND;
     DOCS.with_borrow_mut(|all| all[CUR.get()] = d);
     send(e, EM_SETMODIFY, 0, 0);
@@ -240,7 +240,7 @@ pub(super) fn open(p: PathBuf) {
     send(e, EM_SETMODIFY, 0, 0);
     DOCS.with_borrow_mut(|all| {
         let d = &mut all[CUR.get()];
-        (d.path, d.enc, d.lf, d.disk) = (Some(p), enc, lf, Some(bytes));
+        (d.path, d.enc, d.lf, d.disk) = (Some(p), enc, lf, Some(bytes.into()));
     });
     titles();
 }
