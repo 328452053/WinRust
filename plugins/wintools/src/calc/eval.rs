@@ -224,8 +224,12 @@ pub fn clean(s: &str, programmer: bool) -> String {
     out
 }
 
-/// 15 significant digits, so 0.1+0.2 reads as 0.3. The output parses back with `eval`.
+/// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
+/// The output parses back with `eval`.
 pub fn show(v: f64) -> String {
+    if let Some(n) = int(v) {
+        return n.to_string();
+    }
     let r: f64 = format!("{v:.14e}").parse().unwrap_or(v);
     if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
         let s = format!("{r:e}");

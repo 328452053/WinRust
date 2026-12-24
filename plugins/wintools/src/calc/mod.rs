@@ -18,6 +18,17 @@ mod tests {
     use super::eval::{clean, convert, eval, show};
 
     #[test]
+    fn whole_numbers_keep_every_digit_up_to_the_exact_limit() {
+        for (v, s) in [(1234567890123457.0, "1234567890123457"), (-8999999999999999.0, "-8999999999999999"), (1e15, "1000000000000000")] {
+            assert_eq!(show(v), s);
+            assert_eq!(eval(s), Some(v));
+        }
+        // fractions and larger numbers are rounded as before
+        assert_eq!(show(1234567890123456.5), "(1.23456789012346*10^15)");
+        assert_eq!(show(9e15), "(9*10^15)");
+    }
+
+    #[test]
     fn letters_are_dropped() {
         assert_eq!(clean("2+аб3qz*(4,5)", false), "2+3*(4,5)");
         assert_eq!(clean("sqrt(9)z", false), "sqrt(9)");
