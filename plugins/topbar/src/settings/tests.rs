@@ -115,6 +115,19 @@ fn oxid_uses_its_official_name_in_the_theme_picker() {
 }
 
 #[test]
+fn idle_dimming_controls_appear_in_theme_section() {
+    let page = unsafe { rows(0) };
+    let toggle_row = page.iter().find(|r| r.label == "Затемнять панель при простое").expect("idle dim toggle");
+    assert!(matches!(toggle_row.kind, Kind::Toggle(_)));
+    let strength_row = page.iter().find(|r| r.label == "Степень затемнения").expect("dim strength picker");
+    let Kind::Choice(strengths, _) = &strength_row.kind else { panic!("expected dim strength choices") };
+    assert_eq!(strengths, &["40 %", "50 %", "60 %", "70 %", "80 %", "90 %"]);
+    let delay_row = page.iter().find(|r| r.label == "Затемнять после ухода курсора").expect("dim delay picker");
+    let Kind::Choice(delays, _) = &delay_row.kind else { panic!("expected dim delay choices") };
+    assert_eq!(delays, &["Сразу", "0.3 с", "0.6 с", "1.5 с", "3 с"]);
+}
+
+#[test]
 fn snip_toggle_label_follows_snip_shortcut() {
     use i18n::shortcuts::{Action, MOD_CONTROL, MOD_SHIFT, NONE, Shortcut};
     let shot = Action::BarScreenshot.default();

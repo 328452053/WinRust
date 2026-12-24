@@ -256,6 +256,10 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
         trace("present", t0, w, h);
         return;
     }
+    let dim_k = crate::dim::amount(hwnd);
+    if dim_k > 0 {
+        crate::dim::darken_pixels(frame, dim_k);
+    }
     let mut wr: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut wr);
     let size = SIZE { cx: w, cy: h };

@@ -124,6 +124,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_ERASEBKGND => return 1,
         WM_MOUSEMOVE => {
+            if crate::dim::amount(hwnd) > 0 {
+                crate::dim::wake(BAR.load(Relaxed) as HWND);
+            }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             let now = (hwnd, over());

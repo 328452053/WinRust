@@ -5,6 +5,7 @@ use super::*;
 
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
+        _ if wp == DIM_TIMER => dim::tick(hwnd),
         _ if wp == 41 => mac::width_step(hwnd),
         _ if wp == 43 => {
             KillTimer(hwnd, 43);

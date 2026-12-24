@@ -42,6 +42,29 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
         relook(false);
     }));
     v.push(toggle(t!("Прозрачный фон превью окон", "Transparent preview background", ja: "プレビューの背景を透過", pt: "Fundo transparente nas prévias", zh: "透明预览背景", es: "Fondo transparente de la vista previa", tw: "視窗預覽透明背景", uk: "Прозорий фон попереднього перегляду вікон"), opt(Opt::PreviewGlass) != 0, || flip(Opt::PreviewGlass)));
+    v.push(head(t!("Затемнение", "Dimming", ja: "減光", pt: "Escurecimento", zh: "自动变暗", cs: "Ztmavení", es: "Atenuación", de: "Abdunkeln", fr: "Assombrissement", tr: "Karartma", tw: "閒置變暗", ko: "어둡게 하기", uk: "Затемнення")));
+    v.push(toggle(t!("Затемнять панель при простое", "Dim the taskbar when idle", ja: "アイドル時にタスクバーを暗くする", pt: "Escurecer a barra quando ociosa", zh: "空闲时调暗任务栏", cs: "Ztmavit panel při nečinnosti", es: "Atenuar la barra cuando está inactiva", de: "Leiste im Leerlauf abdunkeln", fr: "Assombrir la barre inactive", tr: "Boştayken çubuğu karart", tw: "閒置時調暗工作列", ko: "유휴 상태에서 작업 표시줄 어둡게 하기", uk: "Затемнювати панель під час простою"), crate::dim::enabled(), || {
+        flip(Opt::DimIdle);
+        relook(false);
+    }).hint(t!("Снижает выгорание OLED; возвращается при наведении и открытии меню", "Helps prevent OLED burn-in; reveals on hover and open flyouts", ja: "OLED の焼き付きを抑え、ホバーやメニュー表示で元に戻ります", pt: "Ajuda a evitar burn-in em OLED; volta ao passar o mouse e abrir menus", zh: "减少 OLED 烧屏；悬停或打开菜单时恢复亮度", cs: "Omezuje vypalování OLED; rozjasní se při najetí myší nebo otevření nabídky", es: "Ayuda a evitar el quemado en OLED; se ilumina al pasar el ratón y abrir menús", de: "Schont OLED-Displays; hellt sich beim Zeigen und Öffnen von Menüs auf", fr: "Limite le marquage OLED ; s'éclaircit au survol et à l'ouverture des menus", tr: "OLED yanmasını azaltır; üzerine gelince ve menüler açılınca aydınlanır", tw: "減少 OLED 烙印；游標懸停或開啟選單時恢復亮度", ko: "OLED 번인을 줄이고 마우스를 올리거나 메뉴를 열면 밝아집니다", uk: "Зменшує вигоряння OLED; відновлюється під час наведення та відкриття меню")));
+    let strengths: Vec<(u32, String)> = crate::dim::STRENGTH_CHOICES.into_iter().map(|s| (s, pct(s))).collect();
+    v.push(choice(t!("Степень затемнения", "Dim strength", ja: "減光の強さ", pt: "Intensidade do escurecimento", zh: "变暗强度", cs: "Síla ztmavení", es: "Intensidad de atenuación", de: "Abdunklungsstärke", fr: "Intensité d'assombrissement", tr: "Karartma gücü", tw: "變暗強度", ko: "어둡기 강도", uk: "Ступінь затемнення"), &strengths, crate::dim::strength(), |s| {
+        crate::set_opt(Opt::DimStrength, if s == crate::dim::DEFAULT_STRENGTH { 0 } else { s });
+    }));
+    let delays: Vec<(u32, String)> = crate::dim::DELAY_CHOICES
+        .into_iter()
+        .map(|(opt_v, ms)| {
+            let label = if ms == 0 {
+                t!("Сразу", "Immediately", ja: "すぐ", pt: "Imediatamente", zh: "立即", cs: "Ihned", es: "Al instante", de: "Sofort", fr: "Immédiatement", tr: "Hemen", tw: "立即", ko: "즉시", uk: "Одразу").to_string()
+            } else {
+                tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", cs: "{} s", es: "{} s", de: "{} s", fr: "{} s", tr: "{} sn", tw: "{} 秒", ko: "{}초", uk: "{} с", ms as f32 / 1000.0)
+            };
+            (opt_v, label)
+        })
+        .collect();
+    v.push(choice(t!("Затемнять после ухода курсора", "Dim after the mouse leaves", ja: "ポインターが離れてから暗くするまで", pt: "Escurecer após o mouse sair", zh: "鼠标离开后延迟变暗", cs: "Ztmavit po opuštění myší", es: "Atenuar al retirar el ratón", de: "Nach Verlassen mit der Maus abdunkeln", fr: "Assombrir après le départ du curseur", tr: "Fare ayrıldıktan sonra karart", tw: "滑鼠離開後延遲變暗", ko: "마우스가 떠난 후 어둡게 하기", uk: "Затемнювати після відходу курсора"), &delays, crate::dim::delay_opt(), |opt_v| {
+        crate::set_opt(Opt::DimDelay, opt_v);
+    }));
     v
 }
 

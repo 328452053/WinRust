@@ -98,7 +98,12 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
             e.fade = None;
             return None;
         }
-        crate::fade::mix(&f.from, &e.last, std::slice::from_raw_parts_mut(f.bits, f.from.len()), k);
+        let out = std::slice::from_raw_parts_mut(f.bits, f.from.len());
+        crate::fade::mix(&f.from, &e.last, out, k);
+        let dim_k = crate::dim::amount(hwnd);
+        if dim_k > 0 {
+            crate::dim::darken_pixels(out, dim_k);
+        }
         Some((f.dc, f.w, f.h, k >= 256))
     });
     let Some((dc, w, h, done)) = step else {

@@ -9,10 +9,16 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
+    if cr.right <= 0 || cr.bottom <= 0 {
+        EndPaint(hwnd, &ps);
+        return;
+    }
     let alpha = bar_alpha();
+    let per_pixel = alpha < 255;
+    let dib = per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAMES.with_borrow_mut(|frames| {
         let slot = frames.entry(hwnd).or_insert_with(|| Cell::new(FrameBuf::EMPTY));
-        frame_buffer(slot, wdc, cr.right, cr.bottom, alpha < 255)
+        frame_buffer(slot, wdc, cr.right, cr.bottom, dib)
     });
     if dc.is_null() {
         EndPaint(hwnd, &ps);
@@ -29,7 +35,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         let edge = if at_top() { cr.bottom - 1 } else { 0 };
         fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
     }
-    let bg = background(bits, cr.right, cr.bottom);
+    let bg = if per_pixel { background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
@@ -124,7 +130,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
 
-    present(hwnd, wdc, dc, bits, &bg, cr, alpha);
+    present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);
 }

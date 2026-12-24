@@ -15,7 +15,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
-            off!(Opt::PreviewGlass);
+            off!(Opt::PreviewGlass, Opt::DimIdle, Opt::DimStrength, Opt::DimDelay);
             relook(false);
         }
         1 => {

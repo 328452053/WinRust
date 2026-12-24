@@ -732,6 +732,36 @@ mod opacity_tests {
         assert_eq!(composite_pixel(bg, 0xFF10_2030, 128), 0xFF10_2030); // an icon pixel
     }
 
+    #[test]
+    fn a_dimmed_frame_is_darker_and_keeps_its_alpha_in_both_modes() {
+        unsafe {
+            let class = wide("STATIC");
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, 0, 0, 40, 20, null_mut(), null_mut(), null_mut(), null());
+            assert!(!w.is_null());
+            let wdc = GetDC(w);
+            let dc = CreateCompatibleDC(wdc);
+            let (bmp, bits) = back_buffer(wdc, 40, 20, true);
+            let old = SelectObject(dc, bmp);
+            for per_pixel in [false, true] {
+                layer(w, per_pixel);
+                let frame = |dim| {
+                    std::slice::from_raw_parts_mut(bits, 40 * 20).fill(0xFFC8_6432);
+                    let bg = vec![0; 40 * 20];
+                    assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 255, per_pixel, dim));
+                    GdiFlush();
+                    *bits
+                };
+                assert_eq!(frame(0), 0xFFC8_6432);
+                assert_eq!(frame(127), 0xFF64_3219);
+            }
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+            ReleaseDC(w, wdc);
+            DestroyWindow(w);
+        }
+    }
+
     /// The window must keep getting WM_PAINT and take each mode in turn, or the bar would stay invisible.
     #[test]
     fn a_window_changes_between_both_layered_modes() {
@@ -748,7 +778,7 @@ mod opacity_tests {
                 let (bmp, bits) = back_buffer(wdc, 40, 20, per_pixel);
                 let old = SelectObject(dc, bmp);
                 let bg = background(bits, 40, 20);
-                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128));
+                assert!(present(w, wdc, dc, bits, &bg, RECT { left: 0, top: 0, right: 40, bottom: 20 }, 128, per_pixel, 0));
                 if per_pixel {
                     assert_eq!(GetLayeredWindowAttributes(w, null_mut(), null_mut(), null_mut()), 0);
                 } else {

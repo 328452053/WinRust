@@ -102,7 +102,7 @@ pub(crate) fn set_enabled(on: bool) {
     }
 }
 
-pub(super) fn bars() -> Vec<(HWND, [i32; 4])> {
+pub(crate) fn bars() -> Vec<(HWND, [i32; 4])> {
     BARS.with_borrow(|b| b.clone())
 }
 

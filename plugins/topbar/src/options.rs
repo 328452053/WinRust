@@ -175,6 +175,10 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         let bar = BAR.load(Relaxed) as HWND;
         if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
     }
+    if matches!(o, Opt::DimIdle | Opt::DimStrength | Opt::DimDelay) {
+        let bar = BAR.load(Relaxed) as HWND;
+        if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
+    }
     let f = appdata_file(OPTS[o as usize].1);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
     // The global reset uses the same setting path as the explicit Off choice.

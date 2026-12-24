@@ -83,17 +83,28 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         EXPLORER_GONE => explorer_gone(hwnd),
         CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         ATTENTION_CHANGED => sync_attention(hwnd),
+        DIM_CHANGED => dim::sync(hwnd),
         LANG_READY => lang_ready(hwnd),
         START_CHANGED => {
             fs_update(hwnd);
+            dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: Start came up alone, without it. Raise the bar with Start
             if fly::is_open(fly::Kind::Start) {
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
-        WIN_START => fly::toggle(fly::Kind::Start),
-        ALT_TAB => alt_tab(wp == 1),
-        WIN_TAB => toggle_task_grid(),
+        WIN_START => {
+            fly::toggle(fly::Kind::Start);
+            dim::wake(hwnd);
+        }
+        ALT_TAB => {
+            dim::wake(hwnd);
+            alt_tab(wp == 1);
+        }
+        WIN_TAB => {
+            toggle_task_grid();
+            dim::wake(hwnd);
+        }
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -105,14 +116,24 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WIN_V => {
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
+            dim::wake(hwnd);
         }
         WIN_PANEL => match wp {
-            0x41 => fly::toggle(fly::Kind::Quick),
-            0x4E => fly::toggle(fly::Kind::Cal),
+            0x41 => {
+                fly::toggle(fly::Kind::Quick);
+                dim::wake(hwnd);
+            }
+            0x4E => {
+                fly::toggle(fly::Kind::Cal);
+                dim::wake(hwnd);
+            }
             0x50 => fly::project(),
             _ => {}
         },
-        WIN_EMOJI => emoji::show(),
+        WIN_EMOJI => {
+            emoji::show();
+            dim::wake(hwnd);
+        }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
@@ -200,6 +221,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         WM_DESTROY => {
+            dim::shutdown(hwnd);
             lang::stop();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();

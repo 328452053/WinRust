@@ -2,9 +2,8 @@
 
 use super::*;
 use super::icons::{battery_level, mark_color};
-use super::surface::bg_layer;
+use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
-use super::surface::frame_buffer;
 
 pub(crate) unsafe fn paint(hwnd: HWND) {
     let _t = liquid::Span::new("bar-frame");
@@ -19,7 +18,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     BUSY.set(false);
     let alpha = bar_alpha();
-    let dib = style().glass() || alpha < 255;
+    let per_pixel = alpha < 255;
+    let dib = style().glass() || per_pixel || crate::dim::enabled();
     let (dc, bits) = FRAME.with(|slot| frame_buffer(slot, wdc, cr.right, h, dib));
     if dc.is_null() {
         EndPaint(hwnd, &ps);
@@ -39,7 +39,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
-        background(bits, cr.right, h)
+        if per_pixel { background(bits, cr.right, h) } else { Vec::new() }
     };
     let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -269,7 +269,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if style().glass() {
         liquid::present(hwnd, dc, bits, cr.right, h);
     } else {
-        present(hwnd, wdc, dc, bits, &bg, cr, alpha);
+        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
     SelectObject(dc, of);
     if BUSY.get() {

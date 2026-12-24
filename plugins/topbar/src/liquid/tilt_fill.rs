@@ -72,6 +72,7 @@ pub(super) unsafe fn show_tilted(hwnd: HWND) {
                     *o = ((((p & 0x00FF_00FF) * fade) >> 8) & 0x00FF_00FF) | (((p >> 8 & 0x00FF_00FF) * fade) & 0xFF00_FF00);
                 }
             }
+            crate::dim::darken_pixels(out, crate::dim::amount(hwnd));
             let mut wr: RECT = std::mem::zeroed();
             GetWindowRect(hwnd, &mut wr);
             let (size, src, dst) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 }, POINT { x: wr.left, y: wr.top });
