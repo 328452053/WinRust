@@ -173,7 +173,7 @@ A engrenagem na ponta esquerda da barra abre as **Configurações da barra**; um
 | **Tiling** | Uma barra fina no topo, destaque âmbar, arredondada como a Normal; "Lado a lado" coloca as janelas abertas lado a lado |
 | **Estrada branca** | Marfim claro com dourado: triângulos low-poly suaves, alguns contornados em dourado, atrás da barra, de seus painéis e do rust-settings |
 | **Rubi** | Granada profunda com destaque rubi brilhante: um degradê suave de cima para baixo com um leve brilho, atrás da barra e de seus painéis |
-| **Windows 98** (BETA) | Cinza clássico com destaque azul-marinho, cantos retos, Tahoma. Por enquanto só cores, cantos e fonte: ainda sem bordas 3D |
+| **Windows 98** (BETA) | Cinza clássico com destaque azul-marinho, cantos retos, Tahoma. Bordas 3D na barra e no Explorer |
 | **Windows 7** (BETA) | Azul vítreo no estilo Aero, texto branco |
 | **Oxid** (BETA; por [@bloodyhill](https://github.com/bloodyhill)) | Dock e painéis Liquid Glass renderizados na GPU; o efeito de vidro pode ser desligado |
 

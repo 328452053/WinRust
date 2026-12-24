@@ -218,7 +218,7 @@ fn main() {
     let ui = Ui {
         page,
         nav_open: false,
-        th: theme(true),
+        th: ui::current_theme(true),
         rows: vec![],
         sel: None,
         hold: None,

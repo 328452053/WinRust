@@ -15,6 +15,8 @@ mod palette;
 mod storage;
 mod themes;
 mod windows_looks;
+mod classic;
+pub use classic::finish;
 
 pub use backdrop::{backdrop, set_glass};
 pub use bar::{

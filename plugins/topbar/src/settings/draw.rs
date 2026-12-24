@@ -40,7 +40,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let r = RECT { left: sc(10), top: sc(NAV_TOP + NAV_H * i as i32), right: sc(SIDE_W - 10), bottom: sc(NAV_TOP + NAV_H * (i as i32 + 1) - 2) };
         let sel = i == SEC.get();
         if sel || hov == Some(Hit::Side(i)) {
-            fill(dc, r, if sel { line } else { mix(side, p.text, 0.05) }, rr(16));
+            fill(dc, r, if sel { line } else { mix(side, p.text, 0.05) }, sc(16));
         }
         if sel {
             fill(dc, RECT { left: r.left, top: r.top + sc(10), right: r.left + sc(3), bottom: r.bottom - sc(10) }, p.accent, sc(3));
@@ -72,7 +72,7 @@ pub(super) unsafe fn paint(h: HWND) {
     // the settings search, at the foot of the section list: what is typed finds a setting in every section at once
     let q = Q.with_borrow(|q| q.clone());
     let sb = RECT { left: sc(10), top: ch - sc(46), right: sc(SIDE_W - 10), bottom: ch - sc(10) };
-    fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if hov == Some(Hit::Search) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, rr(18));
+    fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if hov == Some(Hit::Search) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, sc(18));
     SelectObject(dc, f_glyph);
     text(dc, "\u{E721}", RECT { left: sb.left + sc(8), right: sb.left + sc(34), ..sb }, if SEARCH_F.get() { p.accent } else { p.dim }, DT_CENTER);
     SelectObject(dc, f_body);
@@ -110,7 +110,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let armed = RESET_ARMED.get();
         let reset_rc = RECT { left: crt - reset_pill, top: sc(15), right: crt, bottom: sc(45) };
         let pill_c = if armed { mix(card, i18n::style::BAD, 0.18) } else if hov == Some(Hit::Reset) { mix(card, p.text, 0.09) } else { mix(side, p.text, 0.03) };
-        fill(dc, reset_rc, pill_c, rr(15));
+        fill(dc, reset_rc, pill_c, sc(15));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E777}", RECT { left: reset_rc.left + sc(6), right: reset_rc.left + sc(30), ..reset_rc }, if armed { i18n::style::BAD } else { p.dim }, DT_CENTER);
         SelectObject(dc, f_small);
@@ -142,7 +142,7 @@ pub(super) unsafe fn paint(h: HWND) {
         while i < rs.len() && rs[i].live() {
             i += 1;
         }
-        fill(dc, RECT { left: cl, top: y_of(s), right: crt, bottom: y_of(i) }, card, rr(16));
+        fill(dc, RECT { left: cl, top: y_of(s), right: crt, bottom: y_of(i) }, card, sc(16));
     }
     let row_fonts = draw_rows::RowFonts { body: f_body, small: f_small, head: f_head, glyph: f_glyph, menu: f_menu, gs: f_gs };
     draw_rows::paint_rows(dc, &rs, &tops, scroll, cl, crt, ch, card, line, hover_c, hov, keys, &row_fonts, &mut hits);

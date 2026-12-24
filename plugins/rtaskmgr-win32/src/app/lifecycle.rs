@@ -93,7 +93,7 @@ impl App {
                 _ => sys::system_dark(),
             }
         };
-        let th = theme(dark);
+        let th = crate::ui::current_theme(dark);
         self.ui.borrow_mut().th = th;
         if let Some(h) = self.win.handle.hwnd() {
             sys::set_titlebar(h, th);
@@ -104,7 +104,7 @@ impl App {
                 winapi::um::wingdi::DeleteObject(old as _);
             }
         }
-        set_menu_theme(dark);
+        set_menu_theme(th.dark);
         self.invalidate();
         for h in [self.search.handle.hwnd(), self.run_input.handle.hwnd()].into_iter().flatten() {
             unsafe { InvalidateRect(h, null(), 1) };

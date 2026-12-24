@@ -37,6 +37,34 @@ pub struct Theme {
     pub bad: Rgb,
 }
 
+/// Windows 98: grey face, white list, navy accent, whatever the light / dark choice says.
+fn win98_theme() -> Theme {
+    let p = winrust_common::style::pal();
+    let rgb = |c: u32| Rgb(c as u8, (c >> 8) as u8, (c >> 16) as u8);
+    let white = Rgb(255, 255, 255);
+    Theme {
+        dark: false,
+        bg: white,
+        nav: rgb(p.bg),
+        panel: rgb(p.bg),
+        text: rgb(p.text),
+        dim: rgb(p.dim),
+        border: rgb(p.line),
+        sel: rgb(p.active),
+        hover: rgb(p.hover),
+        accent: rgb(p.accent),
+        heat0: Rgb(226, 232, 248),
+        heat1: Rgb(128, 148, 216),
+        warn: Rgb(128, 96, 0),
+        bad: Rgb(160, 0, 0),
+    }
+}
+
+/// What the window wears: the WinRust Windows 98 style overrides the light / dark choice.
+pub fn current_theme(dark: bool) -> Theme {
+    if winrust_common::style::style() == winrust_common::style::Style::Win98 { win98_theme() } else { theme(dark) }
+}
+
 pub fn theme(dark: bool) -> Theme {
     if dark {
         Theme {

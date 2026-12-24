@@ -139,7 +139,7 @@ emoved.txt`. `purge.exe` lists, `--ask` asks for YES (the bar's right-click menu
 0. **Scripted shell customization** (#39, Windhawk-style): the mod store with command and script mods is in (see above). Next: script functions for the bar, Start panel and file manager; needs a sandbox and a stable API of the shell parts first.
 0. **Phones in rust-explorer, the rest** (#2): browsing a phone and opening its files work (#19, through the shell), and the left pane's right-click menu ejects a drive. Copying to and from a phone is in (#160). Missing: moving (cut pastes a copy), a live test of delete and drag and drop, and a tray icon for safe removal (the bar's menu has it).
 0. **Unpin by dragging a button off the bar** (#6): reordering by dragging is in (#73); dragging a pin off the bar to unpin it is not.
-0. **Windows 98 / 7 themes, the rest** (#101): the colours, corners and font are in; the 3D raised / sunken bevels and etched separators are not drawn yet.
+0. **Windows 98 / 7 themes, the rest** (#101): the bar, its panels and Explorer have the bevels and the glass; Settings, the task manager and search are still flat.
 0. **Win+.** (#65): the emoji panel without Explorer (Win+V has our own clipboard history now). A Windows shell feature, so it needs our own panel.
 0. **topbar: pins keep their arguments** (#79): pinning a running app drops its arguments, so browser profiles collapse into one pin; and a choice of window when an app has several. A pull request is welcome.
 0. **topbar: Snap Assist** (#78): a bigger drop zone, a drag preview and the Windows 11 suggestions step for window snapping. A pull request is welcome.

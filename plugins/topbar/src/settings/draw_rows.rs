@@ -62,9 +62,9 @@ pub(super) unsafe fn paint_rows(
         if let Kind::Field = r.kind {
             // an inline text box: accent border, the text (or the selected text), a caret and a hint or the error
             let inner = RECT { left: rc.left + sc(8), top: rc.top + sc(5), right: rc.right - sc(8), bottom: rc.bottom - sc(5) };
-            fill(dc, inner, p.accent, rr(10));
+            fill(dc, inner, p.accent, sc(10));
             let b = RECT { left: inner.left + sc(1), top: inner.top + sc(1), right: inner.right - sc(1), bottom: inner.bottom - sc(1) };
-            fill(dc, b, mix(card, p.bg, 0.4), rr(9));
+            fill(dc, b, mix(card, p.bg, 0.4), sc(9));
             let fl = FIELD.with(|f| f.borrow().clone());
             let (txt, caret, all) = fl.as_ref().map(|f| (f.text.clone(), f.caret, f.all)).unwrap_or((r.label.clone(), r.label.len(), false));
             let mut hint_w = 0;
@@ -79,7 +79,7 @@ pub(super) unsafe fn paint_rows(
             let tw = text_size(dc, f_body, &txt).0;
             if all && !txt.is_empty() {
                 let hl = RECT { left: tr.left - sc(2), top: tr.top + sc(6), right: (tr.left + tw + sc(2)).min(tr.right), bottom: tr.bottom - sc(6) };
-                fill(dc, hl, p.accent, rr(6));
+                fill(dc, hl, p.accent, sc(6));
                 text(dc, &txt, tr, on_accent(), DT_LEFT);
             } else {
                 // long text (a pasted code) scrolls so its end, where the caret is, stays in view
@@ -106,7 +106,7 @@ pub(super) unsafe fn paint_rows(
             ring(inner, rr(12));
         }
         if hov == Some(Hit::Row(i)) && !matches!(r.kind, Kind::Choice(..) | Kind::Field) {
-            fill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, rr(10));
+            fill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, sc(10));
         }
         let (mut lx, mut rx) = (rc.left + sc(16), rc.right - sc(16));
         let cy = (rc.top + rc.bottom) / 2;
@@ -154,7 +154,7 @@ pub(super) unsafe fn paint_rows(
                     let pr = RECT { left: x, top: cy - pill / 2, right: x + ws[k], bottom: cy - pill / 2 + pill };
                     let on = *cur == Some(k);
                     let bg = if on { p.accent } else if hov == Some(Hit::Chip(i, k)) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
-                    fill(dc, pr, bg, rr(14));
+                    fill(dc, pr, bg, sc(14));
                     text(dc, o, pr, if on { on_accent() } else { p.text }, DT_CENTER);
                     hits.push((pr, Hit::Chip(i, k)));
                     x += ws[k] + sc(4);

@@ -173,7 +173,7 @@ L’engrenage à gauche de la barre ouvre **Bar settings** ; le style choisi dan
 | **Mosaïque** | Barre fine en haut, accent ambre, angles arrondis comme Normal ; « Tile the windows » juxtapose les fenêtres ouvertes. |
 | **Route blanche** | Ivoire clair et or : triangles low-poly discrets, certains tracés en or, derrière la barre, ses panneaux et rust-settings. |
 | **Rubis** | Grenat profond et accent rubis lumineux : dégradé vertical lisse avec léger brillant, derrière la barre et ses panneaux. |
-| **Windows 98** (BÊTA) | Gris classique, accent bleu marine, angles droits, Tahoma. Couleurs, angles et police seulement : pas encore de biseaux 3D. |
+| **Windows 98** (BÊTA) | Gris classique, accent bleu marine, angles droits, Tahoma. Biseaux 3D sur la barre et dans l’explorateur. |
 | **Windows 7** (BÊTA) | Verre bleu façon Aero et texte blanc. |
 | **Oxid** (BÊTA ; par [@bloodyhill](https://github.com/bloodyhill)) | Dock et panneaux Liquid Glass rendus sur le GPU ; l’effet de verre peut être désactivé. |
 

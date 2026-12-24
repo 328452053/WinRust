@@ -176,7 +176,7 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 | **Tiling** | A thin bar at the top, amber accent, rounded like Normal; "Tile the windows" puts the open windows side by side |
 | **White road** | Light ivory with gold: faint low-poly triangles, some traced in gold, behind the bar, its panels and rust-settings |
 | **Ruby** | Deep garnet with a bright ruby accent: a smooth top-to-bottom gradient with a soft gloss, behind the bar and its panels |
-| **Windows 98** (BETA) | Classic grey with a navy accent, square corners, Tahoma. Colours, corners and font only: no 3D bevels yet |
+| **Windows 98** (BETA) | Classic grey with a navy accent, square corners, Tahoma. 3D bevels on the bar and Explorer |
 | **Windows 7** (BETA) | Aero-like glass blue with white text |
 | **Oxid** (BETA; by [@bloodyhill](https://github.com/bloodyhill)) | Liquid Glass dock and panels rendered on the GPU; the glass can be turned off |
 

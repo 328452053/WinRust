@@ -49,7 +49,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 a.pages.get(a.page).map_or(0, |pg| if show_home { a.scroll } else { a.scroll.min(max_scroll(pg.rows.len(), ch * 96 / a.dpi.max(1))) })
             };
             let scroll = home::FX.with_borrow_mut(|f| f.scroll(p(target)));
-            let plain = !matches!(winrust_common::style::style(), Style::Road | Style::Ruby | Style::Win98); // no backdrop to smear
+            let plain = !matches!(winrust_common::style::style(), Style::Road | Style::Ruby); // no backdrop to smear
             let shift = SCROLLED.get().filter(|&(page, _, was_list)| {
                 kept && plain && cw > content_left && !show_home && !sec_home && page == a.page && was_list == list && a.pick.is_none() && a.msg.is_none() && a.prompt.is_none() && a.pending == 0 && a.drag.is_none() && a.arr.is_none() && home::FX.with_borrow(|f| f.settled())
             });

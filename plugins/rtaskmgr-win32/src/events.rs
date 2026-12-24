@@ -37,6 +37,11 @@ pub(crate) fn run_loop(app: Rc<App>) {
                 a.refresh_system_theme();
                 None
             }
+            m if m == winrust_common::style::msg() => {
+                winrust_common::style::reload();
+                a.apply_theme();
+                None
+            }
             WM_ERASEBKGND => Some(1),
             WM_GETMINMAXINFO => unsafe {
                 let mmi = &mut *(l as *mut MINMAXINFO);

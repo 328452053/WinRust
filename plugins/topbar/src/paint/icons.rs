@@ -5,6 +5,11 @@ use super::*;
 /// Fills `r` (right / bottom exclusive) in colour `c`; `rad` > 0 rounds the corners (rad = corner diameter), anti-aliased
 /// through GDI+. Plain GDI for square boxes and when GDI+ is not available.
 pub(crate) unsafe fn fill(dc: HDC, r: RECT, c: u32, rad: i32) {
+    fill_flat(dc, r, c, rad);
+    winrust_common::style::finish(dc, r, c, rad);
+}
+
+unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     let rad = if style().square() { 0 } else { rad };
     let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if w <= 0.0 || h <= 0.0 {

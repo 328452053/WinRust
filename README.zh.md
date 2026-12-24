@@ -173,7 +173,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 | **平铺** | 顶部一条细栏，琥珀色点缀，圆角同「正常」；「平铺窗口」把打开的窗口并排放好 |
 | **白色道路** | 浅象牙色配金色：栏、面板和 rust-settings 背后是淡淡的多边形三角形，有些用金色勾边 |
 | **红宝石** | 深石榴红配明亮的红宝石色点缀：平滑的上下渐变，带一层柔和光泽，出现在栏和面板背后 |
-| **Windows 98** (BETA) | 经典灰色配藏青色点缀，直角，Tahoma。目前仅包含颜色、圆角和字体，尚无 3D 斜面边框 |
+| **Windows 98** (BETA) | 经典灰色配藏青色点缀，直角，Tahoma。任务栏和资源管理器带 3D 斜面边框 |
 | **Windows 7** (BETA) | 类 Aero 毛玻璃蓝配白色文字 |
 | **Oxid** (BETA; [@bloodyhill](https://github.com/bloodyhill)) | 在 GPU 上渲染的 Liquid Glass 停靠栏与面板；玻璃效果可关闭 |
 

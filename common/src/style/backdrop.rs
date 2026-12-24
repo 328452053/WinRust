@@ -7,7 +7,7 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let s = style();
     let ruby = s == Style::Ruby;
-    if !matches!(s, Style::Road | Style::Win98) && !ruby {
+    if s != Style::Road && !ruby {
         return;
     }
     let mut g: *mut GpGraphics = std::ptr::null_mut();

@@ -62,6 +62,13 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         fill(dc, cr, 0, 0);
         return dc;
     }
+    if style() == i18n::style::Style::Win98 {
+        // flat button face with the white highlight on the side that faces the windows
+        fill(dc, cr, p.bg, 0);
+        let edge = if at_top() { h - sc(2) } else { sc(1) };
+        if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
+        return dc;
+    }
     if win7() {
         aero_layer(dc, cr);
         return dc;
@@ -91,9 +98,8 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     dc
 }
 
-/// The Windows 7 style's bar background: a sleek dark surface (near-black, a faint vertical gradient, a thin light
-/// catch along the top edge and the hairline facing the windows). The bar is opaque over the desktop; this is the
-/// painted look.
+/// The Windows 7 style's bar background: Aero glass (a bright upper half with a sharp break to a deeper lower half,
+/// and the hairline facing the windows). The bar is opaque over the desktop; this is the painted look.
 pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
     let p = pal();
     let h = cr.bottom;
@@ -113,15 +119,16 @@ pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
         fill(dc, RECT { left: catch, top: 0, right: catch + 1, bottom: h }, mix(p.bg, p.text, 0.07), 0);
         return;
     }
-    // top a touch darker than the bottom
-    let top = mix(p.bg, 0, 0.12);
-    let bottom = mix(p.bg, p.text, 0.04);
+    let half = (h / 2).max(1);
     for y in 0..h {
-        let c = if h > 1 { mix(top, bottom, y as f32 / (h - 1) as f32) } else { bottom };
+        let c = if y < half {
+            mix(p.bg, p.text, 0.30 - 0.18 * y as f32 / half as f32)
+        } else {
+            let t = (y - half) as f32 / (h - half).max(1) as f32;
+            mix(mix(p.bg, 0, 0.22), mix(p.bg, p.text, 0.06), t * t)
+        };
         fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, c, 0);
     }
-    // the light catch under the top edge
-    fill(dc, RECT { left: 0, top: 0, right: cr.right, bottom: (h / 6).max(1) }, mix(p.bg, p.text, 0.025), 0);
     // the hairline faces the windows
     let edge = if at_top() { h - 1 } else { 0 };
     fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, mix(p.line, p.text, 0.10), 0);
