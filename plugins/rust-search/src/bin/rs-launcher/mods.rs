@@ -129,7 +129,11 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
         return;
     }
     if let Some(text) = act.strip_prefix("copy:") {
-        set_clip(text);
+        let equation = if GetKeyState(VK_SHIFT as i32) < 0 {
+            let q = st(|s| String::from_utf16_lossy(&s.text));
+            quick::expression(&q).filter(|_| quick::calc(&q).is_some()).map(|(e, _)| format!("{e}={text}"))
+        } else { None };
+        set_clip(equation.as_deref().unwrap_or(text));
     } else if let Some(url) = act.strip_prefix("sopen:") {
         if script::may_open(url) {
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL); // a mod's search row: sandbox rules

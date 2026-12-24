@@ -162,6 +162,16 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                         text_changed(h);
                     }
                 }
+                VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
+                    let count = st(|s| completion(&String::from_utf16_lossy(&s.text)));
+                    if count > 0 {
+                        st(|s| {
+                            s.text.extend(std::iter::repeat_n(b')' as u16, count));
+                            s.reset_edit(false);
+                        });
+                        text_changed(h);
+                    }
+                }
                 _ => return 0,
             }
             start_anim(h);

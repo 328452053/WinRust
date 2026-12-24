@@ -44,7 +44,7 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
     }
     if let Some(x) = calc(q) {
         let s = num(x);
-        v.push(row(&format!("= {s}"), t!("Калькулятор  ·  ↵ копировать", "Calculator  ·  ↵ copy", ja: "電卓  ·  ↵ コピー", pt: "Calculadora  ·  ↵ copiar", zh: "计算器  ·  ↵ 复制", es: "Calculadora  ·  ↵ copiar", de: "Rechner  ·  ↵ kopieren", fr: "Calculatrice  ·  ↵ copier", tr: "Hesap makinesi · kopyalamak için Enter", tw: "小算盤  ·  ↵ 複製", uk: "Калькулятор  ·  ↵ копіювати"), "\u{E8EF}", &format!("copy:{s}")));
+        v.push(row(&format!("= {s}"), t!("Калькулятор · ↵ результат · Shift+↵ выражение", "Calculator · ↵ copy · Shift+↵ copy equation", zh: "计算器 · ↵ 复制 · Shift+↵ 复制算式", tw: "小算盤 · ↵ 複製 · Shift+↵ 複製算式", ja: "電卓 · ↵ コピー · Shift+↵ 式をコピー", pt: "Calculadora · ↵ copiar · Shift+↵ copiar equação", cs: "Kalkulačka · ↵ kopírovat · Shift+↵ kopírovat výraz", es: "Calculadora · ↵ copiar · Shift+↵ copiar operación", de: "Rechner · ↵ kopieren · Shift+↵ Gleichung kopieren", fr: "Calculatrice · ↵ copier · Shift+↵ copier le calcul", tr: "Hesap makinesi · ↵ kopyala · Shift+↵ işlemi kopyala", ko: "계산기 · ↵ 복사 · Shift+↵ 수식 복사", uk: "Калькулятор · ↵ результат · Shift+↵ вираз"), "\u{E8EF}", &format!("copy:{s}")));
     }
     if let Some(name) = ql.strip_prefix("kill ").map(str::trim).filter(|n| !n.is_empty()) {
         let mut p: Vec<(u32, String)> = procs().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
@@ -120,11 +120,33 @@ fn store_rows(v: &mut Vec<String>) {
     v.push(row(t!("Сделать свой мод", "Make your own mod", ja: "自分の MOD を作る", pt: "Criar seu próprio mod", zh: "制作自己的模组", es: "Crea tu propio mod", de: "Eigenen Mod erstellen", fr: "Créez votre propre mod", tr: "Kendi modunu yap", tw: "製作自己的模組", uk: "Створити власний мод"), t!("Формат и как добавить его в магазин", "The format and how to add it to the store", ja: "形式とストアへの追加方法", pt: "O formato e como adicioná-lo à loja", zh: "格式以及如何加入商店", es: "El formato y cómo añadirlo a la tienda", de: "Das Format und wie man ihn zum Store hinzufügt", fr: "Le format et la procédure pour l’ajouter à la boutique", tr: "Biçim ve mağazaya ekleme rehberi", tw: "格式與如何新增至商店", uk: "Формат і як додати його до крамниці"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
 }
 
+/// Normalize calculator input without changing the original search query.
+pub fn expression(s: &str) -> Option<(String, usize)> {
+    let mut value = String::new();
+    let mut missing = 0usize;
+    for c in s.chars().filter(|c| !c.is_whitespace()) {
+        let c = match c {
+            '（' => '(', '）' => ')', '＋' => '+', '－' | '−' => '-', '＊' | '×' | 'x' => '*',
+            '／' | '÷' => '/', '，' | ',' | '。' | '．' => '.', '％' => '%', '＾' => '^',
+            '０'..='９' => (b'0' + (c as u32 - '０' as u32) as u8) as char,
+            c => c,
+        };
+        match c {
+            '(' => missing += 1,
+            ')' => missing = missing.checked_sub(1)?,
+            '0'..='9' | '+' | '-' | '*' | '/' | '%' | '^' | '.' => {}
+            _ => return None,
+        }
+        value.push(c);
+    }
+    value.extend(std::iter::repeat_n(')', missing));
+    Some((value, missing))
+}
 /// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator.
 pub fn calc(s: &str) -> Option<f64> {
-    let t: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).map(|c| match c { ',' => '.', '×' | 'x' => '*', '÷' => '/', c => c }).collect();
+    let t: Vec<char> = expression(s)?.0.chars().collect();
     let ops = t.iter().skip(1).any(|c| "+-*/%^".contains(*c));
-    if !ops || !t.iter().any(char::is_ascii_digit) || !t.iter().all(|c| c.is_ascii_digit() || "+-*/%^().".contains(*c)) {
+    if !ops || !t.iter().any(char::is_ascii_digit) {
         return None;
     }
     let mut p = Parser { t: &t, i: 0 };
@@ -209,7 +231,12 @@ mod tests {
         assert_eq!(calc("2024"), None, "a plain number is a search, not a sum");
         assert_eq!(calc("report-2024"), None);
         assert_eq!(calc("1/0"), None);
-        assert_eq!(calc("(1+2"), None);
+        assert_eq!(calc("(1+2"), Some(3.0));
+        assert_eq!(calc("１００×２＋（１０＋１０"), Some(220.0));
+        assert_eq!(calc("（8－２）÷1。５"), Some(4.0));
+        assert_eq!(expression("1＋（（２"), Some(("1+((2))".into(), 2)));
+        assert_eq!(calc("1+2)"), None);
+        assert_eq!(calc("1+(2+"), None);
         assert_eq!(num(0.1 + 0.2), "0.3");
         assert_eq!(num(-0.0), "0");
     }

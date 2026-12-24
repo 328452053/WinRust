@@ -137,6 +137,12 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             );
         }
         text(dc, v.fonts[F_INPUT], c_text(), RECT { left: origin, ..area }, &shown, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
+        if !v.run && !v.renaming {
+            let count = completion(&shown);
+            if count > 0 {
+                text(dc, v.fonts[F_INPUT], c_faint(), RECT { left: origin + widths[v.text.len()] + p(4), ..area }, &")".repeat(count), DT_SINGLELINE | DT_VCENTER);
+            }
+        }
         let at = origin + widths[v.cursor];
         if v.caret && v.range.is_empty() {
             fill(dc, at, mid - p(13), at + p(2), mid + p(13), c_accent());

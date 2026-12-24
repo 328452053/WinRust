@@ -24,6 +24,14 @@ pub(crate) fn row_at(y: i32) -> Option<usize> {
 }
 
 /// Win32 delivers a supplementary character as two WM_CHAR UTF-16 units. Insert both or neither.
+const MAX_UNITS: usize = 200;
+
+pub(crate) fn completion(q: &str) -> usize {
+    quick::expression(q).map_or(0, |(_, count)| {
+        if count > 0 && q.encode_utf16().count() + count <= MAX_UNITS && quick::calc(q).is_some() { count } else { 0 }
+    })
+}
+
 pub(crate) fn append_input(s: &mut St, c: u16) -> bool {
     if (0xd800..0xdc00).contains(&c) {
         s.pending_input = Some(c);
