@@ -12,7 +12,9 @@ impl App {
         if matches!(act, Act::EndTask | Act::EndTree | Act::Suspend(true)) {
             let d = self.data.borrow();
             let total = pids.len();
-            pids.retain(|&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_none_or(|x| !CRITICAL.contains(&x.name().to_string_lossy().to_lowercase().as_str())));
+            let src = d.src();
+            pids.retain(|&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_none_or(|x| !CRITICAL.contains(&x.name().to_string_lossy().to_lowercase().as_str())));
+            drop(src);
             if pids.len() < total {
                 drop(d);
                 self.toast(t!("Критичные системные процессы (csrss, lsass, smss и т.п.) защищены и пропущены", "Critical system processes (csrss, lsass, smss, etc.) are protected and skipped", ja: "重要なシステム プロセス (csrss、lsass、smss など) は保護されているためスキップされます", pt: "Processos críticos do sistema (csrss, lsass, smss etc.) são protegidos e ignorados", zh: "关键系统进程（csrss、lsass、smss 等）受保护，将被跳过", es: "Los procesos críticos del sistema (csrss, lsass, smss, etc.) están protegidos y se omiten", de: "Kritische Systemprozesse (csrss, lsass, smss usw.) sind geschützt und werden übersprungen", fr: "Les processus système critiques (csrss, lsass, smss, etc.) sont protégés et ignorés", tr: "Kritik sistem işlemleri (csrss, lsass, smss vb.) korunur ve atlanır", tw: "關鍵系統處理程序（csrss、lsass、smss 等）受到保護，已予略過", uk: "Критичні системні процеси (csrss, lsass, smss тощо) захищено та пропущено"));
@@ -30,7 +32,9 @@ impl App {
         match act {
             Act::EndTask => {
                 let d = self.data.borrow();
-                let ok = pids.iter().filter(|&&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
+                let src = d.src();
+                let ok = pids.iter().filter(|&&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
+                drop(src);
                 drop(d);
                 report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok);
             }
@@ -41,10 +45,12 @@ impl App {
             }
             Act::EndTree => {
                 let d = self.data.borrow();
-                let start = |p: u32| d.sys.process(sysinfo::Pid::from_u32(p)).map_or(0, |x| x.start_time());
+                let src = d.src();
+                let start = |p: u32| src.sys.process(sysinfo::Pid::from_u32(p)).map_or(0, |x| x.start_time());
                 let parents = tree_parents(d.procs.iter().map(|p| (p.pid, p.ppid, p.name.as_str())), start);
                 let all = descendants(&parents, &pids);
-                let ok = all.iter().filter(|&&p| d.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
+                let ok = all.iter().filter(|&&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
+                drop(src);
                 drop(d);
                 self.toast(&tf!("Завершено {ok} из {} (с потомками)", "Ended {ok} of {} (with children)", ja: "{} 件中 {ok} 件を終了しました (子プロセス含む)", pt: "Finalizados {ok} de {} (com os filhos)", zh: "已结束 {ok} 个，共 {} 个（含子进程）", es: "Finalizados {ok} de {} (con sus hijos)", de: "{ok} von {} beendet (mit untergeordneten Prozessen)", fr: "{ok} sur {} terminés (avec les enfants)", tr: "{ok} / {} işlem sonlandırıldı (alt işlemleriyle)", tw: "已結束 {ok}/{} 個（含子處理程序）", uk: "Завершено {ok} із {} (із дочірніми)", all.len()));
             }

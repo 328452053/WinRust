@@ -3,15 +3,19 @@
 use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
 use std::{
     collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
     time::Instant,
 };
 use store::Rule;
 use sysinfo::{Networks, Pid, System};
 
 mod assess;
+mod gather;
 mod hints;
 mod refresh;
 mod warm;
+
+pub use gather::{Gathered, gather};
 
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
@@ -118,8 +122,12 @@ pub(super) struct HistAcc {
 }
 
 pub struct Data {
-    pub sys: System,
-    nets: Networks,
+    src: Arc<Mutex<gather::Sources>>,
+    /// Из последнего опроса, чтобы отрисовка не ждала идущий: память (байт), процессор.
+    pub mem_used: u64,
+    pub mem_total: u64,
+    pub cpu_brand: String,
+    pub cpu_count: usize,
     pub procs: Vec<Proc>,
     ema: HashMap<u32, f32>,
     pub svcs: Vec<sys::Svc>,
@@ -136,7 +144,6 @@ pub struct Data {
     assessed: assess::Assessed,
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
-    pub perf: Option<perf::Perf>,
     /// Готовится в фоновом потоке при запуске (#1790): адаптеры и счётчики PDH.
     warm: Option<std::sync::mpsc::Receiver<warm::WarmInit>>,
     pub sample: perf::Sample,
@@ -155,7 +162,6 @@ pub struct Data {
     sec_carry: f64,
     /// Период такта, мс (из частоты обновления): по нему подписан отрезок времени на графиках.
     pub tick_ms: u32,
-    prev: Instant,
     pub is_admin: bool,
     pub efficiency: std::collections::HashSet<u32>, // процессы, которым мы включили режим эффективности
     pub suspended: std::collections::HashSet<u32>,  // процессы, которые мы приостановили
@@ -210,8 +216,16 @@ impl Data {
 
     fn new_inner(cfg: store::Settings, is_admin: bool) -> Data {
         Data {
-            sys: System::new().expect("sysinfo"),
-            nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+            src: Arc::new(Mutex::new(gather::Sources {
+                sys: System::new().expect("sysinfo"),
+                nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
+                perf: None,
+                prev: Instant::now(),
+            })),
+            mem_used: 0,
+            mem_total: 0,
+            cpu_brand: String::new(),
+            cpu_count: 0,
             procs: vec![],
             ema: HashMap::new(),
             svcs: vec![],
@@ -228,7 +242,6 @@ impl Data {
             susp_info: HashMap::new(),
             assessed: Default::default(),
             net: HashMap::new(),
-            perf: None,
             warm: None,
             sample: perf::Sample::default(),
             sysinfo: perf::static_info(),
@@ -242,7 +255,6 @@ impl Data {
             prev_secs: 0,
             sec_carry: 0.0,
             tick_ms: 1000,
-            prev: Instant::now(),
             is_admin,
             efficiency: Default::default(),
             suspended: Default::default(),
@@ -280,16 +292,8 @@ impl Data {
 
 }
 
-/// Размер системного диска, байт.
-pub(super) fn disk_capacity() -> u64 {
-    use sysinfo::Disks;
-    Disks::new_with_refreshed_list()
-        .map(|d| (&d).into_iter().find(|x| x.mount_point().to_string_lossy().to_uppercase().starts_with("C:")).map_or(0, |x| x.total_space()))
-        .unwrap_or(0)
-}
-
 pub fn process_cmd(d: &Data, pid: u32) -> String {
-    d.sys.process(Pid::from_u32(pid)).map(|p| p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    d.src().sys.process(Pid::from_u32(pid)).map(|p| p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -404,7 +408,9 @@ mod tests {
         let mut d = Data::new(store::Settings::default());
         d.refresh();
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        d.refresh();
+        let src = d.sources(); // as the window does it: read on another thread, taken in on this one
+        let g = std::thread::spawn(move || gather(&src)).join().unwrap();
+        d.apply(g);
         assert!(d.procs.len() > 20);
         assert!(d.procs.iter().any(|p| p.pid == std::process::id()));
         assert_eq!(d.series.cpu.len(), 1); // первый замер отбрасывается

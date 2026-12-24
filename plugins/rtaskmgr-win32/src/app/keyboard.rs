@@ -32,6 +32,7 @@ impl App {
                     ui.rows.clear();
                 }
                 self.tick();
+                self.rebuild(); // the list as it is known now, in its new order, until the fresh numbers arrive
                 self.invalidate();
                 return;
             }
@@ -203,7 +204,35 @@ impl App {
             let ui = self.ui.borrow();
             self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
         }
-        let mut notes = self.data.borrow_mut().refresh();
+        let first = self.data.borrow().ticks == 0;
+        if first {
+            let notes = self.data.borrow_mut().refresh(); // the window is not shown yet: it opens with its list filled
+            self.ticked(notes);
+            return;
+        }
+        self.on_gathered(); // a result whose message got lost must not stop the ticks
+        if !self.gathering.replace(true) {
+            let (src, hwnd) = (self.data.borrow_mut().sources(), self.win.handle.hwnd().map_or(0, |h| h as usize));
+            let tx = self.gathered.0.clone();
+            let started = std::thread::Builder::new().spawn(move || {
+                let _ = tx.send(gather(&src));
+                unsafe { PostMessageW(hwnd as _, GATHERED, 0, 0) };
+            });
+            if started.is_err() {
+                self.gathering.set(false);
+            }
+        }
+    }
+
+    /// The background reading is there.
+    pub fn on_gathered(&self) {
+        let Ok(g) = self.gathered.1.try_recv() else { return };
+        self.gathering.set(false);
+        let notes = self.data.borrow_mut().apply(g);
+        self.ticked(notes);
+    }
+
+    fn ticked(&self, mut notes: Vec<String>) {
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
         notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {

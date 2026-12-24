@@ -253,6 +253,8 @@ fn main() {
         search_rect: Cell::new(R::new(0, 0, 0, 0)),
         run_rect: Cell::new(R::new(0, 0, 0, 0)),
         last_tick: Cell::new(Instant::now()),
+        gathering: Cell::new(false),
+        gathered: std::sync::mpsc::channel(),
     });
     app.apply_theme();
     {
