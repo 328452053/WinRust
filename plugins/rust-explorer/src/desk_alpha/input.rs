@@ -19,7 +19,7 @@ pub(super) unsafe fn native_hit(list: HWND, pt: POINT) -> isize {
 }
 
 unsafe fn hit_item(list: HWND, pt: POINT) -> isize {
-    let cached = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| s.items.iter().find(|it| pt.x >= it.tile.left && pt.x < it.tile.right && pt.y >= it.tile.top && pt.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)));
+    let cached = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| s.items.iter().rev().filter(|it| it.sel).chain(s.items.iter().rev().filter(|it| !it.sel)).find(|it| pt.x >= it.tile.left && pt.x < it.tile.right && pt.y >= it.tile.top && pt.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)));
     if let Some(hit) = cached { return hit; }
     native_hit(list, pt)
 }
@@ -153,7 +153,7 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
 unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT {
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let (cw, ch, px, fpx) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1), s.font_px.max(10.0)));
-    let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
+    let cell_w = ((sp & 0xFFFF) as i32).max(px + ui::sc(28));
     let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
     STATE.with_borrow_mut(|s| {
@@ -162,8 +162,8 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
             if want != it.sel {
                 let old = it.tile;
                 it.sel = want;
-                let th = ensure_label(&it.name, it.max_lbl_w, fpx, if want { 3 } else { 2 }).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
-                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, cell_h, th, pad_top, gap, pad_bot, cw, ch);
+                let th = ensure_label(&it.name, it.max_lbl_w, fpx, label_lines(want)).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
+                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, th, pad_top, gap, pad_bot, cw, ch);
                 it.tile = new_r; it.lbl_top = lbl_top;
                 dirty = rect_union(dirty, rect_inflate(rect_union(old, new_r), 6));
                 changes.push((it.idx, want));

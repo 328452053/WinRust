@@ -319,7 +319,7 @@ mod tests {
         for (icon, cell) in [(32, 76), (40, 76), (48, 78), (64, 92), (72, 117), (96, 156)] {
             // the list view puts the icon where it is told and centres the tile on it
             let cx = left + super::cell_inset(cell, icon) + icon / 2;
-            let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 98, 20, 6, 5, 6, 10_000, 10_000);
+            let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 20, 6, 5, 6, 10_000, 10_000);
             assert!(tile.left >= left, "{icon}px icon in a {cell}px cell: tile starts at {}, left of {left}", tile.left);
             assert!(tile.right <= left + cell, "{icon}px icon in a {cell}px cell: tile ends past its cell");
         }
