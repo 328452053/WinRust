@@ -32,16 +32,17 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     // where a dragged pin would land: a line in that gap
     let gap = NAVGAP.get().filter(|_| dragged.is_some());
     let gap_line = |dc: HDC, y: i32| fill(dc, rc(sc(24), y - sc(1), cr.right - sc(24), y + sc(1)), pal().accent, sc(1));
+    let spacing = compact::cur();
     NAV.with_borrow(|n| {
         let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && cur.starts_with(&it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| it.path.as_os_str().len()).map(|(i, _)| i);
         let mut y = sc(8) - NAVSCROLL.get();
         for (i, it) in n.iter().enumerate() {
             if it.path.as_os_str().is_empty() {
                 let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
-                if drop { fill(dc, rc(sc(8), y, cr.right - sc(8), y + sc(NAV_HEAD)), pal().hover, sc(8)); }
+                if drop { fill(dc, rc(sc(8), y, cr.right - sc(8), y + sc(spacing.nav_head)), pal().hover, sc(8)); }
                 SelectObject(dc, f_head);
-                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(NAV_HEAD)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
-                y += sc(NAV_HEAD);
+                text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), cr.right - sc(8), y + sc(spacing.nav_head)), if drop { pal().accent } else { pal().dim }, DT_LEFT);
+                y += sc(spacing.nav_head);
                 continue;
             }
             let hgt = nav_h(it);
@@ -50,7 +51,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let p = press_t(5000 + i as i32);
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
-            let line = rc(r.left, y, r.right, y + sc(NAV_ROW)); // the title line (a drive has its usage bar below it)
+            let line = rc(r.left, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
             // a drive shows its own coloured icon, as in Explorer; other rows keep their glyph
             let icon = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map_or(-1, drive_icon));
             let himl = if icon >= 0 { small_icons() } else { 0 };
@@ -67,7 +68,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if let Some((free, total)) = it.cap {
                 // usage bar like Windows' "This PC": accent, red once the drive is more than 90 % full
                 let used = 1.0 - free as f32 / total as f32;
-                let bar = rc(r.left + sc(48), y + sc(30), r.right - sc(14), y + sc(34));
+                let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
                 fill(dc, bar, mix(pal().bg, pal().text, 0.12), sc(4));
                 let fw = ((bar.right - bar.left) as f32 * used) as i32;
                 fill(dc, rc(bar.left, bar.top, bar.left + fw.max(sc(4)), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, sc(4));
@@ -178,7 +179,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         }
         // one wheel notch (120) = two rows
         WM_MOUSEWHEEL => {
-            nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120);
+            nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(compact::cur().nav_row * 2) / 120);
             if NAVDRAG.get().is_some_and(|d| d.2) {
                 // the rows moved under a dragged pin: its gap follows (the wheel gives screen coordinates)
                 let mut pt = POINT { x, y };

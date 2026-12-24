@@ -13,11 +13,12 @@ pub(crate) const GRID_CARD_X: i32 = 6; // margin between a grid item card and it
 pub(crate) const GRID_CARD_TOP: i32 = 2; // margin above a grid item card
 pub(crate) const GRID_CARD_BOTTOM: i32 = 2; // margin below a grid item card
 
-/// Details rows get DETAILS_ROW_H tall through an empty 1 px wide state image list (a row is as tall as its tallest image).
+/// Details rows get the current details row pitch (`compact::cur().details_row_h`) tall through an empty 1 px wide state
+/// image list (a row is as tall as its tallest image).
 /// The thumbnail view instead gets icon cells sized by `thumb_spacing`, which always leaves room for two lines.
 pub fn row_height(list: HWND, on: bool) {
     unsafe {
-        let il = if on { ImageList_Create(1, sc(DETAILS_ROW_H), ILC_COLOR32, 1, 1) as isize } else { 0 };
+        let il = if on { ImageList_Create(1, sc(compact::cur().details_row_h), ILC_COLOR32, 1, 1) as isize } else { 0 };
         let old = SendMessageW(list, LVM_SETIMAGELIST, LVSIL_STATE as usize, il);
         if old != 0 { ImageList_Destroy(old as _); }
         if !on && !desk() { thumb_spacing(list); }
@@ -34,7 +35,8 @@ pub(crate) fn thumb_cell_w() -> i32 { (thumb() + sc(24)).max(sc(88)) }
 pub(crate) unsafe fn thumb_spacing(list: HWND) {
     // the plain thumbnail grid gets a gap between its cells; labels keep their own wrap width
     let grid = ST.with(|c| c.try_borrow().is_ok_and(|st| st.thumbs && st.main_list == list && st.glist != list));
-    let cx = thumb_cell_w() + if grid { sc(GRID_GAP_X) } else { 0 };
+    let spacing = compact::cur();
+    let cx = thumb_cell_w() + if grid { sc(spacing.grid_gap_x) } else { 0 };
     let dc = GetDC(list);
     let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
     let mut tm: TEXTMETRICW = std::mem::zeroed();
@@ -52,7 +54,7 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
     });
     // the grouped icon view's pictures carry extra top padding for its date heading rows
     let pad = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.glist == list)) { sc(GROUP_HEAD_PAD) } else { 0 };
-    let cy = thumb() + pad + line_h * 2 + sc(6) + if grid { sc(GRID_GAP_Y) } else { 0 };
+    let cy = thumb() + pad + line_h * 2 + sc(spacing.label_gap) + if grid { sc(spacing.grid_gap_y) } else { 0 };
     let want = ((cy as isize) << 16) | cx as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) != want { put(list, LVM_SETICONSPACING, 0, want); }
 }

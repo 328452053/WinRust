@@ -23,7 +23,8 @@ pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, 
 pub(crate) const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
 pub(crate) fn nav_h(it: &NavItem) -> i32 {
-    sc(if it.path.as_os_str().is_empty() { NAV_HEAD } else if it.cap.is_some() { NAV_DRIVE } else { NAV_ROW })
+    let spacing = compact::cur();
+    sc(if it.path.as_os_str().is_empty() { spacing.nav_head } else if it.cap.is_some() { spacing.nav_drive } else { spacing.nav_row })
 }
 
 thread_local! {

@@ -81,7 +81,7 @@ pub(crate) unsafe fn grid_view(h: HWND) -> bool {
 
 /// The visible card of a detail row; the space around it is a margin.
 pub(crate) fn card_rect(item: RECT, cr: RECT) -> RECT {
-    rc(sc(CARD_X), item.top + sc(CARD_TOP), columns_right(cr.right) - sc(CARD_X), item.bottom - sc(CARD_BOTTOM))
+    rc(sc(CARD_X), item.top + sc(compact::cur().card_top), columns_right(cr.right) - sc(CARD_X), item.bottom - sc(compact::cur().card_bottom))
 }
 
 /// The visible card of a thumbnail grid item; the space around it is a margin.
@@ -213,7 +213,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
         let (left, right) = (sc(CARD_X), columns_right(cr.right) - sc(CARD_X));
         let x_hit = new_r.left < right && new_r.right > left;
         if x_hit {
-            let row_h = sc(DETAILS_ROW_H).max(1);
+            let row_h = sc(compact::cur().details_row_h).max(1);
             let top_idx = (SendMessageW(h, LVM_GETTOPINDEX, 0, 0) as i32).max(0);
             let mut tr = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             let top_top = if SendMessageW(h, LVM_GETITEMRECT, top_idx as usize, &mut tr as *mut _ as isize) != 0 { tr.top } else {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
             for i in i0..i1 {
                 if hdrs.get(i).copied().unwrap_or(false) { continue; }
                 let y = top_top + (i as i32 - top_idx) * row_h;
-                let (ctop, cbot) = (y + sc(CARD_TOP), y + row_h - sc(CARD_BOTTOM));
+                let (ctop, cbot) = (y + sc(compact::cur().card_top), y + row_h - sc(compact::cur().card_bottom));
                 wanted[i] = cbot > new_r.top && ctop < new_r.bottom;
             }
         }

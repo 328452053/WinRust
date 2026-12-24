@@ -7,6 +7,8 @@ pub(super) const SMALL: i32 = 16;
 /// Menu ids: `FIRST + i` is `VIEWS[i]`, the one after them Details.
 pub(super) const FIRST: usize = 50;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
+/// Menu id of "Decrease space between items (compact view)" (#1786).
+pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -38,10 +40,15 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
+    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); }
 }
+
+/// Explorer's Folder Options switch for tighter rows and gaps (#1786).
+fn compact_label() -> &'static str { t!("Уменьшить интервал между элементами (компактный вид)", "Decrease space between items (compact view)", ja: "項目の間隔を縮小 (コンパクト表示)", pt: "Diminuir o espaçamento entre itens (exibição compacta)", zh: "减小项目间距（紧凑视图）", es: "Disminuir el espacio entre elementos (vista compacta)", de: "Abstand zwischen Elementen verringern (kompakte Ansicht)", fr: "Réduire l’espacement entre les éléments (affichage compact)", tr: "Öğeler arasındaki boşluğu azalt (kompakt görünüm)", tw: "減少項目間的間距（精簡檢視）", ko: "항목 사이의 간격 줄이기(간단히 보기)", cs: "Zmenšit mezery mezi položkami (kompaktní zobrazení)", uk: "Зменшити проміжок між елементами (компактний вигляд)") }
 
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
+    if id == COMPACT_VIEW { return toggle_compact(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),

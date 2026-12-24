@@ -32,7 +32,7 @@ fn save_tab_view() -> Option<TabScroll> {
     scroll
 }
 
-fn restore_details_top(list: HWND, target: i32) {
+pub(super) fn restore_details_top(list: HWND, target: i32) {
     let count = put(list, LVM_GETITEMCOUNT, 0, 0) as i32;
     if count <= 0 { return; }
     let current = put(list, LVM_GETTOPINDEX, 0, 0) as i32;
