@@ -168,6 +168,10 @@ pub(super) unsafe fn menu(h: HWND) {
     SetForegroundWindow(h);
     let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null()) as usize;
     DestroyMenu(menu);
+    command(h, id);
+}
+
+pub(super) unsafe fn command(h: HWND, id: usize) {
     if GetWindowLongPtrW(h, GWLP_USERDATA) == 0 { return; }
     match id {
         17 => super::edit::begin(h),
