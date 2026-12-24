@@ -3,6 +3,22 @@
 use super::*;
 
 pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
+    show_panel(k, catalog, true);
+}
+
+pub(crate) fn preview_start_settings() {
+    if crate::BAR.load(Relaxed) == 0 { return; }
+    close_now();
+    show_panel(Kind::Start, None, false);
+    let hwnd = FH.get();
+    if !hwnd.is_null() {
+        unsafe { SetTimer(hwnd, START_PREVIEW_TIMER, 2400, None); }
+    }
+}
+
+pub(super) const START_PREVIEW_TIMER: usize = 0x538;
+
+fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: bool) {
     // The panel counts as open only while its window is alive: Alt+F4 (or anything else destroying the window behind our
     // back) leaves the state saying "open", and then every Win press would only "close" a dead window and never open a new
     // one — the button looks dead until the bar restarts.
@@ -166,7 +182,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         });
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
-        ShowWindow(hw, SW_SHOW);
+        ShowWindow(hw, if activate { SW_SHOW } else { SW_SHOWNOACTIVATE });
         if k == Kind::Cal { hover_calendar(hw); }
         crate::liquid::note("open: shown");
         if let Some(job) = catalog {
@@ -181,7 +197,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
             // until its once-a-second refresh came round: up to a second of nothing after the click.
             RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
         }
-        if !quiet {
+        if activate && !quiet {
             force_fg(hw);
         }
         crate::liquid::note("open: focused");

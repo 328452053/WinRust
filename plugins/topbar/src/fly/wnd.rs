@@ -58,6 +58,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 SetTimer(hw, ICON_TIMER, 60, None);
             }
         }
+        WM_TIMER if wp == START_PREVIEW_TIMER => {
+            KillTimer(hw, START_PREVIEW_TIMER);
+            // Once the user clicks Start, it is a normal interactive menu.
+            if GetForegroundWindow() != hw { close(); }
+        }
         WM_TIMER if wp == ICON_TIMER => {
             KillTimer(hw, ICON_TIMER);
             ICON_WAIT.set(false);
