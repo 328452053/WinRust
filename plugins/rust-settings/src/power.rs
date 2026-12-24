@@ -228,6 +228,43 @@ impl LidActions {
     }
 }
 
+const ENERGY_SAVER: GUID = GUID::from_u128(0xde830923_a562_41af_a086_e3a2c6bad2da);
+const SAVER_THRESHOLD: GUID = GUID::from_u128(0xe69653ca_cf7f_4f05_aa73_cb833fa90ad4);
+const SAVER_LEVELS: [u32; 7] = [0, 10, 20, 30, 40, 50, 100]; // the ones Windows Settings offers
+
+/// The battery level at which Windows itself turns energy saver on (0 = never), in the active plan. It is a value of the
+/// power plan, not of Explorer, and only the one for running on battery. None: no battery or no such setting.
+pub fn saver_at() -> Option<u32> {
+    let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    (unsafe { GetPwrCapabilities(&mut c) } && c.SystemBatteriesPresent).then(|| read_value((&ENERGY_SAVER, &SAVER_THRESHOLD), true)).flatten()
+}
+
+fn saver_name(level: u32) -> String {
+    match level {
+        0 => secs_text(0), // Never
+        100.. => t!("Всегда", "Always", ja: "常に", pt: "Sempre", zh: "始终", cs: "Vždy", es: "Siempre", de: "Immer", fr: "Toujours", tr: "Her zaman", tw: "一律", ko: "항상", uk: "Завжди").into(),
+        n => format!("{n}%"),
+    }
+}
+
+pub fn saver_text() -> String {
+    saver_at().map_or("?".into(), saver_name)
+}
+
+/// The levels to pick from and the index of the current one (None: an unusual value set elsewhere).
+pub fn saver_levels() -> (Vec<String>, Option<usize>) {
+    let cur = saver_at();
+    (SAVER_LEVELS.iter().map(|&l| saver_name(l)).collect(), SAVER_LEVELS.iter().position(|&l| Some(l) == cur))
+}
+
+/// Sets entry `i` of `saver_levels()`; false when a group policy holds the setting or Windows refused it.
+pub fn set_saver_at(i: usize) -> bool {
+    SAVER_LEVELS.get(i).is_some_and(|&v| {
+        let allowed = unsafe { PowerSettingAccessCheck(ACCESS_DC_POWER_SETTING_INDEX, &SAVER_THRESHOLD) } == ERROR_SUCCESS;
+        allowed && write_value((&ENERGY_SAVER, &SAVER_THRESHOLD), true, v)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +288,12 @@ mod tests {
         assert_eq!(actions.values().collect::<Vec<_>>(), [0, 2, 3]);
         assert_eq!(LidActions { sleep: true, hibernate: false }.values().collect::<Vec<_>>(), [0, 1, 3]);
         assert_eq!(lid_name(2), "Гибернация");
+    }
+
+    #[test]
+    fn energy_saver_levels_read_as_in_windows_settings() {
+        assert_eq!(SAVER_LEVELS.map(saver_name), ["Никогда", "10%", "20%", "30%", "40%", "50%", "Всегда"]);
+        assert_eq!(saver_name(25), "25%"); // set elsewhere (powercfg, a vendor's tool)
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::OutDev | Op::InDev | Op::Night | Op::UiLang | Op::Look(_) | Op::LiveScreen)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::Night | Op::UiLang | Op::Look(_) | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -42,6 +42,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::Night => (night_labels(), ext::NIGHT_STEPS.iter().position(|&k| k == ext::night_kelvin())),
         Op::Plan => power::plans(),
         Op::Lid { battery, actions } => actions.choices(battery),
+        Op::SaverAt => power::saver_levels(),
         Op::Screen => power::timeouts(power::Timeout::Screen),
         Op::Sleep => power::timeouts(power::Timeout::Sleep),
         _ => return None,
@@ -122,6 +123,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::Night, _) => ext::set_night(ext::NIGHT_STEPS.get(i).copied().unwrap_or(0)),
         (Op::Plan, _) => power::set_plan(i),
         (Op::Lid { battery, actions }, _) if !actions.apply(battery, i) => note(t!("Не удалось изменить действие при закрытии крышки.", "Could not apply the lid close action.", ja: "カバーを閉じたときの動作を適用できませんでした。", pt: "Não foi possível aplicar a ação ao fechar a tampa.", cs: "Akci při zavření víka se nepodařilo použít.", es: "No se pudo aplicar la acción al cerrar la tapa.", de: "Die Aktion beim Zuklappen konnte nicht angewendet werden.", tr: "Kapak kapatma eylemi uygulanamadı.", tw: "無法套用闔上蓋子時的動作。", ko: "덮개를 닫을 때의 동작을 적용할 수 없습니다.", zh: "无法应用合上盖子时的操作。", fr: "Impossible d’appliquer l’action à la fermeture du capot.", uk: "Не вдалося змінити дію під час закриття кришки.").into()),
+        (Op::SaverAt, _) if !power::set_saver_at(i) => note(t!("Не удалось изменить порог экономии энергии.", "Could not change the energy saver level.", ja: "省エネをオンにするバッテリー残量を変更できませんでした。", pt: "Não foi possível alterar o nível da economia de energia.", cs: "Úroveň pro spořič energie se nepodařilo změnit.", es: "No se pudo cambiar el nivel del modo ahorro.", de: "Der Akkustand für den Energiesparmodus konnte nicht geändert werden.", tr: "Enerji tasarrufu düzeyi değiştirilemedi.", tw: "無法變更省電模式的電量門檻。", ko: "에너지 절약 모드의 배터리 수준을 변경할 수 없습니다.", zh: "无法更改节能模式的电量阈值。", fr: "Impossible de modifier le seuil de l’économiseur d’énergie.", uk: "Не вдалося змінити рівень для енергозбереження.").into()),
         (Op::Screen, _) => power::set_timeout(power::Timeout::Screen, i),
         (Op::Sleep, _) => power::set_timeout(power::Timeout::Sleep, i),
         _ => {}
