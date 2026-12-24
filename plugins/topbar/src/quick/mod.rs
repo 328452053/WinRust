@@ -31,6 +31,8 @@ use night_light::{night_light_of, night_light_blob};
 use vpn::{mullvad_state};
 #[cfg(test)]
 use radios::{wifi_available, bluetooth_available, airplane_available, hotspot_available};
+#[cfg(test)]
+use system::{exe_is, find_exes};
 
 #[cfg(test)]
 use media::{choose};
@@ -98,6 +100,35 @@ mod tests {
         assert!(wifi_available(None, -2));
         assert!(bluetooth_available(-2));
         assert!(airplane_available(-2));
+    }
+
+    #[test]
+    fn exe_names_match_as_the_lossy_string_compare_did() {
+        use super::exe_is;
+        let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0, b'x' as u16]).collect() }; // past the NUL is ignored
+        let old = |n: &[u16], e: &str| String::from_utf16_lossy(&n[..n.iter().position(|&c| c == 0).unwrap_or(n.len())]).eq_ignore_ascii_case(e);
+        let names = [w("Narrator.exe"), w("NARRATOR.EXE"), w("narrator.ex"), w("Narrator.exe2"), w("\u{DC}n\u{EF}.exe"), w(""), vec![0xD800, b'a' as u16, 0]];
+        for n in &names {
+            for e in ["Narrator.exe", "narrator.EXE", "Narrator.ex", "\u{DC}n\u{EF}.exe", "\u{FC}N\u{EF}.exe", "", "\u{FFFD}a"] {
+                assert_eq!(exe_is(n, e), old(n, e), "{:?} vs {e:?}", String::from_utf16_lossy(n));
+            }
+        }
+        assert!(exe_is(&w("MAGNIFY.EXE"), "Magnify.exe"));
+        assert!(!exe_is(&w("Magnify.exe"), "Magnify.exe "));
+    }
+
+    #[test]
+    fn one_walk_finds_every_exe_and_stops_once_all_are_found() {
+        use super::find_exes;
+        let names: Vec<Vec<u16>> = ["System", "Magnify.exe", "explorer.exe", "narrator.EXE", "svchost.exe"].iter().map(|s| s.encode_utf16().collect()).collect();
+        let read = std::cell::Cell::new(0);
+        let walk = || names.iter().map(|n| { read.set(read.get() + 1); &n[..] });
+        assert_eq!(find_exes(walk(), &["Narrator.exe", "Magnify.exe"]), 0b11);
+        assert_eq!(read.replace(0), 4, "stops at the last one found, as two separate walks never could");
+        assert_eq!(find_exes(walk(), &["mullvad-daemon.exe", "Magnify.exe"]), 0b10);
+        assert_eq!(read.replace(0), 5, "a missing one reads everything once, not once per name");
+        assert_eq!(find_exes(walk(), &["System"]), 0b1);
+        assert_eq!(read.replace(0), 1);
     }
 
     #[test]

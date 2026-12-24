@@ -166,8 +166,10 @@ pub(super) fn ras_up() -> Vec<String> {
 pub(super) fn read_vpn() {
     let v = match mullvad() {
         Some(m) => {
-            let daemon = running(MULLVAD_DAEMON);
-            VPN_LEFT.store(daemon || running("Mullvad VPN.exe"), Relaxed);
+            // one process snapshot for both
+            let up = super::system::running_of(&[MULLVAD_DAEMON, "Mullvad VPN.exe"]);
+            let daemon = up & 1 != 0;
+            VPN_LEFT.store(up != 0, Relaxed);
             // without its service the client has nothing to ask: off
             if daemon { quiet(&m, &["status"]).map_or(-1, |o| mullvad_state(&o)) } else { 0 }
         }
