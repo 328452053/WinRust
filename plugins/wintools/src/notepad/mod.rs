@@ -2,6 +2,7 @@
 mod actions;
 mod codec;
 mod conflict;
+mod print;
 mod session;
 mod session_store;
 mod state;
