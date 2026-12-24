@@ -4,7 +4,7 @@ use crate::sys::{self, wide};
 use std::{ptr::null, time::Duration};
 use windows_sys::Win32::{Foundation::*, System::Registry::HKEY_CURRENT_USER};
 
-const NIGHT: &str = r"Software\WinRust\NightLight";
+pub const NIGHT: &str = r"Software\WinRust\NightLight";
 use winrust_common::startup::RUN_KEY as RUN;
 
 /// The strengths on offer: Kelvin (0 = off).
@@ -376,4 +376,3 @@ mod night_ramp_tests {
 }
 
 // ---- installed programs ----
-

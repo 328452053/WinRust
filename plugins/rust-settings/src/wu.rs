@@ -61,6 +61,23 @@ fn search(s: &IUpdateSession) -> windows::core::Result<IUpdateCollection> {
     unsafe { s.CreateUpdateSearcher()?.Search(&BSTR::from("IsInstalled=0 and IsHidden=0"))?.Updates() }
 }
 
+/// The day (local time) Windows last looked for updates by itself or on request, "2026-12-22".
+pub fn last_check() -> Option<String> {
+    use windows::Win32::System::Variant::{VT_DATE, VariantTimeToSystemTime};
+    unsafe {
+        let au: IAutomaticUpdates2 = CoCreateInstance(&AutomaticUpdates, None, CLSCTX_INPROC_SERVER).ok()?;
+        let v = au.Results().ok()?.LastSearchSuccessDate().ok()?;
+        let v = &v.Anonymous.Anonymous;
+        let mut utc = std::mem::zeroed();
+        if v.vt != VT_DATE || VariantTimeToSystemTime(v.Anonymous.date, &mut utc) == 0 {
+            return None;
+        }
+        let mut t = std::mem::zeroed();
+        windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime(None, &utc, &mut t).ok()?;
+        Some(format!("{}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay))
+    }
+}
+
 /// Optional: Windows would not install it by itself. It is not selected automatically (`AutoSelectOnWebSites`: driver
 /// offers, previews) or is offered only to someone who browses for it (`IUpdate3::BrowseOnly`).
 fn is_optional(u: &IUpdate) -> bool {

@@ -12,7 +12,7 @@ mod arrange;
 mod config;
 
 pub use arrange::{Mon, layout, move_monitor, snap};
-pub use config::{Topo, connected, hdr, scale, scales, set_hdr, set_scale_index, set_topology_to, topology};
+pub use config::{Topo, connected, handle, hdr, internal, preferred, scale, scales, set_hdr, set_scale_index, set_topology_to, topology};
 use config::{friendly_name, selected_path, set_scale_rel, set_topology};
 
 

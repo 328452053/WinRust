@@ -144,7 +144,7 @@ fn color_name(i: usize) -> &'static str {
 }
 
 /// One card of the gallery in `r`: a little screen in the style's own colours, its name under it, a ring around the current one.
-pub(super) unsafe fn card(dc: HDC, r: RECT, i: usize, font: isize, t: &Theme, dpi: i32) {
+pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, dpi: i32) {
     let Some(&s) = ALL.get(i) else { return };
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let pal = if s == st::Style::Mac && st::mac_light() { &st::MAC_LIGHT } else { &PALS[i] };
@@ -170,12 +170,12 @@ pub(super) unsafe fn card(dc: HDC, r: RECT, i: usize, font: isize, t: &Theme, dp
             draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(7), bottom: bar.bottom - p(2) }, c, corner(3));
         }
         let name = RECT { left: r.left, top: view.bottom + p(4), right: r.right, bottom: r.bottom };
-        draw::text(dc, font, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
+        ink.body(12.0, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
     }
 }
 
 /// The colour circles, a ring around the user's own ones.
-pub(super) unsafe fn swatches(dc: HDC, r: RECT, font: isize, t: &Theme, dpi: i32) {
+pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let mine = st::custom_colors().unwrap_or([u32::MAX; SWATCHES]);
     let step = (r.right - r.left) / SWATCHES as i32;
@@ -186,7 +186,7 @@ pub(super) unsafe fn swatches(dc: HDC, r: RECT, font: isize, t: &Theme, dpi: i32
             draw::shape(dc, dot(21), if mine[i] != u32::MAX { t.accent } else { t.sep }, p(42));
             draw::shape(dc, dot(19), t.card, p(38));
             draw::shape(dc, dot(16), c, p(32));
-            draw::text(dc, font, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
+            ink.body(12.0, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
         }
     }
 }

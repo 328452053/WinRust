@@ -5,17 +5,24 @@
 use super::*;
 
 pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
-        if let Some(src) = APP.with_borrow(|a| a.drag) {
-            let (mut rc, dpi) = (std::mem::zeroed::<RECT>(), APP.with_borrow(|a| a.dpi));
-            GetClientRect(hwnd, &mut rc);
-            let (l, r) = track(rc.right, dpi);
-            audio::set_volume(src, slider_value((lp & 0xFFFF) as i16 as i32, l, r));
+        let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
+        let mut rc: RECT = std::mem::zeroed();
+        GetClientRect(hwnd, &mut rc);
+        if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
+            dial.set(v);
+            stale();
             InvalidateRect(hwnd, null(), 0);
+            return 0;
+        }
+        if APP.with_borrow_mut(|a| {
+            chrome::drag_thumb(a, rc.right, rc.bottom, y);
+            a.thumb.is_some()
+        }) {
+            fx::FX.with_borrow_mut(|f| f.jump());
+            InvalidateRect(hwnd, null(), 0);
+            return 0;
         }
         if APP.with_borrow(|a| a.arr.is_some()) {
-            let mut rc = std::mem::zeroed::<RECT>();
-            GetClientRect(hwnd, &mut rc);
-            let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
             APP.with_borrow_mut(|a| {
                 let Some(bx) = arr_box(a, rc.right) else { return };
                 let (px, py) = arr_map(&a.layout, bx).desk(x, y);
@@ -29,9 +36,6 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         }
         let mut te = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
         TrackMouseEvent(&mut te);
-        let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
-        let mut rc: RECT = std::mem::zeroed();
-        GetClientRect(hwnd, &mut rc);
         let over = APP.with_borrow_mut(|a| {
             let it = pick_item(a, rc.right, rc.bottom, x, y);
             let pk = a.pick.as_mut()?;
@@ -45,35 +49,23 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             return 0; // rows under an open list do not light up
         }
-        let tile = tile_under(rc.right, x, y);
-        let list = is_list_layout();
         let (changed, on_back) = APP.with_borrow_mut(|a| {
-            let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-            let show_home = a.home && !list;
-            let on_layout = (list || show_home) && PtInRect(&layout_toggle_rect(rc.right, a.dpi, list, if list { 0 } else { p(a.scroll) }), POINT { x, y }) != 0;
-            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.nav_scroll, SEARCH_PAGE)).flatten();
-            let now = if show_home {
-                if on_layout { None } else { tile }
-            } else if list && x < p(SIDE) {
+            let p = |v: i32| v * a.dpi / 96;
+            let nav = if x < p(SIDE) { sidebar::at(a, x, y, rc.bottom) } else { None };
+            let now = if x < p(SIDE) || (chrome::on_track(a, rc.right, x, y) && view_max(a, rc.right, rc.bottom) > 0) {
                 None
+            } else if a.home {
+                overview::at(a, rc.right, x, y).map(|p| p.0)
             } else if a.page == SECURITY_PAGE && security::is_home() {
                 security::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
                 a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_))))
             };
-            if show_home && now.is_some() {
-                a.focus = None; // the pointer takes over from the arrow keys
-            }
-            let back_visible = !show_home && show_back(a, list);
-            let b = home::back_rect(rc.right, a.dpi);
-            let h_chg = std::mem::replace(&mut a.hover, now) != now;
-            let n_chg = std::mem::replace(&mut a.nav_hover, nav) != nav;
-            let l_chg = std::mem::replace(&mut a.layout_hover, on_layout) != on_layout;
-            let on_find = (list || show_home) && find::over_button(a, rc.right, list, x, y);
-            let f_chg = std::mem::replace(&mut a.find_hover, on_find) != on_find;
-            (h_chg || n_chg || l_chg || f_chg, back_visible && PtInRect(&b, POINT { x, y }) != 0)
+            let changed = std::mem::replace(&mut a.hover, now) != now;
+            let changed = std::mem::replace(&mut a.nav_hover, nav) != nav || changed;
+            (changed, show_back(a) && PtInRect(&back_rect(rc.right, a.dpi), POINT { x, y }) != 0)
         });
-        let back = home::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
+        let back = fx::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
             InvalidateRect(hwnd, null(), 0);
         }
@@ -109,23 +101,33 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 KillTimer(hwnd, MSG_TIMER);
             }
         });
-        if let Some(i) = tile_under(rc.right, x, y) {
-            home::FX.with_borrow_mut(|f| f.pressed = Some(i));
-            SetCapture(hwnd);
-        }
-        match click(x, y, rc.right) {
+        match click(x, y, rc.right, rc.bottom) {
             Some(Act::Do(Op::Radio)) => {
                 wifi::set_radio(!RADIO.get().is_some_and(|r| r.0));
                 SetTimer(hwnd, 2, 1500, None);
             }
             Some(Act::Do(Op::Hidden)) => open_prompt(hwnd, Prompt::Ssid),
             Some(Act::Do(op)) => display_or_mute(hwnd, op),
-            Some(Act::Pick(op, row)) => open_pick(hwnd, op, row),
-            Some(Act::Volume(v, src)) => {
-                audio::set_volume(src, v);
-                SetCapture(hwnd);
-                APP.with_borrow_mut(|a| a.drag = Some(src));
+            Some(Act::Pick(op, row, at)) => open_pick(hwnd, op, row, at),
+            Some(Act::Slide(dial, x)) => {
+                let (l, r) = track(rc.right, APP.with_borrow(|a| a.dpi));
+                start_drag(hwnd, dial, l, r, x);
             }
+            Some(Act::Track(y)) => {
+                if APP.with_borrow_mut(|a| chrome::press_track(a, rc.right, rc.bottom, y) && a.thumb.is_some()) {
+                    SetCapture(hwnd);
+                }
+            }
+            Some(Act::Part(i, part, r)) => overview::press(hwnd, i, part, r, x),
+            Some(Act::Nav(n)) => match n {
+                sidebar::Nav::Logo => {
+                    security::close_view();
+                    go_home(hwnd);
+                }
+                sidebar::Nav::Search => sidebar::focus_search(hwnd),
+                sidebar::Nav::Item(i) => sidebar::open(hwnd, i),
+                sidebar::Nav::User => goto(hwnd, PAGE_KEYS.len() - 1),
+            },
             Some(Act::Cmd(cmd)) => {
                 let label = APP.with_borrow(|a| row_at_scrolled(a, rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32).and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
                     Row::Item(l, ..) => Some(l.clone()),
@@ -157,8 +159,6 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             Some(Act::Home) => go_home(hwnd),
-            Some(Act::Page(i)) => goto(hwnd, i),
-            Some(Act::ToggleLayout) => toggle_layout(hwnd, true),
             Some(Act::Flip(k, n, v)) => {
                 if sys::set_hkcu_dword(k, n, v) {
                     if k == PERSONALIZE {
@@ -216,41 +216,17 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
-            k @ (VK_UP | VK_DOWN | VK_RETURN) if find::active() => find::key(hwnd, k),
-            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.pending == 0 && a.prompt.is_none() && (a.home || !matches!(a.page, APPS_PAGE | SEARCH_PAGE))) => goto(hwnd, SEARCH_PAGE),
-            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| !a.home && matches!(a.page, APPS_PAGE | SEARCH_PAGE)) => {
+            VK_K if GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
+            VK_F if !APP.with_borrow(|a| !a.home && a.page == APPS_PAGE) && GetKeyState(VK_CONTROL as i32) < 0 => sidebar::focus_search(hwnd),
+            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.page == APPS_PAGE) => {
                 let search = GetDlgItem(hwnd, APP_SEARCH);
                 SetFocus(search);
                 SendMessageW(search, EM_SETSEL, 0, -1);
             }
-            VK_ESCAPE if APP.with_borrow(|a| matches!(a.page, APPS_PAGE | SEARCH_PAGE) && !a.app_query.is_empty()) => {
+            VK_ESCAPE if APP.with_borrow(|a| !a.home && a.page == APPS_PAGE && !a.app_query.is_empty()) => {
                 let search = GetDlgItem(hwnd, APP_SEARCH);
                 SetWindowTextW(search, wide("").as_ptr());
                 SetFocus(search);
-            }
-            k @ (VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_RETURN | VK_SPACE) if APP.with_borrow(|a| a.home && a.pending == 0 && a.prompt.is_none()) => {
-                let mut rc: RECT = std::mem::zeroed();
-                GetClientRect(hwnd, &mut rc);
-                let open = APP.with_borrow_mut(|a| {
-                    let (n, cols) = (SEARCH_PAGE, home::columns(rc.right, a.dpi));
-                    let page = a.page % n; // back from the search: the first tile
-                    let Some(at) = a.focus else {
-                        a.focus = Some(page); // the first key only shows where the focus is
-                        return matches!(k, VK_RETURN | VK_SPACE).then_some(page);
-                    };
-                    match k {
-                        VK_LEFT => a.focus = Some(at.saturating_sub(1)),
-                        VK_RIGHT => a.focus = Some((at + 1).min(n - 1)),
-                        VK_UP => a.focus = Some(if at >= cols { at - cols } else { at }),
-                        VK_DOWN => a.focus = Some((at + cols).min(n - 1)),
-                        _ => return Some(at),
-                    }
-                    None
-                });
-                if let Some(i) = open {
-                    open_tile(hwnd, i);
-                }
-                InvalidateRect(hwnd, null(), 0);
             }
             VK_BACK if APP.with_borrow(|a| !a.home && a.prompt.is_none()) => {
                 if APP.with_borrow(|a| a.page == SECURITY_PAGE) && !security::is_home() {
@@ -279,15 +255,15 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
             }
             VK_RETURN if APP.with_borrow(|a| a.pending > 0) => finish_confirm(hwnd, true),
             k @ (VK_UP | VK_DOWN) => {
-                let to = APP.with_borrow(|a| if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(SEARCH_PAGE - 1) });
+                let to = APP.with_borrow(|a| if a.home { a.page } else if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(a.pages.len() - 1) });
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }
-            // a page without a working wheel: Page Up / Page Down scroll it (the rows, the Security cards, the tiles)
+            // a page without a working wheel: Page Up / Page Down scroll it
             k @ (VK_PRIOR | VK_NEXT) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
                 let mut rc: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut rc);
-                let page = scrollbar::page_height(rc.bottom, APP.with_borrow(|a| a.dpi));
+                let page = chrome::page_height(rc.bottom, APP.with_borrow(|a| a.dpi));
                 clamp_scroll(hwnd, if k == VK_PRIOR { -page } else { page });
                 InvalidateRect(hwnd, null(), 0);
             }

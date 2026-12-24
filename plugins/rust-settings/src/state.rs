@@ -1,6 +1,6 @@
 //! Window state (`App`), thread-local UI state, page indices, layout constants, and custom message IDs.
 
-use crate::{audio, display, ext, sys, types::*};
+use crate::{display, ext, sidebar, types::*};
 use std::cell::RefCell;
 use winrust_common::style::rgb;
 
@@ -18,22 +18,21 @@ pub(crate) const PICK_MAX: usize = 8;
 pub(crate) struct App {
     pub(crate) pages: Vec<Page>,
     pub(crate) page: usize,
-    pub(crate) home: bool,           // the grid of pages is on screen instead of `page`
-    pub(crate) focus: Option<usize>, // the tile picked with the arrow keys
+    pub(crate) home: bool, // the overview is on screen instead of `page`
     pub(crate) dpi: i32,
-    pub(crate) fonts: [isize; 6], // see refresh_fonts
+    pub(crate) fonts: [isize; 7], // see refresh_fonts
     pub(crate) mono: bool,        // the fonts are the monospace ones of the terminal/tiling styles
     pub(crate) pending: u32,      // seconds left to confirm a display change; 0 = nothing to confirm
-    pub(crate) drag: Option<audio::Src>, // a volume slider is being dragged
+    pub(crate) drag: Option<Drag>,
+    pub(crate) thumb: Option<i32>, // the scroll thumb is held: the pointer's distance from its top
     pub(crate) scroll: i32,       // how far the rows are scrolled up, logical px
-    pub(crate) nav_scroll: i32,   // how far the list-layout sidebar is scrolled up, logical px
-    pub(crate) hover: Option<usize>, // the clickable row under the pointer
-    pub(crate) nav_hover: Option<usize>, // the sidebar item under the pointer (list layout)
-    pub(crate) layout_hover: bool,       // the grid/list toggle button under the pointer
+    pub(crate) nav_scroll: i32,   // how far the sidebar is scrolled up, logical px
+    pub(crate) hover: Option<usize>, // the clickable row (or part of the overview) under the pointer
+    pub(crate) nav_hover: Option<sidebar::Nav>,
+    pub(crate) nav_query: String, // what the sidebar's search looks for
     pub(crate) prompt: Option<Prompt>, // the bottom bar asks for a Wi-Fi password or a hidden network's name
     pub(crate) edit: isize,            // its text field (HWND), 0 when no prompt
-    pub(crate) find_hover: bool,         // the search button under the pointer
-    pub(crate) app_query: String,      // lowercase search text on the Apps and Search pages
+    pub(crate) app_query: String,      // lowercase search text on the Apps page
     pub(crate) found: Option<(String, String)>, // the row (section, label) a search result opened: it is marked
     pub(crate) msg: Option<String>,    // a Wi-Fi status shown in the bottom bar
     pub(crate) connecting: Option<(String, String, bool)>, // (SSID, profile, profile made just now): waiting for the result
@@ -48,7 +47,7 @@ pub(crate) struct App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-pub(crate) const PAGE_KEYS: [&[&str]; 15] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"], &[]];
+pub(crate) const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 pub(crate) const NET_PAGE: usize = 3;
 pub(crate) const BT_PAGE: usize = 4;
@@ -59,8 +58,6 @@ pub(crate) const MENU_PAGE: usize = 9;
 pub(crate) const SECURITY_PAGE: usize = 10;
 pub(crate) const SHORTCUTS_PAGE: usize = 11;
 pub(crate) const WINRUST_UPDATE_PAGE: usize = 12;
-/// The search, after all the others: only the pages before it have a tile and a line in the sidebar.
-pub(crate) const SEARCH_PAGE: usize = 14;
 
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -68,7 +65,7 @@ thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> =
 pub(crate) static BY_DATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-pub(crate) const ICONS: [(&str, u32); 15] = [
+pub(crate) const ICONS: [(&str, u32); 14] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -83,31 +80,14 @@ pub(crate) const ICONS: [(&str, u32); 15] = [
     ("\u{E765}", rgb(50, 173, 230)),
     ("\u{E896}", rgb(118, 185, 0)),
     ("\u{E946}", rgb(142, 142, 147)),
-    ("\u{E721}", rgb(10, 132, 255)),
 ];
 
 pub(crate) const ROW_H: i32 = 52;
-pub(crate) const ROWS_TOP: i32 = 84;
-pub(crate) const COL_MAX: i32 = 760;
-
-pub(crate) const SETTINGS_KEY: &str = r"Software\WinRust\Settings";
-pub(crate) const LIST_LAYOUT_VAL: &str = "ListLayout";
-pub(crate) const SIDE: i32 = 228;
-pub(crate) const NAV_TOP: i32 = 54;
-pub(crate) const NAV_H: i32 = 36;
-
-thread_local! {
-    pub(crate) static LIST_LAYOUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-pub(crate) fn is_list_layout() -> bool {
-    LIST_LAYOUT.get()
-}
-
-pub(crate) fn set_list_layout(on: bool) {
-    LIST_LAYOUT.set(on);
-    sys::set_hkcu_dword(SETTINGS_KEY, LIST_LAYOUT_VAL, u32::from(on));
-}
+pub(crate) const HEAD_GAP: i32 = 14; // the space between two cards, inside the height of a header row
+pub(crate) const HEAD: i32 = 100; // the strip above the page: title and caption buttons
+pub(crate) const ROWS_TOP: i32 = 106;
+pub(crate) const COL_MAX: i32 = 860;
+pub(crate) const SIDE: i32 = 244; // the sidebar
 
 pub(crate) const MSG_TIMER: usize = 5;
 pub(crate) const MSG_MS: u32 = 2500;
@@ -115,6 +95,7 @@ pub(crate) const MSG_MS: u32 = 2500;
 pub(crate) const WM_NOTE: u32 = 0x8000 + 3; // WM_APP + 3: lParam is a Box<String> for the bottom bar
 pub(crate) const WM_REFRESH: u32 = 0x8000 + 4; // WM_APP + 4: a thread finished, read the page again
 
+pub(crate) const WM_NAV_KEY: u32 = 0x8000 + 6; // WM_APP + 6: Enter, Esc or an arrow in the sidebar's search (wParam = the key)
 pub(crate) const WM_EDIT_KEY: u32 = 0x8000 + 2; // WM_APP + 2: Enter or Esc in the prompt's field (wParam = the key)
 pub(crate) const APP_SEARCH: i32 = 101;
 pub(crate) const EM_LIMITTEXT: u32 = 0xC5;

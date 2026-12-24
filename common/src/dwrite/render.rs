@@ -33,7 +33,9 @@ struct TextFrame {
 }
 
 mod frame;
+mod runs;
 pub use frame::{begin_text_frame, finish_text_frame};
+pub use runs::{Run, draw_runs, draw_text_batch};
 
 unsafe fn active_font(dc: HDC) -> Option<FontSpec> {
     let hfont = unsafe { GetCurrentObject(dc, OBJ_FONT as u32) };
@@ -168,66 +170,6 @@ pub unsafe fn draw_text_clipped(
         unsafe { gdi_fallback(dc, text, r, color, flags) };
     }
     ok
-}
-
-/// Draws a batch of strings with a single `BindDC` / `BeginDraw` / `EndDraw` pass (e.g. emoji grids).
-/// Each item is `(text, rect, px, colorref)`.
-///
-/// # Safety
-/// `dc` must be a valid Win32 device context for the duration of the call.
-pub unsafe fn draw_text_batch(
-    dc: HDC,
-    bounds: RECT,
-    face: &str,
-    weight: i32,
-    flags: u32,
-    draws: &[(&str, RECT, i32, u32)],
-) -> bool {
-    if draws.is_empty() {
-        return true;
-    }
-    let parsed = parse_flags(flags);
-    let opts = draw_options(parsed.no_clip);
-    let wrc = WRECT { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
-
-    with_engine(|slot| {
-        let Some(eng) = slot.as_mut() else {
-            return false;
-        };
-        let mut fmts: Vec<IDWriteTextFormat> = Vec::with_capacity(draws.len());
-        for &(_, _, px, _) in draws {
-            let spec = FontSpec { face: face.to_string(), px: px.max(1), weight, italic: false };
-            match unsafe { eng.format(FormatKey::new(spec, parsed)) } {
-                Some(f) => fmts.push(f.clone()),
-                None => return false,
-            }
-        }
-        if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
-            *slot = None;
-            return false;
-        }
-        unsafe { eng.rt_opaque.BeginDraw() };
-        for (&(ch, r, _, col), fmt) in draws.iter().zip(fmts.iter()) {
-            let (cr, cg, cb) = colorref_to_rgb(col);
-            let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
-            let utf16: Vec<u16> = ch.encode_utf16().collect();
-            let dr = D2D_RECT_F {
-                left: (r.left - bounds.left) as f32,
-                top: (r.top - bounds.top) as f32,
-                right: (r.right - bounds.left) as f32,
-                bottom: (r.bottom - bounds.top) as f32,
-            };
-            unsafe {
-                eng.brush_opaque.SetColor(&d2d_col);
-                eng.rt_opaque.DrawText(&utf16, fmt, &dr, &eng.brush_opaque, opts, DWRITE_MEASURING_MODE_NATURAL);
-            }
-        }
-        if unsafe { eng.rt_opaque.EndDraw(None, None) }.is_err() {
-            *slot = None;
-            return false;
-        }
-        true
-    })
 }
 
 /// Measures `text` using the `HFONT` currently selected in `dc` via DirectWrite `IDWriteTextLayout`.

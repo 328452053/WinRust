@@ -8,7 +8,7 @@ mod sched;
 
 pub use apps::{App, programs, uninstall};
 pub use cleanup::{TEMP_BYTES, bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
-pub use night::{NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};
+pub use night::{NIGHT, NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};
 pub use proxy_vpn::{
     INET, Vpn, dial, hang_up, pac_text, proxy_changed, proxy_text, set_proxy, valid_pac,
     valid_proxy, vpns,

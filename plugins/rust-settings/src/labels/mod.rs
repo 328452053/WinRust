@@ -125,15 +125,6 @@ pub(super) fn orient_names() -> [&'static str; 4] {
     [t!("Альбомная", "Landscape", ja: "横", pt: "Paisagem", zh: "横向", es: "Horizontal", de: "Querformat", fr: "Paysage", tr: "Yatay", tw: "橫向", uk: "Альбомна"), t!("Книжная", "Portrait", ja: "縦", pt: "Retrato", zh: "纵向", es: "Vertical", de: "Hochformat", tr: "Dikey", tw: "直向", uk: "Книжкова"), t!("Альбомная (перевёрнутая)", "Landscape (flipped)", ja: "横 (反転)", pt: "Paisagem (invertida)", zh: "横向（翻转）", es: "Horizontal (volteada)", de: "Querformat (umgedreht)", fr: "Paysage (retourné)", tr: "Yatay (ters)", tw: "橫向（翻轉）", uk: "Альбомна (перевернута)"), t!("Книжная (перевёрнутая)", "Portrait (flipped)", ja: "縦 (反転)", pt: "Retrato (invertido)", zh: "纵向（翻转）", es: "Vertical (volteada)", de: "Hochformat (umgedreht)", fr: "Portrait (retourné)", tr: "Dikey (ters)", tw: "直向（翻轉）", uk: "Книжкова (перевернута)")]
 }
 
-pub(super) fn layout_text() -> String {
-    if is_list_layout() {
-        t!("Список", "List", ja: "リスト", pt: "Lista", zh: "列表", es: "Lista", de: "Liste", fr: "Liste", tr: "Liste", tw: "清單", ko: "목록", uk: "Список").into()
-    } else {
-        t!("Сетка", "Grid", ja: "グリッド", pt: "Grade", zh: "网格", es: "Cuadrícula", de: "Raster", fr: "Grille", tr: "Izgara", tw: "格線", ko: "격자", uk: "Сітка").into()
-    }
-}
-
-
 pub(super) fn night_labels() -> Vec<String> {
     ext::NIGHT_STEPS
         .iter()
@@ -146,6 +137,15 @@ pub(super) fn night_labels() -> Vec<String> {
             _ => tf!("Максимальный · {} K", "Maximum · {} K", ja: "最大 · {} K", pt: "Máximo · {} K", zh: "最高 · {} K", es: "Máxima · {} K", de: "Maximal · {} K", fr: "Maximal · {} K", tr: "En yüksek · {} K", tw: "最高 · {} K", uk: "Максимальний · {} K", k),
         })
         .collect()
+}
+
+/// "72%", a dash when there is no value.
+pub(super) fn percent_text(v: Option<f32>) -> String {
+    v.map_or("—".into(), |v| format!("{}%", (v * 100.0).round() as u32))
+}
+
+pub(super) fn brightness_text() -> &'static str {
+    t!("Яркость", "Brightness", ja: "明るさ", pt: "Brilho", zh: "亮度", cs: "Jas", es: "Brillo", de: "Helligkeit", fr: "Luminosité", tr: "Parlaklık", tw: "亮度", ko: "밝기", uk: "Яскравість")
 }
 
 pub(super) fn out_dev_text() -> String {

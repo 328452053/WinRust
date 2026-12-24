@@ -5,6 +5,7 @@
 use super::*;
 use std::{
     ffi::c_void,
+    rc::Rc,
     sync::{
         Mutex, OnceLock,
         atomic::AtomicBool,
@@ -21,7 +22,11 @@ static DEF_READING: AtomicBool = AtomicBool::new(false);
 /// Running Memory integrity (HVCI) state from `Win32_DeviceGuard` (fallback: initial registry state captured once).
 static HVCI_RUNNING: OnceLock<Option<bool>> = OnceLock::new();
 static HVCI_BOOT_FALLBACK: OnceLock<Option<bool>> = OnceLock::new();
-thread_local! { static VIEW: std::cell::Cell<SecView> = const { std::cell::Cell::new(SecView::Home) }; }
+thread_local! {
+    static VIEW: std::cell::Cell<SecView> = const { std::cell::Cell::new(SecView::Home) };
+    /// The cards as they were last read, for the frames of a hover or a scroll.
+    static CARDS: RefCell<Option<Rc<Vec<CardInfo>>>> = const { RefCell::new(None) };
+}
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const DEFENDER: &str = r"SOFTWARE\Microsoft\Windows Defender";
@@ -156,11 +161,11 @@ mod rows;
 mod status;
 mod wmi;
 
-pub(super) use cards::{card_at, click_card, home_max_scroll};
+pub(super) use cards::{all_good, card_at, click_card, home_max_scroll, stale};
 pub(super) use defender::{add_exclusion, defender, open_uri, remove_exclusion, restore, toggle, toggle_defender};
 pub(super) use ops::run_cli;
-pub(super) use paint::paint_home;
-pub(super) use rows::rows;
+pub(super) use paint::{paint_home, subtitle};
+pub(super) use rows::{on_label, rows};
 pub(super) use status::{edge_smartscreen_on, pua_on};
 
 #[cfg(test)]
@@ -259,48 +264,26 @@ mod tests {
     }
 
     #[test]
-    fn card_grid_lays_out_4x2_and_2x4_without_overlap() {
-        for cw in [940, 620] {
-            let rects: Vec<RECT> = (0..8).map(|i| card_rect(i, cw, 96, 0)).collect();
-            for (i, a) in rects.iter().enumerate() {
-                assert!(a.left >= 0 && a.right <= cw && a.top >= 110 && a.bottom > a.top);
-                for b in &rects[i + 1..] {
-                    let disjoint = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
-                    assert!(disjoint, "cards overlapped at cw={cw}");
+    fn cards_stay_in_the_content_column_and_are_hit_where_they_are_drawn() {
+        for (w, cols) in [(680, 2), (940, 3), (1200, 4)] {
+            for dpi in [96, 120, 144, 192] {
+                let (cw, ch) = (w * dpi / 96, 620 * dpi / 96);
+                let (cl, cr) = col(cw, dpi);
+                let rects: Vec<RECT> = (0..8).map(|i| card_rect(i, cw, dpi, 0)).collect();
+                assert_eq!(rects.iter().filter(|r| r.top == rects[0].top).count(), cols, "at {w}");
+                for (i, a) in rects.iter().enumerate() {
+                    assert!(a.left >= cl && a.right <= cr && a.top >= HEAD * dpi / 96 && a.bottom > a.top, "card {i} off the column at {w}, dpi {dpi}");
+                    for b in &rects[i + 1..] {
+                        let disjoint = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+                        assert!(disjoint, "cards overlapped at {w}, dpi {dpi}");
+                    }
+                    assert_eq!(card_at(cw, dpi, 0, (a.left + a.right) / 2, (a.top + a.bottom) / 2), Some(i));
                 }
+                assert_eq!(card_at(cw, dpi, 0, SIDE * dpi / 96 - 4, rects[0].top + 10), None);
+                assert_eq!(card_at(cw, dpi, 0, rects[0].left + 10, 40), None);
+                assert_eq!(home_max_scroll(cw, ch, dpi) > 0, cols < 4);
             }
-            let r0 = rects[0];
-            assert_eq!(card_at(cw, 96, 0, r0.left + 10, r0.top + 10), Some(0));
-            assert_eq!(card_at(cw, 96, 0, r0.left + 10, 40), None);
         }
-        assert_eq!(home_max_scroll(940, 620, 96), 0);
-    }
-
-    #[test]
-    fn list_layout_cards_stay_right_of_the_sidebar_and_fit_the_content_column() {
-        LIST_LAYOUT.set(true);
-        for dpi in [96, 120, 144, 192] {
-            let (cw, ch) = (940 * dpi / 96, 620 * dpi / 96);
-            let side = SIDE * dpi / 96;
-            let (cl, cr) = col(cw, dpi);
-            let rects: Vec<RECT> = (0..8).map(|i| card_rect(i, cw, dpi, 0)).collect();
-            for (i, a) in rects.iter().enumerate() {
-                assert!(a.left >= side && a.left >= cl && a.right <= cr && a.right <= cw, "card {i} off the column at dpi={dpi}: {}-{}", a.left, a.right);
-                for b in &rects[i + 1..] {
-                    let disjoint = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
-                    assert!(disjoint, "cards overlapped at dpi={dpi}");
-                }
-            }
-            let r0 = rects[0];
-            assert_eq!(card_at(cw, dpi, 0, r0.left + 10, r0.top + 10), Some(0));
-            // every card is clickable where it is drawn, and the sidebar area hits no card
-            for (i, r) in rects.iter().enumerate() {
-                assert_eq!(card_at(cw, dpi, 0, (r.left + r.right) / 2, (r.top + r.bottom) / 2), Some(i));
-            }
-            assert_eq!(card_at(cw, dpi, 0, side - 4, rects[0].top + 10), None);
-            assert!(home_max_scroll(cw, ch, dpi) > 0); // 2 columns of 4 rows no longer fit the default window height
-        }
-        LIST_LAYOUT.set(false);
     }
 
     #[test]

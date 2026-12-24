@@ -9,13 +9,16 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 
 | File or directory under `src/` | What |
 |---|---|
-| `main.rs`, `types.rs`, `state.rs`, `wndproc.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure |
+| `main.rs`, `types.rs`, `state.rs`, `wndproc.rs`, `events.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure and its longer arms |
 | `rows/` (`mod`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`) | row builders for every page and WinRust updater status/apply rows |
-| `draw/` (`mod`, `cache`, `chrome`, `rows`, `paint`) | window painting, GDI caches, chrome/sidebar, and row rendering |
-| `home/` (`mod`, `cube`, `render`), `glyphs.rs`, `scrollbar.rs` | home grid layout and `Fx` animations, 3D cube icon cache and GDI+ rendering; vector glyphs; scrollbar |
+| `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
+| `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
+| `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
+| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `popups`, `cache`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, bottom bar and open list, GDI caches |
+| `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
-| `labels/` (`mod`, `picker`), `prompts.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs |
-| `find.rs` | the search page: finds rows by the labels the pages have in memory, opens a result's page with the row in view |
+| `labels/` (`mod`, `picker`), `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs; the text fields' key handling |
+| `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
@@ -25,5 +28,10 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `wall.rs` | a solid color as the wallpaper; keeping a picture as the wallpaper |
 | `live/` (`mod`, `engine`) | local video wallpapers and Wallpaper Engine Workshop integration (played by `plugins/rs-wallpaper`) |
 | `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`), `menu.rs` | proxy, VPN, disk cleanup, night light, installed apps; right-click menu extensions |
+
+A frame draws its shapes first and all its texts in one pass at the end (`Ink`): every Direct2D pass copies the whole window, so
+do not call `text()` per row. Values of the rows on screen are cached between frames; `stale()` drops them after every message
+that can change something. Painting never waits for the compositor (`frame.rs` paces it). Check that a frame of a new view stays
+near 10 ms at 1515 x 1110.
 
 A page that has no own implementation opens Windows' Settings page (`common::settings`), which works only while Explorer is the shell.

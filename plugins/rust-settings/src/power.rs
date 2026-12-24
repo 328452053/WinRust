@@ -34,6 +34,12 @@ pub fn battery_text() -> String {
     battery(s.ACLineStatus, s.BatteryFlag, s.BatteryLifePercent)
 }
 
+/// The battery's charge; None without a battery.
+pub fn percent() -> Option<u8> {
+    let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+    (unsafe { GetSystemPowerStatus(&mut s) } != 0 && s.BatteryFlag & 128 == 0 && s.BatteryLifePercent <= 100).then_some(s.BatteryLifePercent)
+}
+
 /// Fixed drives as (letter, free, total).
 pub fn drives() -> Vec<(char, u64, u64)> {
     let mask = unsafe { GetLogicalDrives() };

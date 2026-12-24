@@ -5,46 +5,36 @@ use super::*;
 
 pub(super) static MAIN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-/// The row under client y (device px), None above the rows or past the last one.
-/// Whether `x` is over the column the rows are drawn in: the side margins and the scrollbar are not rows.
+/// Whether `x` is over the column the rows are drawn in: the sidebar and the margins are not rows.
 fn over_rows(cw: i32, dpi: i32, x: i32) -> bool {
     let (l, r) = col(cw, dpi);
     x >= l && x < r
 }
 
+/// The row under client y (device px), None above the rows or past the last one.
 pub(super) fn row_at_scrolled(a: &App, cw: i32, x: i32, y: i32) -> Option<usize> {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    if y < p(ROWS_TOP - 8) || !over_rows(cw, a.dpi, x) {
+    if y < p(HEAD) || !over_rows(cw, a.dpi, x) {
         return None;
     }
     let rows = &a.pages.get(a.page)?.rows;
     row_at(y + p(a.scroll), p(ROWS_TOP), p(ROW_H), rows.len())
 }
 
-pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
+pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
     APP.with_borrow(|a| {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-        let list = is_list_layout();
-        if list || a.home {
-            let tgl = layout_toggle_rect(cw, a.dpi, list, if list { 0 } else { p(a.scroll) });
-            if x >= tgl.left && x < tgl.right && y >= tgl.top && y < tgl.bottom {
-                return Some(Act::ToggleLayout);
-            }
-            if find::over_button(a, cw, list, x, y) {
-                return Some(Act::Page(SEARCH_PAGE));
-            }
+        if x < p(SIDE) {
+            return sidebar::at(a, x, y, ch).map(Act::Nav);
         }
-        if list {
-            if x < p(SIDE) {
-                return nav_row_at(y, a.dpi, a.nav_scroll, SEARCH_PAGE)
-                    .filter(|&i| i != a.page || (i == SECURITY_PAGE && !security::is_home()))
-                    .map(Act::Page);
-            }
-        } else if a.home {
-            return None; // tiles open on button release, see `release_tile`
+        if chrome::on_track(a, cw, x, y) && view_max(a, cw, ch) > 0 {
+            return Some(Act::Track(y));
         }
-        if show_back(a, list) {
-            let b = home::back_rect(cw, a.dpi);
+        if a.home {
+            return overview::at(a, cw, x, y).map(|(i, part, r)| Act::Part(i, part, r));
+        }
+        if show_back(a) {
+            let b = back_rect(cw, a.dpi);
             if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
                 return Some(Act::Home);
             }
@@ -54,11 +44,15 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
         }
         let rows = &a.pages.get(a.page)?.rows;
         match rows.get(row_at_scrolled(a, cw, x, y)?)? {
-            Row::Cycle(_, _, op) if listed(*op) => Some(Act::Pick(*op, row_at_scrolled(a, cw, x, y)?)),
+            Row::Cycle(_, _, op) if listed(*op) => {
+                let i = row_at_scrolled(a, cw, x, y)?;
+                let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * i as i32) - p(a.scroll));
+                Some(Act::Pick(*op, i, RECT { left, top, right: right - p(12), bottom: top + p(ROW_H) - p(8) }))
+            }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src) => {
                 let (l, r) = track(cw, a.dpi);
-                (x >= l - p(12) && x <= r + p(12)).then(|| Act::Volume(slider_value(x, l, r), *src))
+                (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
@@ -148,7 +142,6 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
-        Op::SettingsLayout => unsafe { toggle_layout(_hwnd, false) },
         _ => {}
     }
 }
@@ -172,8 +165,7 @@ mod nav;
 
 pub(super) use commands::{run_cmd, sync_ui_font_row};
 pub(super) use nav::{
-    clamp_scroll, go_home, goto, open_tile, refresh_page, release_tile, tile_under, toggle_layout,
-    view_max,
+    clamp_scroll, go_home, goto, refresh_page, start_drag, view_max,
 };
 
 #[cfg(test)]
@@ -186,7 +178,7 @@ mod tests {
         let (l, r) = col(cw, dpi);
         assert!(over_rows(cw, dpi, l) && over_rows(cw, dpi, r - 1), "the row column");
         assert!(!over_rows(cw, dpi, l - 1) && !over_rows(cw, dpi, r), "just outside it");
-        assert!(!over_rows(cw, dpi, 0) && !over_rows(cw, dpi, cw - 1), "the margins and the scrollbar");
+        assert!(!over_rows(cw, dpi, 0) && !over_rows(cw, dpi, cw - 1), "the sidebar and the scroll thumb");
         // a scaled display keeps the same rule
         let (l, r) = col(1400, 144);
         assert!(over_rows(1400, 144, l) && over_rows(1400, 144, r - 1) && !over_rows(1400, 144, r));

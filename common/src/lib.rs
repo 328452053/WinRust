@@ -13,6 +13,7 @@ pub mod audio;
 pub mod apps;
 pub mod assoc;
 pub mod bar_displays;
+pub mod brightness;
 pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]

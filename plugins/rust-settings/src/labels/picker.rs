@@ -81,7 +81,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         // not during the countdown: keep / revert act on the selected display
-        (Op::Monitor, _) => if APP.with_borrow(|a| a.pending == 0) { display::select_monitor(i) },
+        (Op::Monitor, _) => if APP.with_borrow(|a| a.pending == 0) {
+            display::select_monitor(i);
+            bright::refresh(ping);
+        },
         (Op::Look(id), _) => look::choose(id, i),
         (Op::LiveScreen, _) => live::pick_screen(i),
         (Op::UiLang, _) => {
@@ -135,10 +138,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
     }
 }
 
-pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize) {
+pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize, at: RECT) {
     let Some((items, cur)) = choices(op) else { return };
     let top = cur.unwrap_or(0).saturating_sub(PICK_MAX / 2).min(items.len().saturating_sub(PICK_MAX));
-    APP.with_borrow_mut(|a| a.pick = Some(Pick { op, row, items, cur, hover: cur, top, t0: std::time::Instant::now() }));
+    APP.with_borrow_mut(|a| a.pick = Some(Pick { op, row, at, items, cur, hover: cur, top, t0: std::time::Instant::now() }));
     if winrust_common::motion::enabled() {
         unsafe { SetTimer(hwnd, 4, frame::frame_interval_ms(frame::display_refresh_hz(hwnd)), None) };
     }
@@ -148,14 +151,12 @@ pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize) {
 pub(crate) fn pick_geom(a: &App, cw: i32, ch: i32) -> Option<(RECT, usize, bool)> {
     let pk = a.pick.as_ref()?;
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    let (cl, cr) = col(cw, a.dpi);
-    let scroll = a.scroll.min(max_scroll(a.pages.get(a.page).map_or(0, |pg| pg.rows.len()), ch * 96 / a.dpi.max(1)));
-    let row_top = p(ROWS_TOP + ROW_H * pk.row as i32 - scroll);
     let n = pk.items.len().min(PICK_MAX);
-    let (w, h) = (p(280).min(cr - cl), p(12 + PICK_ROW * n as i32));
-    let left = cr - w - p(6);
-    let down = row_top + p(ROW_H) + h + p(12) <= ch || row_top - h < p(12);
-    let top = if down { row_top + p(ROW_H) - p(2) } else { row_top - h + p(2) };
+    let at = pk.at;
+    let (w, h) = ((at.right - at.left).clamp(p(200).min(cw), p(330)), p(12 + PICK_ROW * n as i32));
+    let left = at.right - w;
+    let down = at.bottom + h + p(12) <= ch || at.top - h < p(12);
+    let top = if down { at.bottom + p(4) } else { at.top - h - p(4) };
     Some((RECT { left, top, right: left + w, bottom: top + h }, n, down))
 }
 
@@ -166,4 +167,3 @@ pub(crate) fn pick_item(a: &App, cw: i32, ch: i32, x: i32, y: i32) -> Option<usi
     let pad = a.dpi * 6 / 96;
     (x >= r.left && x < r.right && y >= r.top + pad && y < r.top + pad + row * n as i32).then(|| a.pick.as_ref().unwrap().top + ((y - r.top - pad) / row) as usize)
 }
-

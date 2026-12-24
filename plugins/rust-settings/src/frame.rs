@@ -28,23 +28,6 @@ pub(crate) fn step_dt(elapsed_secs: Option<f32>, refresh_hz: u32) -> f32 {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PaintFollowUp {
-    ScheduleNextFrame,
-    FinalFullFrame,
-    StopAnimation,
-}
-
-pub(crate) fn next_paint_action(moving: bool, fast_scroll: bool) -> PaintFollowUp {
-    if moving {
-        PaintFollowUp::ScheduleNextFrame
-    } else if fast_scroll {
-        PaintFollowUp::FinalFullFrame
-    } else {
-        PaintFollowUp::StopAnimation
-    }
-}
-
 pub(crate) unsafe fn display_refresh_hz(hwnd: HWND) -> u32 {
     unsafe {
         // The window can be on a different monitor from the one selected on the Display page.
@@ -188,14 +171,5 @@ mod tests {
         assert_eq!(step_dt(Some(0.0), 120), 0.001);
         assert_eq!(step_dt(Some(0.012), 120), 0.012);
         assert_eq!(step_dt(Some(0.1), 120), 0.033);
-    }
-
-    #[test]
-    fn only_a_finished_fast_scroll_needs_one_last_full_paint() {
-        use PaintFollowUp::*;
-        assert_eq!(next_paint_action(true, false), ScheduleNextFrame);
-        assert_eq!(next_paint_action(true, true), ScheduleNextFrame);
-        assert_eq!(next_paint_action(false, true), FinalFullFrame);
-        assert_eq!(next_paint_action(false, false), StopAnimation);
     }
 }

@@ -1,6 +1,7 @@
 //! Shared UI row, command, action, prompt, theme, and geometry types for rust-settings.
 
-use crate::{audio, ext, live, menu, net, power, wifi};
+use crate::{audio, bright, ext, live, menu, net, overview, power, sidebar, wifi};
+use windows_sys::Win32::Foundation::RECT;
 
 pub(crate) enum Row {
     /// On when the DWORD equals `on_when`; a missing value counts as `default`.
@@ -10,8 +11,8 @@ pub(crate) enum Row {
     Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
-    /// The volume of the speakers, the microphone or one app.
-    Slider(String, audio::Src),
+    /// The volume of the speakers, the microphone or one app, or the display's brightness.
+    Slider(String, Dial),
     /// A row that does `Cmd` on a click; the value is shown dim on the right.
     Item(String, String, Cmd),
     /// One of the four slots of the display-arrangement picture; every slot draws its own quarter of it.
@@ -37,6 +38,38 @@ pub(crate) enum Row {
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
     Preview(u8),
+}
+
+/// What a slider sets.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Dial {
+    Sound(audio::Src),
+    Bright,
+}
+
+impl Dial {
+    pub(crate) fn level(self) -> Option<f32> {
+        match self {
+            Dial::Sound(src) => audio::volume(src),
+            Dial::Bright => bright::level(),
+        }
+    }
+    pub(crate) fn set(self, v: f32) {
+        match self {
+            Dial::Sound(src) => audio::set_volume(src, v),
+            Dial::Bright => bright::set(v),
+        }
+        if self == Dial::Sound(audio::Src::Out) {
+            overview::set_volume(v);
+        }
+    }
+}
+
+/// A slider being dragged and the ends of its bar (device px).
+pub(crate) struct Drag {
+    pub(crate) dial: Dial,
+    pub(crate) l: i32,
+    pub(crate) r: i32,
 }
 
 /// How a `Row::State` shows its value: good (green with a check), needs setup (accent), or not installed / inactive (dim).
@@ -81,7 +114,6 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    SettingsLayout, // grid home vs left sidebar list
     Look(u8), // a setting of the WinRust bar, see look.rs
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
@@ -159,8 +191,6 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
-    /// A search result: opens this page at the row with this section and label (both empty: the page itself).
-    Found(usize, String, String),
 }
 
 
@@ -180,7 +210,8 @@ pub(crate) struct ArrDrag {
 /// A drop-down list under a row: the values to choose from, the current one, and its animation.
 pub(crate) struct Pick {
     pub(crate) op: Op,
-    pub(crate) row: usize,
+    pub(crate) row: usize, // the row (or part of the overview) it belongs to
+    pub(crate) at: RECT, // where that is (device px)
     pub(crate) items: Vec<String>,
     pub(crate) cur: Option<usize>,
     pub(crate) hover: Option<usize>,
@@ -204,11 +235,10 @@ pub(crate) enum Prompt {
     NightSchedule,
 }
 
-/// The colours of the shared WinRust style (the topbar settings window picks it), derived once per paint: quiet surfaces a few
-/// percent lighter than the background, hairline separators, one accent.
+/// The colours of the shared WinRust style (the topbar settings window picks it), derived once per paint, see `theme`.
+#[derive(Clone, Copy)]
 pub(crate) struct Theme {
     pub(crate) bg: u32,
-    pub(crate) side: u32,
     pub(crate) card: u32,
     pub(crate) sep: u32,
     pub(crate) hover: u32,
@@ -217,6 +247,8 @@ pub(crate) struct Theme {
     pub(crate) dim: u32,
     pub(crate) off: u32,
     pub(crate) square: bool,
+    pub(crate) glass: bool, // translucent cards over the aurora, see glass.rs
+    pub(crate) light: bool,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.
@@ -240,12 +272,13 @@ impl Map {
 pub(crate) enum Act {
     Menu(String, bool),
     Home,
-    Page(usize),
-    ToggleLayout,
+    Nav(sidebar::Nav),
+    Part(usize, overview::Part, RECT),
+    Track(i32),
     Flip(&'static str, &'static str, u32),
     Do(Op),
-    Pick(Op, usize), // open the list of values of the row at this index
-    Volume(f32, audio::Src),
+    Pick(Op, usize, RECT), // open the list of values of the row at this index and place
+    Slide(Dial, i32),
     Cmd(Cmd),
     Arr(i32, i32),
     Gallery(i32, u8), // x and the gallery row

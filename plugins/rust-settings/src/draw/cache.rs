@@ -5,8 +5,6 @@ use super::*;
 thread_local! {
     /// The window's picture, kept between paints: (bitmap, width, height).
     pub(super) static SURFACE: std::cell::Cell<Option<(HBITMAP, i32, i32)>> = const { std::cell::Cell::new(None) };
-    /// (page, scroll in device px, list layout) of the rows in that picture.
-    pub(super) static SCROLLED: std::cell::Cell<Option<(usize, i32, bool)>> = const { std::cell::Cell::new(None) };
 }
 
 thread_local! {
@@ -113,4 +111,3 @@ pub(super) unsafe fn picture(dc: HDC, r: RECT, d: i32, source: (Option<std::path
         DeleteDC(mem);
     }
 }
-

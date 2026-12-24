@@ -17,6 +17,27 @@ pub(super) fn recent_detections_text(n: usize) -> String {
     }
 }
 
+/// Something may have changed: the next paint reads the cards again.
+pub(crate) fn stale() {
+    CARDS.set(None);
+}
+
+pub(super) fn shown_cards() -> Rc<Vec<CardInfo>> {
+    if let Some(c) = CARDS.with_borrow(Clone::clone) {
+        return c;
+    }
+    let c = Rc::new(cards());
+    CARDS.set(Some(c.clone()));
+    c
+}
+
+/// No card asks for attention (old entries of the history aside); None until Defender has answered.
+pub(crate) fn all_good() -> Option<bool> {
+    let list = cards();
+    def_snapshot()?;
+    Some(!list.iter().any(|c| c.badge == Badge::Warn && c.target != CardTarget::View(SecView::History)))
+}
+
 pub(super) fn cards() -> Vec<CardInfo> {
     if def_snapshot().is_none() {
         read_defender();
@@ -108,30 +129,28 @@ pub(super) fn cards() -> Vec<CardInfo> {
     ]
 }
 
-pub(super) const CARD_TOP: i32 = 128;
+pub(super) const CARD_TOP: i32 = HEAD + 20;
 pub(super) const CARD_H: i32 = 176;
 pub(super) const CARD_GAP: i32 = 14;
 
-pub(super) fn grid_cols(cw_logical: i32) -> usize {
-    if cw_logical >= 760 { 4 } else { 2 }
+pub(super) fn grid_cols(area_logical: i32) -> usize {
+    match area_logical {
+        ..460 => 2,
+        460..820 => 3,
+        _ => 4,
+    }
 }
 
-/// Width the cards may use (device px) and where that area starts: the window minus the list-layout sidebar.
-pub(super) fn card_avail(cw: i32, dpi: i32) -> (i32, i32) {
-    let side = if is_list_layout() { SIDE * dpi / 96 } else { 0 };
-    (side, (cw - side).max(0))
-}
-
+/// Card `idx` for a view scrolled by `scroll` (device px).
 pub(super) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
-    let (side, avail) = card_avail(cw, dpi);
-    let cols = grid_cols(avail * 96 / dpi.max(1));
-    let area_w = (avail - p(64)).min(p(COL_MAX)).max(p(320));
-    let start_x = side + (avail - area_w) / 2;
+    let (start_x, end) = col(cw, dpi);
+    let area_w = end - start_x;
+    let cols = grid_cols(area_w * 96 / dpi.max(1));
     let gap = p(CARD_GAP);
     let card_w = (area_w - gap * (cols as i32 - 1)) / cols as i32;
     let card_h = p(CARD_H);
-    let top0 = p(CARD_TOP - scroll);
+    let top0 = p(CARD_TOP) - scroll;
     let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
     let left = start_x + c * (card_w + gap);
     let top = top0 + row * (card_h + gap);
@@ -139,28 +158,26 @@ pub(super) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
 }
 
 pub(crate) fn home_max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
-    let (_, avail) = card_avail(cw, dpi);
-    let cw_l = avail * 96 / dpi.max(1);
     let ch_l = ch * 96 / dpi.max(1);
-    let cols = grid_cols(cw_l);
+    let (l, r) = col(cw, dpi);
+    let cols = grid_cols((r - l) * 96 / dpi.max(1));
     let rows_n = 8usize.div_ceil(cols) as i32;
     let content_h = CARD_TOP + rows_n * CARD_H + (rows_n - 1) * CARD_GAP + 28;
     (content_h - ch_l).max(0)
 }
 
 pub(crate) fn card_at(cw: i32, dpi: i32, scroll: i32, x: i32, y: i32) -> Option<usize> {
-    let top_clip = (ROWS_TOP - 8) * dpi / 96;
-    if y < top_clip {
+    if y < HEAD * dpi / 96 {
         return None;
     }
     (0..8).find(|&i| {
-        let r = card_rect(i, cw, dpi, scroll);
+        let r = card_rect(i, cw, dpi, scroll * dpi / 96);
         x >= r.left && x < r.right && y >= r.top && y < r.bottom
     })
 }
 
 pub(crate) fn click_card(hwnd: HWND, idx: usize) -> bool {
-    let list = cards();
+    let list = shown_cards();
     let Some(c) = list.get(idx) else { return false };
     match c.target {
         CardTarget::View(v) => {
@@ -173,4 +190,3 @@ pub(crate) fn click_card(hwnd: HWND, idx: usize) -> bool {
         }
     }
 }
-

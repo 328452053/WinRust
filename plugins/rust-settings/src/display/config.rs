@@ -1,12 +1,13 @@
 //! DisplayConfig queries and mutations: topology (Win+P), per-display DPI scaling, and HDR.
 
-use super::{PREV_SCALE, PREV_TOPO, name_text, selected};
+use super::{PREV_SCALE, PREV_TOPO, current_dm, name_text, selected};
 use std::ptr::{null, null_mut};
 
 // ---- scale and HDR of the selected display (DisplayConfig) ----
 // HDR ("advanced color") is documented (Windows 10 1709+). The scale is not: types -3 / -4 of DisplayConfig(Get|Set)DeviceInfo are
 // what Windows' own Settings app uses (stable since Windows 10 1607); the values are steps relative to the recommended scale.
 use windows_sys::Win32::Devices::Display::*;
+use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint}};
 
 const SCALES: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
@@ -66,6 +67,25 @@ pub(super) fn friendly_name(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
     let mut t: TargetName = unsafe { std::mem::zeroed() };
     t.h = header(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, size_of::<TargetName>(), p, true);
     (unsafe { DisplayConfigGetDeviceInfo(&mut t.h) } == 0).then(|| name_text(&t.friendly)).filter(|s| !s.is_empty())
+}
+
+/// The display is part of the computer (a laptop's own panel), as its connector says.
+pub fn internal() -> bool {
+    selected_path().is_some_and(|p| matches!(p.targetInfo.outputTechnology, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL | DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS | DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED | DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED))
+}
+
+/// The selected display's handle.
+pub fn handle() -> HMONITOR {
+    let pos = current_dm().map_or(POINT { x: 0, y: 0 }, |d| unsafe { POINT { x: d.Anonymous1.Anonymous2.dmPosition.x, y: d.Anonymous1.Anonymous2.dmPosition.y } });
+    unsafe { MonitorFromPoint(pos, MONITOR_DEFAULTTOPRIMARY) }
+}
+
+/// The resolution the display itself prefers (its native one).
+pub fn preferred() -> Option<(u32, u32)> {
+    let p = selected_path()?;
+    let mut m: DISPLAYCONFIG_TARGET_PREFERRED_MODE = unsafe { std::mem::zeroed() };
+    m.header = header(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE, size_of::<DISPLAYCONFIG_TARGET_PREFERRED_MODE>(), &p, true);
+    (unsafe { DisplayConfigGetDeviceInfo(&mut m.header) } == 0).then_some((m.width, m.height))
 }
 
 /// How the displays work together: the four modes of Win+P.

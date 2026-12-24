@@ -9,7 +9,7 @@ mod engine;
 mod render;
 
 pub use engine::{PremultipliedGuard, premultiplied_scope};
-pub use render::{begin_text_frame, finish_text_frame, draw_text, draw_text_batch, draw_text_clipped, measure_text};
+pub use render::{Run, begin_text_frame, draw_runs, finish_text_frame, draw_text, draw_text_batch, draw_text_clipped, measure_text};
 
 // Win32 DT_* bit values used for flag parsing (kept as constants so pure tests stay platform-neutral).
 const FLAG_CENTER: u32 = 0x0001;

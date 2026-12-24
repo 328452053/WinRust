@@ -203,4 +203,3 @@ pub fn uninstall(cmd: &str) -> bool {
         true
     }
 }
-

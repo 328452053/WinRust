@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering::SeqCst;
 
 // ---------- Sub-page rows ----------
 
-fn on_label(x: bool) -> String {
+pub(crate) fn on_label(x: bool) -> String {
     if x {
         t!("Вкл.", "On", ja: "オン", pt: "Ativado", zh: "开", es: "Activado", de: "Ein", fr: "Activé", tr: "Açık", tw: "開啟", ko: "켜짐", uk: "Увімк.")
     } else {
@@ -167,4 +167,3 @@ pub(crate) fn rows() -> Vec<Row> {
         }
     }
 }
-
