@@ -78,7 +78,10 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     match msg {
         PASS => { passthrough(hw, wp != 0); 0 }
         SHOW => { ShowWindow(hw, if wp == 0 { SW_HIDE } else { SW_SHOWNOACTIVATE }); 0 }
-        WM_NCCALCSIZE => 0,
+        // WS_THICKFRAME gives us resizing. The pinned image owns the entire client area,
+        // so DefWindowProc must not paint a second frame when activation changes.
+        WM_NCCALCSIZE | WM_NCPAINT => 0,
+        WM_NCACTIVATE => 1,
         WM_ERASEBKGND => 1,
         WM_NCHITTEST => {
             let mut wr: RECT = zeroed();
