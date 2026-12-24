@@ -2,7 +2,7 @@
 
 use super::rows::{changed_at, maybe_auto_calc_folder_sizes, rows_of};
 use super::select::list_view;
-use super::{bucket_name, folder_path, group_on, insert_headers};
+use super::{folder_path, group_by, group_titles, insert_headers};
 use crate::*;
 #[cfg(test)]
 use super::rows::{folder_names_for, rows_changed_from, rows_differ};
@@ -12,7 +12,7 @@ pub(crate) fn sync_group_state() {
     let (list, on) = ST.with_borrow(|st| (st.glist, st.grouped_icons));
     if !on || list.is_null() { return; }
     unsafe {
-        for b in 0..8usize {
+        for (b, title) in ST.with_borrow(|st| st.groups.clone()).into_iter().enumerate() {
             let mut g: LVGROUP = std::mem::zeroed();
             g.cbSize = size_of::<LVGROUP>() as u32;
             g.mask = LVGF_STATE;
@@ -20,70 +20,70 @@ pub(crate) fn sync_group_state() {
             g.iGroupId = b as i32 + 1;
             if SendMessageW(list, LVM_GETGROUPINFO, b + 1, &mut g as *mut _ as isize) >= 0 {
                 let folded = g.state & LVGS_COLLAPSED != 0;
-                ST.with_borrow_mut(|st| if folded { st.collapsed |= 1 << b; } else { st.collapsed &= !(1 << b); });
+                ST.with_borrow_mut(|st| if folded { st.collapsed.insert(title); } else { st.collapsed.remove(&title); });
             }
         }
     }
 }
 
-/// What the grouped icon list was filled with: the list, the picture size, and each item's label and group.
-type Filled = (isize, i32, Vec<(String, i32)>);
+/// What the grouped icon list was filled with: the list, the picture size, the headings, and each item's label and group.
+type Filled = (isize, i32, Vec<String>, Vec<(String, i32)>);
 thread_local! { static FILLED: RefCell<Option<Filled>> = const { RefCell::new(None) }; }
 
 /// An item of the grouped icon list was changed in place: the next load fills it again.
 pub(crate) fn icon_groups_changed() { FILLED.set(None); }
 
-/// Fills the grouped icon list (a real, non-virtual list view, so the system draws the date groups and folds them on a
-/// click): one group per date heading present, items in the details order inside each group.
+/// Fills the grouped icon list (a real, non-virtual list view, so the system draws the groups and folds them on a
+/// click): one group per heading present, items in the details order inside each group.
 /// Pictures are asked for as items are painted (LVN_GETDISPINFO), so a big folder does not load them all.
 /// `keep` = the same folder is being reloaded: stay where the user scrolled to.
 /// Filling takes the list view about half a second per thousand items, so a folder opened again with the same items (other
 /// folders use the other list) keeps them, and their places.
 pub(crate) unsafe fn fill_icon_groups(list: HWND, keep: bool) {
-    let (specs, present, collapsed) = ST.with_borrow(|st| {
-        let mut present = [false; 8];
+    let (specs, present, titles, collapsed) = ST.with_borrow(|st| {
+        let mut present = vec![false; st.groups.len().max(1)];
         let specs: Vec<(String, i32)> = st.rows.iter().filter(|r| !r.hdr).map(|r| {
-            let b = r.grp.clamp(0, 7) as usize;
+            let b = (r.grp.max(0) as usize).min(present.len() - 1);
             present[b] = true;
             (shown_name(&r.name, false), b as i32 + 1)
         }).collect();
-        (specs, present, st.collapsed)
+        (specs, present, st.groups.clone(), st.collapsed.clone())
     });
     let mut was = POINT { x: 0, y: 0 };
     if keep { put(list, LVM_GETORIGIN, 0, &mut was as *mut _ as isize); }
-    let fill = Some((list as isize, thumb(), specs));
-    if FILLED.with_borrow(|f| *f != fill) { unsafe { insert_icon_groups(list, &fill.as_ref().unwrap().2, present) }; }
-    FILLED.set(fill);
+    let fill = Some((list as isize, thumb(), titles, specs));
+    let (.., titles, specs) = fill.as_ref().unwrap();
+    if FILLED.with_borrow(|f| *f != fill) { unsafe { insert_icon_groups(list, specs, titles, &present) }; }
     unsafe {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
         put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize);
-        for b in 0..8usize {
+        for (b, title) in titles.iter().enumerate() {
             if !present[b] { continue; }
             let mut g: LVGROUP = std::mem::zeroed();
             g.cbSize = size_of::<LVGROUP>() as u32;
             g.mask = LVGF_STATE;
             g.iGroupId = b as i32 + 1;
             g.stateMask = LVGS_COLLAPSED;
-            g.state = if collapsed & (1 << b) != 0 { LVGS_COLLAPSIBLE | LVGS_COLLAPSED } else { LVGS_COLLAPSIBLE };
+            g.state = if collapsed.contains(title) { LVGS_COLLAPSIBLE | LVGS_COLLAPSED } else { LVGS_COLLAPSIBLE };
             put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
         }
     }
+    FILLED.set(fill);
     let mut now = POINT { x: 0, y: 0 };
     put(list, LVM_GETORIGIN, 0, &mut now as *mut _ as isize);
     put(list, LVM_SCROLL, 0, (was.y - now.y) as isize);
 }
 
-unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool; 8]) {
+unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], titles: &[String], present: &[bool]) {
     unsafe {
         // else the list measures every name again for each of the steps below: seconds in a big folder
         put(list, WM_SETREDRAW, 0, 0);
         put(list, LVM_DELETEALLITEMS, 0, 0);
         put(list, LVM_ENABLEGROUPVIEW, 1, 0);
-        for b in 0..8usize { put(list, LVM_REMOVEGROUP, b + 1, 0); }
-        for b in 0..8usize {
+        put(list, LVM_REMOVEALLGROUPS, 0, 0);
+        for (b, title) in titles.iter().enumerate() {
             if !present[b] { continue; }
-            let title = bucket_name(b);
             let mut hdr = w(title);
             let mut g: LVGROUP = std::mem::zeroed();
             g.cbSize = size_of::<LVGROUP>() as u32;
@@ -144,12 +144,12 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
 pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
-    let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
-    let collapsed = if same { prev_collapsed } else { 0 };
-    let grouped = group_on(&dir);
-    let grouped_icons = thumbs && grouped;
-    let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
-    if grouped && !grouped_icons { hidden = insert_headers(&mut rows, collapsed); }
+    let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
+    let collapsed = if same { prev_collapsed } else { Default::default() };
+    let by = group_by(&dir);
+    let grouped_icons = thumbs && by.is_some();
+    let groups = group_titles(&rows, by);
+    let hidden = if grouped_icons { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); }
     ABSORB_POLLS.set(0);
@@ -160,7 +160,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     if !same { cancel_dir_sizes(); }
     let (list, main_list, glist, tab, edit, active, n) = ST.with_borrow_mut(|st| {
         if let Some(t) = st.tabs.get_mut(st.active) { t.set_dir(dir.clone()); }
-        st.dir = dir.clone(); st.rows = rows; st.hidden = hidden; st.collapsed = collapsed;
+        st.dir = dir.clone(); st.rows = rows; st.groups = groups; st.hidden = hidden; st.collapsed = collapsed;
         st.grouped_icons = grouped_icons;
         st.list = if grouped_icons { st.glist } else { st.main_list };
         if !NAV.load(Relaxed) { st.hist.visit(dir.clone()); }
@@ -251,10 +251,9 @@ fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
 #[test]
 fn rows_changed_from_includes_folded_group_rows() {
     let dir = PathBuf::from(r"C:\__rx_folded_dir__");
-    let file = |name: &str, grp: i8| Row { name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
-    let hdr = |grp: i8| Row { name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
-    let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
-    hidden[1].push(file("folded.txt", 1));
+    let file = |name: &str, grp: i32| Row { name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
+    let hdr = |grp: i32| Row { name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
+    let hidden = vec![vec![], vec![file("folded.txt", 1)]];
     let old = ST.with_borrow_mut(|st| (
         std::mem::replace(&mut st.dir, dir.clone()),
         std::mem::replace(&mut st.rows, vec![hdr(0), file("open.txt", 0), hdr(1)]),

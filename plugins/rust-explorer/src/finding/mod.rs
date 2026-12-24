@@ -101,7 +101,7 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &st
     cancel_dir_sizes();
     let n = rows.len();
     let list = ST.with_borrow_mut(|st| {
-        if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; st.hidden = std::array::from_fn(|_| Vec::new()); }
+        if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; st.hidden = Vec::new(); }
         st.rows = rows;
         st.list
     });
