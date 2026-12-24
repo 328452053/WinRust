@@ -3,7 +3,7 @@
 use super::*;
 use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 
-pub(crate) const UNLOCK_TIMER: usize = 48; // looks at the work area again after an unlock
+pub(crate) const UNLOCK_TIMER: usize = 50; // looks at the work area again after an unlock
 
 /// Waits between the looks after an unlock, in ms: 1.5, 4, 9 and 19 seconds after it.
 const LOOKS: [u32; 4] = [1500, 2500, 5000, 10_000];

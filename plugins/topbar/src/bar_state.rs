@@ -249,7 +249,7 @@ fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
     let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
         .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
     assert!(used.contains(&45));
-    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, tray::hover::TIMER];
+    let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER];
     for (i, t) in named.iter().enumerate() {
         assert!(!used.contains(t) && !named[..i].contains(t), "{t}");
     }
