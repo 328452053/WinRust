@@ -1,12 +1,17 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
-//! tray icons chosen for that monitor (#305). The system group stays on the main bar.
-//! shortcut: always horizontal (a side bar or the dock is a plain strip here), no tooltips
+//! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
+//! dock itself, drawn a second time (dock.rs).
+//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips
 //! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
 //! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
 use super::*;
 use super::workarea::{bar_rect, work};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
+
+mod dock; // the Oxid dock on these monitors
+mod dock_mouse;
+pub(crate) use dock::{hides, icon_for, lent, tick};
 
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());

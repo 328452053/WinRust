@@ -22,7 +22,7 @@ unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     wins
 }
 
-unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
+pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     let press = TogglePress::begin(hwnd, i);
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
@@ -129,6 +129,20 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
+        WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
+        WM_TIMER if wp == dock::FRAME_TIMER => {
+            KillTimer(hwnd, wp);
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
+        WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
+        WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
+        WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
+        WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, (wp >> 16) as i16 > 0),
+        WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x),
+        WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, msg, wp),
+        WM_RBUTTONDOWN if crate::mac_dock() => dock_mouse::right_click(hwnd, x),
+        WM_RBUTTONUP if crate::mac_dock() => {}
         WM_MOUSEMOVE => {
             if crate::dim::amount(hwnd) > 0 {
                 crate::dim::wake(BAR.load(Relaxed) as HWND);

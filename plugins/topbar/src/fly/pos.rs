@@ -149,6 +149,16 @@ unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
     SetThreadDpiAwarenessContext(ctx);
 }
 
+/// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock (`dock`)
+/// begins with Start: its panel opens over the button, not in the middle.
+pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, dock: bool, margin: i32) -> i32 {
+    match k {
+        Kind::Start if dock => left,
+        Kind::Start => (left + right - w) / 2,
+        _ => right - w - margin,
+    }
+}
+
 unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -156,7 +166,9 @@ unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
-    let x = if k == Kind::Start { (bar.left + bar.right - w) / 2 } else { bar.right - w - sc(8) };
+    let x = over_bar_x(k, (bar.left, bar.right), w, crate::mac_dock(), sc(8));
+    // a dock can be narrower than the panel
+    let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
     let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
     // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
     let y = if known { y.max(mi.rcMonitor.top + sc(8)) } else { y };
@@ -231,6 +243,11 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     deliver_reads(hw, k);
 }
 
+
+/// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
+pub(super) fn opens_at_left(k: Kind) -> bool {
+    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock())
+}
 
 pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_left: bool, menu_x: i32, margin: i32) -> i32 {
     let hi = sw - w - margin;

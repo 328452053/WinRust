@@ -213,6 +213,11 @@ pub fn is_open(k: Kind) -> bool {
     FLY.get() == Some(k)
 }
 
+/// The panel or menu that is open.
+pub(crate) fn open_kind() -> Option<Kind> {
+    FLY.get()
+}
+
 /// The calendar is open as the month alone, the island's: the bar's clock does not light up for it.
 pub fn month_only() -> bool {
     FLY.get() == Some(Kind::Cal) && CAL_MINI.get()

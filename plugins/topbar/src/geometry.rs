@@ -198,6 +198,9 @@ pub(super) unsafe fn text_size(dc: HDC, f: HFONT, s: &str) -> (i32, i32) {
 /// The clock cell: the wider of the time and the date in the bar's own fonts (the ones it paints them with), with the
 /// same air on both sides, so a narrow clock ("9:05") and a wide date sit the same in it.
 pub(super) fn clock_w() -> i32 {
+    if second::hides().clock {
+        return 0;
+    }
     clock_width_for(mac_dock())
 }
 

@@ -17,7 +17,7 @@ mod labels;
 mod shapes;
 mod system;
 
-pub(crate) use anim::{bounce, tick};
+pub(crate) use anim::{bounce, tick, under};
 pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats};
 #[cfg(test)]
 pub(crate) use corner::corner_wanted;
@@ -197,6 +197,11 @@ pub(crate) fn icon_load_px() -> i32 {
     icon_rest().round() as i32 // drawn at this size: no scaling
 }
 
+/// Start's cell: none on another monitor's dock that leaves Start out.
+pub(crate) fn start_w() -> i32 {
+    if second::hides().start { 0 } else { cell() }
+}
+
 /// The air a divider stands in.
 pub(crate) fn divider_room() -> i32 {
     sc(29)
@@ -218,7 +223,7 @@ fn small() -> i32 {
 
 /// Search: its left edge and width (width 0 when it is switched off), and whether it is the pill (else an icon).
 pub(crate) fn search() -> (i32, i32, bool) {
-    let x = pad() + cell();
+    let x = pad() + start_w();
     match i18n::style::glass_cfg().search {
         1 => (x + sc(8), sc(190), true),
         2 => (x, small(), false),
@@ -235,7 +240,7 @@ pub(crate) fn taskview() -> (i32, i32) {
 /// Where the first app's cell starts: after Start, search, Task View and a divider.
 pub(crate) fn apps_x0() -> i32 {
     let (tx, tw) = taskview();
-    tx + tw + divider_room()
+    if tx + tw == pad() { pad() } else { tx + tw + divider_room() } // nothing before the apps: no divider either
 }
 
 /// The middle of search or Task View, along the bar (for their labels).
@@ -265,10 +270,15 @@ fn apps_end(n: i32) -> i32 {
 
 /// The width the bar wants: everything on it, and no more.
 unsafe fn target_w() -> i32 {
+    fitted_w(crate::barmon::width())
+}
+
+/// The same on a monitor `room` px wide, for the buttons in effect.
+pub(crate) unsafe fn fitted_w(room: i32) -> i32 {
     let big = 100_000;
     let l = layout(big);
     let w = apps_end(primary_n() as i32) + divider_room() + (big - l.apps.0);
-    w.min(crate::barmon::width() - sc(16))
+    w.min(room - sc(16))
 }
 
 pub(crate) unsafe fn width() -> i32 {

@@ -131,7 +131,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 let bw = (br - bx).max(1);
                 let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
                 // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
-                ml + flyout_x(k, w, sw, bx - ml, bw, i18n::style::start_left() || i18n::style::align_left(), menu_x - ml, if w7 { 0 } else { sc(8) })
+                ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
             };
             // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
             // showed on a side bar (#271)

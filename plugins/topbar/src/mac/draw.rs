@@ -24,8 +24,10 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
 
     // Start
     let start_w = l.btn_width(0);
-    wash(dc, tile(l.start_x, start_w), lit(0, hot == 0 || fly::is_open(fly::Kind::Start)), sc(9));
-    start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.68).round(), ink, 0.9 - 0.3 * press_t(0));
+    if start_w > 0 {
+        wash(dc, tile(l.start_x, start_w), lit(0, hot == 0 || fly::is_open(fly::Kind::Start)), sc(9));
+        start_mark(dc, l.start_x as f32 + start_w as f32 / 2.0, mid as f32, (rest * 0.68).round(), ink, 0.9 - 0.3 * press_t(0));
+    }
 
     // search: a pill, or just the magnifier
     let (sx, sw, pill) = search();
@@ -46,7 +48,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         SelectObject(dc, f_txt);
         text(dc, t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук"), RECT { left: r.left + sc(34), right: r.right - sc(10), ..r }, pal().dim, DT_LEFT);
     }
-    if n > 1 {
+    if n > 1 && apps_x0() > pad() {
         divider(dc, apps_x0() - divider_room() / 2, h);
     }
     let _a = liquid::Span::new("    apps");
@@ -82,6 +84,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
+            let ic = second::icon_for(b, ic);
             if !ic.is_null() {
                 draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, tp);
             }
@@ -206,6 +209,9 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     }
     // the clock: the time and the date on one line
+    if second::hides().clock {
+        return;
+    }
     let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
     wash(dc, cb, lit(CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only()), sc(8));
     SelectObject(dc, f_txt);

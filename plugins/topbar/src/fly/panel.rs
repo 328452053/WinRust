@@ -174,6 +174,7 @@ pub(super) fn start_changed() {
 
 pub(super) unsafe fn repaint_bar() {
     InvalidateRect(crate::BAR.load(Relaxed) as HWND, null(), 0);
+    crate::second::invalidate();
 }
 
 pub fn toggle(k: Kind) {

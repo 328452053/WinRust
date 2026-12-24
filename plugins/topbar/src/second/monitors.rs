@@ -4,7 +4,7 @@ use super::*;
 use super::wnd::proc;
 
 /// The bar's rectangle on the monitor `m` in real pixels: the window is per-monitor aware.
-unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
+pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     let mon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
     // asked as a per-monitor aware thread: a system-aware one is told the system DPI (96 here) for every monitor
@@ -15,11 +15,16 @@ unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     let known = GetMonitorInfoW(mon, &mut mi) != 0;
     let scale = SCALE.replace(dx as f32 / 96.0);
     let h = height();
+    let dock = (known && crate::mac_dock()).then(|| {
+        let r = mi.rcMonitor;
+        dock::place_of([r.left, r.top, r.right, r.bottom], crate::mon_id(mon))
+    });
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);
     if known {
         let r = mi.rcMonitor;
-        bar_rect([r.left, r.top, r.right, r.bottom], h, at_top())
+        let m = [r.left, r.top, r.right, r.bottom];
+        dock.unwrap_or_else(|| bar_rect(m, h, at_top()))
     } else {
         bar_rect(m, height(), at_top())
     }
@@ -73,6 +78,17 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
     v
 }
 
+/// The strip of the monitor `m` its bar `b` reserves: down (or up) to the screen's edge, the gap under a dock too.
+fn strip(m: [i32; 4], b: [i32; 4]) -> i32 {
+    if i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill) {
+        0
+    } else if at_top() {
+        b[3] - m[1]
+    } else {
+        m[3] - b[1]
+    }
+}
+
 pub(super) fn height() -> i32 {
     if vert() { sc(BAR_H) } else { bar_h() }
 }
@@ -80,15 +96,11 @@ pub(super) fn height() -> i32 {
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
 /// `primary` is the primary monitor's (reserved, current) work area, `None` when it could not be read.
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
-    let autohide = i18n::style::autohide();
     let bar_list = if enabled() { with_bar() } else { Vec::new() };
     let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
     let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
         .into_iter()
-        .map(|(m, w)| {
-            let strip = if autohide { 0 } else { let b = real_bar(m); b[3] - b[1] };
-            (m, w, strip)
-        })
+        .map(|(m, w)| (m, w, strip(m, real_bar(m))))
         .collect();
     for (m, w) in free_work_areas(&barred) {
         others.push((m, w, 0)); // whole monitor: nothing reserves a strip there
@@ -106,8 +118,7 @@ pub(crate) unsafe fn repair_work_areas() {
     }
     for (m, current) in list {
         let b = real_bar(m);
-        let strip = if i18n::style::autohide() { 0 } else { b[3] - b[1] };
-        let want = work(m, strip, at_top());
+        let want = work(m, strip(m, b), at_top());
         if current != want { set_work_area(rect(want)); }
     }
     for (m, current) in free_work_areas(&barred) {
@@ -137,13 +148,17 @@ pub(crate) unsafe fn sync() {
         }
     }
     for (w, m) in bars() {
+        if crate::mac_dock() {
+            crate::mac_glass(w);
+        } else {
+            crate::liquid::release(w); // nothing to undo on a bar that had no glass
+        }
         apply_opacity(w);
         let b = real_bar(m);
         let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
         SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
         SetThreadDpiAwarenessContext(ctx);
-        let strip = if i18n::style::autohide() { 0 } else { b[3] - b[1] };
-        set_work_area(rect(work(m, strip, at_top())));
+        set_work_area(rect(work(m, strip(m, b), at_top())));
         InvalidateRect(w, null(), 0);
     }
     // Monitors without a WinRust bar and without a visible Explorer taskbar (the primary with the main bar on another
@@ -160,7 +175,7 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
         return None;
     }
     let b = real_bar(m);
-    Some(work(m, b[3] - b[1], at_top()))
+    Some(work(m, strip(m, b), at_top()))
 }
 
 /// Hidden under a fullscreen window of its monitor, and with auto-hide while the pointer is away.
@@ -174,17 +189,26 @@ pub(crate) unsafe fn update(main: HWND) {
     GetCursorPos(&mut pt);
     for (w, m) in list {
         let shown = IsWindowVisible(w) != 0;
-        let b = real_bar(m);
+        let dock = crate::mac_dock();
+        let b = if dock { dock::stands(w) } else { real_bar(m) };
         let edge = if at_top() { pt.y <= m[1] } else { pt.y >= m[3] - 1 };
-        let over = pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]));
+        let over = if dock {
+            dock::over(m, b, (pt.x, pt.y), shown) || (shown && crate::fullscreen::tray_in_use())
+        } else {
+            pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]))
+        };
         let hides = match i18n::style::autohide_mode() {
             i18n::style::AutoHide::Always => true,
             i18n::style::AutoHide::Smart => front_covers(w, b),
             i18n::style::AutoHide::Off => false,
         };
+        dock::watch(w, dock && hides);
         let show = !covered.contains(&m) && (!hides || over || fly::any_open());
         if show != shown {
             if show {
+                if crate::mac_dock() {
+                    dock::refresh(w); // what is under it now, not what was when it left
+                }
                 SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             } else {
                 ShowWindow(w, SW_HIDE);
@@ -203,6 +227,7 @@ pub(crate) unsafe fn invalidate() {
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
         crate::drop_target::uninstall(w);
+        dock::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
             slot.get().release();

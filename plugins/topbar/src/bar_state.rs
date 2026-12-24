@@ -96,6 +96,7 @@ pub(crate) struct Pin {
     pub(crate) icon: HICON,
     pub(crate) file_manager: bool,
 }
+#[derive(Clone)]
 pub(crate) struct Btn {
     pub(crate) pin: Option<usize>,
     pub(crate) wins: Vec<HWND>,

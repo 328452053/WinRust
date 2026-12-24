@@ -118,7 +118,7 @@ pub(crate) unsafe fn place_tray(sys0: i32, sys1: i32, top: i32, bot: i32) {
 /// The width the strip takes on the bar (0 without one, or on a side bar). Latched at its widest so far, the
 /// way the widgets' pills keep their size: a reading that gains a digit must not move the row on the bar.
 pub(crate) fn width() -> i32 {
-    if vert() || ARGUS.get() == 0 {
+    if vert() || ARGUS.get() == 0 || second::lent() { // the one readings strip stands on the main bar
         return 0;
     }
     SLOT_W.get() + sc(6)

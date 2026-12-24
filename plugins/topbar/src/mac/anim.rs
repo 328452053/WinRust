@@ -26,10 +26,8 @@ unsafe fn seen_apps() {
     }
 }
 
-/// Once a second: when the window in front lies under the bar (or just left), the glass copies the screen again.
-/// A maximized window never does: the bar keeps its own strip.
-pub(crate) unsafe fn tick(hwnd: HWND) {
-    let fg = GetForegroundWindow();
+/// Whether the window in front `fg` reaches under the dock `hwnd`, and where it is.
+pub(crate) unsafe fn under(fg: HWND, hwnd: HWND) -> (bool, [i32; 4]) {
     let (mut over, mut at) = (false, [0; 4]);
     if !fg.is_null() && fg != hwnd && IsIconic(fg) == 0 && IsWindowVisible(fg) != 0 && IsWindowVisible(hwnd) != 0 {
         let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
@@ -47,6 +45,14 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
         over = r.bottom - frame > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right;
         at = [r.left, r.top, r.right, r.bottom];
     }
+    (over, at)
+}
+
+/// Once a second: when the window in front lies under the bar (or just left), the glass copies the screen again.
+/// A maximized window never does: the bar keeps its own strip.
+pub(crate) unsafe fn tick(hwnd: HWND) {
+    let fg = GetForegroundWindow();
+    let (over, at) = under(fg, hwnd);
     // "fill the screen" switched, or the list of exceptions changed: the strip comes or goes, the windows follow
     thread_local! { static FIT: RefCell<Option<(bool, Vec<String>)>> = const { RefCell::new(None) }; }
     fit_app(fg);

@@ -25,6 +25,7 @@ pub(super) unsafe fn app_window() -> HWND {
 pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
     if tick && mac_dock() {
         mac::tick(hwnd);
+        second::tick();
     } else if tick {
         mac::corner_hide();
     }

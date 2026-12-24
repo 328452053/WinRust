@@ -156,6 +156,27 @@ pub(crate) unsafe fn fly_toggle() {
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
 }
 
+/// The open tray flyout goes above `cx` (screen x) of another monitor's bar, where its chevron was clicked.
+pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
+    let w = TRAYFLY.get();
+    if IsWindowVisible(w) == 0 { return; }
+    let mut b: RECT = zeroed();
+    GetWindowRect(bar, &mut b);
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+        return;
+    }
+    let (_, fw, fh) = fly_size();
+    let (start, _, was) = TF_ANIM.get();
+    let mut now: RECT = zeroed();
+    GetWindowRect(w, &mut now);
+    let x = (cx - fw / 2).min(mi.rcMonitor.right - fw - sc(8)).max(mi.rcMonitor.left + sc(8));
+    let y = (b.top - sc(8) - fh).max(mi.rcMonitor.top + sc(8));
+    TF_ANIM.set((start, x, y));
+    SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
+}
+
 pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     cancel_fly_press(window);
     tray::hover::leave(window);
@@ -167,6 +188,7 @@ pub(super) unsafe fn hide_tray_flyout(window: HWND) {
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() {
         InvalidateRect(bar, null(), 0); // the bar's chevron turns with it
+        second::invalidate();
     }
 }
 
