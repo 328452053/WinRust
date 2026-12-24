@@ -46,8 +46,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     TrackMouseEvent(&mut track);
                 }
                 let o = act_at(k, x, y).map(|a| a.1);
-                if OVER.replace(o) != o {
-                    InvalidateRect(hw, null(), 0);
+                let old = OVER.replace(o);
+                if old != o {
+                    hover_changed(hw, k, old, o);
                 }
             }
         }

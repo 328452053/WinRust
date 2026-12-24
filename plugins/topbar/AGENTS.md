@@ -30,6 +30,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/appicons.rs` | loading icons of the Start list in the background. |
 | `fly/calendar.rs` | the month grid and reminders. |
 | `fly/draw.rs` | drawing the flyouts. |
+| `fly/hover.rs` | which rows of Start a moving pointer repaints. |
 | `fly/menus.rs` | context menus and the output device list. |
 | `fly/radio/` | Wi-Fi networks, the radio and brightness. |
 | `fly/start/` | Start: the app list, groups, search scoring and pins (`mod.rs`, `catalog.rs`, `favorites.rs`, `filter.rs`, `layout.rs`, `loader.rs`, `pins_io.rs`, `start_tests.rs`). |

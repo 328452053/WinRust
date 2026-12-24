@@ -99,7 +99,7 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
 // The open panel's picture and fonts, kept between its frames; released when it closes.
 thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 
-pub(super) fn release_canvas() { CANVAS.take(); }
+pub(super) fn release_canvas() { CANVAS.take(); forget_moving(); }
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();
@@ -120,6 +120,10 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     let (dc, bits) = (canvas.dc, canvas.bits);
     let clean = SaveDC(dc); // a painter may leave a clip or colours behind
+    if k == Kind::Start && !style().glass() {
+        // only what is out of date is drawn: under a moving pointer, a few rows (glass is presented as a whole)
+        IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
+    }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
     let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
@@ -172,7 +176,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     SelectObject(dc, of);
     RestoreDC(dc, clean);
     CANVAS.set(canvas);
-    if BUSY.get() {
+    if wants_frame() {
         winrust_common::frames::next(hw, 2); // next animation frame
     } else {
         KillTimer(hw, 2);

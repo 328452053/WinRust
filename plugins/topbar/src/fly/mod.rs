@@ -15,6 +15,7 @@ pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
+mod hover;
 mod ime;
 mod reads;
 mod actions;
@@ -32,6 +33,7 @@ mod wnd_mouse;
 mod tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
+use hover::*;
 use layout::*;
 use open::*;
 pub(crate) use open::preview_start_settings;
