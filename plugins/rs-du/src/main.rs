@@ -65,6 +65,17 @@ fn older(p: &Path, age: std::time::Duration) -> bool {
     own && (!m.is_dir() || fs::read_dir(p).into_iter().flatten().flatten().all(|e| older(&e.path(), age)))
 }
 
+/// `path_of(recs, id, _).1`, capped at `cap`, without building the path: stops walking once `cap` parts are counted.
+fn depth_of(recs: &HashMap<u32, Rec>, mut id: u32, cap: usize) -> usize {
+    let mut d = 0;
+    while d < cap.min(128) && id != ROOT {
+        d += 1;
+        let Some(r) = recs.get(&id) else { break };
+        id = r.parent;
+    }
+    d
+}
+
 fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize, usize)> {
     let mut args = args.into_iter();
     let (mut drive, mut top, mut depth) = (None, None, None);
@@ -104,7 +115,7 @@ fn main() {
     for (&id, &s) in &tot {
         match recs.get(&id) { Some(r) if r.dir && id != ROOT => dirs.push((id, s)), Some(_) if id != ROOT => files.push((id, s)), _ => {} }
     }
-    dirs.retain(|&(id, _)| path_of(&recs, id, drive).1 <= depth);
+    dirs.retain(|&(id, _)| depth_of(&recs, id, depth.saturating_add(1)) <= depth);
     dirs.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
     files.sort_by_key(|&(_, s)| std::cmp::Reverse(s));
     let rows = |v: &[(u32, u64)]| -> Vec<(String, u64)> { v.iter().take(top).map(|&(id, s)| (path_of(&recs, id, drive).0, s)).collect() };
@@ -136,6 +147,22 @@ mod tests {
         }
         assert_eq!(scan_args(["C:", "D:"]), None);
         assert_eq!(scan_args(["--depth", r"D:\"]), None);
+    }
+
+    #[test]
+    fn depth_filter_matches_path_depth() {
+        let rec = |parent, name: &str| Rec { parent, name: name.into(), dir: true, alloc: 0, logical: 0 };
+        // 10 -> 11 -> 12 under root, 20 has a missing parent, 30 <-> 31 is a cycle, 40 is a 200-deep chain
+        let mut recs: HashMap<u32, Rec> = [(ROOT, rec(ROOT, ".")), (10, rec(ROOT, "a")), (11, rec(10, "b")), (12, rec(11, "c")),
+            (20, rec(99, "x")), (30, rec(31, "p")), (31, rec(30, "q"))].into_iter().collect();
+        recs.extend((0..200).map(|i| (40 + i, rec(if i == 199 { ROOT } else { 41 + i }, "n"))));
+        for id in [ROOT, 10, 11, 12, 20, 30, 31, 40, 140, 239] {
+            let full = path_of(&recs, id, 'C').1;
+            for limit in [0, 1, 2, 3, 127, 128, 500, usize::MAX] {
+                assert_eq!(depth_of(&recs, id, limit.saturating_add(1)) <= limit, full <= limit, "id {id} limit {limit}");
+            }
+            assert_eq!(depth_of(&recs, id, usize::MAX), full, "id {id}");
+        }
     }
 
     fn record() -> Vec<u8> {
