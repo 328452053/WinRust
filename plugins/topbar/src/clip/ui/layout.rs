@@ -94,7 +94,9 @@ pub(crate) fn top_bar_layout(primary: Rect, scale: f32) -> TopBarLayout {
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
 /// Only includes `Undo` when `has_undo` is true (at least one annotation stroke exists).
 /// With `video` it offers only what a recording needs: sound on or off, and Record.
-pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32) -> SelBarLayout {
+pub(crate) fn selection_layout(
+    sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
+) -> SelBarLayout {
     let pad = px(6, scale);
     let gap = px(4, scale);
     let sep = px(13, scale);
@@ -119,6 +121,21 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, video: bool
         specs.push((SelAction::Copy, px(76, scale), true));
     }
     specs.push((SelAction::Clear, px(32, scale), false));
+    if !video && !order.is_empty() {
+        // Keep Undo with the tools and Clear at the end. New commands remain visible.
+        let group = |act| match act {
+            SelAction::Tool(_) => 0,
+            SelAction::Undo => 1,
+            SelAction::Clear => 3,
+            _ => 2,
+        };
+        specs.retain(|(act, ..)| !order.contains(&(*act, false)));
+        specs.sort_by_key(|(act, ..)| (group(*act), order.iter().position(|p| p.0 == *act).unwrap_or(order.len())));
+        for i in 0..specs.len() - 1 {
+            let next = specs[i + 1].0;
+            specs[i].2 = (group(specs[i].0) < 2 && group(next) >= 2) || next == SelAction::Clear;
+        }
+    }
 
     let mut inner_w = 0;
     for (i, &(_, w, has_sep)) in specs.iter().enumerate() {

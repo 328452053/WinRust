@@ -3,6 +3,7 @@
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
 mod text;
+pub(crate) mod toolbar;
 mod ui;
 pub(crate) mod pin;
 mod lens;
@@ -60,6 +61,7 @@ pub(in crate::clip) const MODE_ANIM_MS: f32 = 180.0;
 pub(in crate::clip) const PRESS_ANIM_MS: f32 = 110.0;
 
 pub(in crate::clip) struct St {
+    toolbar: Vec<(SelAction, bool)>,
     pub(in crate::clip) orig: HBITMAP,
     pub(in crate::clip) dim: HBITMAP,
     pub(in crate::clip) dim_sel: HBITMAP,
