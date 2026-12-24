@@ -46,6 +46,13 @@ pub fn list() -> Vec<(u32, String)> {
     v
 }
 
+/// PID to parent PID in a single process snapshot.
+pub fn parent_ids() -> std::collections::HashMap<u32, u32> {
+    let mut ids = std::collections::HashMap::new();
+    each(|p| { ids.insert(p.th32ProcessID, p.th32ParentProcessID); });
+    ids
+}
+
 /// Pids of the running processes that one of `parents` started.
 pub fn children(parents: &[u32]) -> Vec<u32> {
     let mut v = vec![];

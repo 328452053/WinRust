@@ -87,6 +87,7 @@ pub(crate) struct Owner {
     pub name: String,
     pub id: Identity,
     window: isize,
+    host: Identity,
     pub can_close: bool,
 }
 
@@ -101,16 +102,48 @@ fn main_window(h: HWND, pid: u32) -> bool {
     }
 }
 
-fn find_window(pid: u32) -> isize {
-    unsafe extern "system" fn visit(h: HWND, data: isize) -> i32 {
-        let (pid, found) = unsafe { &mut *(data as *mut (u32, isize)) };
-        if !main_window(h, *pid) { return 1; }
-        *found = h as isize;
-        0
+fn title_score(title: &str, file: &Path) -> u8 {
+    let title = title.to_lowercase();
+    let matched = |name: Option<&std::ffi::OsStr>| name.is_some_and(|n| !n.is_empty() && title.contains(&n.to_string_lossy().to_lowercase()));
+    if matched(file.file_name()) { 2 } else { u8::from(matched(file.file_stem())) }
+}
+
+fn find_window(id: Identity, file: &Path) -> Option<(isize, Identity)> {
+    use winrust_common::proc;
+    unsafe extern "system" fn collect(h: HWND, data: isize) -> i32 {
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(h, &mut pid);
+            if pid != std::process::id() && main_window(h, pid) {
+                (*(data as *mut Vec<(HWND, u32)>)).push((h, pid));
+            }
+        }
+        1
     }
-    let mut target = (pid, 0isize);
-    unsafe { EnumWindows(Some(visit), (&raw mut target) as isize); }
-    target.1
+    let mut windows: Vec<(HWND, u32)> = Vec::new();
+    unsafe { EnumWindows(Some(collect), (&raw mut windows) as isize); }
+    let score = |h| {
+        let mut title = [0u16; 512];
+        let len = unsafe { GetWindowTextW(h, title.as_mut_ptr(), title.len() as i32) };
+        title_score(&String::from_utf16_lossy(&title[..len as usize]), file)
+    };
+    if let Some(&(hwnd, _)) = windows.iter().rev().filter(|(_, pid)| *pid == id.pid).max_by_key(|(h, _)| score(*h)) {
+        return Some((hwnd as isize, id));
+    }
+    let links = proc::parent_ids();
+    let parent = links.get(&id.pid).copied().unwrap_or(0);
+    let image = std::path::PathBuf::from(proc::exe_path(id.pid)?.to_lowercase());
+    // A worker may own the lock while its parent or a sibling hosts the document.
+    // Require the same application directory and a matching document title.
+    windows.into_iter().rev().filter_map(|(h, pid)| {
+        let related = pid == parent || links.get(&pid).is_some_and(|&p| p == id.pid || (parent != 0 && p == parent));
+        if !related { return None; }
+        let title = score(h);
+        if title == 0 || Path::new(&proc::exe_path(pid)?.to_lowercase()).parent() != image.parent() { return None; }
+        let (host, _guard) = open_identity(pid)?;
+        if (pid == parent && host.born > id.born) || !ordinary(&host.user_process()?) { return None; }
+        Some(((title, pid == parent), (h as isize, host)))
+    }).max_by_key(|v| v.0).map(|v| v.1)
 }
 
 fn ordinary(process: &OwnedHandle) -> bool {
@@ -137,21 +170,25 @@ fn can_target(pid: u32, kind: RM_APP_TYPE) -> bool {
 impl Owner {
     #[cfg(test)]
     pub(crate) fn sample() -> Self {
-        Self { name: String::from("Editor"), id: Identity { pid: 0, born: 0 }, window: 1, can_close: true }
+        let id = Identity { pid: 0, born: 0 };
+        Self { name: String::from("Editor"), id, window: 1, host: id, can_close: true }
     }
 
-    fn from_info(info: &RM_PROCESS_INFO) -> Self {
+    fn from_info(info: &RM_PROCESS_INFO, file: &Path) -> Self {
         let ticks = info.Process.ProcessStartTime;
         let id = Identity {
             pid: info.Process.dwProcessId,
             born: (u64::from(ticks.dwHighDateTime) << 32) | u64::from(ticks.dwLowDateTime),
         };
         let name = String::from_utf16_lossy(info.strAppName.split(|&v| v == 0).next().unwrap_or_default());
-        let mut result = Self { name, id, window: 0, can_close: false };
-        if !can_target(id.pid, info.ApplicationType) { return result; }
+        let mut result = Self { name, id, window: 0, host: id, can_close: false };
+        if id.pid == std::process::id() || ![RmMainWindow, RmOtherWindow, RmUnknownApp].contains(&info.ApplicationType) { return result; }
         if let Some(process) = id.user_process() {
-            result.window = find_window(id.pid);
-            result.can_close = result.window != 0 && ordinary(&process);
+            if let Some((window, host)) = find_window(id, file) {
+                result.window = window;
+                result.host = host;
+                result.can_close = host == id && can_target(id.pid, info.ApplicationType) && ordinary(&process);
+            }
         }
         result
     }
@@ -161,7 +198,8 @@ impl Owner {
     pub fn switch_to(&self) -> bool {
         let Some(_process) = self.id.user_process() else { return false };
         let h = self.window as HWND;
-        if !main_window(h, self.id.pid) { return false; }
+        let Some(_host) = self.host.user_process() else { return false };
+        if !main_window(h, self.host.pid) { return false; }
         unsafe {
             if IsIconic(h) != 0 { ShowWindowAsync(h, SW_RESTORE); }
             SetForegroundWindow(h) != 0
@@ -170,7 +208,7 @@ impl Owner {
 
     /// Called only after the second click. Never retarget a replacement window.
     pub fn request_close(&self) -> bool {
-        if !self.can_close || self.id.pid == std::process::id() { return false; }
+        if !self.can_close || self.id != self.host || self.id.pid == std::process::id() { return false; }
         let Some(process) = self.id.user_process() else { return false };
         let h = self.window as HWND;
         ordinary(&process) && main_window(h, self.id.pid) && unsafe { PostMessageW(h, WM_CLOSE, 0, 0) != 0 }
@@ -219,7 +257,7 @@ fn query(path: &Path, deadline: Instant) -> Vec<Owner> {
                     infos.truncate(count as usize);
                     infos.sort_by_key(|info| info.Process.dwProcessId);
                     infos.dedup_by_key(|info| info.Process.dwProcessId);
-                    return infos.iter().take_while(|_| Instant::now() < deadline).map(Owner::from_info).collect();
+                    return infos.iter().take_while(|_| Instant::now() < deadline).map(|i| Owner::from_info(i, path)).collect();
                 }
                 _ => break,
             }
@@ -245,6 +283,13 @@ pub(super) fn lookup(path: &Path, deadline: Instant) -> mpsc::Receiver<Vec<Owner
 mod tests {
     use super::*;
 
+    #[test]
+    fn document_title_ranks_full_name_before_stem_and_unrelated_tabs() {
+        let p = Path::new(r"D:\工作簿1.xlsx");
+        assert_eq!(title_score("工作簿1.XLSX - Editor", p), 2);
+        assert_eq!(title_score("工作簿1 - Editor", p), 1);
+        assert_eq!(title_score("其他工作表", p), 0);
+    }
     #[test]
     fn never_target_self_services_or_the_system_shell() {
         let other = std::process::id() + 1;
