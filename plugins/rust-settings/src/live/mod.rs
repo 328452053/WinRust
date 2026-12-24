@@ -9,8 +9,11 @@ use winrust_common::live_wallpaper::{Live, displays};
 
 
 mod engine;
+mod remove;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};
+pub use remove::remove;
+pub(super) use remove::remove_rows;
 
 pub(super) use winrust_common::startup::RUN_KEY as RUN;
 pub(super) const RUN_NAME: &str = "WinRustWallpaper";
@@ -226,13 +229,64 @@ pub(super) fn rows() -> Vec<Row> {
         Row::Switch(t!("Пауза в играх и на весь экран", "Pause in games and fullscreen", ja: "ゲームと全画面表示中は一時停止", pt: "Pausar em jogos e tela cheia", zh: "游戏和全屏时暂停", es: "Pausar en juegos y pantalla completa", de: "Bei Spielen und Vollbild anhalten", fr: "Pause en jeu et en plein écran", tr: "Oyunlarda ve tam ekranda duraklat", tw: "遊戲與全螢幕時暫停", ko: "게임 및 전체 화면에서 일시 중지", uk: "Пауза в іграх і на весь екран").into(), pause_on, Op::LivePause),
         Row::Item(t!("Выключить живые обои", "Turn live wallpaper off", ja: "ライブ壁紙をオフにする", pt: "Desativar plano de fundo animado", zh: "关闭动态壁纸", es: "Desactivar el fondo animado", de: "Live-Hintergrund ausschalten", fr: "Désactiver le fond animé", tr: "Canlı duvar kâğıdını kapat", tw: "關閉動態桌布", ko: "라이브 배경 화면 끄기", uk: "Вимкнути живі шпалери").into(), String::new(), Cmd::LiveOff),
     ]);
+    let remove = remove_rows(&videos);
     rows.extend(videos.into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
+    rows.extend(remove);
     rows
 }
 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remove_in_deletes_only_direct_videos_and_clears_active_entries() {
+        let base = std::env::temp_dir().join(format!("winrust-live-rm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (own, outside, nested) = (base.join("own"), base.join("outside"), base.join("own").join("sub"));
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let vid = own.join("Rain.mp4");
+        let other = own.join("Waves.mp4");
+        let txt = own.join("note.txt");
+        let ext_vid = outside.join("Outside.mp4");
+        let sub_vid = nested.join("Nested.mp4");
+        for p in [&vid, &other, &txt, &ext_vid, &sub_vid] {
+            std::fs::write(p, b"data").unwrap();
+        }
+
+        let mut live = super::Live {
+            video: vid.to_string_lossy().into_owned(),
+            per: vec![("M1".into(), vid.to_string_lossy().into_owned()), ("M2".into(), other.to_string_lossy().into_owned())],
+            ..super::Live::default()
+        };
+
+        // Outside, nested, directory, and non-video paths are rejected and kept intact.
+        assert!(super::remove::remove_in(&ext_vid, &own, &mut live, |_| unreachable!()).is_err() && ext_vid.exists());
+        assert!(super::remove::remove_in(&own.join("..").join("outside").join("Outside.mp4"), &own, &mut live, |_| unreachable!()).is_err() && ext_vid.exists());
+        assert!(super::remove::remove_in(&sub_vid, &own, &mut live, |_| unreachable!()).is_err() && sub_vid.exists());
+        assert!(super::remove::remove_in(&own, &own, &mut live, |_| unreachable!()).is_err() && own.exists());
+        assert!(super::remove::remove_in(&txt, &own, &mut live, |_| unreachable!()).is_err() && txt.exists());
+
+        // Active video inside own_dir is stopped before deleting, across global and per-monitor entries.
+        let mut saved = false;
+        let stopped = super::remove::remove_in(&vid, &own, &mut live, |_| {
+            assert!(vid.exists());
+            saved = true;
+            Ok(())
+        }).unwrap();
+        assert!(saved && stopped && !vid.exists());
+        assert_eq!(live.video, "");
+        assert_eq!(live.video_for("M1"), None);
+        assert_eq!(live.video_for("M2"), Some(other.to_string_lossy().as_ref()));
+
+        // Deleting the last remaining active video clears per-monitor leftovers too.
+        let stopped_last = super::remove::remove_in(&other, &own, &mut live, |_| Ok(())).unwrap();
+        assert!(stopped_last && !other.exists() && !live.active() && live.per.is_empty());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn steam_libraries_are_read() {
         let vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\Games\\\\Steam\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
@@ -300,6 +354,8 @@ mod tests {
         assert!(super::same(item, "d:/steamlibrary/steamapps/workshop/content/431960/2722810197/scene.pkg"));
         assert!(!super::same(item, "D:/SteamLibrary/steamapps/workshop/content/431960/27228101970/scene.pkg"));
         assert!(super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4"));
+        assert!(super::same(r"\\?\C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4"));
+        assert!(super::same(r"\\?\UNC\server\share\Rain.mp4", "//server/share/Rain.mp4"));
         assert!(!super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain (2).mp4"));
     }
 }
