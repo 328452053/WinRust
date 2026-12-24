@@ -20,7 +20,8 @@ pub(crate) unsafe fn install(bar: *mut std::ffi::c_void) {
     let _ = OleInitialize(None);
     let helper: Option<IDropTargetHelper> = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
     let t: IDropTarget = BarDropT { bar: bar as isize, helper }.into();
-    if RegisterDragDrop(HWND(bar), &t).is_ok() {
+    // Registering works in an elevated bar too, but normal-rights apps' drags never reach it there: `poll` has to follow the mouse
+    if !winrust_common::proc::elevated() && RegisterDragDrop(HWND(bar), &t).is_ok() {
         INSTALLED.set(true);
     }
     // The fallback stays on no matter how the registration went: drops that carry no OLE (an elevated bar
@@ -53,6 +54,10 @@ pub(crate) fn bar_press(down: bool) {
     }
 }
 
+/// How long the poll waits on one button, about what Windows' own taskbar does. It sees a held mouse, not what is dragged:
+/// at BRING_REST_MS a text selection or a window pulled across the bar would switch apps.
+const POLL_REST_MS: u64 = 650;
+
 /// A drag at rest on the button `h` of the bar `bar` (watched by the poll only: a drop target is asked by OLE
 /// itself): its app comes forward, once per rest.
 unsafe fn dwell(bar: isize, h: i32) {
@@ -60,7 +65,7 @@ unsafe fn dwell(bar: isize, h: i32) {
     let (was_bar, was, since) = HOVER.get();
     if was_bar != bar || h != was {
         HOVER.set((bar, h, now));
-    } else if since != 0 && now.saturating_sub(since) >= BRING_REST_MS as u64 {
+    } else if since != 0 && now.saturating_sub(since) >= POLL_REST_MS {
         HOVER.set((bar, h, 0));
         if h >= 1 {
             // The foreground window may be the source of a drag onto its own group. Skip it once, never cycle
