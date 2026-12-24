@@ -78,6 +78,17 @@ pub(crate) const fn fitted_width(screen_w: i32, content_w: i32, min_w: i32) -> i
     if content_w > min_w { content_w } else { min_w }
 }
 
+/// Width of a bar on the left or right edge in logical px, for the bar size's delta `d`; with window titles it is a list.
+pub(crate) const fn side_width(d: i32, titles: bool) -> i32 {
+    if titles { 220 + 4 * d } else { 60 + d }
+}
+
+/// The icon size of a titled row `row` px high: rows get lower as windows are added, and the icon stays inside.
+pub(crate) const fn side_icon(row: i32, icon_px: i32, air: i32) -> i32 {
+    let room = if row > air { row - air } else { 1 };
+    if icon_px < room { icon_px } else { room }
+}
+
 /// Width of each app cell in the Oxid dock: natural `cell` while `apps_n * cell <= room`, otherwise shrunk to fit `room`
 /// without letting apps cross into the right-hand controls.
 pub(crate) const fn dock_cell(apps_n: i32, room: i32, cell: i32, min_cell: i32) -> i32 {
@@ -91,5 +102,27 @@ pub(crate) const fn dock_cell(apps_n: i32, room: i32, cell: i32, min_cell: i32) 
     } else {
         let fit = room / apps_n;
         if fit < floor { floor } else if fit > cell { cell } else { fit }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_titled_side_bar_is_a_list_at_every_bar_size() {
+        for d in [-12, -6, 0, 8] {
+            assert_eq!(side_width(d, false), 60 + d);
+            assert!(side_width(d, true) >= 160, "{d}");
+        }
+        assert!(side_width(-12, true) < side_width(-6, true) && side_width(0, true) < side_width(8, true));
+    }
+
+    #[test]
+    fn the_icon_of_a_titled_row_shrinks_with_the_row() {
+        assert_eq!(side_icon(40, 20, 2), 20); // room to spare: the size asked for
+        assert_eq!(side_icon(22, 20, 2), 20);
+        assert_eq!(side_icon(16, 20, 2), 14);
+        assert_eq!(side_icon(1, 20, 2), 1);
     }
 }

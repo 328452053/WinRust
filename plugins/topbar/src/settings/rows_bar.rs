@@ -28,6 +28,8 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення")),
         choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치", uk: "Де панель"), &sides, if crate::at_top() { Side::Top } else { st::side() }, |s| {
             st::set_side(s);
+            refresh_buttons(); // side titles split the windows' buttons, a bottom bar may group them
+            second::invalidate();
             relook(true);
         }),
         choice(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏", es: "Ocultar la barra hasta que haga falta", de: "Leiste ausblenden, bis sie gebraucht wird", fr: "Masquer la barre jusqu’à ce qu’elle soit nécessaire", tr: "Gerekene kadar çubuğu gizle", tw: "不使用時自動隱藏工作列", ko: "필요할 때까지 작업 표시줄 숨기기", uk: "Ховати панель, доки вона не потрібна"), &[
@@ -39,6 +41,14 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(true);
         }),
     ];
+    if crate::vert() {
+        rows.insert(2, toggle(t!("Заголовки окон на боковой панели", "Window titles on the side bar", ja: "サイドバーにウィンドウのタイトルを表示", pt: "Títulos das janelas na barra lateral", zh: "侧边任务栏显示窗口标题", es: "Títulos de las ventanas en la barra lateral", de: "Fenstertitel in der seitlichen Leiste", fr: "Titres des fenêtres sur la barre latérale", tr: "Yan çubukta pencere başlıkları", tw: "側邊工作列顯示視窗標題", ko: "세로 작업 표시줄에 창 제목 표시", uk: "Заголовки вікон на бічній панелі"), crate::opt(Opt::SideTitles) != 0, || {
+            flip(Opt::SideTitles);
+            refresh_buttons();
+            second::invalidate();
+            relook(true);
+        }).hint(t!("Панель становится шире, у каждого окна своя строка", "The bar gets wider, each window has a row of its own", ja: "バーが広がり、ウィンドウごとに 1 行になります", pt: "A barra fica mais larga e cada janela tem a sua linha", zh: "任务栏会变宽，每个窗口单独占一行", es: "La barra se ensancha y cada ventana tiene su propia fila", de: "Die Leiste wird breiter, jedes Fenster hat eine eigene Zeile", fr: "La barre s’élargit, chaque fenêtre a sa propre ligne", tr: "Çubuk genişler, her pencerenin kendi satırı olur", tw: "工作列會變寬，每個視窗各佔一列", ko: "표시줄이 넓어지고 창마다 한 줄씩 표시됩니다", uk: "Панель стає ширшою, кожне вікно має власний рядок")));
+    }
     if st::autohide() {
         let delays: Vec<_> = [500u32, 1000, 2000, 5000].into_iter().map(|ms| (ms, tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", cs: "{} s", es: "{} s", de: "{} s", fr: "{} s", tr: "{} sn", tw: "{} 秒", ko: "{}초", uk: "{} с", ms as f32 / 1000.0))).collect();
         rows.push(choice(t!("Прятать, если включено, через", "When hiding is on, hide after", ja: "自動的に隠すまでの時間", pt: "Com ocultação ativa, esconder após", zh: "启用隐藏时，延迟", es: "Con la ocultación activa, ocultar tras", de: "Wenn Ausblenden aktiv ist, ausblenden nach", fr: "Délai avant masquage automatique", tr: "Gizleme açıkken şu süre sonra gizle", tw: "啟用自動隱藏時，延遲隱藏", ko: "자동 숨김 대기 시간", uk: "Ховати, якщо ввімкнено, через", cs: "Při zapnutém skrývání skrýt po"), &delays, match crate::opt(Opt::HideDelay) { 0 => 2000, v => v }, |ms| {

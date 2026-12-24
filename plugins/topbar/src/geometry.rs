@@ -162,7 +162,7 @@ pub(super) fn bar_h() -> i32 {
         return mac::bar_height();
     }
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vert() { sc(60 + d) } else { sc(BAR_H + d) }
+    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d) }
 }
 
 pub(super) fn lang_slot() -> i32 {
