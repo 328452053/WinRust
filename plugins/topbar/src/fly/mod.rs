@@ -253,3 +253,9 @@ pub fn note(s: &str) {
     NOTE.set(s.to_string());
 }
 
+
+/// Shared by the projection tile and Win+P.
+pub(super) unsafe fn project() {
+    close();
+    let _ = std::process::Command::new("DisplaySwitch.exe").spawn();
+}

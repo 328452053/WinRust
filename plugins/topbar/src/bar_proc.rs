@@ -106,6 +106,12 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
         }
+        WIN_PANEL => match wp {
+            0x41 => fly::toggle(fly::Kind::Quick),
+            0x4E => fly::toggle(fly::Kind::Cal),
+            0x50 => fly::project(),
+            _ => {}
+        },
         WIN_EMOJI => emoji::show(),
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
