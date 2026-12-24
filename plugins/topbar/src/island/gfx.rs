@@ -30,7 +30,7 @@ pub(super) unsafe fn equalizer(dc: HDC, x: i32, mid: i32, phase: f32, c: u32) {
     }
 }
 
-/// An anti-aliased rounded rectangle in `c` (GDI+), whatever the style: the island is always round.
+/// A rectangle in `c` (GDI+), rounded unless the style is square.
 pub(super) unsafe fn round_fill(dc: HDC, r: RECT, c: u32, d: f32) {
     let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
     gp_rounded(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, d, false, argb);
@@ -58,7 +58,7 @@ pub(super) unsafe fn gp_rounded(dc: HDC, x: f32, y: f32, w: f32, h: f32, d: f32,
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let d = d.min(w).min(h).max(0.5);
+    let d = if crate::style().square() { 0.5 } else { d.min(w).min(h).max(0.5) }; // half a pixel: a square
     let mut path: *mut GpPath = null_mut();
     GdipCreatePath(FillModeAlternate, &mut path);
     if square_top {
