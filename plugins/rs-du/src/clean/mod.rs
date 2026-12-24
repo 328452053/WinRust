@@ -117,6 +117,11 @@ fn old_downloads() -> Option<Item> {
         note: t!("Скорее всего, программы уже установлены.", "Most likely the programs are already installed.", ja: "おそらくそのプログラムはすでにインストール済みです。", pt: "Provavelmente os programas já estão instalados.", zh: "程序很可能已经安装。", es: "Lo más probable es que esos programas ya estén instalados.", de: "Die Programme sind höchstwahrscheinlich bereits installiert.", fr: "Les programmes sont probablement déjà installés.", tr: "Programlar büyük olasılıkla zaten yüklü.", tw: "這些程式多半已經安裝完成。", uk: "Найімовірніше, програми вже встановлено."), paths, bytes: 0, min_age: Duration::ZERO })
 }
 
+/// Is this file inside the user's profile? Both in lower case, `profile` with its closing backslash; the drive letter does not count.
+fn in_profile(path: &str, profile: &str) -> bool {
+    path.get(3..).zip(profile.get(3..)).is_some_and(|(p, me)| p.starts_with(me))
+}
+
 /// Biggest forgotten videos/archives/installers in the user's own folders (not cloud folders, not AppData).
 fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip: &[PathBuf]) -> Vec<Item> {
     const EXT: [&str; 10] = ["mp4", "mkv", "avi", "mov", "iso", "zip", "rar", "7z", "exe", "msi"];
@@ -130,7 +135,7 @@ fn big_old(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, skip:
     for (s, id) in c {
         let p = PathBuf::from(path_of(recs, id, drive).0);
         let low = p.to_string_lossy().to_lowercase();
-        if low.get(3..) != me.get(3..).and_then(|rel| low.get(3..3 + rel.len())) || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
+        if !in_profile(&low, &me) || NO.iter().any(|k| low.contains(k)) || skip.contains(&p) || !p.metadata().is_ok_and(|m| quiet_for(&m, 180)) { continue; }
         out.push(Item { risk: Risk::Ask, how: How::Quarantine, label: p.to_string_lossy().into(), note: t!("Большой файл, который давно не открывали.", "A large file that has not been opened for a long time.", ja: "長期間開かれていない大きなファイルです。", pt: "Um arquivo grande que não é aberto há muito tempo.", zh: "很久没有打开过的大文件。", es: "Un archivo grande que no se abre desde hace mucho.", de: "Eine große Datei, die lange nicht geöffnet wurde.", fr: "Fichier volumineux qui n’a pas été ouvert depuis longtemps.", tr: "Uzun süredir açılmamış büyük bir dosya.", tw: "很久沒有開啟過的大型檔案。", uk: "Великий файл, який давно не відкривали."), paths: vec![p], bytes: s, min_age: Duration::ZERO });
         if out.len() == 15 { break; }
     }
@@ -250,6 +255,13 @@ mod tests {
         select("n", &mut s); assert_eq!(s, [false; 4]);
         for no in ["no", "q", "нет", "exit", "1 no"] { let mut s = [true; 4]; select(no, &mut s); assert_eq!(s, [false; 4], "{no}"); }
         select("a", &mut s); assert_eq!(s, [true; 4]);
+    }
+
+    #[test]
+    fn big_files_are_looked_for_inside_the_profile_only() {
+        let me = r"c:\users\me\";
+        assert!(in_profile(r"c:\users\me\videos\a.mkv", me));
+        for other in [r"c:\users\other\a.mkv", r"c:\users\me2\a.mkv", r"c:\a.mkv", r"c:\"] { assert!(!in_profile(other, me), "{other}"); }
     }
 
     #[test]
