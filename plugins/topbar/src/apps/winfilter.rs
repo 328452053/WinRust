@@ -55,6 +55,7 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
     ) || class.contains("TrayIconMessageWindow")
         || class.contains("QEventDispatcherWin32")
         || class.contains("QWindowTool")
+        || class.starts_with(".NET-BroadcastEventWindow") // .NET's message window, seen on the bar for WhatsApp (#1913)
         || matches!(title, "QTrayIconMessageWindow" | "Default IME" | "MSCTFIME UI" | "DWM Notification Window")
 }
 
@@ -159,6 +160,7 @@ mod tests {
         assert!(is_helper_window("QEventDispatcherWin32", ""));
         assert!(is_helper_window("Dwm", "DWM Notification Window"), "dwm.exe (#1816)");
         assert!(is_helper_window("Dwm", ""));
+        assert!(is_helper_window(".NET-BroadcastEventWindow.4.0.0.0.141b42a.0", ""), "(#1913)");
         assert!(is_helper_window("", "DWM Notification Window"));
         assert!(is_helper_window("DummyDWMListenerWindow", ""));
         assert!(is_helper_window("WorkerW", ""));

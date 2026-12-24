@@ -42,6 +42,19 @@ pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
     }
 }
 
+/// What the last linked click changed besides itself: (clicked, dragged along, its switch before).
+pub(crate) type Dragged = Option<(usize, usize, bool)>;
+
+/// The other switch to set after `i` was clicked, and what to remember. A second click on `i` puts back what the first
+/// one dragged along: without it, topbar off and on again left the Explorer replacement marked for removal.
+pub(crate) fn drag(memory: Dragged, i: usize, link: Option<(usize, bool)>, ticked: impl Fn(usize) -> bool) -> (Option<(usize, bool)>, Dragged) {
+    match (memory, link) {
+        (Some((by, other, was)), _) if by == i => (Some((other, was)), None),
+        (_, Some((o, v))) if ticked(o) != v => (Some((o, v)), Some((i, o, ticked(o)))),
+        (m, _) => (None, m.filter(|&(_, other, _)| other != i)), // the user decided about the dragged one
+    }
+}
+
 /// Which installed plugins `update all` refreshes: bulk components only, never extras (debloat/purge would re-apply).
 pub(crate) fn updatable_all(plugins: impl IntoIterator<Item = (usize, bool, bool, bool)>) -> Vec<usize> {
     plugins.into_iter().filter(|&(_, has_actions, bulk, installed)| has_actions && bulk && installed).map(|(i, ..)| i).collect()
@@ -103,6 +116,19 @@ mod tests {
         assert_eq!(linked(RUST_EXPLORER, true), Some(("topbar", true)));
         assert_eq!(linked("topbar", false), Some((RUST_EXPLORER, false)));
         assert_eq!(linked("topbar", true), None);
+    }
+
+    #[test]
+    fn a_second_click_puts_the_dragged_switch_back() {
+        // 0 = topbar, 1 = explorer, both on: topbar off drags explorer off, topbar on brings it back
+        let (set, memory) = drag(None, 0, Some((1, false)), |_| true);
+        assert_eq!((set, memory), (Some((1, false)), Some((0, 1, true))));
+        assert_eq!(drag(memory, 0, None, |_| false), (Some((1, true)), None));
+        // an unrelated click keeps the memory, a click on the dragged one drops it
+        assert_eq!(drag(memory, 5, None, |_| false), (None, memory));
+        assert_eq!(drag(memory, 1, Some((0, true)), |_| false), (Some((0, true)), Some((1, 0, false))));
+        // nothing was dragged: nothing to put back
+        assert_eq!(drag(None, 0, Some((1, false)), |_| false), (None, None));
     }
 
     #[test]

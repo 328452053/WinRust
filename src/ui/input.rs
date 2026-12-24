@@ -155,9 +155,12 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             if !locked(i) {
                 MSG.lock().unwrap().0.clear(); // an old error would hide what the choice does
                 let on = !SELECTED[i].fetch_xor(true, Relaxed);
-                if let Some((other, v)) = linked(PLUGINS[i].name, on) {
-                    PLUGINS.iter().position(|p| p.name == other).inspect(|&o| SELECTED[o].store(v, Relaxed));
+                let link = linked(PLUGINS[i].name, on).and_then(|(other, v)| Some((PLUGINS.iter().position(|p| p.name == other)?, v)));
+                let (set, memory) = drag(DRAGGED.get(), i, link, |o| SELECTED[o].load(Relaxed));
+                if let Some((o, v)) = set {
+                    SELECTED[o].store(v, Relaxed);
                 }
+                DRAGGED.set(memory);
             }
             repaint();
         }
