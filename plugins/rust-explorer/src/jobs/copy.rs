@@ -4,8 +4,9 @@ use super::under::Under;
 use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, walk_in};
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
+use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 
-/// Outcome of a copy that did not fail: finished, cancelled and rolled back (the destination is as it was), or a
+/// Outcome of a copy that did not fail: finished, cancelled and rolled back (see `rollback`), or a
 /// multi-item move cancelled during its final delete phase.
 #[derive(Debug)]
 pub(super) enum Copied {
@@ -16,11 +17,18 @@ pub(super) enum Copied {
     PartiallyMoved(Vec<(PathBuf, PathBuf)>),
 }
 
-/// Removes whatever a cancelled copy already made at the destination tops.
-fn rollback_tops(tops: &[(PathBuf, PathBuf)]) {
-    for (_, dst) in tops {
-        if let Ok(m) = fs::symlink_metadata(dst) {
-            let _ = if m.is_dir() { fs::remove_dir_all(dst) } else { fs::remove_file(dst) };
+/// Removes the copies a cancelled job made at the destination tops, for good, so when in doubt an item stays: a file
+/// that does not match its source (someone else's, or changed since), a copy whose source is gone, and a folder that
+/// still holds anything.
+fn rollback(tops: &[(PathBuf, PathBuf)], entries: &[Entry]) {
+    let under = Under::new(entries, tops.len());
+    for (root, dst) in tops {
+        for (src, _, size) in under.of(root).into_iter().map(|i| &entries[i]) {
+            let Ok(relative) = src.strip_prefix(root) else { continue };
+            let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
+            // the source is looked for last: `changed_since_copy` calls a missing one unchanged
+            if (size.is_some() && changed_since_copy(src, &copy)) || fs::metadata(src).is_err() { continue; }
+            let _ = remove_entry(&copy, size.is_none());
         }
     }
 }
@@ -83,7 +91,7 @@ pub(super) fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p
     let under = Under::new(entries, tops.len());
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
-            rollback_tops(&tops[i..]);
+            rollback(&tops[i..], entries);
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
@@ -133,7 +141,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
     for (_, rel, size) in &entries {
         if !p.wait() {
-            rollback_tops(&tops);
+            rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if size.is_none() {
@@ -167,8 +175,10 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
                             p.total_bytes.fetch_sub(e.2.unwrap(), Relaxed);
                             p.total_files.fetch_sub(1, Relaxed);
                         }
-                        Err(_) if p.cancelled() => {
-                            let _ = fs::remove_file(&dst); // CopyFileEx stopped in the middle: no half file left behind
+                        Err(err) if p.cancelled() => {
+                            // CopyFileEx stopped in the middle: no half file left behind. After any other error (the name
+                            // was already taken, say) the file there may be someone else's
+                            if err.raw_os_error() == Some(ERROR_REQUEST_ABORTED as i32) { let _ = fs::remove_file(&dst); }
                         }
                         Err(err) => {
                             if fs::symlink_metadata(&dst).is_ok() { mutated.store(true, Relaxed); } // a partial file may remain
@@ -180,7 +190,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
         }
     });
     if p.cancelled() {
-        rollback_tops(&tops);
+        rollback(&tops, &entries);
         return Ok(Copied::Cancelled);
     }
     let errors = errors.into_inner().unwrap();
@@ -193,7 +203,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     tops.retain(|(src, _)| !skipped.contains(src));
     if then_delete {
         if !p.wait() {
-            rollback_tops(&tops);
+            rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if let Some(l) = entries.iter().filter(|e| e.2.is_none()).find_map(|e| folder_link_in(&e.0)).or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {

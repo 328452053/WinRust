@@ -573,6 +573,57 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_a_move_keeps_files_it_did_not_copy() {
+        let d = tmp("cancelforeign");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        for f in ["a.txt", "sub/b.txt", "edited.txt", "gone.txt"] { fs::write(src.join(f), f).unwrap(); }
+        fs::create_dir(&dst).unwrap();
+        copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        walk(&src, "src".into(), &mut entries).unwrap();
+        // while the job runs: a new file and an edited copy at the destination, and a source that disappears
+        fs::write(dst.join("src/other.txt"), "mine").unwrap();
+        fs::write(dst.join("src/edited.txt"), "edited since").unwrap();
+        fs::remove_file(src.join("gone.txt")).unwrap();
+        let tops = [(src.clone(), dst.join("src"))];
+        let outcome = finish_move_with(&tops, &entries, &Progress::new(String::new()), || false).unwrap();
+        assert!(matches!(outcome, Copied::Cancelled));
+        assert_eq!(fs::read_to_string(dst.join("src/other.txt")).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(dst.join("src/edited.txt")).unwrap(), "edited since");
+        assert_eq!(fs::read_to_string(dst.join("src/gone.txt")).unwrap(), "gone.txt", "the only copy left");
+        assert!(!dst.join("src/a.txt").exists() && !dst.join("src/sub").exists(), "what the job copied is removed");
+        assert!(src.join("a.txt").is_file() && src.join("sub/b.txt").is_file());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_copy_keeps_a_file_that_took_the_name() {
+        let d = tmp("cancelcopy");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a.txt"), "source").unwrap();
+        for foreign in [false, true] {
+            let dst = d.join(format!("dst-{foreign}"));
+            fs::create_dir(&dst).unwrap();
+            let p = Progress::new(String::new());
+            std::thread::scope(|s| {
+                let hold = p.current.lock().unwrap(); // the copy thread stops here, just before its first file
+                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, false, &p));
+                while !dst.join("src").is_dir() && !job.is_finished() { std::thread::sleep(std::time::Duration::from_millis(5)); }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if foreign { fs::write(dst.join("src/a.txt"), "someone else's").unwrap(); }
+                p.cancel.store(true, Relaxed);
+                drop(hold);
+                assert!(matches!(job.join().unwrap(), Ok(Copied::Cancelled)));
+            });
+            assert_eq!(dst.join("src").exists(), foreign, "nothing of the job itself is left");
+            if foreign { assert_eq!(fs::read_to_string(dst.join("src/a.txt")).unwrap(), "someone else's"); }
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_move_keeps_what_arrived_after_the_copy() {
         let d = tmp("movelate");
         tree(&d);
