@@ -46,7 +46,7 @@ fn wipe(p: &Path, min_age: std::time::Duration) {
         for e in rd.flatten() {
             let q = e.path();
             if !min_age.is_zero() && !older(&q, min_age) {
-                if e.file_type().is_ok_and(|t| t.is_dir()) { wipe(&q, min_age); let _ = fs::remove_dir(&q); } // only empty ones go
+                if e.file_type().is_ok_and(|t| t.is_dir()) { wipe(&q, min_age); } // it, or something in it, is new: it stays, even if empty now
                 continue;
             }
             let _ = match e.file_type() {
@@ -220,6 +220,23 @@ mod tests {
         wipe(&d, std::time::Duration::ZERO);
         assert!(d.is_dir() && dir_size(&d) == 0 && fs::read_dir(&d).unwrap().count() == 0);
         fs::remove_dir(&d).unwrap();
+    }
+
+    #[test]
+    fn wipe_by_age_keeps_new_folders_and_takes_old_ones() {
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+        let d = env::temp_dir().join(format!("rs-du-test-age-{}", std::process::id()));
+        for p in ["new/old", "old/deeper"] { fs::create_dir_all(d.join(p)).unwrap(); }
+        let t = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        for p in ["new/old", "old/deeper", "old"] {
+            // FILE_FLAG_BACKUP_SEMANTICS opens a folder
+            let f = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
+            f.set_times(fs::FileTimes::new().set_created(t).set_modified(t)).unwrap();
+        }
+        wipe(&d, std::time::Duration::from_secs(3600));
+        let there = ["new", "new/old", "old"].map(|p| d.join(p).exists());
+        fs::remove_dir_all(&d).unwrap();
+        assert_eq!(there, [true, false, false], "a folder made just now stays, old ones go");
     }
 
     #[test]
