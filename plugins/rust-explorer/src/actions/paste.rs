@@ -136,8 +136,13 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) {
 pub(crate) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
     if zipx::split_zip(dir).is_some() { return Vec::new(); } // an archive is read-only here
     let Some((paths, _)) = sh::clip_get() else { return Vec::new() };
+    make_shortcuts(h, &paths, dir)
+}
+
+/// A shortcut in `dir` to each of `paths` ("Paste shortcut", "Create shortcut"). Returns the ones made.
+pub(crate) fn make_shortcuts(h: HWND, paths: &[PathBuf], dir: &Path) -> Vec<PathBuf> {
     let mut made = Vec::new();
-    for p in &paths {
+    for p in paths {
         match sh::create_shortcut(p, dir) {
             Ok(lnk) => made.push(lnk),
             Err(e) => {
@@ -147,6 +152,16 @@ pub(crate) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
         }
     }
     made
+}
+
+/// Whether "Create shortcut" can work on `paths`, shown in `dir`: a drive, This PC and the Recycle Bin have no file to
+/// point a `.lnk` at, and This PC is no folder to put one in.
+pub(crate) fn can_make_shortcuts(paths: &[PathBuf], dir: &Path) -> bool {
+    !this_pc(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
+}
+
+pub(crate) fn create_shortcut_label() -> &'static str {
+    t!("Создать ярлык", "Create shortcut", ja: "ショートカットの作成", pt: "Criar atalho", zh: "创建快捷方式", cs: "Vytvořit zástupce", es: "Crear acceso directo", de: "Verknüpfung erstellen", fr: "Créer un raccourci", tr: "Kısayol oluştur", tw: "建立捷徑", ko: "바로 가기 만들기", uk: "Створити ярлик")
 }
 
 pub(crate) fn paste_shortcut_label() -> &'static str {
@@ -190,6 +205,17 @@ mod tests {
         assert!(!folder_merge(&[], dest));
         from.push(PathBuf::from(r"\\server\share\other"));
         assert!(!folder_merge(&from, dest));
+    }
+
+    #[test]
+    fn shortcuts_are_offered_for_files_and_folders_only() {
+        let dir = Path::new(r"C:\work");
+        let (file, folder) = (dir.join("a.txt"), dir.join("sub"));
+        assert!(can_make_shortcuts(&[file.clone(), folder], dir));
+        assert!(!can_make_shortcuts(&[], dir));
+        assert!(!can_make_shortcuts(&[PathBuf::from(r"D:\")], dir), "a drive has no name to give the shortcut");
+        assert!(!can_make_shortcuts(&[file.clone(), PathBuf::from(BIN)], dir));
+        assert!(!can_make_shortcuts(&[file], Path::new(THIS_PC)));
     }
 
     #[test]
