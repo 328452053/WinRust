@@ -13,6 +13,15 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
     fly::move_to_bar(kind, hwnd, at_top());
 }
 
+/// The windows button `i` stands for on this bar.
+unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
+    let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
+    if crate::opt(crate::Opt::OwnMonitor) != 0 {
+        wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+    }
+    wins
+}
+
 unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     let press = TogglePress::begin(hwnd, i);
     match i {
@@ -25,10 +34,7 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 launch_instance(button);
                 return;
             }
-            let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
-            if crate::opt(crate::Opt::OwnMonitor) != 0 {
-                wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
-            }
+            let wins = wins_here(hwnd, i);
             match msg {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
@@ -168,6 +174,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let h = over();
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
+        }
+        WM_MOUSEWHEEL if crate::opt(crate::Opt::WheelWindow) != 0 => {
+            let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
+            let wins = if h > 0 { wins_here(hwnd, h) } else { Vec::new() };
+            let steps = crate::bar_input::wheel_notches(if wins.is_empty() { NONE } else { h }, wp);
+            crate::wheel_window(&wins, steps);
         }
         WM_RBUTTONDOWN => {
             TogglePress::cancel();

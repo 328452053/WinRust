@@ -187,7 +187,7 @@ pub(crate) unsafe fn bring_group(members: &[HWND], focus: Option<HWND>) {
 }
 
 /// Most recently active window in `wins`, using a Z-order snapshot with normal windows tiered before topmost overlays.
-unsafe fn last_active_in(wins: &[HWND], fg: Option<HWND>) -> Option<HWND> {
+pub(super) unsafe fn last_active_in(wins: &[HWND], fg: Option<HWND>) -> Option<HWND> {
     let mut v: Vec<HWND> = Vec::new();
     EnumWindows(Some(collect), &mut v as *mut _ as LPARAM);
     let with_topmost: Vec<(HWND, bool)> = v
