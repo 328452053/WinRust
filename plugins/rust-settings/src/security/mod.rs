@@ -28,7 +28,8 @@ const DEFENDER: &str = r"SOFTWARE\Microsoft\Windows Defender";
 const FW_BASE: &str = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
 const EXPLORER_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer";
 const SYSTEM_POL: &str = r"SOFTWARE\Policies\Microsoft\Windows\System";
-const EDGE_KEY: &str = r"Software\Microsoft\Edge";
+const EDGE_SMARTSCREEN_KEY: &str = r"Software\Microsoft\Edge\SmartScreenEnabled";
+const EDGE_PUA_KEY: &str = r"Software\Microsoft\Edge\SmartScreenPuaEnabled";
 const EDGE_POL: &str = r"SOFTWARE\Policies\Microsoft\Edge";
 const HVCI_KEY: &str = r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const LSA_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Lsa";
@@ -282,5 +283,39 @@ mod tests {
             assert!(home_max_scroll(cw, ch, dpi) > 0); // 2 columns of 4 rows no longer fit the default window height
         }
         LIST_LAYOUT.set(false);
+    }
+
+    #[test]
+    fn edge_flag_on_respects_policy_and_user_default_value() {
+        use super::status::edge_flag_on;
+        assert!(!edge_flag_on(Some(0), None));
+        assert!(!edge_flag_on(Some(0), Some(1)));
+        assert!(!edge_flag_on(Some(0), Some(0)));
+        assert!(!edge_flag_on(None, Some(0)));
+        assert!(edge_flag_on(None, None));
+        assert!(edge_flag_on(None, Some(1)));
+        assert!(edge_flag_on(Some(1), Some(1)));
+    }
+
+    #[test]
+    fn hkcu_default_dword_round_trips() {
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyW, RegDeleteTreeW};
+        struct KeyGuard(String);
+        impl Drop for KeyGuard {
+            fn drop(&mut self) {
+                unsafe {
+                    RegDeleteTreeW(HKEY_CURRENT_USER, sys::wide(&self.0).as_ptr());
+                    // Remove the parent only if empty (fails harmlessly when other subkeys exist).
+                    RegDeleteKeyW(HKEY_CURRENT_USER, sys::wide(r"Software\WinRust").as_ptr());
+                }
+            }
+        }
+        let key = format!(r"Software\WinRust\test-edge-smartscreen-{}", std::process::id());
+        let _guard = KeyGuard(key.clone());
+        assert_eq!(sys::dword(HKEY_CURRENT_USER, &key, ""), None);
+        assert!(sys::set_hkcu_dword(&key, "", 0));
+        assert_eq!(sys::dword(HKEY_CURRENT_USER, &key, ""), Some(0));
+        assert!(sys::set_hkcu_dword(&key, "", 1));
+        assert_eq!(sys::dword(HKEY_CURRENT_USER, &key, ""), Some(1));
     }
 }

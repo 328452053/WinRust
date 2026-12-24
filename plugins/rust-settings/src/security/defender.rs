@@ -138,7 +138,7 @@ pub(crate) fn toggle(op: Op) {
             if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled") == Some(0) {
                 note(blocked_text());
             } else if let Some(on) = edge_smartscreen_on() {
-                let ok = sys::set_hkcu_dword(EDGE_KEY, "SmartScreenEnabled", u32::from(!on));
+                let ok = sys::set_hkcu_dword(EDGE_SMARTSCREEN_KEY, "", u32::from(!on));
                 note(if ok { applied } else { blocked_text() });
             }
         }
@@ -146,7 +146,7 @@ pub(crate) fn toggle(op: Op) {
             if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled") == Some(0) {
                 note(blocked_text());
             } else if let Some(on) = edge_pua_on() {
-                let ok = sys::set_hkcu_dword(EDGE_KEY, "SmartScreenPuaEnabled", u32::from(!on));
+                let ok = sys::set_hkcu_dword(EDGE_PUA_KEY, "", u32::from(!on));
                 note(if ok { applied } else { blocked_text() });
             }
         }

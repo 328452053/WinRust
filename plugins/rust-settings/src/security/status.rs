@@ -64,18 +64,22 @@ pub(crate) fn smartscreen_on() -> Option<bool> {
     Some(sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").is_none_or(|v| v != "Off"))
 }
 
+pub(super) fn edge_flag_on(policy: Option<u32>, user: Option<u32>) -> bool {
+    policy != Some(0) && user != Some(0)
+}
+
 pub(crate) fn edge_smartscreen_on() -> Option<bool> {
-    if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled") == Some(0) {
-        return Some(false);
-    }
-    Some(sys::dword(HKEY_CURRENT_USER, EDGE_KEY, "SmartScreenEnabled") != Some(0))
+    Some(edge_flag_on(
+        sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled"),
+        sys::dword(HKEY_CURRENT_USER, EDGE_SMARTSCREEN_KEY, ""),
+    ))
 }
 
 pub(crate) fn edge_pua_on() -> Option<bool> {
-    if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled") == Some(0) {
-        return Some(false);
-    }
-    Some(sys::dword(HKEY_CURRENT_USER, EDGE_KEY, "SmartScreenPuaEnabled") != Some(0))
+    Some(edge_flag_on(
+        sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled"),
+        sys::dword(HKEY_CURRENT_USER, EDGE_PUA_KEY, ""),
+    ))
 }
 
 pub(crate) fn pua_on() -> Option<bool> {
