@@ -45,6 +45,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let (iy, ih) = if notch() { (0.0, h as f32 - inset) } else { (inset, h as f32 - 2.0 * inset) };
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notch(), 0xFF00_0000 | dib(bg));
     SetBkMode(dc, TRANSPARENT as i32);
+    winrust_common::dwrite::begin_text_frame(dc, w, h); // one pass for all the labels: an open frame draws a dozen
     let fonts = island_fonts(zoom);
     let top_pad = if notch() { scaled(NOTCH_EXTRA as i32) } else { 0 };
     let mid = top_pad + (h - top_pad) / 2;
@@ -199,6 +200,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
         }
     }
+
+    winrust_common::dwrite::finish_text_frame();
 
     // 3. coverage -> premultiplied alpha; GDI left alpha 0 everywhere, so it is set from the mask alone
     // the bar's transparency too; not in the macOS style, whose island is solid whatever the dock is made of
