@@ -95,9 +95,16 @@ pub(crate) fn toggle_row(label: &str, key: &'static str, name: &'static str, on_
 }
 
 pub(crate) fn display_rows() -> Vec<Row> {
+    // One read of the layout per refresh: each read enumerates every display device and its current mode.
+    display_rows_for(display::layout().len())
+}
+
+/// The Display page for `monitors` attached displays.
+pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
+    let multi = monitors > 1;
     let mut rows = vec![head(t!("Дисплеи", "Displays", ja: "ディスプレイ", pt: "Telas", zh: "显示器", es: "Pantallas", de: "Bildschirme", fr: "Écrans", tr: "Ekranlar", tw: "顯示器", ko: "디스플레이", uk: "Дисплеї"))];
-    if display::layout().len() > 1 {
+    if multi {
         rows.extend((0..4).map(Row::Arrange));
     }
     rows.extend([
@@ -112,7 +119,7 @@ pub(crate) fn display_rows() -> Vec<Row> {
         Row::Switch(t!("HDR", "HDR", ja: "HDR", pt: "HDR", zh: "HDR", tw: "HDR", uk: "HDR").into(), hdr_on, Op::Hdr),
     ]);
     // the topbar's bar on a second display, or none there; the main display always keeps its own
-    if display::layout().len() > 1 && topbar_installed() {
+    if multi && topbar_installed() {
         rows.push(Row::Switch(t!("Панель задач на этом дисплее", "Taskbar on this display", ja: "このディスプレイにタスクバーを表示", pt: "Barra de tarefas nesta tela", zh: "在此显示器上显示任务栏", es: "Barra de tareas en esta pantalla", de: "Taskleiste auf diesem Bildschirm", fr: "Barre des tâches sur cet écran", tr: "Bu ekranda görev çubuğu", tw: "在此顯示器上顯示工作列", ko: "이 디스플레이에 작업 표시줄 표시", uk: "Панель завдань на цьому дисплеї").into(), bar_here_on, Op::BarHere));
     }
     rows.extend([

@@ -27,7 +27,8 @@ pub(super) use winrust_updates::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::pages::{core_records, cpu_text, drive_used};
+    use super::devices::display_rows_for;
+    use super::pages::{core_records, cpu_text, drive_used, topbar_installed};
 
     #[test]
     fn cpu_text_shows_the_counts_that_are_known() {
@@ -42,6 +43,22 @@ mod tests {
     fn core_records_count_only_processor_cores() {
         assert_eq!(core_records(&[RelationProcessorCore, RelationProcessorCore, 2, RelationProcessorCore]), 3);
         assert_eq!(core_records(&[]), 0);
+    }
+
+    #[test]
+    fn display_rows_arrange_only_several_displays() {
+        let arranged = |rows: &[Row]| rows.iter().filter(|r| matches!(r, Row::Arrange(_))).count();
+        for n in [0, 1] {
+            let rows = display_rows_for(n);
+            assert_eq!(arranged(&rows), 0);
+            assert!(!rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarHere))));
+        }
+        for n in [2, 3] {
+            let rows = display_rows_for(n);
+            assert_eq!(arranged(&rows), 4);
+            assert!(matches!(&rows[1..5], [Row::Arrange(0), Row::Arrange(1), Row::Arrange(2), Row::Arrange(3)]));
+            assert_eq!(rows.len(), display_rows_for(1).len() + 4 + usize::from(topbar_installed()));
+        }
     }
 
     #[test]
