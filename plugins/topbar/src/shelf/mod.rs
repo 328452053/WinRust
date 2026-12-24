@@ -357,16 +357,21 @@ mod tests {
         let none = crate::mac::status_layout(3.0, 45, None);
         assert_eq!((none.bat.0, none.w), (-1, none.vol + 45 + pad)); // no battery: the pill ends after the volume
         assert_eq!((none.dev_n, none.dev_cut), (0, i32::MAX));
-        let with_devs = crate::mac::status_layout_devs(3.0, 45, Some(66), &[54, 60]);
+        let with_devs = crate::mac::status_layout_devs(3.0, 45, Some(66), &[54, 60], [true; 2]);
         assert_eq!(with_devs.dev_n, 2);
         assert_eq!(with_devs.devs[0].glyph - (with_devs.pct + 66), pad);
         assert!(with_devs.dev_cut > with_devs.pct + 66 && with_devs.dev_cut < with_devs.devs[0].glyph);
         assert_eq!(with_devs.devs[1].glyph - (with_devs.devs[0].pct + 54), pad);
         assert_eq!(with_devs.w - (with_devs.devs[1].pct + 60), pad);
-        let desk_dev = crate::mac::status_layout_devs(3.0, 45, None, &[54]);
+        let desk_dev = crate::mac::status_layout_devs(3.0, 45, None, &[54], [true; 2]);
         assert_eq!((desk_dev.bat.0, desk_dev.dev_n), (-1, 1));
         assert_eq!(desk_dev.devs[0].glyph - (desk_dev.vol + 45), pad);
         assert!(desk_dev.dev_cut > desk_dev.vol + 45 && desk_dev.dev_cut < desk_dev.devs[0].glyph);
+        // the language or the network hidden: what is left moves up, and no part of the pill is the network's any more
+        let no_lang = crate::mac::status_layout_devs(3.0, 45, Some(66), &[], [false, true]);
+        assert_eq!((no_lang.lang, no_lang.pill, s.w - no_lang.w), (0, 0, s.pill));
+        let no_net = crate::mac::status_layout_devs(3.0, 45, Some(66), &[], [true, false]);
+        assert_eq!((no_net.vol - no_net.pill, no_net.cuts.0, s.w - no_net.w), (pad, 0, 51 + pad));
     }
 
     #[test]

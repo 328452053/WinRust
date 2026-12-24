@@ -215,11 +215,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if lang_slot() > 0 {
         paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text);
     }
-    net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph);
+    if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph); }
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
     let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-    let xv = x + sc(SYS_WIFI);
+    let xv = x + sc(net_slot());
     text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
     let (pct, ac) = BAT.get();
     if pct >= 0 {

@@ -103,18 +103,18 @@ pub(crate) struct Status {
 /// None without a battery.
 #[cfg(test)]
 pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
-    status_layout_devs(u, vol_w, pct_w, &[])
+    status_layout_devs(u, vol_w, pct_w, &[], [true; 2])
 }
 
-pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct_ws: &[i32]) -> Status {
+pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct_ws: &[i32], [has_lang, has_net]: [bool; 2]) -> Status {
     let r = |v: f32| (v * u).round() as i32;
     let (pad, gap) = (r(9.0), r(9.0));
-    let (lang, size) = (r(36.0), r(13.5)); // as tall as the volume glyph's ink
+    let (lang, size) = (if has_lang { r(36.0) } else { 0 }, r(13.5)); // as tall as the volume glyph's ink
     let wifi_w = (size as f32 * 1.25).round() as i32;
-    let pill = lang + r(2.0);
+    let pill = if has_lang { lang + r(2.0) } else { 0 };
     let x0 = pill + pad;
-    let vol = x0 + wifi_w + gap;
-    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (vol - gap / 2, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
+    let vol = x0 + if has_net { wifi_w + gap } else { 0 };
+    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (if has_net { vol - gap / 2 } else { 0 }, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
     let mut end = vol + vol_w;
     if let Some(pw) = pct_w {
         st.bat.0 = end + gap;
@@ -148,7 +148,8 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let pct = BAT.get().0;
     let devs = crate::devbat::list();
     let u = side().1 * crate::SCALE.get();
-    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits(), &devs)) | 1;
+    let shown = [Opt::NoLang, Opt::NoNet].map(|o| crate::opt(o) == 0);
+    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits(), &devs, shown)) | 1;
     let (k, st, ink) = STATUS.get();
     if k == key {
         return (st, ink);
@@ -171,7 +172,7 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let dev_ws: Vec<i32> = devs.iter().take(MAX_DEVS).map(|d| text_size(dc, f_small, &format!("{}%", d.pct)).0).collect();
     SelectObject(dc, old);
     DeleteDC(dc);
-    let st = status_layout_devs(u, ink[1], pw, &dev_ws);
+    let st = status_layout_devs(u, ink[1], pw, &dev_ws, shown);
     STATUS.set((key, st, ink));
     (st, ink)
 }

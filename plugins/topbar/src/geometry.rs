@@ -174,6 +174,11 @@ pub(super) fn lang_slot() -> i32 {
     if !vert() && !has_icon() && LANG_LABEL.with_borrow(|s| s.chars().count() == 1) { 28 } else { SYS_LANG }
 }
 
+/// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
+pub(super) fn net_slot() -> i32 {
+    if opt(Opt::NoNet) != 0 { 0 } else { SYS_WIFI }
+}
+
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w() -> i32 {
@@ -181,7 +186,7 @@ pub(super) fn sys_w() -> i32 {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
     let devs = if vert() { 0 } else { SYS_DEV * devbat::list().len() as i32 }; // the side bar is too narrow for them
-    sc(lang_slot() + SYS_WIFI + SYS_VOL + SYS_END + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })
+    sc(lang_slot() + net_slot() + SYS_VOL + SYS_END + devs + if BAT.get().0 >= 0 { SYS_BAT } else { 0 })
 }
 
 /// Width and height of `s` in the font `f` of `dc`.

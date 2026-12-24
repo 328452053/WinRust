@@ -94,11 +94,11 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         paint_language(dc, cell(l.sys.0, sc(lang_slot())), pal().text);
     }
     let y0 = l.sys.0 + sc(lang_slot());
-    net_icon(dc, cx, y0 + sc(SYS_WIFI) / 2, icon_sc(17), f_glyph);
+    if net_slot() > 0 { net_icon(dc, cx, y0 + sc(SYS_WIFI) / 2, icon_sc(17), f_glyph); }
     SelectObject(dc, f_glyph);
     let (vol, muted) = VOL.get();
     let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
-    let y1 = y0 + sc(SYS_WIFI);
+    let y1 = y0 + sc(net_slot());
     text(dc, vg, cell(y1, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
     let (pct, ac) = BAT.get();
     if pct >= 0 {

@@ -480,11 +480,15 @@ mod bar_tests {
             return; // this PC runs the Oxid dock, which lays the group out by its symbols' ink (mac::status)
         }
         set_opt(Opt::NoLang, 0);
+        set_opt(Opt::NoNet, 0);
         BAT.set((-1, false)); // a desktop: no battery in the group
         assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_END);
         BAT.set((80, false));
         assert_eq!(sys_w(), SYS_LANG + SYS_WIFI + SYS_VOL + SYS_BAT + SYS_END);
         BAT.set((-1, false));
+        set_opt(Opt::NoNet, 1);
+        assert_eq!(sys_w(), SYS_LANG + SYS_VOL + SYS_END);
+        set_opt(Opt::NoNet, 0);
     }
 
     #[test]

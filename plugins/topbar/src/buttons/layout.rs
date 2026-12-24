@@ -172,7 +172,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
                 BAT_I
             };
         }
-        let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
+        let (lw, ww) = (sc(lang_slot()), sc(net_slot()));
         let vol_end = lw + ww + sc(SYS_VOL);
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
