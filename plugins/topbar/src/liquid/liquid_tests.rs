@@ -52,3 +52,23 @@ fn a_frame_over_new_glass_is_blended_in() {
     }
     forget(hwnd);
 }
+
+/// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`
+#[test]
+#[ignore]
+fn gpu_can_be_let_go_and_started_again() {
+    let wait = || {
+        let t0 = std::time::Instant::now();
+        while !ready() {
+            assert!(t0.elapsed() < Duration::from_secs(60), "no GPU");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    warm();
+    wait();
+    stop();
+    assert!(!ready());
+    warm();
+    wait();
+    stop();
+}

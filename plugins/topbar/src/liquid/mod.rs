@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -49,6 +49,6 @@ mod liquid_tests;
 pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 pub(crate) use capture::{aside, forget, home, note, refresh};
-pub(crate) use gpu::{ready, warm};
+pub(crate) use gpu::{ready, stop, warm};
 pub(crate) use surface::{base, finish, present};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};

@@ -110,7 +110,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 let k = 1.0 / f as f32;
                 let (reply, got) = sync_channel(1);
                 let job = Job { w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
-                let sent = match TX.get().and_then(|t| t.lock().ok()) {
+                let sent = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
                         Ok(()) => true,
                         Err(TrySendError::Disconnected(_)) => {

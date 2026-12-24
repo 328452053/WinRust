@@ -15,7 +15,9 @@ pub(super) struct Job {
     pub(super) light: bool,
 }
 
-pub(super) static TX: OnceLock<Mutex<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = OnceLock::new();
+pub(super) static TX: Mutex<Option<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = Mutex::new(None);
+/// Which worker the statics below speak for: `stop` moves it on, so that a retiring one leaves them alone.
+static EPOCH: AtomicU32 = AtomicU32::new(0);
 pub(super) static READY: AtomicBool = AtomicBool::new(false);
 /// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
 pub(super) static STATE: AtomicU8 = AtomicU8::new(0);
@@ -28,16 +30,22 @@ pub(crate) fn warm() {
         return;
     }
     let (tx, rx) = sync_channel::<(Job, SyncSender<Vec<u8>>)>(4);
-    let _ = TX.set(Mutex::new(tx));
+    let mine = {
+        let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(tx);
+        EPOCH.load(Relaxed)
+    };
     std::thread::spawn(move || {
-        struct Reset;
+        struct Reset(u32);
         impl Drop for Reset {
             fn drop(&mut self) {
-                READY.store(false, Relaxed);
-                STATE.store(3, Relaxed);
+                if_current(self.0, || {
+                    READY.store(false, Relaxed);
+                    STATE.store(3, Relaxed);
+                });
             }
         }
-        let _reset = Reset;
+        let _reset = Reset(mine);
         let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
             return;
         };
@@ -45,8 +53,10 @@ pub(crate) fn warm() {
         let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
         // one frame first: shaders and pipelines are built before the first surface needs them
         hl.step(&mut scene, 1.0 / 60.0, &[]);
-        READY.store(true, Relaxed);
-        STATE.store(2, Relaxed);
+        if_current(mine, || {
+            READY.store(true, Relaxed);
+            STATE.store(2, Relaxed);
+        });
         // the dock was painted plain so far: now it can be glass
         unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
         while let Ok((job, reply)) = rx.recv() {
@@ -61,6 +71,24 @@ pub(crate) fn warm() {
             let _ = reply.send(hl.pixels());
         }
     });
+}
+
+/// Lets the GPU go (the style has no glass any more): the worker ends and drops its device. `warm` starts a new one.
+pub(crate) fn stop() {
+    let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
+    *slot = None;
+    EPOCH.fetch_add(1, Relaxed);
+    READY.store(false, Relaxed);
+    STATE.store(0, Relaxed);
+    FAILS.store(0, Relaxed);
+    PAUSED.store(0, Relaxed);
+}
+
+fn if_current(mine: u32, set: impl FnOnce()) {
+    let _slot = TX.lock().unwrap_or_else(|e| e.into_inner());
+    if EPOCH.load(Relaxed) == mine {
+        set();
+    }
 }
 
 pub(crate) fn ready() -> bool {
