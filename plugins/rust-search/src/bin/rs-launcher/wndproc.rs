@@ -3,6 +3,7 @@ use crate::*;
 pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if m == winrust_common::style::msg() {
         winrust_common::style::reload();
+        SetWindowTextW(h, wide(launcher_title()).as_ptr());
         apply_style(h);
         InvalidateRect(h, null(), 0);
         return 0;

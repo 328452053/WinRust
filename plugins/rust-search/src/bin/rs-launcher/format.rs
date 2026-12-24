@@ -1,3 +1,7 @@
+pub(crate) fn launcher_title() -> &'static str {
+    winrust_common::t!("Поиск WinRust", "WinRust Search", zh: "WinRust 搜索", tw: "WinRust 搜尋", ja: "WinRust 検索", pt: "Pesquisa WinRust", cs: "Vyhledávání WinRust", es: "Búsqueda de WinRust", de: "WinRust-Suche", fr: "Recherche WinRust", tr: "WinRust Arama", ko: "WinRust 검색", uk: "Пошук WinRust")
+}
+
 pub(crate) fn size_text(b: u64) -> String {
     #[allow(clippy::match_overlapping_arm)] // first match wins
     let (v, u) = match b {
