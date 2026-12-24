@@ -125,6 +125,7 @@ pub(super) fn display_rows_for(monitors: usize) -> Vec<Row> {
     rows.extend([
         head(t!("Цвет", "Colour", ja: "色", pt: "Cor", zh: "颜色", es: "Color", de: "Farbe", fr: "Couleur", tr: "Renk", tw: "色彩", ko: "색상", uk: "Колір")),
         Row::Cycle(t!("Ночной свет", "Night light", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло").into(), ext::night_text, Op::Night),
+        Row::Cycle(t!("Расписание ночного света", "Night light schedule", ja: "夜間モードのスケジュール", pt: "Horário da luz noturna", zh: "夜间模式定时", cs: "Plán nočního světla", es: "Programación de la luz nocturna", de: "Nachtlicht-Zeitplan", fr: "Programmation de l’éclairage nocturne", tr: "Gece ışığı zamanlaması", tw: "夜間光線排程", ko: "야간 모드 일정", uk: "Розклад нічного світла").into(), ext::schedule_text, Op::NightSchedule),
     ]);
     rows
 }

@@ -210,6 +210,7 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                     SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
                 }
             }
+            Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
             None => {}
         }
         s.as_bytes_mut().fill(0);

@@ -14,6 +14,7 @@
 mod autostart;
 mod lnk;
 mod overlay;
+mod schedule;
 mod shell;
 
 use autostart::{autostart, night_light_cmd, split_exe_command, startup_run};

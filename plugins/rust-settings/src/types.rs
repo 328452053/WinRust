@@ -70,6 +70,7 @@ pub(crate) enum Op {
     OutDev, // playback device
     InDev,  // recording device
     Night,  // night-light strength
+    NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
     Bt,     // Bluetooth radio
@@ -192,6 +193,8 @@ pub(crate) enum Prompt {
     /// The mobile hotspot's network name / password.
     HotName,
     HotPass,
+    /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
+    NightSchedule,
 }
 
 /// The colours of the shared WinRust style (the topbar settings window picks it), derived once per paint: quiet surfaces a few

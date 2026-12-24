@@ -4,6 +4,7 @@ use crate::autostart::{
     mark_session_value, may_end_explorer, missing_autostart, record_running, start_night_light,
     startup_run,
 };
+use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, hotkey_loop, log, watch_stray_windows, wide};
 use crate::{NO_WINDOW, quiet};
 use std::{
@@ -89,6 +90,7 @@ pub(crate) fn overlay() {
     if replace { watch_stray_windows(); } // Explorer is ended below: keep its dialogs on screen (#191)
     let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
     start_night_light();
+    schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
     if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session).
@@ -133,6 +135,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         thread::sleep(Duration::from_secs(3));
+        schedule::apply(); // turns Night Light on and off at the user's times while the session runs
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();
             if winrust_common::proc::shell_explorers().is_empty() { start_native_explorer(); }

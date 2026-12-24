@@ -4,6 +4,7 @@ mod apps;
 mod cleanup;
 mod night;
 mod proxy_vpn;
+mod sched;
 
 pub use apps::{App, programs, uninstall};
 pub use cleanup::{TEMP_BYTES, bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
@@ -12,6 +13,7 @@ pub use proxy_vpn::{
     INET, Vpn, dial, hang_up, pac_text, proxy_changed, proxy_text, set_proxy, valid_pac,
     valid_proxy, vpns,
 };
+pub use sched::{schedule_text, submit_schedule};
 
 pub(super) fn utf16(s: &[u16]) -> String {
     let n = s.iter().position(|&c| c == 0).unwrap_or(s.len());
