@@ -61,12 +61,30 @@ fn visible(s: &St, x: i32, y: i32) -> bool {
         && !current_top_bar(s).bar.contains((x, y))
         && !current_sel_bar(s).is_some_and(|sb| sb.bar.contains((x, y)))
 }
+// Pass the sampled COLORREF and its format to the bar before the overlay
+// closes. Reading the clipboard again could pick up a later copy.
+fn feedback(color: u32, rgb: bool, copied: bool, setting: u32) -> Option<LPARAM> {
+    (setting != 1).then_some(if copied { (color | ((rgb as u32) << 24)) as LPARAM } else { -1 })
+}
+
+pub(crate) fn color_notice(data: LPARAM) -> String {
+    if data < 0 {
+        return t!("Не удалось скопировать цвет", "Could not copy the color", zh: "复制色值失败，请重试", tw: "無法複製色碼，請重試", ja: "色をコピーできませんでした", pt: "Não foi possível copiar a cor", cs: "Barvu se nepodařilo zkopírovat", es: "No se pudo copiar el color", de: "Farbe konnte nicht kopiert werden", fr: "Impossible de copier la couleur", tr: "Renk kopyalanamadı", ko: "색상을 복사하지 못했습니다", uk: "Не вдалося скопіювати колір").into();
+    }
+    let color = value(data as u32, data & (1 << 24) != 0);
+    tf!("Цвет скопирован: {color}", "Copied color: {color}", zh: "已复制色值 {color}", tw: "已複製色碼 {color}", ja: "色をコピーしました: {color}", pt: "Cor copiada: {color}", cs: "Barva zkopírována: {color}", es: "Color copiado: {color}", de: "Farbe kopiert: {color}", fr: "Couleur copiée : {color}", tr: "Renk kopyalandı: {color}", ko: "색상 복사됨: {color}", uk: "Колір скопійовано: {color}")
+}
+
 pub(super) unsafe fn copy_color(hw: HWND) -> bool {
     let mut copied = false;
     ST.with_borrow(|slot| if let Some(s) = slot {
         sample(s, |_, x, y, _, c| {
             if !visible(s, x, y) { return; }
-            copied = crate::hist::set_text(hw, &value(c, crate::opt(crate::Opt::ColorRgb) != 0));
+            let rgb = crate::opt(crate::Opt::ColorRgb) != 0;
+            copied = crate::hist::set_text(hw, &value(c, rgb));
+            if let Some(data) = feedback(c, rgb, copied, crate::opt(crate::Opt::ShotHint)) {
+                PostMessageW(crate::BAR.load(Relaxed) as HWND, crate::SNIP, 13, data);
+            }
         });
     });
     copied
@@ -109,6 +127,14 @@ pub(super) unsafe fn paint(dc: HDC, s: &St) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn feedback_keeps_the_copied_format_and_respects_silent_mode() {
+        assert!(color_notice(feedback(0x562A01, false, true, 0).unwrap()).contains("#012A56"));
+        assert!(color_notice(feedback(0x562A01, true, true, 2).unwrap()).contains("RGB(1, 42, 86)"));
+        assert_eq!(feedback(0, true, false, 2), Some(-1));
+        for copied in [true, false] { assert_eq!(feedback(0, false, copied, 1), None); }
+    }
+
     #[test]
     fn pixel_and_edges() {
         assert_eq!(value(0x562A01, false), "#012A56");
