@@ -251,3 +251,30 @@ unsafe fn wifi_radio_wlan(on: bool) {
     });
 }
 
+#[cfg(test)]
+mod auth_tests {
+    use super::join_auth;
+
+    /// Only the networks a password alone can join return a profile name. Everything else returns None, which
+    /// is what keeps an unsaved enterprise network out of the passphrase prompt (#1339): WPA3-Enterprise 192-bit
+    /// is 8, and 2/3/5/6 are the other enterprise or obsolete algorithms, none of which a password can join.
+    #[test]
+    fn only_personal_networks_get_the_password_prompt() {
+        for a in [1, 4, 7, 9] {
+            assert!(join_auth(a).is_some(), "auth algorithm {a} is joinable with a password");
+        }
+        for a in [0, 2, 3, 5, 6, 8, 10, 99] {
+            assert_eq!(join_auth(a), None, "auth algorithm {a} must go to Windows' own settings, not a password prompt");
+        }
+    }
+
+    /// The names go into the profile XML as-is, so they are part of the on-disk format, not an implementation detail.
+    #[test]
+    fn personal_algorithms_keep_their_profile_xml_names() {
+        assert_eq!(join_auth(1), Some("open"));
+        assert_eq!(join_auth(4), Some("WPAPSK"));
+        assert_eq!(join_auth(7), Some("WPA2PSK"));
+        assert_eq!(join_auth(9), Some("WPA3SAE"));
+    }
+}
+
