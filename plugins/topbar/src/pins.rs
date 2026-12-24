@@ -210,9 +210,9 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
             fly::toggle(fly::Kind::Start);
         }
         fly::note(&match added.len() {
-            0 => t!("Already in Start", "Already in Start", zh: "已在开始菜单中", tw: "已釘選到「開始」", uk: "Уже в Пуску").to_string(),
-            1 => tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
-            n => tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
+            0 => t!("Already in Start", "Already in Start", zh: "已在开始菜单中", es: "Ya está en Inicio", tw: "已釘選到「開始」", uk: "Уже в Пуску").to_string(),
+            1 => tf!("Added to Start: {}", "Added to Start: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
+            n => tf!("Added {n} items to Start", "Added {n} items to Start", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
         });
     } else if let Some((exe, args, manager)) = button_app(h) {
         // the app that starts from here must be allowed to come to the front, the bar never holds the foreground
