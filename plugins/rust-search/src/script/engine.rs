@@ -217,7 +217,7 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
             let names: Vec<&str> = EVENTS.iter().map(|e| e.0).collect();
             return Err(tf!("on: неизвестное событие «{ev}» (есть: {})", "on: unknown event \"{ev}\" (there are: {})", ja: "on: 不明なイベント「{ev}」(使えるもの: {})", pt: "on: evento desconhecido \"{ev}\" (existem: {})", zh: "on：未知事件“{ev}”（可用：{}）", es: "on: evento desconocido \"{ev}\" (existen: {})", de: "on: unbekanntes Ereignis „{ev}“ (verfügbar: {})", fr: "on : événement « {ev} » inconnu (événements disponibles : {})", tr: "on: \"{ev}\" olayı bilinmiyor (mevcutlar: {})", tw: "on：未知事件「{ev}」（可用事件：{}）", uk: "on: невідома подія «{ev}» (доступні: {})", names.join(", ")).into());
         };
-        need(match *perm { "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
+        need(match *perm { "" => true, "windows" => pp.windows, "system" => pp.system, _ => pp.clipboard }, perm)?;
         a(&|r| r.on.push((ev.to_string(), f.clone())));
         Ok(())
     });

@@ -134,6 +134,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     start_anim(h);
     check_recent(h);
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
+    mods_rt::search_card(!run);
 }
 
 pub(crate) unsafe fn hide(h: HWND) {
@@ -145,6 +146,7 @@ pub(crate) unsafe fn hide(h: HWND) {
         s.edit.drag = false;
     });
     start_anim(h);
+    mods_rt::search_card(false);
 }
 
 pub(crate) fn ease(v: &mut f32, target: f32, k: f32, eps: f32, moving: &mut bool) {

@@ -1,4 +1,4 @@
-//! The mod runtime in rs-launcher: `every` / `at` timers, `on` events (windows, battery, clipboard), `expand` text
+//! The mod runtime in rs-launcher: `every` / `at` timers, `on` events (windows, battery, clipboard, search card), `expand` text
 //! expansions, `search` rows and `widget`s (written to %LOCALAPPDATA%\WinRust\widgets.txt, which the topbar shows).
 //! Hooks and timers exist only while a loaded mod needs them, so a setup without mods costs nothing.
 use super::*;
@@ -25,6 +25,7 @@ struct Rt {
     hooks: Vec<isize>,
     clip: bool,
     kb: isize,
+    search_open: bool,                    // the search card is shown, for `on search_opened` / `on search_closed`
 }
 thread_local!(static RT: RefCell<Rt> = RefCell::new(Rt::default()));
 /// (mod, kind, block) of the timer blocks running now.
@@ -101,6 +102,7 @@ pub unsafe fn reset(h: HWND) {
             match ev.as_str() {
                 "battery" => battery = true,
                 "clipboard" => clip = true,
+                "search_opened" | "search_closed" => {} // the card calls search_card itself
                 _ => win_events = true,
             }
         }
@@ -240,11 +242,19 @@ mod pace;
 use pace::next_run;
 #[path = "mods_rt/dispatch.rs"]
 mod dispatch;
-pub use dispatch::{check_cli, clipboard_changed, expand, search_rows};
+pub use dispatch::{check_cli, clipboard_changed, expand, search_card, search_rows};
 use dispatch::{event, kb_hook, win_event};
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_card_events_fire_only_on_a_change() {
+        use super::dispatch::search_change;
+        assert_eq!(search_change(false, true), Some("search_opened"));
+        assert_eq!(search_change(true, false), Some("search_closed"));
+        assert_eq!((search_change(true, true), search_change(false, false)), (None, None));
+    }
+
     #[test]
     fn at_block_moved_to_a_later_time_runs_the_same_day() {
         let mut done = String::new();

@@ -58,8 +58,8 @@ struct Reg {
     expand: Vec<(String, FnPtr)>,
 }
 
-/// The events `on` knows, with the permission each needs.
-pub const EVENTS: &[(&str, &str)] = &[("window_opened", "windows"), ("window_focused", "windows"), ("battery", "system"), ("clipboard", "clipboard")];
+/// The events `on` knows, with the permission each needs (empty: none).
+pub const EVENTS: &[(&str, &str)] = &[("window_opened", "windows"), ("window_focused", "windows"), ("battery", "system"), ("clipboard", "clipboard"), ("search_opened", ""), ("search_closed", "")];
 
 pub struct Script {
     engine: Engine,
@@ -420,6 +420,17 @@ mod tests {
     }
 
     #[test]
+    fn search_card_events_need_no_permission_and_get_nothing() {
+        let (s, h) = run("on search_opened { say(\"open\") }\non search_closed() { say(\"closed\") }");
+        let s = s.unwrap();
+        assert_eq!(s.on.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["search_opened", "search_closed"]);
+        for (_, f) in &s.on {
+            let _ = s.call(f, ()).unwrap();
+        }
+        assert_eq!(h.log(), ["say WinRust: open", "say WinRust: closed"]);
+    }
+
+    #[test]
     fn permissions_are_enforced() {
         let (s, h) = run("command \"x\" { copy(\"a\") }");
         let s = s.unwrap();
@@ -427,6 +438,7 @@ mod tests {
         assert!(e.contains("clipboard"), "{e}");
         assert!(h.log().is_empty());
         assert!(run("on window_opened(w) { }").0.err().unwrap().contains("windows"));
+        assert!(run("on clipboard(text) { }").0.err().unwrap().contains("clipboard"));
         assert!(run("expand \";x\" { \"y\" }").0.err().unwrap().contains("keyboard"));
         let (s, _) = run("// permissions: net:api.example.com\ncommand \"a\" { fetch(\"https://api.example.com/v1\") }\ncommand \"b\" { fetch(\"https://evil.org/\") }\ncommand \"c\" { fetch(\"http://api.example.com/\") }");
         let s = s.unwrap();

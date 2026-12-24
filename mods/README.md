@@ -54,6 +54,8 @@ The head comment (`name`, `author`, `description`, `permissions`) is shown in th
 | `on window_focused(w) { ... }` | when another window comes to the front · needs `windows` |
 | `on battery(level) { ... }` | when the battery level changes · needs `system` |
 | `on clipboard(text) { ... }` | when the clipboard changes · needs `clipboard` |
+| `on search_opened { ... }` | when the search card opens (Run, Win+R, does not count). The block gets nothing: not what is typed. A `say` box takes the keyboard, which closes the card |
+| `on search_closed { ... }` | when the search card closes, or turns into Run |
 | `widget "Name" 30.sec { "text" }` | the block's text shows on the bar, refreshed at that interval (5 s if left out) |
 | `search q { [ ... ] }` | adds rows to the search card for the typed text `q`: return a string, an array of strings, or maps `#{title: "...", subtitle: "...", copy: "..."}` / `#{title: "...", open: "https://..."}` |
 | `expand ";mail" { "me@example.com" }` | typing the trigger replaces it with the block's text · needs `keyboard` |
