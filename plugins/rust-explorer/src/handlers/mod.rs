@@ -86,6 +86,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
             compact::set(compact_marker().exists());
+            load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), ui::sc(360));

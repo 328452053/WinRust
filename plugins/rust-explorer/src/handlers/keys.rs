@@ -118,7 +118,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
             }
-            Action::ExplorerToggleHidden => { SHOW_HIDDEN.fetch_xor(true, Relaxed); reload(h); }
+            Action::ExplorerToggleHidden => if !desk() {
+                toggle_show_hidden();
+                reload(h);
+            }
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
                 let keep = if desk() { Vec::new() } else { paths.clone() };

@@ -90,6 +90,37 @@ thread_local! {
 pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
+/// Present: folder windows show hidden files, as last picked (Ctrl+H or folder menu).
+pub(crate) fn show_hidden_marker() -> PathBuf { mixed_marker().with_file_name("show-hidden") }
+
+pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
+    if on {
+        if let Some(d) = path.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::write(path, "1");
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+pub(crate) fn load_show_hidden_from(flag: &AtomicBool, path: &Path) -> bool {
+    let on = path.exists();
+    flag.store(on, Relaxed);
+    on
+}
+
+pub(crate) fn toggle_show_hidden_at(flag: &AtomicBool, path: &Path) -> bool {
+    let on = !flag.fetch_xor(true, Relaxed);
+    write_show_hidden_marker(path, on);
+    on
+}
+
+pub(crate) fn load_show_hidden() {
+    load_show_hidden_from(&SHOW_HIDDEN, &show_hidden_marker());
+}
+
+pub(crate) fn toggle_show_hidden() {
+    toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+}
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"

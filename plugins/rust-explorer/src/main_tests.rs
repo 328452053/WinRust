@@ -436,6 +436,44 @@ mod tests {
         let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
         assert!(t.len() == 16 && t.starts_with("20"), "{t}");
     }
+
+    #[test]
+    fn show_hidden_persists_across_restarts_and_stays_in_sync_with_marker() {
+        let dir = env::temp_dir().join(format!("rx-show-hidden-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let marker = dir.join("nested").join("show-hidden");
+
+        // Fresh start without a marker defaults to hidden files off.
+        let flag = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&flag, &marker));
+        assert!(!flag.load(Relaxed));
+
+        // Toggling on writes the marker (creating missing parent folders) and survives a restart.
+        assert!(toggle_show_hidden_at(&flag, &marker));
+        assert!(flag.load(Relaxed));
+        assert!(marker.exists());
+
+        let restarted = AtomicBool::new(false);
+        assert!(load_show_hidden_from(&restarted, &marker));
+        assert!(restarted.load(Relaxed));
+
+        // Another window that still had false locally keeps the marker present when toggled on.
+        let stale = AtomicBool::new(false);
+        assert!(toggle_show_hidden_at(&stale, &marker));
+        assert!(stale.load(Relaxed));
+        assert!(marker.exists());
+
+        // Toggling off removes the marker and stays off after a restart.
+        assert!(!toggle_show_hidden_at(&restarted, &marker));
+        assert!(!restarted.load(Relaxed));
+        assert!(!marker.exists());
+
+        let restarted_off = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&restarted_off, &marker));
+        assert!(!restarted_off.load(Relaxed));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

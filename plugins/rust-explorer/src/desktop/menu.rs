@@ -124,7 +124,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         50..=55 => return viewmode::pick(h, id as usize),
         44 => return flip_marker(&desktop_menu_theme()),
         49 => return flip_marker(&zip_default_marker()),
-        16 => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // the reload below lists them
+        16 => toggle_show_hidden(), // the reload below lists them
         17 => open_cmd(&dir),
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return winrust_common::settings::open("ms-settings:display"),
