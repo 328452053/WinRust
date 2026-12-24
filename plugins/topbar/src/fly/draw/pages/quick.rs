@@ -26,8 +26,8 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             }
             let on = states[i];
             // the whole tile takes a hint of the accent when the switch is on, and its edge follows suit
-            let base = if on { mix(card, pal().accent, 0.2) } else { card };
-            panel(dc, full, base, if on { mix(base, pal().accent, 0.6) } else { edge(base) }, sc(20));
+            let (base, rim) = if on { lit(card) } else { (card, edge(card)) };
+            panel(dc, full, base, rim, sc(20));
             g(Act::Tile(i as u8), inset(full, 2), base, mix(base, pal().text, 0.05), sc(18));
             // the round icon badge: lit in the accent when on
             let badge = r(tl + 10, tt + 10, tl + 44, tt + 44);

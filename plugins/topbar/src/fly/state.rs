@@ -76,9 +76,14 @@ pub(super) struct NetworkSnapshot {
 // ---------- geometry ----------
 
 
+/// One row of a menu flyout: a label (with a window's icon when it stands for a window), a dim keyboard hint on the right,
+/// a dot when it is the current choice, red when it destroys something, a separator line above it when `sep`. With `sub` it
+/// is a taller row of two lines, its icon or tag in a column at the left, lit like a tile of the quick panel when current.
 pub struct MItem {
     pub icon: HICON,
     pub label: String,
+    pub sub: String,
+    pub tag: (String, String), // the short name a two-line row shows without an icon, and what tells it from its namesakes
     pub hint: std::borrow::Cow<'static, str>,
     pub on: bool,
     pub danger: bool,
@@ -89,7 +94,7 @@ pub struct MItem {
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -100,6 +105,10 @@ impl MItem {
     }
     pub fn hint(mut self, h: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         self.hint = h.into();
+        self
+    }
+    pub fn two_lines(mut self, sub: String, icon: HICON, tag: (String, String)) -> Self {
+        (self.sub, self.icon, self.tag) = (sub, icon, tag);
         self
     }
     pub fn on(mut self, on: bool) -> Self {
@@ -128,6 +137,7 @@ thread_local! {
 }
 const MW: i32 = 272; // menu width
 const MROW: i32 = 38;
+pub(super) const MSUB: i32 = 14; // how much taller a row of two lines is
 pub(super) const MHEAD_H: i32 = 58;
 
 thread_local! {

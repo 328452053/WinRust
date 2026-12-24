@@ -1,5 +1,5 @@
 use super::*;
-use super::layouts::{Choice, choices};
+use super::layouts::{Choice, choices, keyboard_tag, klid_of, lang_short_of, language_name};
 use super::worker::{focused_window};
 
 const MENU_PICK_TIMER: usize = 11;
@@ -87,23 +87,87 @@ unsafe extern "system" fn menu_pick_tick(bar: HWND, _: u32, _: usize, _: u32) {
     refresh_lang();
 }
 
+/// The picker's row of an input method, told the way Windows' own switcher does: the language, under it the keyboard or the
+/// IME; at the left the IME's icon or the language's tag, with the keyboard's when the language has several.
+unsafe fn picker_row((layout, tip): Choice, several: bool) -> fly::MItem {
+    let bits = layout as usize as u32;
+    let lang = bits as u16;
+    // an IME's layout is its language's own; one of another language's (a US keyboard for Chinese) is a plain keyboard
+    let tip = tip.or_else(|| match profile::enabled(lang)[..] { [one] if bits >> 16 == lang as u32 => Some(one), _ => None });
+    let row = fly::MItem::new(language_name(lang));
+    let short = lang_short_of(lang.into());
+    if let Some(tip) = tip {
+        return row.two_lines(tip.name(), tip.shared_icon(), (short, String::new()));
+    }
+    let keyboard = layout_names(layout).0;
+    let sub = tf!("Раскладка: {keyboard}", "{keyboard} keyboard", ja: "{keyboard} キーボード", pt: "Teclado {keyboard}", zh: "{keyboard} 键盘", es: "Teclado {keyboard}", de: "Tastatur: {keyboard}", fr: "Clavier {keyboard}", tr: "{keyboard} klavyesi", tw: "{keyboard} 鍵盤", uk: "Розкладка: {keyboard}");
+    let which = if several { klid_of(bits).and_then(|k| keyboard_tag(&k)).unwrap_or_default() } else { String::new() };
+    row.two_lines(sub, null_mut(), (short, which))
+}
+
+/// The open picker: its window, the input methods of its rows, and the bar's own one its mark last followed.
+struct Picker {
+    window: HWND,
+    rows: Vec<Choice>,
+    seen: Choice,
+}
+
+thread_local! {
+    static PICKER: RefCell<Option<Picker>> = const { RefCell::new(None) };
+}
+
+/// The row to mark once the input method went from `seen` to `now`; none while it did not change or has no row.
+pub(super) fn row_to_mark<T: PartialEq>(rows: &[T], seen: &T, now: &T) -> Option<usize> {
+    if seen == now { None } else { rows.iter().position(|row| row == now) }
+}
+
+/// The open picker has the keyboard, so Win+Space and Alt+Shift switch the bar's own thread: its mark follows that one.
+pub(super) unsafe fn follow_in_picker() {
+    PICKER.with_borrow_mut(|open| {
+        let Some(picker) = open else { return };
+        if !fly::is_open(fly::Kind::Menu) || fly::current_hwnd() != Some(picker.window) {
+            *open = None;
+            return;
+        }
+        let layout = GetKeyboardLayout(0);
+        let tip = profile::active(layout);
+        // a row without a text service stands for the layout alone
+        let now = if picker.rows.contains(&(layout, tip)) { (layout, tip) } else { (layout, None) };
+        if let Some(row) = row_to_mark(&picker.rows, &picker.seen, &now) {
+            picker.seen = now;
+            fly::mark_menu(row);
+        }
+    });
+}
+
 /// The input language picker above the language button.
 pub(crate) unsafe fn lang_menu(bar: HWND) {
+    picker(tip_cx(&bar_layout(bar), LANG), bar);
+}
+
+/// The picker on its own, for `topbar --preview lang`.
+pub(crate) unsafe fn preview_picker() {
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // the IMEs' names and icons
+    picker(barmon::width() / 2, null_mut());
+}
+
+/// The picker centered on screen x `cx`.
+unsafe fn picker(cx: i32, bar: HWND) {
     let target = MenuTarget::capture();
     let (list, cur) = choices(false);
-    let mut items: Vec<fly::MItem> = list.iter().map(|&k| {
-        let (name, short) = k.1.map_or_else(|| layout_names(k.0), |tip| (tip.name(), String::new()));
-        fly::MItem::new(name).on(k == cur).hint(short)
-    }).collect();
+    let several = |k: HKL| list.iter().filter(|o| o.0 as u16 == k as u16).count() > 1;
+    let mut items: Vec<fly::MItem> = list.iter().map(|&k| picker_row(k, several(k.0)).on(k == cur)).collect();
     items.push(fly::MItem::new(t!("Параметры клавиатуры", "Keyboard settings", ja: "キーボード設定", pt: "Configurações do teclado", zh: "键盘设置", es: "Configuración del teclado", fr: "Paramètres du clavier", tw: "鍵盤設定", uk: "Параметри клавіатури")).sep());
     let head = (null_mut(), "\u{E775}", t!("Язык ввода", "Input language", ja: "入力言語", pt: "Idioma de entrada", zh: "输入语言", es: "Idioma de entrada", de: "Eingabesprache", fr: "Langue de saisie", tr: "Giriş dili", tw: "輸入語言", uk: "Мова вводу").to_string(), t!("Win+Пробел — следующий", "Win+Space — next one", ja: "Win+Space — 次の言語", pt: "Win+Espaço — o próximo", zh: "Win+Space — 下一个", es: "Win+Espacio — el siguiente", de: "Win+Leertaste — nächste", fr: "Win+Espace — suivante", tr: "Win+Space - sonraki dil", tw: "Win+Space — 下一個", uk: "Win+Пробіл — наступна").to_string());
-    fly::menu(tip_cx(&bar_layout(bar), LANG), Some(head), items, move |i| match list.get(i) {
+    let (rows, seen) = (list.clone(), choices(true).1);
+    fly::menu(cx, Some(head), items, move |i| match list.get(i) {
         Some(&k) => queue_menu_pick(bar, target, k),
         None if winrust_common::settings::explorer_shell() => open(&wide("ms-settings:keyboard-advanced")),
         // without Explorer the page needs the shell borrowed and could open a file window instead (#328): the classic
         // input languages dialog needs no shell
         None => { let _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "input.dll,,{C07337D3-DB2C-4D0B-9A93-B722A6C106E2}"]).spawn(); }
     });
+    PICKER.set(fly::current_hwnd().map(|window| Picker { window, rows, seen }));
 }
 
 /// The window in front is one of the bar's own (Start, a flyout).

@@ -1,5 +1,6 @@
 use super::*;
 use super::layouts::LANG_TRY;
+use super::menu::follow_in_picker;
 use std::sync::mpsc;
 use windows_sys::Win32::{System::{SystemServices::LANG_CHINESE, Threading::GetCurrentThreadId}, UI::Input::Ime::{IME_CMODE_NATIVE, ImmGetDefaultIMEWnd}};
 pub(super) unsafe fn focused_window(tid: u32, fallback: HWND) -> HWND {
@@ -131,6 +132,7 @@ pub(crate) unsafe fn stop() {
 }
 
 pub(crate) unsafe fn refresh_lang() {
+    follow_in_picker(); // before the skip below: Win+Space in the open menu leaves the app's own layout as it was
     let target = lang_target();
     let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
     // Non-IME layouts cannot change their indicator without target or HKL changing; skip idle worker wakeups.

@@ -87,7 +87,7 @@ fn klid_by_layout_id(layout_id: u16) -> Option<String> {
     }
 }
 
-fn klid_of(hkl: u32) -> Option<String> {
+pub(super) fn klid_of(hkl: u32) -> Option<String> {
     match klid_hint(hkl) {
         KlidHint::Direct(id) => Some(format!("{id:08X}")),
         KlidHint::LayoutId(id) => klid_by_layout_id(id),
@@ -118,12 +118,17 @@ pub(crate) fn layout_short(klid: &str, lang_short: &str) -> String {
     if variant == 0 {
         return lang_short.to_string();
     }
+    keyboard_tag(klid).unwrap_or_else(|| lang_short.to_string())
+}
+
+/// A keyboard's short tag from its layout DLL: `KBDUK` → `UK`, `KBDROPR` → `ROP`.
+pub(super) fn keyboard_tag(klid: &str) -> Option<String> {
     let file = winrust_common::reg::get_text(&klid_path(klid), "Layout File").unwrap_or_default();
     let stem = file.rsplit(['\\', '/']).next().unwrap_or(&file);
     let stem = stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem);
     let body = stem.strip_prefix("KBD").or_else(|| stem.strip_prefix("kbd")).unwrap_or(stem);
     let tag: String = body.chars().take(3).collect::<String>().to_uppercase();
-    if tag.len() >= 2 { tag } else { lang_short.to_string() }
+    (tag.len() >= 2).then_some(tag)
 }
 
 pub(super) fn lang_short_of(lang: u32) -> String {
@@ -131,6 +136,21 @@ pub(super) fn lang_short_of(lang: u32) -> String {
     let n = unsafe { GetLocaleInfoW(lang, 3, b.as_mut_ptr(), 16) }.max(1) as usize - 1; // LOCALE_SABBREVLANGNAME
     let s = String::from_utf16_lossy(&b[..n]).to_uppercase();
     if s == "ENU" { "ENG".into() } else { s }
+}
+
+/// The language's name as Windows' own switcher says it: by the tag it has in the user's language list, where a language
+/// chosen without a region ("ja") is not named after one ("Japanese", not "Japanese (Japan)").
+pub(super) fn language_name(lang: u16) -> String {
+    let listed = winrust_common::reg::get_multi(r"HKCU\Control Panel\International\User Profile", "Languages");
+    let tag = listed.into_iter().map(|t| wide(&t)).find(|t| unsafe { LocaleNameToLCID(t.as_ptr(), 0) } as u16 == lang);
+    let mut b = [0u16; 128];
+    let n = unsafe {
+        match tag {
+            Some(t) => GetLocaleInfoEx(t.as_ptr(), 2, b.as_mut_ptr(), 128), // LOCALE_SLOCALIZEDDISPLAYNAME
+            None => GetLocaleInfoW(lang.into(), 2, b.as_mut_ptr(), 128),
+        }
+    };
+    String::from_utf16_lossy(&b[..n.max(1) as usize - 1])
 }
 
 static LAYOUT_NAMES: Mutex<Vec<(usize, String, String)>> = Mutex::new(Vec::new());

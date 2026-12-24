@@ -170,6 +170,20 @@ mod fly_tests {
     }
 
     #[test]
+    fn a_row_of_two_lines_is_taller_and_the_others_keep_their_height() {
+        use super::{menu_rows, MItem, MHEAD, MITEMS, MSUB};
+        MHEAD.set(None);
+        let two = || MItem::new("English").two_lines("US".into(), std::ptr::null_mut(), ("ENG".into(), String::new()));
+        MITEMS.set(vec![two(), two(), MItem::new("Settings").sep()]);
+        let (rows, h) = menu_rows();
+        let height = |i: usize| rows[i].1 - rows[i].0;
+        assert_eq!((height(0), height(1)), (height(2) + MSUB, height(2) + MSUB));
+        assert_eq!(rows[1].0, rows[0].1, "no gap between rows");
+        assert!(rows[2].0 > rows[1].1 && h > rows[2].1, "the separator's room, then the panel's foot");
+        MITEMS.set(Vec::new());
+    }
+
+    #[test]
     fn dismissing_a_menu_drops_its_launcher_and_picking_runs_once() {
         use super::{close, pick_menu, MPICK};
         use std::rc::Rc;

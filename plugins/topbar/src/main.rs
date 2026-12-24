@@ -141,7 +141,7 @@ use windows::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    Globalization::{GetDateFormatW, GetLocaleInfoW, GetTimeFormatW},
+    Globalization::{GetDateFormatW, GetLocaleInfoEx, GetLocaleInfoW, GetTimeFormatW, LocaleNameToLCID},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::*,
