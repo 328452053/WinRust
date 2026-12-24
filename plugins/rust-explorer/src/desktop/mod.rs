@@ -122,6 +122,23 @@ pub(super) fn desktop_scale() -> u32 {
         .unwrap_or(if small_marker().exists() { 75 } else { 100 })
 }
 
+/// The label sizes in percent of the system's icon font, smallest first: the "Icon label size" menu (#1112).
+pub(super) const LABEL_SIZES: [u32; 3] = [85, 100, 125];
+
+fn desktop_label_file() -> PathBuf { icons_marker().with_file_name("desktop-label-size.txt") }
+
+pub(super) fn desktop_label_size() -> u32 {
+    fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100)
+}
+
+/// Saves the label size and draws the desktop with it; a reload after it, as for `set_desktop_scale`.
+pub(super) fn set_desktop_label_size(size: u32) {
+    let k = desktop_label_file();
+    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
+    let _ = fs::write(k, size.to_string());
+    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
+}
+
 /// The next desktop size up or down from `size`, staying at the ends.
 pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
     let i = DESKTOP_SIZES.iter().position(|&s| s == size).unwrap_or(2);
@@ -148,7 +165,7 @@ pub(super) fn set_desktop_spacing(list: HWND) -> bool {
     let (_, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
     // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
-    let cy = desktop_row_spacing(height, ui::sc(desired_cy));
+    let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size())));
     let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
@@ -190,7 +207,7 @@ pub(super) unsafe fn apply_icon_size(list: HWND) {
     put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
     if old != 0 { ImageList_Destroy(old as _); }
     set_desktop_spacing(list);
-    let font = windows_sys::Win32::Graphics::Gdi::CreateFontW(-ui::sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, w(ui::ui_face()).as_ptr());
+    let font = windows_sys::Win32::Graphics::Gdi::CreateFontW(-desk_metrics::scaled_label_px(ui::sc(12), desktop_label_size()), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, w(ui::ui_face()).as_ptr());
     put(list, WM_SETFONT, font as usize, 1);
     let old_font = DESK_FONT.replace(font as isize);
     if old_font != 0 { windows_sys::Win32::Graphics::Gdi::DeleteObject(old_font as _); }

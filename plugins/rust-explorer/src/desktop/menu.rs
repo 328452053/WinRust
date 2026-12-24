@@ -1,6 +1,6 @@
 //! Desktop background right-click menu.
 use crate::*;
-use super::{bin_hidden, bin_hidden_marker, desktop_scale, icons_hidden, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES};
+use super::{bin_hidden, bin_hidden_marker, desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
 
 /// Right click on empty space: the folder's own menu.
 #[allow(unsafe_op_in_unsafe_fn)]
@@ -87,6 +87,15 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             menu::item(sizes, id, "\u{E8A9}", &name.map_or_else(|| format!("{size}%"), |n| format!("{n} ({size}%)")), desktop_scale() == size);
         }
         menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小", uk: "Розмір значків робочого стола"), sizes);
+        let labels = CreatePopupMenu();
+        for (id, size, name) in [
+            (58usize, 125, t!("Крупный", "Large", ja: "大", pt: "Grande", zh: "大", cs: "Velká", es: "Grande", de: "Groß", fr: "Grande", tr: "Büyük", tw: "大", ko: "크게", uk: "Великий")),
+            (57, 100, t!("Обычный", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "標準", ko: "보통", uk: "Звичайний")),
+            (56, 85, t!("Мелкий", "Small", ja: "小", pt: "Pequeno", zh: "小", cs: "Malá", es: "Pequeño", de: "Klein", fr: "Petite", tr: "Küçük", tw: "小", ko: "작게", uk: "Дрібний")),
+        ] {
+            menu::item(labels, id, "\u{E8D2}", name, desktop_label_size() == size);
+        }
+        menu::submenu(view, "\u{E8D2}", t!("Размер подписей значков", "Icon label size", ja: "アイコン名の文字サイズ", pt: "Tamanho do texto dos ícones", zh: "图标文字大小", cs: "Velikost popisků ikon", es: "Tamaño del texto de los iconos", de: "Größe der Symbolbeschriftung", fr: "Taille du texte des icônes", tr: "Simge yazısı boyutu", tw: "圖示文字大小", ko: "아이콘 글자 크기", uk: "Розмір підписів значків"), labels);
         menu::item(view, 11, "\u{E80A}", t!("Выровнять значки", "Arrange icons", ja: "アイコンの整列", pt: "Alinhar ícones", zh: "排列图标", es: "Organizar íconos", de: "Symbole anordnen", fr: "Organiser les icônes", tr: "Simgeleri düzenle", tw: "排列圖示", uk: "Упорядкувати значки"), false);
         let lbl = if icons_hidden() { t!("Показать значки рабочего стола", "Show desktop icons", ja: "デスクトップ アイコンを表示", pt: "Mostrar ícones da área de trabalho", zh: "显示桌面图标", es: "Mostrar íconos del escritorio", de: "Desktopsymbole anzeigen", fr: "Afficher les icônes du bureau", tr: "Masaüstü simgelerini göster", tw: "顯示桌面圖示", uk: "Показувати значки робочого стола") } else { t!("Скрыть значки рабочего стола", "Hide desktop icons", ja: "デスクトップ アイコンを非表示", pt: "Ocultar ícones da área de trabalho", zh: "隐藏桌面图标", es: "Ocultar íconos del escritorio", de: "Desktopsymbole ausblenden", fr: "Masquer les icônes du bureau", tr: "Masaüstü simgelerini gizle", tw: "隱藏桌面圖示", uk: "Приховати значки робочого стола") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
@@ -145,6 +154,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),
         40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
+        56..=58 if desk() => set_desktop_label_size(LABEL_SIZES[id as usize - 56]),
         8..=12 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             let list = ST.with_borrow(|st| st.list);
             let before = desk::snapshot(list).0;

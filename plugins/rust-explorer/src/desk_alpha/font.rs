@@ -11,8 +11,8 @@ fn set_logfont_face(lf: &mut LOGFONTW, face: &str) {
     lf.lfFaceName[..u.len()].copy_from_slice(&u);
 }
 
-/// The shell's icon title LOGFONT (`SPI_GETICONTITLELOGFONT`): height and quality stay as the
-/// system reports them, so GDI hints the glyphs on the pixel grid and follows the ClearType
+/// The shell's icon title LOGFONT (`SPI_GETICONTITLELOGFONT`): height (unless the user chose another label size) and
+/// quality stay as the system reports them, so GDI hints the glyphs on the pixel grid and follows the ClearType
 /// setting like Explorer's desktop labels. Forcing a quality or shrinking the height makes the
 /// labels look loose and blurry.
 pub(super) unsafe fn desktop_logfont() -> LOGFONTW {
@@ -68,6 +68,7 @@ pub(super) unsafe fn desktop_logfont() -> LOGFONTW {
     if changed {
         LABELS.with_borrow_mut(|m| m.clear());
     }
+    lf.lfHeight = -crate::desk_metrics::scaled_label_px(lf.lfHeight.abs(), crate::desktop_label_size());
     lf
 }
 
