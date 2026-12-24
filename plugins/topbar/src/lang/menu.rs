@@ -162,7 +162,7 @@ unsafe fn picker(cx: i32, bar: HWND) {
     let (rows, seen) = (list.clone(), choices(true).1);
     fly::menu(cx, Some(head), items, move |i| match list.get(i) {
         Some(&k) => queue_menu_pick(bar, target, k),
-        None if winrust_common::settings::explorer_shell() => open(&wide("ms-settings:keyboard-advanced")),
+        None if winrust_common::settings::explorer_shell() => open(&wide("ms-settings:regionlanguage")),
         // without Explorer the page needs the shell borrowed and could open a file window instead (#328): the classic
         // input languages dialog needs no shell
         None => { let _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "input.dll,,{C07337D3-DB2C-4D0B-9A93-B722A6C106E2}"]).spawn(); }
@@ -189,6 +189,9 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
     let (next, tip) = l[match (i, back) { (Some(i), false) => (i + 1) % n, (Some(i), true) => (i + n - 1) % n, (None, _) => 0 }];
     if let Some(tip) = tip {
         KillTimer(bar, 7);
+        if !own && next != cur.0 {
+            set_lang(bar, next); // activating the service alone leaves the layout of another program as it was
+        }
         tip.activate();
         refresh_lang();
     } else if own {

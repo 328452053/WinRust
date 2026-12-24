@@ -79,12 +79,16 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                     // only listen there, not on the focused child)
                     PostMessageW(app_window(), WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
                 }
+                // an injected Win up while the key is still held would turn the next Space into a typed one: wait for the release
+                LangRetry::Retry if GetAsyncKeyState(VK_LWIN as i32) < 0 || GetAsyncKeyState(VK_RWIN as i32) < 0 => {
+                    SetTimer(hwnd, 7, 50, None);
+                }
                 LangRetry::Retry => {
                     let w = app_window();
                     if GetForegroundWindow() != w {
                         force_fg(w); // Win+Space switches the window in front: put the app back there first
                     }
-                    keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: the system switcher always works (with explorer)
+                    keys(&[VK_LWIN, VK_SPACE]); // the app ignored the request: explorer's switcher reaches it another way
                 }
             }
             refresh_lang();

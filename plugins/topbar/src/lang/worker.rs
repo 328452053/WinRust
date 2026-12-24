@@ -1,5 +1,5 @@
 use super::*;
-use super::layouts::LANG_TRY;
+use super::layouts::{LANG_TRY, input_thread, update_own_switch};
 use super::menu::follow_in_picker;
 use std::sync::mpsc;
 use windows_sys::Win32::{System::{SystemServices::LANG_CHINESE, Threading::GetCurrentThreadId}, UI::Input::Ime::{IME_CMODE_NATIVE, ImmGetDefaultIMEWnd}};
@@ -73,7 +73,7 @@ pub(crate) fn lang_retry(before: usize, now: usize, asked: isize, current: isize
 /// Asks the app in front to switch to layout `next` (the bar's own thread cannot change another app's language).
 pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let w = app_window();
-    let tid = GetWindowThreadProcessId(w, null_mut());
+    let tid = input_thread(w);
     let cur = GetKeyboardLayout(tid);
     let target = focused_window(tid, w);
     PostMessageW(target, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
@@ -128,7 +128,7 @@ pub(crate) unsafe fn init(bar: HWND) {
     thread::spawn(move || {
         while let Ok(target) = rx.recv() {
             let target = target as HWND;
-            let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
+            let layout = GetKeyboardLayout(input_thread(target));
             let label = lang_name(target, layout);
             LANG_RESULT.lock().unwrap_or_else(|e| e.into_inner()).replace((target as isize, layout as isize, label));
             if PostMessageW(bar as HWND, LANG_READY, 0, 0) == 0 {
@@ -145,7 +145,7 @@ pub(crate) unsafe fn stop() {
 pub(crate) unsafe fn refresh_lang() {
     follow_in_picker(); // before the skip below: Win+Space in the open menu leaves the app's own layout as it was
     let target = lang_target();
-    let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
+    let layout = GetKeyboardLayout(input_thread(target));
     // Non-IME layouts cannot change their indicator without target or HKL changing; skip idle worker wakeups.
     if layout as usize & 0x3ff != LANG_CHINESE as usize && LANG_SOURCE.get() == Some((target as isize, layout as isize)) {
         return;
@@ -165,7 +165,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
         return;
     };
     let target = lang_target();
-    let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
+    let layout = GetKeyboardLayout(input_thread(target));
     let ms = poll_ms(is_chinese(layout), drop_target::needs_poll());
     if LANG_POLL.replace(ms) != ms {
         SetTimer(bar, LANG_TIMER, ms, None);
@@ -175,6 +175,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
         refresh_lang();
         return;
     }
+    update_own_switch(source);
     let changed = profile::update(layout);
     if changed { LANG_SOURCE.set(None); }
     if update_language_label(&result) || changed {

@@ -8,9 +8,9 @@ mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, LANG_TRY};
+pub(crate) use layouts::{layouts, layout_names, LANG_TRY, OWN_SWITCH};
 #[cfg(test)]
-use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short};
+use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, one_service_each};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
 use menu::row_to_mark;
@@ -102,6 +102,14 @@ fn language_label_keeps_only_its_source_on_timeout() {
     assert!(update_language_label(&(1, 43, Some("英".into()))));
     assert!(update_language_label(&(1, 42, None)));
     assert_eq!(LANG_LABEL.with_borrow(|shown| shown.clone()), "—");
+}
+
+#[test]
+fn win_space_is_ours_only_without_services_sharing_a_layout() {
+    let services = |lang| match lang { 0x411 => 1, 0x804 => 2, _ => 0 };
+    assert!(one_service_each(&[0x409, 0x809, 0x411], services), "plain keyboards and one Japanese IME");
+    assert!(!one_service_each(&[0x409, 0x804], services), "two Chinese IMEs share a layout: Explorer's switcher");
+    assert!(one_service_each(&[], services));
 }
 
 #[test]
