@@ -38,7 +38,7 @@ pub(super) fn mfplay_create() -> Option<MFPCreateMediaPlayerFn> {
 }
 
 pub(super) fn no_mfplay() -> &'static str {
-    t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)")
+    t!("Медиаплеер недоступен: в этой системе нет Media Foundation (mfplay.dll)", "The player is unavailable: this system has no Media Foundation (mfplay.dll)", ja: "プレーヤーを使用できません: このシステムには Media Foundation (mfplay.dll) がありません", zh: "播放器不可用：此系统没有 Media Foundation (mfplay.dll)", es: "El reproductor no está disponible: este sistema no tiene Media Foundation (mfplay.dll)", tw: "播放器無法使用：此系統沒有 Media Foundation (mfplay.dll)", ko: "플레이어를 사용할 수 없습니다. 이 시스템에 Media Foundation(mfplay.dll)이 없습니다", uk: "Медіаплеєр недоступний: у цій системі немає Media Foundation (mfplay.dll)")
 }
 
 pub(super) fn open(h: HWND, p: PathBuf) {
@@ -90,7 +90,7 @@ pub(super) fn open(h: HWND, p: PathBuf) {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
     load_subs(h, &p.with_extension("srt"));
-    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр")));
+    set_text(h, &format!("{} — {}", p.file_name().unwrap_or_default().to_string_lossy(), t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor")));
     WAIT.set(1);
 }
 
@@ -121,7 +121,7 @@ pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
         files = read_text(&files[0]).map(|t| m3u(&t, &dir)).unwrap_or_default();
         files.retain(|f| is_media(f));
         if files.is_empty() {
-            return info(h, t!("В списке нет файлов", "The list has no files", tw: "播放清單中沒有檔案", uk: "У списку немає файлів"));
+            return info(h, t!("В списке нет файлов", "The list has no files", tw: "播放清單中沒有檔案", uk: "У списку немає файлів", es: "La lista no tiene archivos"));
         }
     } else if files.len() < 2 {
         set_list(vec![]);
@@ -215,7 +215,7 @@ pub(super) fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)"));
+                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)"));
             }
         }
     } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {

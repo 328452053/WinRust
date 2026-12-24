@@ -209,7 +209,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 if let Some(p) = open_file(h, "*.srt|*.srt|") {
                     load_subs(h, &p);
                     if SUBS.with_borrow(Vec::is_empty) {
-                        info(h, t!("В файле нет субтитров", "No subtitles in that file", tw: "該檔案中沒有字幕", uk: "У файлі немає субтитрів"));
+                        info(h, t!("В файле нет субтитров", "No subtitles in that file", tw: "該檔案中沒有字幕", uk: "У файлі немає субтитрів", es: "Ese archivo no tiene subtítulos"));
                     }
                 }
             }

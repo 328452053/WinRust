@@ -14,7 +14,7 @@ use winrust_common::t;
 
 pub fn run(args: &[String]) {
     let Some(title) = args.first() else {
-        let h = window("wintools-notify", t!("Уведомления", "Notifications", tw: "通知", uk: "Сповіщення"), 520, 660, centre_proc, MAIN, 0);
+        let h = window("wintools-notify", t!("Уведомления", "Notifications", tw: "通知", uk: "Сповіщення", es: "Notificaciones"), 520, 660, centre_proc, MAIN, 0);
         return crate::gui::run(h, &[]);
     };
     let (body, open) = split_open(&args[1..]);

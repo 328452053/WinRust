@@ -77,7 +77,7 @@ pub(super) fn show_values() {
         if *ty == 7 {
             shown = shown.replace('|', " ");
         }
-        row(list_h(), &[if name.is_empty() { t!("(по умолчанию)", "(Default)", tw: "(預設值)", uk: "(за замовчуванням)") } else { name }, kind(*ty), &shown]);
+        row(list_h(), &[if name.is_empty() { t!("(по умолчанию)", "(Default)", tw: "(預設值)", uk: "(за замовчуванням)", es: "(Predeterminado)") } else { name }, kind(*ty), &shown]);
     }
     SHOWN.set(v);
 }
@@ -111,14 +111,14 @@ pub(super) fn find(h: HWND, ask: bool) {
     }
     if ask || SEARCH.with_borrow(Option::is_none) {
         let last = NEEDLE.with_borrow(Clone::clone);
-        let Some(needle) = prompt(h, t!("Найти в реестре", "Find in the registry", tw: "在登錄檔中尋找", uk: "Знайти в реєстрі"), &last).filter(|s| !s.is_empty()) else { return };
+        let Some(needle) = prompt(h, t!("Найти в реестре", "Find in the registry", tw: "在登錄檔中尋找", uk: "Знайти в реєстрі", es: "Buscar en el Registro"), &last).filter(|s| !s.is_empty()) else { return };
         NEEDLE.set(needle.clone());
         SEARCH.set(Some(Search::new(&needle, rest_of_registry())));
     }
     let Some(mut search) = SEARCH.take() else { return };
     BUSY.set(true);
     STOP.store(false, Ordering::Relaxed);
-    set_text(PATH.get() as HWND, t!("Поиск… (Esc — остановить)", "Searching… (Esc stops)", tw: "搜尋中… (按 Esc 停止)", uk: "Пошук… (Esc — зупинити)"));
+    set_text(PATH.get() as HWND, t!("Поиск… (Esc — остановить)", "Searching… (Esc stops)", tw: "搜尋中… (按 Esc 停止)", uk: "Пошук… (Esc — зупинити)", es: "Buscando… (Esc detiene)"));
     let window = h as isize;
     std::thread::spawn(move || {
         let values = |p: &str| reg::values(&readable(p)).into_iter().map(|(n, ty, d)| (n, show(ty, &d))).collect();
@@ -165,13 +165,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_CREATE => {
             PATH.set(ctl(h, "EDIT", "", (ES_READONLY | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, 1) as isize);
             TREE.set(tree(h, 2) as isize);
-            LIST.set(list(h, 3, &[(t!("Имя", "Name", tw: "名稱", uk: "Ім'я"), 200), (t!("Тип", "Type", tw: "類型", uk: "Тип"), 130), (t!("Значение", "Data", tw: "資料", uk: "Значення"), 420)]) as isize);
+            LIST.set(list(h, 3, &[(t!("Имя", "Name", tw: "名稱", uk: "Ім'я", es: "Nombre"), 200), (t!("Тип", "Type", tw: "類型", uk: "Тип", es: "Tipo"), 130), (t!("Значение", "Data", tw: "資料", uk: "Значення", es: "Datos"), 420)]) as isize);
             for (name, _) in ROOTS {
                 node(tree_h(), 0, name, 0, true);
             }
             menu(h, &[
-                (t!("Файл", "File", tw: "檔案", uk: "Файл"), &[(1, t!("Перезапустить от администратора", "Restart as administrator", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора")), (2, t!("Обновить\tF5", "Refresh\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5")), (3, t!("Импорт .reg…", "Import .reg…", tw: "匯入 .reg…", uk: "Імпорт .reg…")), (4, t!("Экспорт раздела…", "Export key…", tw: "匯出機碼…", uk: "Експорт розділу…"))]),
-                (t!("Правка", "Edit", tw: "編輯", uk: "Редагування"), &[(10, t!("Изменить…\tEnter", "Modify…\tEnter", tw: "修改…\tEnter", uk: "Змінити…\tEnter")), (11, t!("Удалить\tDel", "Delete\tDel", tw: "刪除\tDel", uk: "Видалити\tDel")), (19, t!("Переименовать…\tF2", "Rename…\tF2", tw: "重新命名…\tF2", uk: "Перейменувати…\tF2")), (20, t!("Разрешения…", "Permissions…", tw: "權限…", uk: "Дозволи…")), (0, ""), (21, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F")), (22, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3")), (0, ""), (12, t!("Новый раздел…", "New key…", tw: "新增機碼…", uk: "Новий розділ…")), (13, t!("Новая строка…", "New string…", tw: "新增字串值…", uk: "Новий рядок…")), (14, "DWORD…"), (15, "QWORD…"), (16, t!("Новая многострочная…", "New multi-string…", tw: "新增多字串值…", uk: "Новий багаторядковий…")), (17, t!("Новая раскрываемая…", "New expandable string…", tw: "新增可擴充字串值…", uk: "Новий розширюваний…")), (18, t!("Новое двоичное…", "New binary…", tw: "新增二進位值…", uk: "Нове двійкове…"))]),
+                (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo"), &[(1, t!("Перезапустить от администратора", "Restart as administrator", tw: "以系統管理員身分重新啟動", uk: "Перезапустити від адміністратора", es: "Reiniciar como administrador")), (2, t!("Обновить\tF5", "Refresh\tF5", tw: "重新整理\tF5", uk: "Оновити\tF5", es: "Actualizar\tF5")), (3, t!("Импорт .reg…", "Import .reg…", tw: "匯入 .reg…", uk: "Імпорт .reg…", es: "Importar .reg…")), (4, t!("Экспорт раздела…", "Export key…", tw: "匯出機碼…", uk: "Експорт розділу…", es: "Exportar clave…"))]),
+                (t!("Правка", "Edit", tw: "編輯", uk: "Редагування", es: "Editar"), &[(10, t!("Изменить…\tEnter", "Modify…\tEnter", tw: "修改…\tEnter", uk: "Змінити…\tEnter", es: "Modificar…\tEnter")), (11, t!("Удалить\tDel", "Delete\tDel", tw: "刪除\tDel", uk: "Видалити\tDel", es: "Eliminar\tSupr")), (19, t!("Переименовать…\tF2", "Rename…\tF2", tw: "重新命名…\tF2", uk: "Перейменувати…\tF2", es: "Cambiar nombre…\tF2")), (20, t!("Разрешения…", "Permissions…", tw: "權限…", uk: "Дозволи…", es: "Permisos…")), (0, ""), (21, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", es: "Buscar…\tCtrl+F")), (22, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", es: "Buscar siguiente\tF3")), (0, ""), (12, t!("Новый раздел…", "New key…", tw: "新增機碼…", uk: "Новий розділ…", es: "Nueva clave…")), (13, t!("Новая строка…", "New string…", tw: "新增字串值…", uk: "Новий рядок…", es: "Nueva cadena…")), (14, "DWORD…"), (15, "QWORD…"), (16, t!("Новая многострочная…", "New multi-string…", tw: "新增多字串值…", uk: "Новий багаторядковий…", es: "Nueva cadena múltiple…")), (17, t!("Новая раскрываемая…", "New expandable string…", tw: "新增可擴充字串值…", uk: "Новий розширюваний…", es: "Nueva cadena expandible…")), (18, t!("Новое двоичное…", "New binary…", tw: "新增二進位值…", uk: "Нове двійкове…", es: "Nuevo binario…"))]),
             ]);
         }
         WM_SIZE => {
@@ -255,7 +255,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     SEARCH.set(stopped.then_some(search));
                     show_values();
                     if !stopped {
-                        info(h, t!("Поиск по реестру завершён", "Finished searching the registry", tw: "已完成登錄檔搜尋", uk: "Пошук у реєстрі завершено"));
+                        info(h, t!("Поиск по реестру завершён", "Finished searching the registry", tw: "已完成登錄檔搜尋", uk: "Пошук у реєстрі завершено", es: "Búsqueda en el Registro finalizada"));
                     }
                 }
             }
@@ -267,7 +267,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-regedit", t!("Редактор реестра", "Registry Editor", tw: "登錄編輯程式", uk: "Редактор реєстру"), 960, 600, proc, MAIN, 0);
+    let h = window("wintools-regedit", t!("Редактор реестра", "Registry Editor", tw: "登錄編輯程式", uk: "Редактор реєстру", es: "Editor del Registro"), 960, 600, proc, MAIN, 0);
     crate::gui::run(h, &[(false, VK_F5, 2), (true, b'F' as u16, 21), (false, VK_F3, 22), (false, VK_ESCAPE, 23), (false, VK_F2, 19)]);
 }
 

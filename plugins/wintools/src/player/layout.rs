@@ -175,10 +175,10 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
 /// The drop-downs of the top bar; drawn by theme.rs like the old native menu items.
 pub(super) fn make_menus() {
     let defs: Vec<(String, Vec<(usize, String)>)> = vec![
-        (t!("Файл", "File", tw: "檔案", uk: "Файл").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…", tw: "儲存播放清單…", uk: "Зберегти список відтворення…").to_string())]),
-        (t!("Вид", "View", tw: "檢視", uk: "Вигляд").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11", tw: "全螢幕\tF11", uk: "На весь екран\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL", tw: "播放清單\tL", uk: "Список відтворення\tL").to_string())]),
-        (t!("Скорость", "Speed", tw: "速度", uk: "Швидкість").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
-        (t!("Субтитры", "Subtitles", tw: "字幕", uk: "Субтитри").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…", tw: "載入 .srt…", uk: "Завантажити .srt…").to_string()), (24, t!("Выключить", "Off", tw: "關閉", uk: "Вимкнути").to_string())]),
+        (t!("Файл", "File", tw: "檔案", uk: "Файл", es: "Archivo").to_string(), vec![(3, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O", es: "Abrir…\tCtrl+O").to_string()), (20, t!("Сохранить список…", "Save playlist…", tw: "儲存播放清單…", uk: "Зберегти список відтворення…", es: "Guardar lista de reproducción…").to_string())]),
+        (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver").to_string(), vec![(21, t!("Во весь экран\tF11", "Full screen\tF11", tw: "全螢幕\tF11", uk: "На весь екран\tF11", es: "Pantalla completa\tF11").to_string()), (22, t!("Список воспроизведения\tL", "Playlist\tL", tw: "播放清單\tL", uk: "Список відтворення\tL", es: "Lista de reproducción\tL").to_string())]),
+        (t!("Скорость", "Speed", tw: "速度", uk: "Швидкість", es: "Velocidad").to_string(), vec![(30, "0.5×".to_string()), (31, "0.75×".to_string()), (32, "1×".to_string()), (33, "1.25×".to_string()), (34, "1.5×".to_string()), (35, "2×".to_string())]),
+        (t!("Субтитры", "Subtitles", tw: "字幕", uk: "Субтитри", es: "Subtítulos").to_string(), vec![(23, t!("Загрузить .srt…", "Load .srt…", tw: "載入 .srt…", uk: "Завантажити .srt…", es: "Cargar .srt…").to_string()), (24, t!("Выключить", "Off", tw: "關閉", uk: "Вимкнути", es: "Desactivado").to_string())]),
     ];
     unsafe {
         for (title, sub) in defs {
