@@ -18,6 +18,21 @@ mod stitch;
 mod paint_view;
 mod wnd;
 
+static OVERLAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const PIN_SELECTION: u32 = WM_APP + 31;
+
+/// Claim the global pin binding at key-down, before the bar can paste stale clipboard data.
+pub(crate) unsafe fn route_pin() -> bool {
+    if !running() { return false; }
+    let hw = OVERLAY.load(Relaxed) as HWND;
+    if !hw.is_null() { PostMessageW(hw, PIN_SELECTION, 0, 0); }
+    true
+}
+
+fn can_pin(selected: bool, video: bool, busy: bool) -> bool {
+    selected && !video && !busy
+}
+
 pub(crate) use actions::text_notice;
 pub(crate) use lens::color_notice;
 pub(crate) use capture::run;
@@ -195,6 +210,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
     match (ctrl, key) {
         (true, 0x43) | (false, VK_RETURN) => Some(SelAction::Copy),
         (true, 0x53) => Some(SelAction::Save),
+        (true, VK_T) => Some(SelAction::Pin),
         (true, 0x5A) => Some(SelAction::Undo),
         _ => None,
     }
@@ -202,7 +218,7 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
 
 #[test]
 fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
-    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_RETURN, false)] {
+    for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_T, true), (VK_RETURN, false)] {
         assert!(capture_key(vk, ctrl, false, false, false).is_none());
         assert!(capture_key(vk, ctrl, true, false, true).is_none());
         assert!(capture_key(vk, ctrl, false, true, true).is_none());
@@ -219,3 +235,12 @@ pub(in crate::clip) fn handle_cursor(h: Handle) -> *const u16 {
     }
 }
 
+
+#[test]
+fn pin_only_accepts_a_finished_photo_selection() {
+    assert_eq!(capture_key(VK_T, true, false, false, true), Some(SelAction::Pin));
+    assert!(!can_pin(false, false, false));
+    assert!(!can_pin(true, true, false));
+    assert!(!can_pin(true, false, true));
+    assert!(can_pin(true, false, false));
+}

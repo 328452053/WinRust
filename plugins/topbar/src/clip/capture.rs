@@ -149,6 +149,7 @@ pub(crate) unsafe fn run(video: bool) {
     RegisterClassW(&wc); // 0 when it exists already (a second clip): fine
     let hw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, cls.as_ptr(), null(), WS_POPUP | WS_VISIBLE, vx, vy, w, h, null_mut(), null_mut(), hi, null());
     if !hw.is_null() {
+        OVERLAY.store(hw as usize, Relaxed);
         crate::force_fg(hw);
         SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
         let mut m: MSG = zeroed();
@@ -156,6 +157,7 @@ pub(crate) unsafe fn run(video: bool) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        OVERLAY.store(0, Relaxed);
     }
     DeleteObject(f_ui);
     DeleteObject(f_ico);

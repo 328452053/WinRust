@@ -5,6 +5,15 @@ use super::actions::*;
 use super::input::*;
 use super::paint_view::paint;
 
+unsafe fn pin_selection(hw: HWND) {
+    // Leave focused text fields, modal dialogs and in-progress gestures alone.
+    if GetFocus() == hw && ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| {
+        can_pin(s.sel.is_some(), s.video, s.drag.is_some() || s.active_stroke.is_some())
+    })) {
+        handle_sel_action(hw, SelAction::Pin);
+    }
+}
+
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg != WM_DESTROY && scroll::active() {
         return scroll::dispatch(hw, msg, wp, lp);
@@ -73,6 +82,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             }
             0
         }
+        PIN_SELECTION => {
+            pin_selection(hw);
+            0
+        }
         WM_PAINT => {
             paint(hw);
             0
@@ -106,7 +119,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             } else if selected && redo_key(wp as u16, ctrl, shift, alt) {
                 history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
-                handle_sel_action(hw, action);
+                if action == SelAction::Pin { pin_selection(hw); }
+                else { handle_sel_action(hw, action); }
             }
             0
         }

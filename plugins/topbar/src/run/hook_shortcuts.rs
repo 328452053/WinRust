@@ -56,7 +56,9 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             if is(action) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     eat_win();
-                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 8, command);
+                    if command != 6 || !crate::clip::route_pin() {
+                        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 8, command);
+                    }
                 }
                 return true;
             }
