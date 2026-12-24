@@ -204,6 +204,24 @@ pub(super) fn insert_headers(rows: &mut Vec<Row>, collapsed: u8) -> [Vec<Row>; 8
     hidden
 }
 
+/// Moves the rows of date group `b` (not its heading) out of `rows` in one pass; both keep their order.
+/// One `Vec::remove` per row shifted the rest of the list each time: quadratic when a big group is folded.
+fn take_group(rows: &mut Vec<Row>, b: usize) -> Vec<Row> {
+    rows.extract_if(.., |r| !r.hdr && r.grp as usize == b).collect()
+}
+
+#[test]
+fn take_group_moves_only_the_group_rows_and_keeps_both_orders() {
+    let row = |name: &str, hdr, grp| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr, grp };
+    let mut rows = vec![row("Today", true, 0), row("a", false, 0), row("Old", true, 7), row("b", false, 7), row("c", false, 0), row("d", false, 7), row("e", false, -1)];
+    let moved = take_group(&mut rows, 7);
+    let names = |v: &[Row]| v.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&moved), ["b", "d"]);
+    assert_eq!(names(&rows), ["Today", "a", "Old", "c", "e"]);
+    assert!(take_group(&mut rows, 3).is_empty());
+    assert_eq!(rows.len(), 5);
+}
+
 /// Folds or unfolds the group of heading row `b` (details view): the rows move between the list and `hidden`.
 pub(super) fn toggle_collapse(h: HWND, b: usize) {
     if b >= 8 { return; }
@@ -211,12 +229,7 @@ pub(super) fn toggle_collapse(h: HWND, b: usize) {
         let bit = 1u8 << b;
         if st.collapsed & bit == 0 {
             st.collapsed |= bit;
-            let mut moved = Vec::new();
-            let mut i = 0;
-            while i < st.rows.len() {
-                if !st.rows[i].hdr && st.rows[i].grp as usize == b { moved.push(st.rows.remove(i)); } else { i += 1; }
-            }
-            st.hidden[b] = moved;
+            st.hidden[b] = take_group(&mut st.rows, b);
         } else {
             st.collapsed &= !bit;
             if let Some(pos) = st.rows.iter().position(|r| r.hdr && r.grp as usize == b) {
