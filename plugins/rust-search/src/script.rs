@@ -122,9 +122,13 @@ fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str) {
     let _ = std::fs::write(f, format!("{head}{body}"));
 }
 
-/// The mod's own memory (`save` / `load`) holds any text on one line: \ and newlines escaped.
+/// The mod's own memory (`save` / `load`) holds any text on one line: \ and newlines escaped, and `\|` (nothing) at an end
+/// that is blank, because reading the file trims the value. A carriage return is `\|r`: files from before \ was escaped may
+/// hold C:\repos as it is.
 fn escape(v: &str) -> String {
-    v.replace('\\', "\\\\").replace('\n', "\\n")
+    let mark = |trimmed: &str| if trimmed.len() < v.len() { "\\|" } else { "" };
+    let text = v.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "\\|r");
+    format!("{}{text}{}", mark(v.trim_start()), mark(v.trim_end()))
 }
 
 fn unescape(v: &str) -> String {
@@ -132,6 +136,13 @@ fn unescape(v: &str) -> String {
     while let Some(c) = it.next() {
         match (c, it.peek()) {
             ('\\', Some('n')) => out.push('\n'),
+            ('\\', Some('|')) => {
+                it.next();
+                if it.next_if_eq(&'r').is_some() {
+                    out.push('\r');
+                }
+                continue;
+            }
             ('\\', Some('\\')) => out.push('\\'),
             _ => {
                 out.push(c);
@@ -469,6 +480,26 @@ mod tests {
     fn memory_keeps_backslashes() {
         for v in ["C:\\new", "a\nb", "\\\\server\\n"] {
             assert_eq!(unescape(&escape(v)), v);
+        }
+    }
+
+    /// `save`, the file and `load` together.
+    #[test]
+    fn memory_keeps_text_exactly() {
+        let (s, _) = run("search q { save(\"x\", q); save(\"y\", 1); load(\"x\", \"none\") }\ncommand \"old\" { load(\"x\", \"none\") }");
+        let s = s.unwrap();
+        let back = |v: &str| s.call(&s.search[0], (v.to_string(),)).unwrap().to_string();
+        let texts = ["a\r\nb\r\n", "a\rb", "  a ", "\tx\t", " ", "\n", "", "\u{A0}a\u{3000}", "C:\\new", "C:\\run\\", "\\| a", "\r", "\rr ", " r", "\\|r"];
+        let changed: Vec<_> = texts.iter().map(|&v| (v, back(v))).filter(|(v, b)| v != b).collect();
+        assert!(changed.is_empty(), "(saved, loaded): {changed:?}");
+        // files from before: only \ and line feeds were escaped, and before that nothing was
+        let old = |line: &str| {
+            std::fs::write(s.ctx.file("data", "txt"), format!("x = {line}\n")).unwrap();
+            s.call(&s.commands[0].1, ()).unwrap().to_string()
+        };
+        assert_eq!(old("C:\\\\new\\\\run\\nb"), "C:\\new\\run\nb");
+        for path in ["C:\\repos\\run", "C:\\Users\\roman"] {
+            assert_eq!(old(path), path);
         }
     }
 
