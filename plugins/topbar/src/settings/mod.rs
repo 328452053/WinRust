@@ -108,6 +108,7 @@ mod rows_bar;
 mod rows_extra;
 mod rows_look;
 mod screenshots;
+mod snapshot;
 mod wnd;
 #[cfg(test)]
 mod tests;
