@@ -6,6 +6,7 @@ use windows_sys::Win32::System::Registry::{
 };
 
 mod dword_snapshot;
+mod guests;
 mod service_control;
 mod service_state;
 use dword_snapshot::{Dword, backup_and_set, restore};
@@ -81,6 +82,16 @@ pub(crate) fn rx_installed() -> bool {
     // An interrupted or damaged installation can still have registry changes to undo.
     rx_dir().join("rust-explorer.exe").is_file()
         || !matches!(AUTO_RESTART_SHELL.load(trim_read), Ok(None))
+}
+
+/// Installed programs that stop working once Explorer is replaced, as a note for the question before the install.
+/// Per-user installs are looked up in every signed-in user's hive: the elevated account may be another one.
+pub(crate) fn rx_guests_note() -> Option<String> {
+    use i18n::reg::{get_text, subkeys};
+    let list = r"Microsoft\Windows\CurrentVersion\Uninstall";
+    let mut roots = vec![format!(r"HKLM\SOFTWARE\{list}"), format!(r"HKLM\SOFTWARE\WOW6432Node\{list}")];
+    roots.extend(subkeys("HKU").iter().map(|user| format!(r"HKU\{user}\Software\{list}")));
+    guests::note(roots.iter().flat_map(|r| subkeys(r).into_iter().filter_map(move |k| get_text(&format!(r"{r}\{k}"), "DisplayName"))))
 }
 
 fn mismatched_exports_msg() -> String {
