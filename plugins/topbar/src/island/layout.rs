@@ -27,6 +27,10 @@ pub(super) fn alerts_enabled(setting: u32, island: bool) -> bool {
 pub(crate) fn hud_on() -> bool {
     alerts_enabled(crate::opt(Opt::IslandQuiet), on())
 }
+/// The same, unless "Do not disturb" holds them back now.
+pub(crate) fn alerting() -> bool {
+    hud_on() && !crate::quiet::on()
+}
 
 pub(crate) const SIZES: [(u32, u32); 5] = [(1, 80), (0, 100), (2, 125), (3, 150), (4, 180)];
 

@@ -232,7 +232,9 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
 
 pub(crate) const ATTENTION_CHANGED: u32 = WM_APP + 38;
 
-pub(crate) fn attention_mode() -> attention::Mode { attention::Mode::from_opt(opt(Opt::Attention)) }
+pub(crate) fn attention_mode() -> attention::Mode {
+    if quiet::on() { attention::Mode::Off } else { attention::Mode::from_opt(opt(Opt::Attention)) }
+}
 
 pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
 

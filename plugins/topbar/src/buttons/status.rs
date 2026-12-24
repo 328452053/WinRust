@@ -54,7 +54,9 @@ pub(crate) fn refresh_windows() {
 pub(crate) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
-    rem::check(); // a reminder that fell due pops up
+    if !quiet::on() {
+        rem::check(); // a reminder that fell due pops up; with "Do not disturb" on it waits
+    }
     devbat::start();
     unsafe {
         shelf::update(); // the notch's clock and apps

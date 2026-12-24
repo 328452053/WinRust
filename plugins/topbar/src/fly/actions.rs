@@ -214,6 +214,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                         close();
                     }
                 }
+            11 => crate::quiet::toggle(),
             _ => {}
         },
         Act::NightMenu => {

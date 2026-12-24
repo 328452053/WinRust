@@ -193,7 +193,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         wash(dc, b, lit(BELL, hot == BELL), sc(8));
         SelectObject(dc, f_glyph);
         let gl = RECT { right: if count > 0 { b.left + sc(30) } else { b.right }, ..b };
-        text(dc, if count > 0 { "\u{EA8F}" } else { "\u{EA8F}" }, gl, if count > 0 { ink } else { mix(ink, pal().dim, 0.5) }, DT_CENTER);
+        text(dc, if quiet::on() { "\u{E7ED}" } else { "\u{EA8F}" }, gl, if count > 0 { ink } else { mix(ink, pal().dim, 0.5) }, DT_CENTER);
         if count > 0 {
             // the number in a small accent capsule
             let s = if count > 9 { "9+".to_string() } else { count.to_string() };

@@ -1,4 +1,4 @@
-use super::history::{Entry, entries, history, now, open_target, quiet, quiet_flag, yesterday};
+use super::history::{Entry, entries, history, now, open_target, yesterday};
 use crate::{
     anim,
     draw::{self, Font},
@@ -7,7 +7,7 @@ use crate::{
 use std::cell::{Cell, RefCell};
 use std::ptr::null;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{style::pal, t};
+use winrust_common::{quiet, style::pal, t};
 
 pub(super) const HEAD: i32 = 116;
 pub(super) const LIST_ID: usize = 1;
@@ -16,7 +16,7 @@ thread_local! {
     pub(super) static LIST: Cell<isize> = const { Cell::new(0) };
     pub(super) static ENTRIES: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
     pub(super) static HOT: Cell<u8> = const { Cell::new(0) }; // 1 the switch, 2 clear
-    pub(super) static KNOB: Cell<f32> = const { Cell::new(0.0) }; // 0 off .. 1 on, moving towards quiet()
+    pub(super) static KNOB: Cell<f32> = const { Cell::new(0.0) }; // 0 off .. 1 on, moving towards quiet::on()
 }
 
 /// (switch with its label, the switch itself, clear button).
@@ -109,19 +109,12 @@ pub(super) fn load(h: HWND) {
 }
 
 pub(super) fn toggle_quiet(h: HWND) {
-    if let Some(p) = quiet_flag() {
-        if quiet() {
-            let _ = std::fs::remove_file(p);
-        } else {
-            let _ = p.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(p, b"");
-        }
-    }
+    quiet::set(!quiet::on());
     unsafe { SetTimer(h, 3, 15, None) };
 }
 
 pub(super) fn knob_step(h: HWND) {
-    let target = if quiet() { 1.0 } else { 0.0 };
+    let target = if quiet::on() { 1.0 } else { 0.0 };
     // by elapsed time: the whole way in 160 ms (a first frame counts as 15)
     thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
     let ms = LAST.replace(Some(std::time::Instant::now())).map_or(15.0, |t| t.elapsed().as_secs_f32() * 1000.0);
@@ -145,7 +138,7 @@ pub(super) unsafe extern "system" fn centre_proc(h: HWND, msg: u32, wp: WPARAM, 
         WM_CREATE => {
             let style = WS_VSCROLL | (LBS_OWNERDRAWVARIABLE | LBS_NOINTEGRALHEIGHT | LBS_NOTIFY) as u32;
             LIST.set(ctl(h, "LISTBOX", "", style, 0, LIST_ID) as isize);
-            KNOB.set(if quiet() { 1.0 } else { 0.0 });
+            KNOB.set(if quiet::on() { 1.0 } else { 0.0 });
             load(h);
         }
         WM_SIZE => {

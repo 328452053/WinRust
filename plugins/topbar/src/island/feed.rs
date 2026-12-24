@@ -129,7 +129,7 @@ pub(super) unsafe fn covered() -> bool {
 
 /// A change shown on the bar thread when alerts are enabled.
 pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
-    if !hud_on() {
+    if !alerting() {
         return;
     }
     let h = ST.with_borrow_mut(|s| {

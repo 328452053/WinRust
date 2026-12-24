@@ -36,6 +36,7 @@ pub mod place;
 pub mod policy;
 pub mod power;
 pub mod proc;
+pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
 pub mod reg;

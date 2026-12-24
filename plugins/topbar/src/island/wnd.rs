@@ -166,7 +166,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_KEYS => {
-            if hud_on() {
+            if alerting() {
                 if wp != 0 {
                     // Lock keys switch after the hook has let the key through. A thread's own picture of the keys is
                     // taken when its queue is made, so a fresh thread reads the new state for certain.

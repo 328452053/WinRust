@@ -17,7 +17,12 @@ pub(super) unsafe fn watch(t: u64) {
     if rang {
         windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0x40);
     }
-    if !hud_on() {
+    if !alerting() {
+        // what changes meanwhile is no news once they are on again
+        ST.with_borrow_mut(|s| {
+            (s.vol, s.ac, s.bright) = (None, None, None);
+            s.out.clear();
+        });
         return;
     }
     // The bar reads the volume once a second and whenever it changes it itself: that copy costs nothing. Asking the
@@ -76,7 +81,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
     let cov = covered();
-    let show = hud_on();
+    let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();

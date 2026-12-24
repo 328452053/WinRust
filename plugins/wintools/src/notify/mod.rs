@@ -7,10 +7,10 @@ mod toast;
 
 use centre::centre_proc;
 use crate::gui::*;
-use history::{history, line, now, quiet, split_open};
+use history::{history, line, now, split_open};
 use std::io::Write;
 use toast::toast;
-use winrust_common::t;
+use winrust_common::{quiet, t};
 
 pub fn run(args: &[String]) {
     let Some(title) = args.first() else {
@@ -24,7 +24,7 @@ pub fn run(args: &[String]) {
             let _ = f.write_all(line(&now(), title, &body, open.as_deref()).as_bytes());
         }
     }
-    if !quiet() {
+    if !quiet::on() {
         toast(title, &body, open);
     }
 }

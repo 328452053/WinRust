@@ -12,15 +12,6 @@ pub(super) fn history() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\notifications.tsv"))
 }
 
-/// The file whose presence means "do not disturb".
-pub(super) fn quiet_flag() -> Option<PathBuf> {
-    Some(history()?.with_file_name("notifications.quiet"))
-}
-
-pub(super) fn quiet() -> bool {
-    quiet_flag().is_some_and(|p| p.exists())
-}
-
 /// (body, what the Open button opens).
 pub fn split_open(args: &[String]) -> (String, Option<String>) {
     match args.iter().position(|a| a == "--open") {
