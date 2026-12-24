@@ -12,9 +12,11 @@ pub(super) type WarmInit = (Vec<GpuState>, Option<perf::Perf>);
 pub(super) fn start() -> Receiver<WarmInit> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let gpus = gpu::adapters()
+        let mut adapters = gpu::adapters();
+        adapters.extend(gpu::npus(&adapters)); // after the video cards, whose numbers stay as they are
+        let gpus = adapters
             .into_iter()
-            .map(|a| GpuState { reg: hw::gpu_registry(&a.name), adapter: a, util: 0.0, ded_used: 0, shr_used: 0, temp: None, series: GpuSeries::default() })
+            .map(|a| GpuState { reg: hw::gpu_registry(&a.name, a.npu), adapter: a, util: 0.0, ded_used: 0, shr_used: 0, temp: None, series: GpuSeries::default() })
             .collect();
         let _ = tx.send((gpus, perf::Perf::new()));
     });

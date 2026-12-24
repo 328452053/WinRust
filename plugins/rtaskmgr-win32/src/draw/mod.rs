@@ -5,6 +5,7 @@ mod graph;
 mod overlays;
 mod perf_items;
 mod perf_layout;
+mod perf_npu;
 mod perf_view;
 mod table;
 
@@ -221,7 +222,7 @@ mod tests {
 
     fn gpu(name: &str, vendor: u32) -> GpuState {
         GpuState {
-            adapter: crate::gpu::Adapter { name: name.into(), vendor, luid: (vendor, 0), dedicated: 4 << 30, shared: 8 << 30, dx: "DirectX 12 (FL 12_1)".into(), location: "PCI-шина 0, устройство 2, функция 0".into() },
+            adapter: crate::gpu::Adapter { name: name.into(), vendor, luid: (vendor, 0), dedicated: 4 << 30, shared: 8 << 30, dx: "DirectX 12 (FL 12_1)".into(), location: "PCI-шина 0, устройство 2, функция 0".into(), npu: false },
             reg: Default::default(),
             util: 0.0,
             ded_used: 0,
@@ -250,6 +251,19 @@ mod tests {
         let d1 = &items[3];
         assert!(d1.facts.iter().any(|f| f.0.contains("Системный") && f.1 == "Нет"));
         assert_eq!(conn_name("Bluetooth Device (Personal Area Network)"), "Bluetooth");
+    }
+
+    #[test]
+    fn an_npu_has_a_page_of_its_own_and_leaves_the_gpus_alone() {
+        let mut d = Data::new(crate::store::Settings::default());
+        let mut npu = gpu("NPU Compute Accelerator Device", 0);
+        (npu.adapter.npu, npu.util) = (true, 42.0);
+        d.gpus = vec![gpu("AMD Radeon 880M", 0x1002), npu];
+        let items = perf_items(&d);
+        let (g, n) = (&items[items.len() - 2], &items[items.len() - 1]);
+        assert_eq!((g.title.as_str(), g.graphs.len()), ("GPU 0", 6));
+        assert_eq!((n.title.as_str(), n.line2.as_str(), n.graphs.len()), ("NPU 0", "42%", 2));
+        assert_eq!(perf_metrics(&d, n.kind), n.metrics());
     }
 
     #[test]

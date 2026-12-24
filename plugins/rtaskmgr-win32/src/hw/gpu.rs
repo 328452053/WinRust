@@ -10,9 +10,10 @@ pub struct GpuReg {
     pub vram: u64, // выделенная память, байт
 }
 
-pub fn gpu_registry(name: &str) -> GpuReg {
+/// `npu`: the device is of the class ComputeAccelerator, not Display.
+pub fn gpu_registry(name: &str, npu: bool) -> GpuReg {
     use winapi::um::winreg::{RegGetValueW, HKEY_LOCAL_MACHINE};
-    let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let class = if npu { r"SYSTEM\CurrentControlSet\Control\Class\{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}" } else { r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}" };
     let get_str = |sub: &str, val: &str| -> Option<String> {
         let (s, v) = (wide(sub), wide(val));
         let mut buf = vec![0u16; 256];

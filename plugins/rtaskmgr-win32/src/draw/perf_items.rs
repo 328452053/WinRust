@@ -2,7 +2,7 @@ use crate::{data::*, model::*, ui::*};
 use std::collections::{HashMap, VecDeque};
 use super::{GLayout, GraphSpec, PerfItem, PerfKind, mem_dimm_facts, perf_kinds, ru_date, series_color};
 
-fn gb(b: u64) -> String {
+pub(super) fn gb(b: u64) -> String {
     tf!("{} ГБ", "{} GB", ja: "{} GB", pt: "{} GB", zh: "{} GB", es: "{} GB", fr: "{} Go", tw: "{} GB", uk: "{} ГБ", dec(b as f64 / 1_073_741_824.0, 1))
 }
 
@@ -243,7 +243,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                     composition: None,
                 });
             }
-
+            PerfKind::Gpu(i) if d.gpus[i].adapter.npu => v.push(super::perf_npu::item(d, i, col(4), full)),
             PerfKind::Gpu(i) => {
                 let g = &d.gpus[i];
                 let a = &g.adapter;
