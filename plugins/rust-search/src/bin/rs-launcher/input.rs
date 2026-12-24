@@ -5,7 +5,10 @@ pub(crate) fn move_sel(delta: isize) {
         if s.results.is_empty() || s.rename.is_some() {
             return;
         }
-        s.sel = (s.sel as isize + delta).clamp(0, s.results.len() as isize - 1) as usize;
+        let sel = (s.sel as isize + delta).clamp(0, s.results.len() as isize - 1) as usize;
+        if std::mem::replace(&mut s.sel, sel) != sel {
+            s.set_stale(false); // picked among the rows on screen: Enter opens that one
+        }
         if s.sel >= s.top + MAX_ROWS {
             s.top = s.sel + 1 - MAX_ROWS;
         }
@@ -70,6 +73,7 @@ pub(crate) unsafe fn text_changed(h: HWND) {
         KillTimer(h, T_DEBOUNCE);
         apply_recent(h);
     } else {
+        st(|s| s.set_stale(true));
         SetTimer(h, T_DEBOUNCE, 70, None); // wait for a pause in typing before asking
     }
     ime_follow(h); // the caret moved with the text: keep the candidate list under it

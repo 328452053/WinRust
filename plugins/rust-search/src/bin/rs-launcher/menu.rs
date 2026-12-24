@@ -113,6 +113,7 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
     st(|s| {
         if let Some(path) = s.results.get(row).cloned() {
             s.sel = row;
+            s.enter = None; // the user went on with the mouse
             let items: Vec<usize> = if s.run {
                 (0..run::menu_len(&path)).collect()
             } else if winrust_common::apps::id_of(&path).is_some() {
@@ -221,6 +222,9 @@ pub(crate) unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
         s.pending_input = None;
         s.reset_edit(false);
     });
+    if st(|s| s.stale) {
+        refresh(h); // the rename stopped the query of the typed text
+    }
     InvalidateRect(h, null(), 0);
 }
 

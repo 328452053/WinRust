@@ -112,6 +112,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         };
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
+        s.set_stale(!run && !s.text.is_empty());
         if matches!(s.purge, Some(Purge::Confirm { .. })) {
             s.purge = None;
         }
@@ -268,6 +269,7 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         // a content search adds rows under the old ones: the selection must not jump back
         let grown = !s.results.is_empty() && res.starts_with(&s.results);
         s.results = res;
+        s.set_stale(false);
         s.recent = false;
         if !grown {
             s.menu = None;
@@ -284,6 +286,7 @@ pub(crate) unsafe fn apply_recent(h: HWND) {
         s.results = recent::paths();
         s.recent = !s.results.is_empty();
         s.menu = None;
+        s.set_stale(false);
         (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
         s.th = target_height(s);
     });
