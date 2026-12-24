@@ -162,7 +162,8 @@ fn work_area(m: RECT, (vx, vy): (i32, i32)) -> RECT {
 }
 
 /// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
-struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)> }
+/// `edge`: the x of the cells in a monitor's last column that is a little too narrow and is moved left to fit (#1459).
+struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32> }
 
 impl Grid {
     fn of(list: HWND) -> Grid {
@@ -182,20 +183,28 @@ impl Grid {
     }
     /// `areas`: (left, top, right, bottom), the primary one first.
     fn new(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
-        let mut cells = vec![];
+        let (mut cells, mut edge) = (vec![], HashMap::new());
         for &(l, t, r, b) in areas {
-            for c in (l + cx - 1).div_euclid(cx)..r.div_euclid(cx) {
-                cells.extend(((t + cy - 1).div_euclid(cy)..b.div_euclid(cy)).map(|row| (c, row)));
+            let (first, end) = ((l + cx - 1).div_euclid(cx), r.div_euclid(cx));
+            let rows = (t + cy - 1).div_euclid(cy)..b.div_euclid(cy);
+            for c in first..end {
+                cells.extend(rows.clone().map(|row| (c, row)));
+            }
+            // 5/6 of a cell left at the right edge: one more column, flush with it. A full label is about that wide, so what
+            // overlaps is the empty rims of the last two columns
+            if first < end && (r - end * cx) * 6 >= cx * 5 {
+                cells.extend(rows.clone().map(|row| (end, row)));
+                edge.extend(rows.map(|row| ((end, row), r - cx)));
             }
         }
-        Grid { cx, cy, cells }
+        Grid { cx, cy, cells, edge }
     }
     fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
     fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
         Some(self.nearest(p)).filter(|c| self.cells.contains(c))
     }
-    fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (c * self.cx, r * self.cy) }
+    fn at(&self, (c, r): (i32, i32)) -> (i32, i32) { (self.edge.get(&(c, r)).copied().unwrap_or(c * self.cx), r * self.cy) }
     /// Free cell nearest to `want`; with no wish the first free one going down the columns, like Windows.
     fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(i32, i32)>) -> (i32, i32) {
         let mut all = self.cells.iter().copied().filter(|c| !taken.contains(c));
@@ -301,6 +310,30 @@ mod tests {
         assert_eq!(g.free(&taken, None), (0, 2)); // down the first column first
         taken.insert((2, 2));
         assert_eq!(g.free(&taken, Some((2, 2))), (1, 2)); // nearest free to the wish (ties: lowest)
+    }
+
+    #[test]
+    fn last_column_reaches_the_right_edge() {
+        // #1459: 2560x1600 at 150 %, Medium: 21 cells of 117 px leave 103 px free, and no icon could be put there
+        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500)]);
+        assert_eq!(g.at((20, 0)), (2340, 0));
+        assert_eq!(g.at((21, 3)), (2560 - 117, 432)); // flush with the edge, wholly on the screen
+        assert_eq!(g.cell((2500, 0)), Some((21, 0)));
+        assert_eq!(g.cell((2560 - 117, 0)), Some((21, 0))); // a saved icon comes back to it
+        assert_eq!(g.cell((2340, 0)), Some((20, 0)));
+        // too little left (1920 px at 100 %: 48 of 78 px): the icons would overlap
+        assert_eq!(Grid::new(78, 98, &[(0, 0, 1920, 1000)]).cell((1872, 0)), None);
+        // a second monitor to the right keeps its own first column
+        let g = Grid::new(117, 144, &[(0, 0, 2560, 1500), (2560, 0, 4480, 1000)]);
+        assert_eq!(g.at((22, 0)), (22 * 117, 0));
+        // whatever the width: the cells are on the screen and map back to themselves
+        for (width, cell) in (300..4000).step_by(7).flat_map(|w| [76, 78, 92, 117, 138].map(|c| (w, c))) {
+            let g = Grid::new(cell, 90, &[(0, 0, width, 90)]);
+            for &c in &g.cells {
+                assert_eq!(g.cell(g.at(c)), Some(c), "{cell} px cells on {width} px");
+                assert!(g.at(c).0 + cell <= width, "{cell} px cells on {width} px");
+            }
+        }
     }
 
     #[test]
