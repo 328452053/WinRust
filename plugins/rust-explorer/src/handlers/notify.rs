@@ -204,19 +204,21 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
                     } else if !new.is_empty() {
-                        if let Some((i, dir, old, is_dir)) = row {
+                        if let Some((_, dir, old, is_dir)) = row {
                             let from = dir.join(&old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             if new != old_file {
                                 RENAMING.store(true, Relaxed);
-                                let done = matches!(desk::rename_file(h, &from, &new), sh::Outcome::Done);
+                                let (outcome, name) = desk::rename_file(h, &from, &new);
                                 RENAMING.store(false, Relaxed);
-                                if done {
-                                    record_rename(&from, &new);
-                                    // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place
-                                    if desk() { PostMessageW(h, WM_APP, 0, 0); }
-                                    else { renamed(h, i, &old, &from, &new, &dir, is_dir); }
+                                if matches!(outcome, sh::Outcome::Done) {
+                                    record_rename(&from, name.as_deref());
+                                    match name {
+                                        Some(name) if !desk() => renamed(h, &old, &from, &name, &dir, is_dir),
+                                        // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place, unless its folder was merged into another
+                                        _ => _ = PostMessageW(h, WM_APP, 0, 0),
+                                    }
                                 } // shell reports failures itself; cancelled does nothing
                             }
                         }

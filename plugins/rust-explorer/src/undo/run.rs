@@ -12,6 +12,12 @@ pub(super) fn noop() -> UndoOutcome { UndoOutcome { remaining: None, completed: 
 pub(super) fn cancelled(remaining: UndoAction) -> UndoOutcome { UndoOutcome { remaining: Some(remaining), completed: None, error: None } }
 pub(super) fn failed(remaining: UndoAction, error: String) -> UndoOutcome { UndoOutcome { remaining: Some(remaining), completed: None, error: Some(error) } }
 
+/// The old name may be taken by now: the next step has to use the name the item really got.
+fn rename_done(name: Option<String>, action: impl FnOnce(String) -> UndoAction) -> UndoOutcome {
+    let Some(name) = name else { record_unsupported(); return noop() }; // merged into another folder
+    done(action(name))
+}
+
 fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
     match action {
         UndoAction::Rename { from, to } => {
@@ -21,9 +27,9 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             };
             if fs::symlink_metadata(to).is_err() { return failed(action.clone(), not_found_text(to)); }
             match desk::rename_file(h, to, &name) {
-                sh::Outcome::Done => done(action.clone()),
-                sh::Outcome::Cancelled => cancelled(action.clone()),
-                sh::Outcome::Failed(e) => failed(action.clone(), e),
+                (sh::Outcome::Done, name) => rename_done(name, |n| UndoAction::Rename { from: from.with_file_name(n), to: to.clone() }),
+                (sh::Outcome::Cancelled, _) => cancelled(action.clone()),
+                (sh::Outcome::Failed(e), _) => failed(action.clone(), e),
             }
         }
         UndoAction::Recycle(items) => {
@@ -85,9 +91,9 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             };
             if fs::symlink_metadata(from).is_err() { return failed(action.clone(), not_found_text(from)); }
             match desk::rename_file(h, from, &name) {
-                sh::Outcome::Done => done(action.clone()),
-                sh::Outcome::Cancelled => cancelled(action.clone()),
-                sh::Outcome::Failed(e) => failed(action.clone(), e),
+                (sh::Outcome::Done, name) => rename_done(name, |n| UndoAction::Rename { from: from.clone(), to: from.with_file_name(n) }),
+                (sh::Outcome::Cancelled, _) => cancelled(action.clone()),
+                (sh::Outcome::Failed(e), _) => failed(action.clone(), e),
             }
         }
         UndoAction::Recycle(items) => {

@@ -72,13 +72,13 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
     Some((file, (info.VolumeSerialNumber, info.FileId.Identifier)))
 }
 
-pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
+pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, Option<String>) {
     if !desk() { return sh::rename(h as _, from, new); }
     let was_renaming = RENAMING.swap(true, Relaxed);
     let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
     let before = old.as_ref().and_then(|_| rename_entry(from));
-    let outcome = sh::rename(h as _, from, new);
+    let (outcome, name) = sh::rename(h as _, from, new);
     let to = from.with_file_name(new);
     if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done)
         && rename_names(from, new) == Some((false, true))
@@ -87,7 +87,7 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
         layouts::rename_position(h, &old, &stored);
     }
     RENAMING.store(was_renaming, Relaxed);
-    outcome
+    (outcome, name)
 }
 
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on

@@ -215,7 +215,10 @@ pub(super) unsafe fn retry_rename(h: HWND) {
 
 /// A rename finished in a folder window: change that row where it stands (name, label, icon), as Explorer does,
 /// so the list keeps its order and the selection. Only the row is repainted once the label box is gone (`WM_RENAMED`).
-unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+unsafe fn renamed(h: HWND, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+    // while the shell asks about a taken name, rows can move and another folder can open: go by folder and old name, never by the index
+    let row = ST.with_borrow(|st| if st.dir == dir { st.rows.iter().position(|r| !r.hdr && r.name == old) } else { None });
+    let Some(i) = row else { PostMessageW(h, WM_APP, 0, 0); return; };
     let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
     let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
     let retype = ext(old) != ext(new);
@@ -267,3 +270,15 @@ fn utf16_prefix_len(s: &str, limit: usize) -> usize {
     n
 }
 
+#[test]
+fn a_rename_lands_on_its_own_row_when_the_rows_moved_meanwhile() {
+    let dir = Path::new(r"C:\folder");
+    let row = |name: &str| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    ST.with_borrow_mut(|st| { st.dir = dir.into(); st.rows = ["b.txt", "c.txt"].map(row).into(); }); // a.txt above them was deleted while the question was open
+    let names = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
+    unsafe { renamed(ptr::null_mut(), "b.txt", &dir.join("b.txt"), "c (2).txt", dir, false) };
+    assert_eq!(names(), ["c (2).txt", "c.txt"]);
+    let left = Path::new(r"C:\left"); // the window went on to another folder that has a c.txt too
+    unsafe { renamed(ptr::null_mut(), "c.txt", &left.join("c.txt"), "d.txt", left, false) };
+    assert_eq!(names(), ["c (2).txt", "c.txt"]);
+}

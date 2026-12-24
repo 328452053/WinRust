@@ -1,6 +1,6 @@
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::*}};
-use super::{Op, Outcome, DeleteResult, Deleted, DeleteSink, failed, finish, perform, is_portable, portable::ITEMS, clip::{Pidls, preferred_drop_effect}};
+use super::{Op, Outcome, DeleteResult, Deleted, DeleteSink, failed, finish, perform, is_portable, portable::ITEMS, clip::{Pidls, preferred_drop_effect}, rename_sink::{self, RenameSink, Report}};
 
 pub(super) fn wide(p: &PathBuf) -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() }
 
@@ -245,19 +245,24 @@ pub fn delete_recycle(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate:
 }
 
 /// Rename through the shell: a file in use gets its "Try again" box and a taken name is asked about (#385).
+/// Returns the name the item has now, which can be another one than `new` (see `rename_sink::result`).
 /// Like `fileop`, not while ST is borrowed.
-pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> Outcome {
+pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<String>) { rename_with(h, from, new, FOF_ALLOWUNDO) }
+
+pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILEOPERATION_FLAGS) -> (Outcome, Option<String>) {
+    let report = Report::default();
+    let sink: IFileOperationProgressSink = RenameSink(report.clone()).into();
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
-            fo.SetOperationFlags(FOF_ALLOWUNDO)?;
-            fo.RenameItem(&item(from)?, PCWSTR(wide(&PathBuf::from(new)).as_ptr()), None)?;
+            fo.SetOperationFlags(flags)?;
+            fo.RenameItem(&item(from)?, PCWSTR(wide(&PathBuf::from(new)).as_ptr()), &sink)?;
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
-            Err(e) => Outcome::Failed(e.message()),
+            Ok(fo) => rename_sink::result(perform(fo), new, report.take()),
+            Err(e) => (Outcome::Failed(e.message()), None),
         }
     }
 }

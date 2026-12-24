@@ -7,6 +7,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
+mod rename_sink;
 mod clip;
 #[allow(clippy::duplicate_mod)]
 mod menu_util;
