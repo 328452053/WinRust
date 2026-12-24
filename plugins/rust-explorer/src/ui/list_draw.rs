@@ -4,13 +4,23 @@ use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 use winrust_common::{lang, Lang, t, tf};
 
-/// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.
-pub(crate) fn friendly_date(ft: u64) -> String {
-    let s = date_text(ft);
+/// Today's and yesterday's local date texts, the days `friendly_date_in` names. Made once for a batch of rows, so a
+/// batch converts each row's time once instead of three times.
+pub(crate) struct Days { pub(crate) today: String, pub(crate) yest: String }
+
+pub(crate) fn days_now() -> Days {
     let mut now: windows_sys::Win32::Foundation::FILETIME = unsafe { std::mem::zeroed() };
     unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime(&mut now) };
     let now = (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64;
-    let (today, yest) = (date_text(now), date_text(now.saturating_sub(864_000_000_000))); // 24 h in 100 ns ticks
+    Days { today: date_text(now), yest: date_text(now.saturating_sub(864_000_000_000)) } // 24 h in 100 ns ticks
+}
+
+/// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.
+pub(crate) fn friendly_date(ft: u64) -> String { friendly_date_in(date_text(ft), &days_now()) }
+
+/// `friendly_date` of the date text `s` (from `date_text`) against `days`.
+pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
+    let (today, yest) = (&days.today, &days.yest);
     match s.get(..10) {
         Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", &s[11..]),
         Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", es: "Ayer, {}", de: "Gestern, {}", fr: "Hier, {}", tr: "Dün, {}", tw: "昨天 {}", uk: "Учора, {}", &s[11..]),

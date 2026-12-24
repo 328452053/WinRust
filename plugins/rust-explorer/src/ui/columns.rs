@@ -179,6 +179,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         let width = label_width(dc, s) + sc(pad);
         min[k] = min[k].max(width.min(sc(280)));
     };
+    let days = days_now(); // one "today" for every row measured
     ST.with_borrow(|st| {
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             if drives {
@@ -186,7 +187,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(1, &drive_text(&r.name, 2), 18);
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {
-                fit(0, &friendly_date(r.time), 18);
+                fit(0, &friendly_date_in(date_text(r.time), &days), 18);
                 let kind = if search && Path::new(&r.name).is_absolute() {
                     Path::new(&r.name).parent().map_or(String::new(), |p| p.to_string_lossy().into_owned())
                 } else { type_text(&r.name, r.dir) };

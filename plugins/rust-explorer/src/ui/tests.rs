@@ -423,3 +423,24 @@ mod link_ext_tests {
         assert_eq!(empty_below_top(28, Some(460), 400), None);
     }
 }
+
+#[cfg(test)]
+mod friendly_date_tests {
+    use super::{Days, date_text, friendly_date, friendly_date_in};
+    #[test]
+    fn a_batch_names_today_and_yesterday_like_one_row_does() {
+        let days = Days { today: "2026-12-24 10:15".into(), yest: "2026-12-23 10:15".into() };
+        assert_eq!(friendly_date_in("2026-12-24 09:48".into(), &days), "Сегодня, 09:48");
+        assert_eq!(friendly_date_in("2026-12-23 21:50".into(), &days), "Вчера, 21:50");
+        assert_eq!(friendly_date_in("2026-12-22 21:50".into(), &days), "2026-12-22 21:50");
+        assert_eq!(friendly_date_in("2026-12-24".into(), &days), "2026-12-24"); // too short for a time: left as is
+        assert_eq!(friendly_date_in(String::new(), &days), "");
+        // no reference days (their conversion failed): every date stays plain
+        let none = Days { today: String::new(), yest: String::new() };
+        assert_eq!(friendly_date_in("2026-12-24 09:48".into(), &none), "2026-12-24 09:48");
+        // an old time reads the same through the single-row path
+        let old = 126_000_000_000_000_000; // a 2000s FILETIME
+        assert_eq!(friendly_date(old), date_text(old));
+        assert_eq!(friendly_date(0), "");
+    }
+}
