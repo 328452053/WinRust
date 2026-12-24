@@ -94,6 +94,11 @@ pub(crate) fn file_name(template: &str, t: [u16; 6], window: &str) -> String {
     if out.is_empty() { "Screenshot".to_string() } else { out }
 }
 
+/// The picture Edit opens: the saved file (`saved` is "" when none was kept), else the copy in the temp folder.
+pub(crate) fn edit_file(saved: Option<String>, temp: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    saved.filter(|p| !p.is_empty()).map(Into::into).or(temp)
+}
+
 // ---------- the hotkey ----------
 
 pub(crate) const CTRL: u32 = 0x100;
@@ -249,6 +254,15 @@ mod tests {
         assert_eq!(file_name(r"..\..\a:b %q %% %", T, ""), ".._.._a_b %q % %");
         assert_eq!(file_name("..", T, ""), "Screenshot");
         assert_eq!(file_name("%window", T, "a/b"), "a_b");
+    }
+
+    #[test]
+    fn edit_opens_a_temp_copy_when_no_file_is_saved() {
+        let temp = || Some(std::path::PathBuf::from(r"C:\t\snip.png"));
+        assert_eq!(edit_file(Some(r"C:\s\a.png".into()), None), Some(r"C:\s\a.png".into()));
+        assert_eq!(edit_file(Some(String::new()), temp()), temp()); // "To a file" is off: clipboard only
+        assert_eq!(edit_file(None, temp()), temp()); // the clipboard was busy as well
+        assert_eq!(edit_file(Some(String::new()), None), None); // the temp copy could not be written
     }
 
     #[test]
