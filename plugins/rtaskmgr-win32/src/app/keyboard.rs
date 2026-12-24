@@ -191,7 +191,7 @@ impl App {
         }
         // Elevated windows can miss appearance broadcasts from unelevated settings apps.
         self.refresh_system_theme();
-        let every = if self.hidden() { 4900 } else { 900 };
+        let Some(every) = Self::refresh_floor_ms(self.data.borrow().cfg.speed, self.hidden()) else { return };
         if self.last_tick.get().elapsed() >= Duration::from_millis(every) {
             self.last_tick.set(Instant::now());
             self.tick();

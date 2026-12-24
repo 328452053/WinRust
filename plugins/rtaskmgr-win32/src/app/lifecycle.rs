@@ -133,6 +133,11 @@ impl App {
         }
     }
 
+    /// Keep the 100 ms timer tolerance at each speed, and the existing tray throttle.
+    pub(super) fn refresh_floor_ms(speed: u8, hidden: bool) -> Option<u64> {
+        Self::speed_ms(speed).map(|ms| if hidden { 4900 } else { u64::from(ms.saturating_sub(100)) })
+    }
+
     pub fn save_settings(&self) {
         let ui = self.ui.borrow();
         let mut d = self.data.borrow_mut();

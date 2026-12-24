@@ -242,10 +242,15 @@ mod tests {
     #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
-        assert_eq!(App::speed_ms(0), Some(500)); // высокая
-        assert_eq!(App::speed_ms(1), Some(1000)); // обычная
-        assert_eq!(App::speed_ms(2), Some(4000)); // низкая
+        for (speed, interval, floor) in [(0, 500, 400), (1, 1000, 900), (2, 4000, 3900)] {
+            assert_eq!(App::speed_ms(speed), Some(interval));
+            assert_eq!(App::refresh_floor_ms(speed, false), Some(floor)); // allow timer jitter
+            assert_eq!(App::refresh_floor_ms(speed, true), Some(4900)); // tray unchanged
+        }
         assert_eq!(App::speed_ms(3), None); // приостановлено: такта нет вовсе
+        for hidden in [false, true] {
+            assert_eq!(App::refresh_floor_ms(3, hidden), None);
+        }
     }
 
     #[test]
