@@ -45,6 +45,10 @@ name = "install-put"
 path = "src/install/put.rs"
 
 [[test]]
+name = "install-sid"
+path = "src/install/sid.rs"
+
+[[test]]
 name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 

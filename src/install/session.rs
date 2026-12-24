@@ -24,26 +24,6 @@ pub(crate) struct Session {
 
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
 
-/// "S-1-5-21-…" of a SID.
-fn sid_text(sid: *mut core::ffi::c_void) -> String {
-    let p = sid as *const u8;
-    unsafe {
-        let (revision, count) = (*p, *p.add(1) as usize);
-        let mut authority = 0u64;
-        for i in 0..6 {
-            authority = authority << 8 | *p.add(2 + i) as u64;
-        }
-        let mut s = format!("S-{revision}-{authority}");
-        for i in 0..count {
-            let o = 8 + i * 4;
-            let v = u32::from_le_bytes([*p.add(o), *p.add(o + 1), *p.add(o + 2), *p.add(o + 3)]);
-            s.push('-');
-            s.push_str(&v.to_string());
-        }
-        s
-    }
-}
-
 /// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
 fn process_sid(pid: u32) -> Option<String> {
     unsafe {
@@ -66,7 +46,9 @@ fn process_sid(pid: u32) -> Option<String> {
             return None;
         }
         let user = &*(buf.as_ptr() as *const TOKEN_USER);
-        Some(sid_text(user.User.Sid))
+        // The SID bytes follow the TOKEN_USER structure in the same buffer.
+        let off = (user.User.Sid as usize).saturating_sub(buf.as_ptr() as usize);
+        Some(sid_text(std::slice::from_raw_parts(user.User.Sid as *const u8, (need as usize).saturating_sub(off))))
     }
 }
 
@@ -102,7 +84,7 @@ fn name_sid(account: &str) -> Option<String> {
         let mut dlen = domain.len() as u32;
         let mut kind: SID_NAME_USE = 0;
         let ok = LookupAccountNameW(std::ptr::null(), name.as_ptr(), sid.as_mut_ptr().cast(), &mut len, domain.as_mut_ptr(), &mut dlen, &mut kind);
-        (ok != 0).then(|| sid_text(sid.as_mut_ptr().cast()))
+        (ok != 0).then(|| sid_text(&sid))
     }
 }
 
