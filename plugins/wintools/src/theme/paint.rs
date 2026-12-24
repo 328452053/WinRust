@@ -8,22 +8,27 @@ use winrust_common::style::{self, pal};
 
 pub(super) fn draw_menu(d: &DRAWITEMSTRUCT) {
     let p = pal();
-    let text = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
+    let (text, gutter) = MENU.with_borrow(|m| m.get(d.itemData).cloned()).unwrap_or_default();
     let hot = d.itemState & (ODS_SELECTED | ODS_HOTLIGHT) != 0;
+    let checked = d.itemState & ODS_CHECKED != 0;
     fill(d.hDC, &d.rcItem, if hot { p.hover } else { p.bg });
     if text.is_empty() {
         let mid = (d.rcItem.top + d.rcItem.bottom) / 2;
         return fill(d.hDC, &RECT { top: mid, bottom: mid + 1, ..d.rcItem }, p.line);
     }
     let (name, key) = text.split_once('\t').unwrap_or((&text, ""));
-    let r = RECT { left: d.rcItem.left + px(8), right: d.rcItem.right - px(8), ..d.rcItem };
+    let pad = if gutter { px(22) } else { px(8) };
+    let r = RECT { left: d.rcItem.left + pad, right: d.rcItem.right - px(8), ..d.rcItem };
     unsafe { SelectObject(d.hDC, ui_font()) };
+    if checked {
+        label(d.hDC, "✓", RECT { left: d.rcItem.left + px(6), right: d.rcItem.left + px(20), ..d.rcItem }, p.text, DT_CENTER);
+    }
     label(d.hDC, name, r, p.text, DT_LEFT);
     label(d.hDC, key, r, p.dim, DT_RIGHT);
 }
 
 pub(super) fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
-    let text = MENU.with_borrow(|v| v.get(m.itemData).cloned()).unwrap_or_default();
+    let (text, gutter) = MENU.with_borrow(|v| v.get(m.itemData).cloned()).unwrap_or_default();
     let expanded = text.replace('\t', "    ");
     let (cx, cy) = unsafe {
         let dc = GetDC(h);
@@ -33,7 +38,7 @@ pub(super) fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
         ReleaseDC(h, dc);
         sz
     };
-    m.itemWidth = (cx + px(16)) as u32;
+    m.itemWidth = (cx + if gutter { px(30) } else { px(16) }) as u32;
     m.itemHeight = if text.is_empty() { px(9) } else { cy + px(8) } as u32;
 }
 

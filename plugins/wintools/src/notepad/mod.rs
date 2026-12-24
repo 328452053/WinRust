@@ -2,14 +2,17 @@
 mod actions;
 mod codec;
 mod conflict;
+mod session;
+mod session_store;
 mod state;
 mod tabs;
 
 pub use codec::{decode, write_atomic};
 
 use actions::proc;
-use state::{DOCS, titles};
-use tabs::{hand_over, new_tab, open};
+use session::{enabled as session_enabled, restore_session};
+use state::{DOCS, OWNS_SESSION, RESTORING, titles};
+use tabs::{hand_over, new_tab, open, switch, tab_of};
 use crate::gui::*;
 use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
 use std::path::PathBuf;
@@ -20,14 +23,31 @@ pub fn run(path: Option<PathBuf>) {
         return;
     }
     unsafe { LoadLibraryW(w("Msftedit.dll").as_ptr()) };
+    let _session_lock = session::claim_session_owner();
+    let owns = _session_lock.is_some();
+    OWNS_SESSION.set(owns);
     let h = window("wintools-notepad", "", 860, 600, proc, MAIN, 0);
-    new_tab();
+    let restored = owns && session_enabled() && restore_session();
+    if !restored {
+        // Keep a failed restore's session.tsv untouched until the user edits, opens or saves.
+        RESTORING.set(true);
+        new_tab();
+        RESTORING.set(false);
+    }
     if let Some(p) = path {
         // a new file named on the command line is created on first save
         if p.exists() {
             open(p);
+        } else if let Some(i) = restored.then(|| tab_of(&p)).flatten() {
+            switch(i);
         } else {
-            DOCS.with_borrow_mut(|d| d[0].path = Some(p));
+            if restored {
+                new_tab();
+            }
+            DOCS.with_borrow_mut(|d| {
+                let i = state::CUR.get();
+                d[i].path = Some(p);
+            });
             titles();
         }
     }
@@ -88,7 +108,7 @@ mod tests {
     #[test]
     fn cloning_a_tab_shares_its_disk_bytes_instead_of_copying_them() {
         let bytes = vec![b'x'; 1 << 20];
-        let d = Doc { edit: 0, tab: 0, path: None, enc: Enc::Utf8, lf: false, disk: Some(bytes.clone().into()) };
+        let d = Doc { edit: 0, tab: 0, path: None, enc: Enc::Utf8, lf: false, disk: Some(bytes.clone().into()), text_id: 0, base_id: 0 };
         let copy = d.clone();
         assert!(std::rc::Rc::ptr_eq(d.disk.as_ref().unwrap(), copy.disk.as_ref().unwrap()));
         assert_eq!(copy.disk.as_deref(), Some(bytes.as_slice()));

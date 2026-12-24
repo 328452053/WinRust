@@ -1,5 +1,6 @@
 use super::codec::{Enc, MAX, decode, encode, nul_preview, write_atomic};
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
+use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
 use crate::{gui::*, richedit::*};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub(super) fn switch(i: usize) {
     }
     titles();
     unsafe { SetFocus(edit()) };
+    schedule_save();
 }
 
 pub(super) fn new_tab() {
@@ -31,7 +33,7 @@ pub(super) fn new_tab() {
     pub(super) static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     set_kind(tab, KIND_TAB);
-    DOCS.with_borrow_mut(|d| d.push(Doc { edit: e as isize, tab: tab as isize, path: None, enc: Enc::Utf8, lf: false, disk: None }));
+    DOCS.with_borrow_mut(|d| d.push(Doc { edit: e as isize, tab: tab as isize, path: None, enc: Enc::Utf8, lf: false, disk: None, text_id: 0, base_id: 0 }));
     layout();
     switch(DOCS.with_borrow(Vec::len) - 1);
 }
@@ -54,6 +56,10 @@ pub(super) fn close_tab() {
         return;
     }
     if DOCS.with_borrow(Vec::len) == 1 {
+        if OWNS_SESSION.get() {
+            unsafe { KillTimer(main_h(), SAVE_TIMER) };
+            clear_session();
+        }
         unsafe { DestroyWindow(main_h()) };
         return;
     }
@@ -67,9 +73,18 @@ pub(super) fn close_tab() {
     }
     layout();
     switch(cur);
+    unsafe { KillTimer(main_h(), SAVE_TIMER) };
+    persist_session();
 }
 
 pub(super) fn close_all() {
+    if OWNS_SESSION.get() && session_enabled() {
+        unsafe { KillTimer(main_h(), SAVE_TIMER) };
+        if persist_session() {
+            unsafe { DestroyWindow(main_h()) };
+            return;
+        }
+    }
     for i in 0..DOCS.with_borrow(Vec::len) {
         if modified(DOCS.with_borrow(|d| d[i].edit) as HWND) {
             switch(i);
@@ -96,7 +111,14 @@ pub(super) fn save(ask: bool) -> bool {
             if d.disk.as_deref() != Some(on_disk.as_slice()) {
                 match external_choice(main, &name(&d)) {
                     Choice::Cancel => return false,
-                    Choice::Reload => return reload(&mut d, on_disk),
+                    Choice::Reload => {
+                        let ok = reload(&mut d, on_disk);
+                        if ok {
+                            unsafe { KillTimer(main_h(), SAVE_TIMER) };
+                            persist_session();
+                        }
+                        return ok;
+                    }
                     Choice::Compare => {
                         if let Some((old, _)) = decode(&on_disk) {
                             let norm = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n");
@@ -136,10 +158,13 @@ pub(super) fn save(ask: bool) -> bool {
         return false;
     }
     d.disk = Some(bytes.into());
+    (d.text_id, d.base_id) = (0, 0);
     let e = d.edit as HWND;
     DOCS.with_borrow_mut(|all| all[CUR.get()] = d);
     send(e, EM_SETMODIFY, 0, 0);
     titles();
+    unsafe { KillTimer(main_h(), SAVE_TIMER) };
+    persist_session();
     true
 }
 
@@ -238,10 +263,12 @@ pub(super) fn open(p: PathBuf) {
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
+    unsafe { KillTimer(main_h(), SAVE_TIMER) };
     DOCS.with_borrow_mut(|all| {
         let d = &mut all[CUR.get()];
-        (d.path, d.enc, d.lf, d.disk) = (Some(p), enc, lf, Some(bytes.into()));
+        (d.path, d.enc, d.lf, d.disk, d.text_id, d.base_id) = (Some(p), enc, lf, Some(bytes.into()), 0, 0);
     });
     titles();
+    persist_session();
 }
 

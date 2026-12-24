@@ -15,7 +15,13 @@ pub(super) struct Doc {
     pub(super) lf: bool, // the file used bare \n
     // the file's bytes when it was last opened or saved here; shared, since titles and the status line clone the tab on every keystroke
     pub(super) disk: Option<Rc<[u8]>>,
+    // Immutable session payload IDs currently persisted on disk; 0 means unwritten/dirty.
+    pub(super) text_id: u64,
+    pub(super) base_id: u64,
 }
+
+pub(super) const SAVE_TIMER: usize = 3;
+pub(super) const WM_SESSION_SYNC: u32 = WM_APP + 22;
 
 thread_local! {
     pub(super) static DOCS: RefCell<Vec<Doc>> = const { RefCell::new(Vec::new()) };
@@ -25,6 +31,25 @@ thread_local! {
     pub(super) static FACE: RefCell<Option<LOGFONTW>> = const { RefCell::new(None) };
     pub(super) static ZOOM: Cell<u32> = const { Cell::new(100) };
     pub(super) static BAR: Cell<isize> = const { Cell::new(0) }; // the menus, opened from the buttons under the tabs
+    pub(super) static OWNS_SESSION: Cell<bool> = const { Cell::new(false) };
+    pub(super) static RESTORING: Cell<bool> = const { Cell::new(false) };
+    pub(super) static NEXT_DOC_ID: Cell<u64> = const { Cell::new(1) };
+}
+
+pub(super) fn alloc_payload_id() -> u64 {
+    let mut id = NEXT_DOC_ID.get();
+    loop {
+        if id == 0 || id == u64::MAX {
+            id = 1;
+        }
+        let next = if id >= u64::MAX - 1 { 1 } else { id + 1 };
+        let in_use = DOCS.with_borrow(|all| all.iter().any(|d| d.text_id == id || d.base_id == id));
+        if !in_use {
+            NEXT_DOC_ID.set(next);
+            return id;
+        }
+        id = next;
+    }
 }
 
 pub(super) fn main_h() -> HWND {

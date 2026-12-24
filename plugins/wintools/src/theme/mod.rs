@@ -12,7 +12,7 @@ use winrust_common::style::{self, Style, pal};
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
     static FONT: Cell<isize> = const { Cell::new(0) };
-    pub(super) static MENU: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // labels of the owner-drawn menu items
+    pub(super) static MENU: RefCell<Vec<(String, bool)>> = const { RefCell::new(Vec::new()) }; // (label, checkmark gutter) of owner-drawn menu items
 }
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
@@ -94,9 +94,28 @@ pub fn hook(main: HWND) {
 
 pub fn add_menu_label(s: &str) -> usize {
     MENU.with_borrow_mut(|m| {
-        m.push(s.to_string());
+        m.push((s.to_string(), false));
         m.len() - 1
     })
+}
+
+pub fn mark_checkable_menu(menu: HMENU) {
+    if menu.is_null() {
+        return;
+    }
+    let count = unsafe { GetMenuItemCount(menu) }.max(0) as u32;
+    for i in 0..count {
+        let mut info: MENUITEMINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = size_of::<MENUITEMINFOW>() as u32;
+        info.fMask = MIIM_DATA;
+        if unsafe { GetMenuItemInfoW(menu, i, 1, &mut info) } != 0 {
+            MENU.with_borrow_mut(|m| {
+                if let Some(entry) = m.get_mut(info.dwItemData) {
+                    entry.1 = true;
+                }
+            });
+        }
+    }
 }
 
 /// RichEdit takes its colours through messages of its own.
