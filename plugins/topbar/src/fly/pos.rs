@@ -241,3 +241,8 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
     };
     raw.min(hi).max(margin)
 }
+
+/// Top of Start beside a side bar: level with the Start button at `button`, but whole on the monitor (`top`..`bottom`).
+pub(super) fn side_start_y(button: i32, h: i32, top: i32, bottom: i32, margin: i32) -> i32 {
+    button.min(bottom - h - margin).max(top + margin)
+}

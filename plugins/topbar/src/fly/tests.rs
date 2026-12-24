@@ -411,6 +411,16 @@ mod flyout_pos_tests {
     }
 
     #[test]
+    fn start_opens_level_with_its_button_on_a_side_bar() {
+        use super::side_start_y;
+        assert_eq!(side_start_y(50, 640, 0, 1080, 8), 50); // the button at the top
+        assert_eq!(side_start_y(4, 640, 0, 1080, 8), 8);
+        assert_eq!(side_start_y(700, 640, 0, 1080, 8), 432); // whole on the screen: up to its bottom edge
+        assert_eq!(side_start_y(-1030, 640, -1080, 0, 8), -1030); // a monitor above the primary one
+        assert_eq!(side_start_y(50, 900, 0, 768, 8), 8); // taller than the screen: its top stays on it
+    }
+
+    #[test]
     fn map_coord_translates_virtualized_coords_after_scale_change() {
         use super::map_coord;
         // Scale unchanged: identity

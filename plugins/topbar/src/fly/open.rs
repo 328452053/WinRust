@@ -100,6 +100,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         crate::liquid::note("open: state read");
         let (sys_bx, sys_bw) = crate::bar_x_w();
+        // screen y of the Start button on a side bar, at the bar's own scale
+        let sys_start_y = if vert() && k == Kind::Start { crate::barmon::top() + crate::bar_layout(crate::BAR.load(Relaxed) as HWND).btn_pos(0) } else { 0 };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
         let class = wide("topbar_fly");
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
@@ -134,6 +136,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let fy = if vert() && k == Kind::Menu {
                 let menu_y = map_coord(MENU_X.get(), sys_mon[1], sys_mon[3], mt, mb);
                 (menu_y - h / 2).min(mb - h - sc(8)).max(mt + sc(8))
+            } else if vert() && k == Kind::Start {
+                side_start_y(map_coord(sys_start_y, sys_mon[1], sys_mon[3], mt, mb), h, mt, mb, sc(8)) // beside its button (#1641)
             } else if vert() {
                 (mb - sc(8) - h).max(mt + sc(8))
             } else if at_top() {
