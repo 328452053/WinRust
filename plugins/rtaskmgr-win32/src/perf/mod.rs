@@ -184,47 +184,8 @@ impl Perf {
             cpu_perf: Self::value(&self.cpu_perf) as f32,
             ..Default::default()
         };
-        let (mut by_type, mut by_pid_type): (HashMap<String, f64>, HashMap<(u32, String), f64>) = Default::default();
-        for (name, v) in Self::array(&self.gpu_eng) {
-            let pid = name.strip_prefix("pid_").and_then(|r| r.split('_').next()).and_then(|p| p.parse::<u32>().ok());
-            let ty = name.rsplit("engtype_").next().unwrap_or("").to_string();
-            *by_type.entry(ty.clone()).or_default() += v;
-            if let Some(pid) = pid {
-                *by_pid_type.entry((pid, ty)).or_default() += v;
-            }
-        }
-        s.gpu_total = by_type.values().cloned().fold(0.0, f64::max).min(100.0) as f32;
-        s.gpu_types = by_type.iter().map(|(k, v)| (k.clone(), v.min(100.0) as f32)).collect();
-        for ((pid, _), v) in by_pid_type {
-            let e = s.gpu_by_pid.entry(pid).or_insert(0.0);
-            *e = e.max(v.min(100.0) as f32);
-        }
-        s.gpu_ded = Self::array(&self.gpu_ded).iter().map(|x| x.1).sum::<f64>() as u64;
-        s.gpu_shr = Self::array(&self.gpu_shr).iter().map(|x| x.1).sum::<f64>() as u64;
-
-        // те же данные по каждому адаптеру (LUID)
-        let mut per_type: HashMap<((u32, i32), String), f64> = HashMap::new();
-        for (name, v) in Self::array(&self.gpu_eng) {
-            if let Some(l) = parse_luid(&name) {
-                let ty = name.rsplit("engtype_").next().unwrap_or("").to_string();
-                *per_type.entry((l, ty)).or_default() += v;
-            }
-        }
-        for ((l, ty), v) in per_type {
-            let g = s.gpus.entry(l).or_default();
-            g.types.insert(ty, v.min(100.0) as f32);
-            g.total = g.total.max(v.min(100.0) as f32);
-        }
-        for (name, v) in Self::array(&self.gpu_ded) {
-            if let Some(l) = parse_luid(&name) {
-                s.gpus.entry(l).or_default().ded += v as u64;
-            }
-        }
-        for (name, v) in Self::array(&self.gpu_shr) {
-            if let Some(l) = parse_luid(&name) {
-                s.gpus.entry(l).or_default().shr += v as u64;
-            }
-        }
+        // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
+        gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
 
         // физические диски: экземпляры вида «0 C:» или «1 D: E:»
         let (act, rd, wr, lat) = (Self::array(&self.disk_time_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a));
@@ -285,6 +246,7 @@ impl Drop for Perf {
 }
 
 
+mod gpu;
 mod sysinfo;
 pub use sysinfo::{MemInfo, SysInfo, mem_info, static_info, uptime_secs};
 
