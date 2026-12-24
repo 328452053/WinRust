@@ -57,7 +57,8 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
                 let mut len = remote.len() as u32;
                 if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
-                    label = share_title(&wstr(remote.as_ptr())).unwrap_or_default();
+                    let remote = wstr(remote.as_ptr());
+                    label = share_label(&remote).or_else(|| share_title(&remote)).unwrap_or_default();
                 }
             }
             let name = if label.is_empty() { kind } else { &label };
@@ -109,6 +110,16 @@ pub(crate) fn refresh_capacity() -> bool {
 pub(crate) fn share_title(remote: &str) -> Option<String> {
     let (server, share) = remote.strip_prefix(r"\\")?.trim_end_matches('\\').split_once('\\')?;
     (!server.is_empty() && !share.is_empty()).then(|| format!(r"{share} (\\{server})"))
+}
+
+/// The name the user gave a mapped drive in Explorer (#1932). It is kept per share, not per letter.
+fn share_label(remote: &str) -> Option<String> {
+    winrust_common::reg::get_text(&share_label_key(remote), "_LabelFromReg").filter(|l| !l.trim().is_empty())
+}
+
+/// Explorer names the share's key after its path, with `#` for each `\`: `\\nas\leo` -> `##nas#leo`.
+fn share_label_key(remote: &str) -> String {
+    format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\{}", remote.trim_end_matches('\\').replace('\\', "#"))
 }
 
 /// System image-list index of a drive root's own icon (`root` is a NUL-terminated wide string); -1 = the shell has none.
@@ -205,6 +216,14 @@ mod share_title_tests {
     fn a_mapped_drive_is_named_like_in_explorer() {
         assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
         assert_eq!(super::share_title(r"\\nas"), None);
+    }
+
+    #[test]
+    fn a_share_s_own_name_is_read_from_its_key() {
+        for remote in [r"\\nas\leo", r"\\nas\leo\"] {
+            assert!(super::share_label_key(remote).ends_with(r"\Explorer\MountPoints2\##nas#leo"));
+        }
+        assert!(super::share_label_key(r"\\nas\leo\photos").ends_with(r"\##nas#leo#photos"));
     }
 }
 
