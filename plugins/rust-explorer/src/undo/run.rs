@@ -20,7 +20,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 None => return failed(action.clone(), from.display().to_string()),
             };
             if fs::symlink_metadata(to).is_err() { return failed(action.clone(), not_found_text(to)); }
-            match sh::rename(h, to, &name) {
+            match desk::rename_file(h, to, &name) {
                 sh::Outcome::Done => done(action.clone()),
                 sh::Outcome::Cancelled => cancelled(action.clone()),
                 sh::Outcome::Failed(e) => failed(action.clone(), e),
@@ -84,7 +84,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 None => return failed(action.clone(), to.display().to_string()),
             };
             if fs::symlink_metadata(from).is_err() { return failed(action.clone(), not_found_text(from)); }
-            match sh::rename(h, from, &name) {
+            match desk::rename_file(h, from, &name) {
                 sh::Outcome::Done => done(action.clone()),
                 sh::Outcome::Cancelled => cancelled(action.clone()),
                 sh::Outcome::Failed(e) => failed(action.clone(), e),

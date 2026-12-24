@@ -380,7 +380,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             // waits out a drag or an open name box
             WM_TIMER if desk() && wp == 8 => {
-                if !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
+                if !RENAMING.load(Relaxed) && !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
                     KillTimer(h, 8);
                     if listing::desk_rows_changed() { reload(h); }
                 }

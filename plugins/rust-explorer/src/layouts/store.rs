@@ -44,6 +44,19 @@ pub(super) fn validate(text: &str) -> io::Result<((i32, i32), Points)> {
     Ok((grid, points))
 }
 
+/// The layout key follows a completed rename; every other saved cell (including disconnected screens) stays intact.
+fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<String>> {
+    let (_, points) = validate(text)?;
+    if !points.contains_key(old) || points.contains_key(new) { return Ok(None); }
+    Ok(Some(text.lines().map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(x), Some(y), Some(name)) if x != "#cell" && name == old => format!("{x}\t{y}\t{new}\n"),
+            _ => format!("{line}\n"),
+        }
+    }).collect()))
+}
+
 pub(super) fn unique() -> String {
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos(),
@@ -178,6 +191,12 @@ impl Store {
         }
         atomic(&self.live, text.as_bytes())?;
         self.remember(text)
+    }
+
+    pub(super) fn rename_position(&self, old: &str, new: &str) -> io::Result<()> {
+        let Some(text) = self.current()? else { return Ok(()) };
+        if let Some(renamed) = renamed_position_text(&text, old, new)? { self.persist(&renamed)?; }
+        Ok(())
     }
 
     pub(super) fn arrange(&self) -> io::Result<()> {

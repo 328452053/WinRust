@@ -226,7 +226,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             if new != old_file {
                                 RENAMING.store(true, Relaxed);
-                                let done = matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done);
+                                let done = matches!(desk::rename_file(h, &from, &new), sh::Outcome::Done);
                                 RENAMING.store(false, Relaxed);
                                 if done {
                                     record_rename(&from, &new);
