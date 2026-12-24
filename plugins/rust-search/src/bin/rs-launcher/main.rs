@@ -213,7 +213,11 @@ mod tests {
         for f in ["AppData", r"AppData\Roaming", "Documents", "Desktop"] {
             assert!(protected(&format!("{home}\\{f}")), "{f}");
         }
-        assert!(protected(&std::env::var("CommonProgramFiles").unwrap()));
+        // `CommonProgramFiles` is a machine default, but a test process may run without it (the shell here
+        // does), so a missing variable is skipped rather than panicking the suite.
+        if let Ok(cpf) = std::env::var("CommonProgramFiles") {
+            assert!(protected(&cpf));
+        }
         assert!(!protected(&format!(r"{home}\Documents\a.txt")) && !protected(&format!(r"{home}\Projects")));
     }
 
