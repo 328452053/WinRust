@@ -20,8 +20,32 @@ pub(super) fn rest_mode() -> u32 {
     crate::opt(Opt::IslandRest).min(2)
 }
 /// It shows changes by itself.
-pub(super) fn hud_on() -> bool {
-    on() && crate::opt(Opt::IslandQuiet) == 0
+pub(super) fn alerts_enabled(setting: u32, island: bool) -> bool {
+    setting == 2 || (setting == 0 && island)
+}
+
+pub(crate) fn hud_on() -> bool {
+    alerts_enabled(crate::opt(Opt::IslandQuiet), on())
+}
+
+pub(crate) const SIZES: [(u32, u32); 5] = [(1, 80), (0, 100), (2, 125), (3, 150), (4, 180)];
+
+pub(super) fn alert_percent(setting: u32) -> u32 {
+    SIZES.iter().find(|v| v.0 == setting).map_or(100, |v| v.1)
+}
+
+pub(super) fn alert_scale() -> f32 {
+    alert_percent(crate::opt(Opt::IslandAlertSize)) as f32 / 100.0
+}
+
+pub(crate) unsafe fn preview_size(value: u32) {
+    let sample = format!("{}%", alert_percent(value));
+    ST.with_borrow_mut(|s| s.flash(G_BELL, sample, -1, 1800));
+    update();
+}
+
+pub(super) fn alert_dims(zoom: f32, notched: bool) -> (f32, f32) {
+    (HUD.0 * zoom, (HUD.1 + if notched { NOTCH_EXTRA } else { 0.0 }) * zoom)
 }
 pub(super) fn media() -> Option<crate::quick::Media> {
     crate::quick::MEDIA.lock().ok().and_then(|m| m.clone())
@@ -85,7 +109,7 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Compact if wide => COMPACT_WIDE,
         Size::Compact if stats() => COMPACT_STATS,
         Size::Compact => COMPACT,
-        Size::Hud => HUD,
+        Size::Hud => return alert_dims(alert_scale(), notch()),
         Size::Expanded if has_media => EXPANDED,
         Size::Expanded => EXPANDED_IDLE,
     };

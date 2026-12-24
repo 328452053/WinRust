@@ -95,8 +95,8 @@ thread_local! {
 }
 
 /// The island's fonts, made again when the scale changes.
-pub(super) unsafe fn island_fonts() -> Fonts {
-    let key = SCALE.get().to_bits();
+pub(super) unsafe fn island_fonts(zoom: f32) -> Fonts {
+    let key = (SCALE.get() * zoom).to_bits();
     FONTS.with_borrow_mut(|f| {
         if f.as_ref().is_none_or(|(_, k)| *k != key) {
             if let Some((old, _)) = f.take() {
@@ -106,7 +106,7 @@ pub(super) unsafe fn island_fonts() -> Fonts {
             }
             // always the system sans (Segoe UI Variable / Segoe UI): the island looks modern in every style, colours still follow it
             let (face, gface) = (wide(winrust_common::style::sans_face()), wide(winrust_common::style::icon_face()));
-            let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
+            let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-(px as f32 * SCALE.get() * zoom).round() as i32, 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
             *f = Some((Fonts { big: font(&face, 24, 600), semi: font(&face, 12, 600), title: font(&face, 13, 600), small: font(&face, 11, 400), glyph: font(&gface, 13, 400), art: font(&gface, 17, 400) }, key));
         }
         let (x, _) = f.as_ref().unwrap();

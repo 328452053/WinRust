@@ -93,9 +93,14 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
     let rests = [(0u32, t!("Тонкая черта", "A tiny line", tw: "細線", zh: "细线", uk: "Тонка риска").to_string()), (1, t!("Ничего", "Nothing", tw: "無", zh: "不显示", uk: "Нічого").to_string()), (2, t!("Часы", "The clock", tw: "時鐘", zh: "时钟", uk: "Годинник").to_string())];
     let speeds = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").to_string()), (2, t!("Медленная", "Slow", ja: "遅い", pt: "Lenta", zh: "慢", cs: "Pomalá", es: "Lenta", de: "Langsam", fr: "Lente", tr: "Yavaş", tw: "慢", ko: "느리게", uk: "Повільна").to_string())];
     let delays = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normal", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Короткая", "Short", ja: "短い", pt: "Curto", zh: "短", cs: "Krátká", es: "Corto", de: "Kurz", fr: "Court", tr: "Kısa", tw: "短", ko: "짧게", uk: "Коротка").to_string()), (2, t!("Длинная", "Long", ja: "長い", pt: "Longo", zh: "长", cs: "Dlouhá", es: "Largo", de: "Lang", fr: "Long", tr: "Uzun", tw: "長", ko: "길게", uk: "Довга").to_string())];
+            let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
     vec![
         head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", tw: "動態島", uk: "Острів")),
         toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана"), crate::opt(Opt::Island) != 0, || {
+                    // Only the legacy default ties the two switches together.
+                    if crate::opt(Opt::IslandQuiet) == 0 {
+                        crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 2 } else { 1 });
+                    }
             flip(Opt::Island);
             island::update();
         }),
@@ -107,10 +112,14 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             crate::set_opt(Opt::IslandRest, v);
             island::update();
         }),
-        toggle(t!("Показывать на миг: громкость, яркость, Caps Lock, Num Lock, устройство звука, зарядку, новую песню", "Show for a moment: volume, brightness, Caps Lock, Num Lock, sound output, charger, new track", zh: "短暂显示音量、亮度、大写锁定、数字锁定、音频输出、充电和新曲目", tw: "短暫顯示：音量、亮度、Caps Lock、Num Lock、音效輸出、充電狀態、新曲目", uk: "Показувати на мить: гучність, яскравість, Caps Lock, Num Lock, пристрій звуку, зарядку, новий трек"), crate::opt(Opt::IslandQuiet) == 0, || {
-            flip(Opt::IslandQuiet);
+                toggle(t!("Краткие уведомления о громкости, яркости, клавишах и музыке", "Show brief alerts for volume, brightness, lock keys and media", zh: "短暂显示音量、亮度、锁定键、音频输出、充电和新曲目", tw: "短暫顯示音量、亮度、鎖定鍵、音訊輸出、充電和新曲目", ja: "音量、明るさ、ロックキー、メディアの変化を通知", pt: "Mostrar avisos breves de volume, brilho, teclas de bloqueio e mídia", cs: "Krátce zobrazit změny hlasitosti, jasu, zámků kláves a médií", es: "Mostrar avisos de volumen, brillo, teclas de bloqueo y música", de: "Lautstärke, Helligkeit, Feststelltasten und Medien kurz einblenden", fr: "Afficher brièvement le volume, la luminosité, les touches de verrouillage et les médias", tr: "Ses, parlaklık, kilit tuşları ve medya için kısa uyarılar göster", ko: "음량, 밝기, 잠금 키 및 미디어 변경 알림 표시", uk: "Короткі сповіщення про гучність, яскравість, клавіші блокування та медіа"), island::hud_on(), || {
+                    crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 1 } else { 2 });
             island::update();
         }),
+                choice(t!("Размер уведомлений", "Alert size", zh: "提醒弹出大小", tw: "提醒大小", ja: "通知のサイズ", pt: "Tamanho do alerta", cs: "Velikost upozornění", es: "Tamaño del aviso", de: "Hinweisgröße", fr: "Taille des alertes", tr: "Uyarı boyutu", ko: "알림 크기", uk: "Розмір сповіщень"), &sizes, crate::opt(Opt::IslandAlertSize), |value| {
+                    crate::set_opt(Opt::IslandAlertSize, value);
+                    island::preview_size(value);
+                }),
         toggle(t!("Показывать процессор, память и сеть", "Show the processor, memory and network", ja: "プロセッサ、メモリ、ネットワークを表示", pt: "Mostrar o processador, a memória e a rede", zh: "显示处理器、内存和网络", cs: "Zobrazit procesor, paměť a síť", es: "Mostrar el procesador, la memoria y la red", de: "Prozessor, Arbeitsspeicher und Netzwerk anzeigen", fr: "Afficher le processeur, la mémoire et le réseau", tr: "İşlemciyi, belleği ve ağı göster", tw: "顯示處理器、記憶體和網路", ko: "프로세서, 메모리, 네트워크 표시", uk: "Показувати процесор, пам'ять і мережу"), crate::opt(Opt::IslandStats) != 0, || {
             flip(Opt::IslandStats);
             island::update();

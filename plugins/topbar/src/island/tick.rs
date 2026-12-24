@@ -77,7 +77,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let t = now();
     let cov = covered();
     let show = hud_on();
-    let (hwnd, moving, draw) = ST.with_borrow_mut(|s| {
+    let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
         // a new track is named for a moment
         let title = m.as_ref().map(|m| m.title.clone()).unwrap_or_default();
         if !title.is_empty() && title != s.track && !s.track.is_empty() && show && !(s.hover || s.pinned) {
@@ -89,7 +89,13 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
-        let size = target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats());
+        let size = if on() {
+            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
+        } else if s.hud.is_some() {
+            Size::Hud
+        } else {
+            Size::Hidden
+        };
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
@@ -97,7 +103,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         s.last_frame = t;
         let animate = winrust_common::motion::enabled();
         let ta = match size {
-            _ if !on() || fs => 0.0,
+            _ if fs => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
@@ -131,7 +137,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.last_draw = t;
             s.dirty = false;
         }
-        (s.hwnd, animating, draw)
+        (s.hwnd, animating, draw, size == Size::Hud)
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
@@ -142,7 +148,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         return moving;
     }
     if draw {
-        render(hwnd, m.as_ref());
+        render(hwnd, m.as_ref(), alert);
     }
     moving
 }

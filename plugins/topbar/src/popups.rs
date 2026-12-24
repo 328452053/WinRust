@@ -140,7 +140,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         return false;
     }
     if osd {
-        if opt(Opt::Island) != 0 && opt(Opt::IslandQuiet) == 0 {
+        if crate::island::hud_on() {
             return false; // Dynamic Island HUD already shows volume changes
         }
         shot::forget_notice();

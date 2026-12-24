@@ -4,8 +4,11 @@ use super::*;
 
 /// Creates the window once (on the bar's thread) and shows or hides it for the setting. Safe to call any time.
 pub(crate) unsafe fn update() {
+    if !on() {
+        ST.with_borrow_mut(|s| (s.pinned, s.hover) = (false, false));
+    }
     if ST.with_borrow(|s| s.hwnd.is_null()) {
-        if !on() {
+        if !on() && !hud_on() && ST.with_borrow(|s| s.hud.is_none()) {
             return; // nothing to make until it is switched on
         }
         let hi = GetModuleHandleW(null());
@@ -28,8 +31,10 @@ pub(crate) unsafe fn update() {
             (s.w, s.h) = start;
         });
     }
-    poll_media();
-    watch_media();
+    if on() || hud_on() {
+        poll_media();
+        watch_media();
+    }
     let h = ST.with_borrow_mut(|s| {
         s.dirty = true;
         s.hwnd
@@ -125,8 +130,7 @@ pub(super) unsafe fn covered() -> bool {
     v
 }
 
-/// A line the island shows for a few seconds. Does nothing while the island, or its showing of changes, is off,
-/// and on any thread but the bar's.
+/// A change shown on the bar thread when alerts are enabled.
 pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
     if !hud_on() {
         return;

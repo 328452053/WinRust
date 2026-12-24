@@ -25,6 +25,7 @@ pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
+pub(crate) use layout::{hud_on, preview_size, SIZES};
 use layout::hit;
 use tick::*;
 pub(crate) use wnd::wake;
@@ -162,6 +163,18 @@ static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' thr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alerts_preserve_defaults_and_scale_independently() {
+        assert!(!alerts_enabled(0, false));
+        assert!(alerts_enabled(0, true));
+        assert!(!alerts_enabled(1, true));
+        assert!(alerts_enabled(2, false));
+        assert_eq!(alert_percent(0), 100);
+        assert_eq!(alert_percent(4), 180);
+        assert_eq!(alert_dims(1.5, false), (294.0, 42.0));
+        assert_eq!(alert_dims(1.5, true), (294.0, 48.0));
+    }
 
     #[test]
     fn opens_only_when_asked_and_shows_changes_small() {

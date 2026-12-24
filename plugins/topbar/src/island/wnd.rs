@@ -136,11 +136,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 WATCH_MS
             };
             // the media is read on time whatever moves: the equalizer's 50 ms ticks used to skip the poll for good
-            if ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= if s.hover || s.pinned { POLL_MS } else { POLL_REST_MS }) {
+            if (on() || hud_on()) && ST.with_borrow(|s| t.saturating_sub(s.last_poll) >= if s.hover || s.pinned { POLL_MS } else { POLL_REST_MS }) {
                 ST.with_borrow_mut(|s| s.last_poll = t);
                 poll_media();
             }
-            if !on() && alpha == 0.0 {
+            if !on() && !hud_on() && alpha == 0.0 && ST.with_borrow(|s| s.hud.is_none()) {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
                 SetTimer(h, TIMER, ms, None);
