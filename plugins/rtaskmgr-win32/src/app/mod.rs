@@ -25,6 +25,7 @@ pub use row_actions::descendants;
 pub enum Btn {
     RunTask,
     EndTask,
+    Restart,
     Efficiency,
     More,
     SvcStart,
@@ -130,6 +131,7 @@ impl Ui {
 pub enum Act {
     RunTask,
     EndTask,
+    Restart,
     EndTree,
     Efficiency,
     Suspend(bool),

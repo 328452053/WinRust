@@ -12,6 +12,7 @@ mod model;
 mod net;
 mod perf;
 mod res;
+mod restart;
 mod single;
 mod startup;
 mod store;

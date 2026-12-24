@@ -186,6 +186,7 @@ impl App {
         match b {
             Btn::RunTask => self.do_act(Act::RunTask),
             Btn::EndTask => self.do_act(Act::EndTask),
+            Btn::Restart => self.do_act(Act::Restart),
             Btn::Efficiency => self.do_act(Act::Efficiency),
             Btn::SvcStart => self.do_act(Act::SvcStart),
             Btn::SvcStop => self.do_act(Act::SvcStop),

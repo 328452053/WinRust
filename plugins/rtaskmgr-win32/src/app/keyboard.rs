@@ -205,6 +205,7 @@ impl App {
         }
         let mut notes = self.data.borrow_mut().refresh();
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
+        notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {
             let msg = notes.join("; ");
             self.toast(&msg);

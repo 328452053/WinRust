@@ -180,3 +180,15 @@ pub fn kill(pid: u32) -> bool {
     use winapi::um::{processthreadsapi::TerminateProcess, winnt::PROCESS_TERMINATE};
     with_proc(pid, PROCESS_TERMINATE, |h| unsafe { TerminateProcess(h, 1) != 0 }).unwrap_or(false)
 }
+
+/// Ends a process and waits until it is gone, at most `ms` (not for the UI thread). Err is the Win32 error code.
+pub fn end_and_wait(pid: u32, ms: u32) -> Result<(), u32> {
+    use winapi::{shared::winerror::WAIT_TIMEOUT, um::{errhandlingapi::GetLastError, processthreadsapi::TerminateProcess, synchapi::WaitForSingleObject, winnt::{PROCESS_TERMINATE, SYNCHRONIZE}}};
+    with_proc(pid, PROCESS_TERMINATE | SYNCHRONIZE, |h| unsafe {
+        if TerminateProcess(h, 1) == 0 {
+            return Err(GetLastError());
+        }
+        if WaitForSingleObject(h, ms) == 0 { Ok(()) } else { Err(WAIT_TIMEOUT) }
+    })
+    .unwrap_or_else(|| Err(unsafe { GetLastError() }))
+}

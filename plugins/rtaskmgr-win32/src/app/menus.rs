@@ -19,6 +19,9 @@ impl App {
                         v.push(MI::Item(if r.expanded { t!("Свернуть", "Collapse", ja: "折りたたむ", pt: "Recolher", zh: "折叠", es: "Contraer", de: "Zuklappen", fr: "Réduire", tr: "Daralt", tw: "摺疊", uk: "Згорнути") } else { t!("Развернуть", "Expand", ja: "展開", pt: "Expandir", zh: "展开", es: "Expandir", de: "Aufklappen", fr: "Développer", tr: "Genişlet", tw: "展開", uk: "Розгорнути") }, Act::Toggle));
                         v.push(MI::Sep);
                     }
+                    if crate::restart::offered(&r) {
+                        v.push(MI::Item(crate::restart::label(), Act::Restart));
+                    }
                 }
                 v.extend([
                     MI::Item(t!("Снять задачу", "End task", ja: "タスクの終了", pt: "Finalizar tarefa", zh: "结束任务", es: "Finalizar tarea", de: "Task beenden", fr: "Terminer la tâche", tr: "Görevi sonlandır", tw: "結束工作", uk: "Зняти завдання"), Act::EndTask),

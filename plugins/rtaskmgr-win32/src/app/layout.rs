@@ -16,7 +16,10 @@ impl App {
         // кнопки справа налево
         let mut buttons = vec![];
         let mut right = band.r - px(12.0);
+        // like Windows' own: with Explorer selected on "Processes" the button restarts it instead of taking the desktop away
+        let restart = ui.page == Page::Processes && ui.sel.as_ref().and_then(|k| ui.rows.iter().find(|r| &r.key == k)).is_some_and(crate::restart::offered);
         for (btn, label, glyph) in page_buttons(ui.page).into_iter().rev() {
+            let (btn, label, glyph) = if restart && btn == Btn::EndTask { (Btn::Restart, crate::restart::label(), '\u{E72C}') } else { (btn, label, glyph) };
             let bw = if label.is_empty() { px(36.0) } else { g.text_w(label, Font::Ui) + px(48.0) };
             let r = R::new(right - bw, px(10.0), right, px(10.0 + 32.0));
             buttons.push((r, btn, label, glyph));

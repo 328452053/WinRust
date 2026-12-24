@@ -34,6 +34,11 @@ impl App {
                 drop(d);
                 report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok);
             }
+            Act::Restart => {
+                if crate::restart::start(row) {
+                    self.toast(t!("Проводник перезапускается…", "Restarting Explorer…", ja: "エクスプローラーを再起動しています…", pt: "Reiniciando o Explorer…", zh: "正在重新启动资源管理器…", es: "Reiniciando el Explorador…", de: "Explorer wird neu gestartet …", fr: "Redémarrage de l’Explorateur…", tr: "Gezgin yeniden başlatılıyor…", tw: "正在重新啟動檔案總管…", ko: "탐색기를 다시 시작하는 중…", uk: "Провідник перезапускається…"));
+                }
+            }
             Act::EndTree => {
                 let d = self.data.borrow();
                 let start = |p: u32| d.sys.process(sysinfo::Pid::from_u32(p)).map_or(0, |x| x.start_time());
