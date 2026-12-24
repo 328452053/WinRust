@@ -321,7 +321,7 @@ mod tests {
     fn inner_edges_have_a_wide_band_that_needs_a_rest() {
         let mons = [PRI, POR];
         let right = Some((Edge::Right, (1920, 0, 3840, 2076)));
-        let left = Some((Edge::Left, (3840, -196, 4560, 2364)));
+        let left = Some((Edge::Top, (3840, -196, 5280, 1084)));
         assert_eq!(both(&mons, p(3827, 900)), (None, None));
         assert_eq!(both(&mons, p(3828, 900)), (right, None));
         assert_eq!(both(&mons, p(3839, 900)), (right, None));
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(both(&mons, p(1, 900)).1, Some((Edge::Left, (0, 0, 1920, 2076))));
         assert_eq!(both(&mons, p(2, 900)), (None, None));
         assert_eq!(both(&mons, p(5277, 900)), (None, None));
-        assert_eq!(both(&mons, p(5278, 900)).1, Some((Edge::Right, (4560, -196, 5280, 2364))));
+        assert_eq!(both(&mons, p(5278, 900)).1, Some((Edge::Top, (3840, -196, 5280, 1084))));
         // the top edge keeps maximizing without a rest right up to the shared corner, which takes a quarter after one
         assert_eq!(both(&mons, p(3835, 0)), (Some((Edge::TopRight, (1920, 0, 3840, 1038))), Some((Edge::Max, (0, 0, 3840, 2076)))));
     }
@@ -341,13 +341,14 @@ mod tests {
     fn an_edge_is_shared_only_as_far_as_the_neighbour_reaches() {
         // the portrait monitor is taller than the primary: above y 0 and below y 2159 its left edge stops the pointer
         let mons = [PRI, POR];
-        let left = Some((Edge::Left, (3840, -196, 4560, 2364)));
+        let left = Some((Edge::Top, (3840, -196, 5280, 1084)));
+        let low = Some((Edge::Bottom, (3840, 1084, 5280, 2364)));
         assert_eq!(both(&mons, p(3840, -100)), (left, left));
         assert_eq!(both(&mons, p(3845, -100)), (None, None));
         assert_eq!(both(&mons, p(3845, 0)), (left, None));
-        assert_eq!(both(&mons, p(3845, 2159)), (left, None));
+        assert_eq!(both(&mons, p(3845, 2159)), (low, None));
         assert_eq!(both(&mons, p(3845, 2160)), (None, None));
-        assert_eq!(both(&mons, p(3841, 2160)), (left, left));
+        assert_eq!(both(&mons, p(3841, 2160)), (low, low));
         // stacked monitors share no side edge
         let below = (RECT { left: 0, top: 2160, right: 1920, bottom: 3240 }, RECT { left: 0, top: 2160, right: 1920, bottom: 3240 });
         assert_eq!(both(&[PRI, below], p(3835, 900)), (None, None));

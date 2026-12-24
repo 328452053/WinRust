@@ -42,6 +42,7 @@ pub(crate) enum Mat {
 mod capture;
 mod fade;
 mod gpu;
+mod strip;
 mod surface;
 mod tilt_fill;
 #[cfg(test)]
@@ -52,5 +53,6 @@ pub(crate) static PICTURE: std::sync::OnceLock<std::path::PathBuf> = std::sync::
 
 pub(crate) use capture::{aside, forget, home, note, refresh};
 pub(crate) use gpu::{ready, stop, warm};
-pub(crate) use surface::{base, finish, present, repaint_strip};
+pub(crate) use strip::repaint_strip;
+pub(crate) use surface::{base, finish, present};
 pub(crate) use tilt_fill::{Span, adopt, fill, frame, release, tilt};
