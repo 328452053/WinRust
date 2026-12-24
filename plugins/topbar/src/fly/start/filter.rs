@@ -73,7 +73,7 @@ fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
     let apps = lock_apps();
     let mut head = WINDOWS_RECENT.with_borrow(|history| select_windows_recent(history, |path| {
         apps.iter().position(|app| {
-            !app.loose && (app.path_str.eq_ignore_ascii_case(path) || (!app.path_str.is_ascii() && app.path_str.to_lowercase() == path))
+            !app.loose && app.path_is(path)
                 && windows_recent_candidate(app)
                 && !pins.iter().any(|(p, n)| p == path || n == &app.lower)
         })

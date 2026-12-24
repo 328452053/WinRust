@@ -24,6 +24,23 @@ fn hidden_search_returns_for_typing_and_ime() {
     assert!(search_visible(true, false, false));
     assert!(search_visible(true, true, true));
 }
+
+#[test]
+fn recent_path_match_folds_like_to_lowercase() {
+    // what Recent used to do: lower-case the whole path again on every layout
+    let old = |a: &AppEntry, p: &str| a.path_str.eq_ignore_ascii_case(p) || (!a.path_str.is_ascii() && a.path_str.to_lowercase() == p);
+    let paths = [r"C:\Apps\Notepad.LNK", r"C:\Программы\Блокнот.lnk", r"C:\программы\X.EXE", "C:\\\u{212A}elvin.exe", r"C:\ΟΔΟΣ.lnk", r"shell:AppsFolder\Microsoft.App!App"];
+    let mut wanted: Vec<String> = paths.iter().map(|p| p.to_lowercase()).collect();
+    wanted.extend([r"c:\программы\блокнот.lnk", r"C:\Программы\Блокнот.lnk", r"c:\οδοσ.lnk", ""].map(String::from));
+    for p in paths {
+        let app = AppEntry::new("x".into(), p.encode_utf16().collect(), false);
+        for w in &wanted {
+            assert_eq!(app.path_is(w), old(&app, w), "{p} vs {w}");
+        }
+        assert!(app.path_is(&p.to_lowercase()), "{p}");
+    }
+}
+
 #[cfg(test)]
 mod windows_recent_tests {
     use super::filter::{push_windows_recent, select_windows_recent};

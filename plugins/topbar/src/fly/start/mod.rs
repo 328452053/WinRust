@@ -11,6 +11,7 @@ pub(super) struct AppEntry {
     pub(super) pinyin: Vec<(String, String)>, // (full pinyin, initials) per reading of a name with Han characters: 音乐 -> yinle/yl, yinyue/yy
     pub(super) path: Vec<u16>,
     pub(super) path_str: String,
+    path_folded: Option<String>, // path_str.to_lowercase() when it is not all ASCII, made once: Start's Recent compares it on every layout
     pub(super) is_store: bool,
     pub(super) is_group: bool,
     pub(super) loose: bool,
@@ -63,10 +64,16 @@ impl AppEntry {
         let initials: String = lower.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).collect();
         let pinyin = pinyin_keys(&name);
         let path_str = wstr(&path);
+        let path_folded = if path_str.is_ascii() { None } else { Some(path_str.to_lowercase()) };
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = catalog::group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, is_store, is_group, loose, group }
+        Self { name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, group }
+    }
+
+    /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
+    pub(super) fn path_is(&self, folded: &str) -> bool {
+        self.path_str.eq_ignore_ascii_case(folded) || self.path_folded.as_deref() == Some(folded)
     }
 }
 
