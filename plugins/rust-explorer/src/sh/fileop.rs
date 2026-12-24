@@ -212,15 +212,17 @@ pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 }
 
 /// Delete to the Recycle Bin with a progress sink, so the undo record knows exactly which items succeeded and
-/// where the shell put them without scanning every drive twice.
-pub fn delete_recycle(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
+/// where the shell put them without scanning every drive twice. `asked`: the user agreed in our own box already.
+pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::sync::Arc<crate::jobs::Progress>) -> DeleteResult {
     let items = std::sync::Arc::new(std::sync::Mutex::new(Deleted::default()));
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
             // The job owns errors and progress, but never approves elevation or permanent deletion.
-            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT)?;
+            // After our own question the shell keeps only its warning about what cannot be recycled.
+            let quiet = if asked { FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING } else { FILEOPERATION_FLAGS(0) };
+            fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_SILENT | FOF_NOERRORUI | FOFX_EARLYFAILURE | FOFX_SHOWELEVATIONPROMPT | quiet)?;
             fo.DeleteItem(&item(from)?, None)?;
             let sink: IFileOperationProgressSink = DeleteSink { items: items.clone(), job }.into();
             let cookie = fo.Advise(&sink)?;

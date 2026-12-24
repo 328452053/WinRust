@@ -65,7 +65,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
             if before.is_empty() { return noop(); }
             let dests: Vec<PathBuf> = before.iter().map(|(_, dst)| dst.clone()).collect();
-            let outcome = jobs::recycle_modal(h as isize, &dests).outcome;
+            let outcome = jobs::recycle_modal(h as isize, &dests, false).outcome;
             let completed: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_err()).cloned().collect();
             let remaining: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
             let error = match outcome { sh::Outcome::Failed(e) => Some(e), _ => None };
@@ -98,7 +98,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
         }
         UndoAction::Recycle(items) => {
             let paths: Vec<PathBuf> = items.iter().map(|it| it.orig.clone()).collect();
-            let r = jobs::recycle_modal(h as isize, &paths);
+            let r = jobs::recycle_modal(h as isize, &paths, false);
             let fresh = r.fresh;
             let remaining: Vec<recycle::Item> = items.iter().filter(|it| {
                 !r.deleted.iter().any(|p| pins::same_path(p, &it.orig)) && !fresh.iter().any(|n| pins::same_path(&n.orig, &it.orig))
