@@ -3,13 +3,13 @@ use super::{cur_dir, put, tab_text};
 #[cfg(test)]
 use super::{col, w};
 
-fn active_list() -> Option<HWND> {
+pub(super) fn active_list() -> Option<HWND> {
     if desk() || ui::searching() { return None; }
     let list = ST.with_borrow(|st| st.list);
     (!list.is_null()).then_some(list)
 }
 
-fn tab_scroll() -> Option<TabScroll> {
+pub(super) fn tab_scroll() -> Option<TabScroll> {
     let list = active_list()?;
     match put(list, LVM_GETVIEW, 0, 0) as u32 {
         LV_VIEW_DETAILS => Some(TabScroll::DetailsTop(put(list, LVM_GETTOPINDEX, 0, 0) as i32)),
@@ -54,7 +54,7 @@ fn restore_icon_y(list: HWND, target_y: i32) {
     if dy != 0 { put(list, LVM_SCROLL, 0, dy as isize); }
 }
 
-fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
+pub(super) fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
     let view = put(list, LVM_GETVIEW, 0, 0) as u32;
     match (view, scroll) {
         (LV_VIEW_DETAILS, TabScroll::DetailsTop(top)) => restore_details_top(list, top),

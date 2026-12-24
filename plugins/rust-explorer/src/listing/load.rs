@@ -119,6 +119,7 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
     let set_sort = |(col, asc)| { SORT_COL.store(col, Relaxed); SORT_ASC.store(asc, Relaxed); };
     if !desk() {
         set_sort(folders::sort_of(&dir)); // each folder has its own
+        if moved { remember_scroll(); }
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));

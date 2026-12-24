@@ -12,10 +12,14 @@ pub(super) fn nav(h: HWND, back: bool) {
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);
-        load(h, p);
+        load(h, p.clone());
         NAV.store(false, Relaxed);
+        scrolls::restore(&p);
     }
 }
+
+mod scrolls;
+pub(super) use scrolls::remember_scroll;
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
