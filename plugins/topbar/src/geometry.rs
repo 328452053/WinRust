@@ -91,7 +91,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
         return None;
     }
-    let (_, _, label_max) = bar_button_limits();
+    let (_, icon_slot, label_max) = bar_button_limits();
     let start_left = i18n::style::start_left();
     let gap = bar_gap();
     let (compact_n, labeled_n) = if show_labels() {
@@ -105,11 +105,11 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     } else {
         ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
     };
-    // An icon-only button is drawn at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), not at the bar-size icon slot:
-    // the icon size setting moves that number, and reserving the fixed slot left the row wider than the bar — the
-    // last buttons ran under the tray chevron and the widget pills (#540). This applies to compact buttons even when
-    // labels are enabled; labeled buttons are accounted for separately by `labeled_n` and `label_max` below.
-    let compact_w = fit::compact_width(icon_px(), icon_air());
+    // What one icon-only button takes depends on the row: a row with labels draws them at the bar-size icon slot,
+    // a row without them at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), which the icon size setting moves.
+    // Reserving the wrong one left the bar narrower than the row it holds and its last buttons under the tray
+    // chevron and the widget pills (#540, #1915). Labeled buttons are accounted for separately below.
+    let compact_w = fit::compact_reserve(show_labels(), icon_slot, fit::compact_width(icon_px(), icon_air()));
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };

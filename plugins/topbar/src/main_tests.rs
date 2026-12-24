@@ -702,9 +702,22 @@ mod monitor_tests {
         // Heavy crowding: both compact and labeled shrink together down to icon_min
         assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, false), (26, 26));
         assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, false), (16, 16));
-        // Content-fit bars preserve natural button widths instead of shrinking to the fitted window.
-        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (44, 160));
-        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        // A content-fit bar keeps natural button widths while its row fits left of the tray ...
+        assert_eq!(super::compute_widths(468, 4, 3, 2, 16, 44, 160, true), (44, 160));
+        // ... and compresses once it does not (#1915): a bar capped by the screen kept its natural widths, so its
+        // last buttons were painted under the tray icons instead of shrinking.
+        assert_eq!(super::compute_widths(150, 4, 3, 2, 16, 44, 160, true), (26, 26));
+        assert_eq!(super::compute_widths(60, 4, 3, 2, 16, 44, 160, true), (16, 16));
+    }
+
+    #[test]
+    fn a_content_fit_row_never_runs_past_the_tray() {
+        // #1915: never-combine plus a content-fit bar. Whatever the room left of the tray, the row has to fit in it.
+        for avail in [96, 150, 300, 467, 468, 1000] {
+            let (bw, lw) = super::compute_widths(avail, 4, 3, 2, 16, 44, 160, true);
+            let row = 3 * bw + 2 * lw + 4 * 4;
+            assert!(row <= avail, "avail {avail}: a row of {bw}/{lw} px is {row} px wide");
+        }
     }
 
 }

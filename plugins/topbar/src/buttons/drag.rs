@@ -14,10 +14,13 @@ pub(crate) fn slot_key(i: i32, lead: &[i32], first: bool, corner: bool) -> i32 {
 }
 
 pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i32, icon_min: i32, icon_max: i32, label_max: i32, fit: bool) -> (i32, i32) {
-    if fit {
+    let total = (compact_n + labeled_n).max(1);
+    // A content-fit bar keeps natural widths only while its row fits left of the tray. Its width is capped by the
+    // screen, so past that point it compresses like every other bar instead of painting its last buttons under the
+    // tray icons (#1915).
+    if fit && compact_n * icon_max + labeled_n * label_max + (total - 1).max(0) * gap <= avail {
         return (icon_max, label_max);
     }
-    let total = (compact_n + labeled_n).max(1);
     let gaps = (total - 1).max(0) * gap;
     if labeled_n > 0 && avail - gaps - compact_n * icon_max >= labeled_n * icon_max {
         let lw = ((avail - gaps - compact_n * icon_max) / labeled_n).clamp(icon_max, label_max);

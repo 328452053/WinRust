@@ -29,6 +29,35 @@ pub(crate) const fn compact_width(icon_px: i32, air: i32) -> i32 {
     icon_px + 2 * air
 }
 
+/// What `content_width()` has to reserve per compact (icon-only) button. A row with labels draws its icon-only
+/// buttons at the bar-size icon slot, a row without them at the icon's own pitch; reserving the other one made the
+/// bar narrower than the row it holds and its last buttons ran into the tray (#1915, #540).
+pub(crate) const fn compact_reserve(labels: bool, icon_slot: i32, pitch: i32) -> i32 {
+    if labels {
+        icon_slot
+    } else {
+        pitch
+    }
+}
+
+/// Width of one compact (icon-only) button in a row of `n` that has `room` to live in: the pitch while the row
+/// fits, otherwise squeezed to fit and never below `min_w`. A content-fit bar is capped by the screen, so it
+/// squeezes too instead of painting its last buttons under the tray icons (#1915).
+pub(crate) const fn compact_slot(n: i32, room: i32, gap: i32, pitch: i32, min_w: i32) -> i32 {
+    let n = if n > 0 { n } else { 1 };
+    if n * (pitch + gap) - gap <= room {
+        return pitch;
+    }
+    let squeezed = (room + gap) / n - gap;
+    if squeezed < min_w {
+        min_w
+    } else if squeezed > pitch {
+        pitch
+    } else {
+        squeezed
+    }
+}
+
 /// Width of the dock: fit to natural content when enabled, otherwise keep its configured default.
 pub(crate) const fn dock_width(screen_w: i32, default_w: i32, content_w: Option<i32>, dock_min_w: i32, fit_min_w: i32) -> i32 {
     match content_w {
