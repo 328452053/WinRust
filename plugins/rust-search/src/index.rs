@@ -19,6 +19,7 @@ pub(crate) struct Index {
     pub(crate) arena: Vec<u8>,
     live: usize,
     pub(crate) garbage: usize, // arena bytes owned by deleted/renamed entries
+    settled: bool,             // after shrink() or a snapshot load: grow in fixed chunks, not by half
 }
 
 pub(crate) const MAGIC: &[u8; 8] = b"RSIDX001";
@@ -40,9 +41,8 @@ impl Index {
             return;
         }
         if rec >= self.ents.len() {
-            // grow in fixed chunks: after shrink() a doubling Vec would double the whole index
             if rec >= self.ents.capacity() {
-                self.ents.reserve_exact(rec + 1 - self.ents.len() + (1 << 16));
+                self.ents.reserve_exact(rec + 1 - self.ents.len() + self.slack(1 << 16, self.ents.len()));
             }
             self.ents.resize(rec + 1, Ent::default());
         }
@@ -53,7 +53,7 @@ impl Index {
             self.live += 1;
         }
         if self.arena.capacity() - self.arena.len() < name.len() {
-            self.arena.reserve_exact(1 << 20);
+            self.arena.reserve_exact(self.slack(1 << 20, self.arena.len()));
         }
         let off = self.arena.len() as u32;
         self.arena.extend_from_slice(name.as_bytes());
@@ -62,6 +62,12 @@ impl Index {
         if self.garbage > (2 << 20) && self.garbage * 8 > self.arena.len() {
             self.compact();
         }
+    }
+
+    /// Room to add when a Vec is full. The first scan grows by half, as each growth copies the whole Vec:
+    /// fixed 1 MB steps moved ~785 MB for 1.6 M files. Once settled, a doubling Vec would double the whole index.
+    fn slack(&self, chunk: usize, len: usize) -> usize {
+        if self.settled { chunk } else { chunk.max(len / 2) }
     }
 
     pub(crate) fn remove(&mut self, frn: u64) {
@@ -157,7 +163,7 @@ impl Index {
             }
             ents.push(e);
         }
-        (seen == live).then(|| (Index { ents, arena, live, garbage: arena_len.saturating_sub(used) }, jid, usn))
+        (seen == live).then(|| (Index { ents, arena, live, garbage: arena_len.saturating_sub(used), settled: true }, jid, usn))
     }
 
     /// Drop the slack left by growth; call once after the initial scan.
@@ -165,5 +171,32 @@ impl Index {
         self.compact();
         self.ents.shrink_to_fit();
         self.arena.shrink_to_fit();
+        self.settled = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_grows_by_half_then_in_chunks() {
+        let (mut idx, mut grows, mut cap) = (Index::new(), 0, (0, 0));
+        for rec in 0..1_000_000u64 {
+            idx.insert(rec | (7 << 48), 5, &format!("f{rec}.txt"));
+            if (idx.ents.capacity(), idx.arena.capacity()) != cap {
+                cap = (idx.ents.capacity(), idx.arena.capacity());
+                grows += 1;
+            }
+        }
+        // each growth copies the whole Vec: fixed steps took 26 here, growing by half 14
+        assert!(grows <= 16, "{grows} growths");
+        assert_eq!((idx.len(), idx.get(999_999)), (1_000_000, Some((5, "f999999.txt"))));
+        idx.shrink();
+        assert_eq!((idx.ents.capacity(), idx.arena.capacity()), (idx.ents.len(), idx.arena.len()));
+        idx.insert(1_000_000, 5, "new.txt");
+        assert_eq!(idx.ents.capacity(), 1_000_001 + (1 << 16));
+        assert_eq!(idx.arena.capacity(), idx.arena.len() - 7 + (1 << 20));
+        assert_eq!(idx.get(1_000_000), Some((5, "new.txt")));
     }
 }
