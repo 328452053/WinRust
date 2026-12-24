@@ -21,7 +21,7 @@ static EPOCH: AtomicU32 = AtomicU32::new(0);
 pub(super) static READY: AtomicBool = AtomicBool::new(false);
 /// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
 pub(super) static STATE: AtomicU8 = AtomicU8::new(0);
-pub(super) static FAILS: AtomicU8 = AtomicU8::new(0); // renders in a row the GPU did not answer
+pub(super) static FAILS: AtomicU32 = AtomicU32::new(0); // ms waited in a row for renders the GPU did not answer
 pub(super) static PAUSED: AtomicU64 = AtomicU64::new(0); // plain surfaces until this moment, ms
 
 /// Starts the GPU worker in the background (it takes seconds on a cold start). Safe to call often.
@@ -59,7 +59,11 @@ pub(crate) fn warm() {
         });
         // the dock was painted plain so far: now it can be glass
         unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
-        while let Ok((job, reply)) = rx.recv() {
+        while let Ok((mut job, mut reply)) = rx.recv() {
+            // only the newest is wanted: a surface whose render is dropped here asks again
+            while let Ok(newer) = rx.try_recv() {
+                (job, reply) = newer;
+            }
             hl.resize(job.w, job.h, job.ppp);
             scene.next = Some((job.w, job.h, job.bg));
             scene.shape = job.shape;

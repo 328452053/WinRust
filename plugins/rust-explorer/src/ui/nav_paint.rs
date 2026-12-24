@@ -90,7 +90,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
-    if BUSY.get() { SetTimer(hwnd, 4, 16, None); } else { KillTimer(hwnd, 4); }
+    if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
 }
 
@@ -115,6 +115,7 @@ pub(crate) unsafe fn step_nav_anim(h: HWND) {
     } else {
         let alpha = 1.0 - (-dt * 42.0).exp();
         NAV_W_VIS.set(cur + diff * alpha);
+        winrust_common::frames::next(h, 5);
     }
     let mut pr: RECT = std::mem::zeroed();
     GetClientRect(GetParent(h), &mut pr);

@@ -763,6 +763,19 @@ mod tests {
     }
 
     #[test]
+    fn a_7z_name_with_a_drive_letter_is_refused() {
+        let d = tmp("7z-slip");
+        let a = d.join("t.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&a).unwrap();
+        let name = format!("a/C:winrust-7z-slip-{}.txt", std::process::id());
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(&name), Some(&b"x"[..])).unwrap();
+        w.finish().unwrap();
+        let e = extract_one(&a, &d.join("back")).unwrap_err();
+        assert!(e.contains("Неверное имя"), "{e}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn unpacks_7z() {
         let d = tmp("7z");
         tree(&d);

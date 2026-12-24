@@ -244,7 +244,7 @@ pub(crate) unsafe fn update() {
         }
     });
     if v < 1.0 && p <= 0.0 {
-        SetTimer(hwnd, 1, 15, None);
+        winrust_common::frames::next(hwnd, 1);
     } else {
         KillTimer(hwnd, 1);
     }
@@ -275,8 +275,9 @@ unsafe fn fade_step() {
             UpdateLayeredWindow(s.hwnd, null_mut(), null(), &size, s.dc, &src, 0, &blend, ULW_ALPHA);
         }
         if k >= 256 {
-            s.fade = None;
-            KillTimer(s.hwnd, 2);
+            s.fade = None; KillTimer(s.hwnd, 2);
+        } else {
+            winrust_common::frames::next(s.hwnd, 2);
         }
     });
 }

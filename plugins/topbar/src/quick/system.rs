@@ -147,7 +147,7 @@ pub fn hotspot() -> Option<bool> {
 /// Starts or stops sharing the internet connection over Wi-Fi (the network name and password are the ones set in Windows).
 pub fn set_hotspot(on: bool) {
     HOT.store(on as i8, Relaxed);
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         if let Some(m) = tethering() {
             let _ = if on { m.StartTetheringAsync().and_then(|a| a.join()).map(|_| ()) } else { m.StopTetheringAsync().and_then(|a| a.join()).map(|_| ()) };
         }

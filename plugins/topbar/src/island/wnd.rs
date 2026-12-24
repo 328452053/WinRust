@@ -147,7 +147,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             if !on() && !hud_on() && alpha == 0.0 && ST.with_borrow(|s| s.hud.is_none()) {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
             } else {
-                SetTimer(h, TIMER, ms, None);
+                if ms == FRAME_MS {
+                    winrust_common::frames::next(h, TIMER);
+                } else {
+                    SetTimer(h, TIMER, ms, None);
+                }
             }
             0
         }
@@ -167,7 +171,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     // Lock keys switch after the hook has let the key through. A thread's own picture of the keys is
                     // taken when its queue is made, so a fresh thread reads the new state for certain.
                     let hw = h as isize;
-                    std::thread::spawn(move || {
+                    crate::shared::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(40));
                         PostMessageW(hw as HWND, WM_LOCK_STATE, wp, (GetKeyState(wp as i32) & 1) as isize);
                     });

@@ -129,6 +129,18 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
     load_rows(h, dir, seen, rows);
 }
 
+/// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
+pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool)) {
+    SORT_COL.store(sort.0, Relaxed);
+    SORT_ASC.store(sort.1, Relaxed);
+    remember_scroll();
+    clear_search_live();
+    ui::set_search(None);
+    ui::place_edit(ST.with_borrow(|st| st.tab));
+    folders::visited(&dir);
+    load_rows(h, dir, seen, rows);
+}
+
 pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden

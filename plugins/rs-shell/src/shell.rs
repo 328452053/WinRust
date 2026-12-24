@@ -1,5 +1,6 @@
 use crate::autostart::{autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
+use crate::restarts::Restarts;
 use crate::{NO_WINDOW, quiet};
 use std::{os::windows::process::CommandExt, path::PathBuf, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{
@@ -176,19 +177,19 @@ pub(crate) fn hotkey_loop() {
 
 /// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
 pub(crate) fn supervise() {
-    let (mut starts, mut since, mut misses) = (0, Instant::now(), 0);
+    let (mut bar, mut misses) = (Restarts::new(Instant::now()), 0);
     loop {
         unsafe { EnumWindows(Some(park), 0) };
         if bar_up() { misses = 0; } else { misses += 1; }
         if misses >= 6 { // ~6 s: the loop ticks every second now
-            if since.elapsed() > Duration::from_secs(120) { (starts, since) = (0, Instant::now()); }
-            starts += 1;
-            if starts > 3 || quiet(find_exe("topbar.exe")).spawn().is_err() {
+            if !bar.allow(Instant::now()) {
+                log("shell: topbar keeps dying, system shell restored");
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }
+            log(&format!("topbar respawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ())));
             misses = 0;
         }
         thread::sleep(Duration::from_secs(1));

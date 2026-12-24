@@ -30,7 +30,7 @@ pub(in crate::fly) fn pinned_load() {
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    let _ = std::fs::write(pin_file(), layout.serialize());
+    let _ = winrust_common::style::write_atomic_bytes(&pin_file(), layout.serialize().as_bytes()); // never half a list
 }
 
 pub fn start_pinned(path: &str) -> bool {
@@ -93,7 +93,7 @@ pub fn start_toggle(path: &str) {
 fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
     LOOSE_WORK.get_or_init(|| {
         let pair = (Mutex::new(None), Condvar::new());
-        std::thread::spawn(|| {
+        crate::shared::spawn(|| {
             let rs = PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_default()).join(r"rs-search\rs.exe");
             let (lock, cvar) = LOOSE_WORK.get().unwrap();
             let mut last_done = 0u64;

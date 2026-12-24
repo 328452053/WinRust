@@ -85,9 +85,7 @@ pub(crate) fn refresh_status() {
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();
         }
-        if n.is_multiple_of(3) {
-            read_wifi();
-        }
+        if n.is_multiple_of(3) { read_wifi() } else { show_wifi() }
         refresh_discord();
     }
     unsafe {

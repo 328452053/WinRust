@@ -8,6 +8,7 @@ pub(super) use rows::rows_of;
 mod folder_path;
 mod group;
 mod load;
+mod reader;
 mod rows;
 mod select;
 
@@ -19,9 +20,10 @@ pub(super) use group::{
 #[cfg(test)]
 pub(super) use group::{bucket_of_day, BCTX, BucketCtx};
 pub(super) use load::{icon_groups_changed, load, sync_group_state};
+pub(super) use reader::{Answer, answered, go, refresh_if_changed};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
-    maybe_auto_calc_folder_sizes, refresh_if_changed, resort_by_size, size_text,
+    maybe_auto_calc_folder_sizes, resort_by_size, size_text,
     type_text,
 };
 pub(super) use select::{apply_selection, list_view, reload, select_paths, selected};

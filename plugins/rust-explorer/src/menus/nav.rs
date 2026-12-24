@@ -56,7 +56,7 @@ fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
 
 fn open_nav(h: HWND, path: &Path) {
     if is_bin(path) { unsafe { activate(h, path.to_path_buf(), true) }; }
-    else { load(h, path.to_path_buf()); }
+    else { go(h, path.to_path_buf()); }
 }
 
 pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {

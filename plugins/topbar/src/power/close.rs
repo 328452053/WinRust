@@ -155,8 +155,11 @@ pub(crate) fn close_bar() {
         return;
     }
     let bar = BAR.load(Relaxed);
-    thread::spawn(move || {
+    let started = crate::shared::spawn(move || {
         let mut env = RealCloseEnv { bar: bar as HWND };
         let _ = close_bar_with(&mut env, EXPLORER_WAIT_TICKS);
     });
+    if !started {
+        CLOSING.store(false, std::sync::atomic::Ordering::Release);
+    }
 }

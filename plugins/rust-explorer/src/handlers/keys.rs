@@ -86,7 +86,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
-            Action::ExplorerParent => if let Some(p) = up_target(&dir) { load(h, p); }
+            Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }
             Action::ExplorerQuickLook => if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),

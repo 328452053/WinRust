@@ -22,7 +22,7 @@ fn mullvad_window() -> Option<std::path::PathBuf> {
 pub fn vpn_app() -> Option<std::path::PathBuf> {
     let p = mullvad_window()?;
     if !running(MULLVAD_DAEMON) {
-        std::thread::spawn(|| quiet(&system32("net.exe"), &["start", MULLVAD_SERVICE]));
+        crate::shared::spawn(|| _ = quiet(&system32("net.exe"), &["start", MULLVAD_SERVICE]));
     }
     Some(p)
 }
@@ -70,13 +70,9 @@ fn close_mullvad(cli: &std::path::Path) {
 /// The tile's cross: closes Mullvad when the VPN was switched off elsewhere (in its own window) or never used.
 pub fn quit_vpn() {
     let Some(m) = mullvad() else { return };
-    if VPN_BUSY.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(move || {
+    crate::shared::spawn_one(&VPN_BUSY, move || {
         close_mullvad(&m);
         read_vpn();
-        VPN_BUSY.store(false, Relaxed);
     });
 }
 
@@ -207,11 +203,11 @@ pub fn toggle_vpn() -> bool {
     if m.is_none() && entries.is_empty() {
         return false;
     }
-    if VPN_BUSY.swap(true, Relaxed) {
+    if VPN_BUSY.load(Relaxed) {
         return true;
     }
     VPN.store(if on { 0 } else { 2 }, Relaxed); // the tile answers at once
-    std::thread::spawn(move || {
+    crate::shared::spawn_one(&VPN_BUSY, move || {
         match &m {
             Some(m) if on => {
                 quiet(m, &["disconnect"]);
@@ -245,7 +241,6 @@ pub fn toggle_vpn() -> bool {
             }
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
-        VPN_BUSY.store(false, Relaxed);
     });
     true
 }

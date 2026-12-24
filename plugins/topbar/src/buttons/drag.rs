@@ -28,6 +28,28 @@ pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i3
     }
 }
 
+thread_local! { static GLIDE: Cell<(u64, f32)> = const { Cell::new((0, 0.0)) }; } // when the last frame was, the part of the way this one goes
+
+/// The part of the way left that a frame `ms` after the last one goes: 0.3 for 16 ms, so the glide lasts the same at any
+/// frame rate. The first frame after a rest counts as 16 ms.
+fn glide_part(ms: u64) -> f32 {
+    1.0 - 0.7f32.powf(if ms > 100 { 1.0 } else { ms.min(50) as f32 / 16.0 })
+}
+
+/// Once per painted row, before its `slide_x` calls: all buttons of a frame take the same step.
+pub(crate) unsafe fn glide_frame() {
+    let now = now_ms();
+    GLIDE.set((now, glide_part(now.saturating_sub(GLIDE.get().0))));
+}
+
+#[test]
+fn a_glide_takes_the_same_time_at_any_frame_rate() {
+    let left = |ms: u64| (0..48 / ms).fold(1.0, |d, _| d * (1.0 - glide_part(ms)));
+    assert!((left(16) - 0.343).abs() < 0.001);
+    assert!((left(4) - left(16)).abs() < 0.001 && (left(8) - left(16)).abs() < 0.001);
+    assert_eq!(glide_part(60_000), glide_part(16));
+}
+
 /// The x to draw `key` at when its slot is at `target`: a step of the glide from where it was; asks for another frame until it arrives.
 /// With Windows' animation effects off it sits at the target at once.
 pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
@@ -48,7 +70,7 @@ pub(crate) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
             None => { v.push((key.clone(), target as f32)); v.last_mut().unwrap() }
         };
         let d = target as f32 - at.1;
-        at.1 = if d.abs() < 1.0 { target as f32 } else { at.1 + d * 0.3 };
+        at.1 = if d.abs() < 1.0 { target as f32 } else { at.1 + d * GLIDE.get().1 };
         if at.1 != target as f32 { BUSY.set(true); }
         at.1.round() as i32
     })

@@ -3,7 +3,7 @@ use super::window::{PinState};
 
 pub(crate) unsafe fn global(command: usize) {
     if command == 6 {
-        std::thread::spawn(|| unsafe { paste() });
+        crate::shared::spawn(|| unsafe { paste() });
         return;
     }
     let windows = WINDOWS.lock().unwrap().clone();

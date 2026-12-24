@@ -189,7 +189,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
 /// A new profile that has not connected within 25 s (a wrong password, mostly) is deleted: Windows would keep it and
 /// the row would never ask for the password again. On its own thread: the flyout may be closed by then.
 fn drop_if_never_connects(ssid: String, g: windows_sys::core::GUID) {
-    thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         for _ in 0..25 {
             thread::sleep(std::time::Duration::from_secs(1));
             if connected_to(&g, &ssid) {

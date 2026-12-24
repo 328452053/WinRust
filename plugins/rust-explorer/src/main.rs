@@ -57,8 +57,7 @@ mod menus;
 mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
 mod appchooser; // the "Choose an app" window of "Open with…": every app that can open the file, a search field, "Browse…" last
 mod drop_effect;
-mod startup;
-mod navigate;
+mod startup; mod navigate;
 mod rowicons; // the icons of the file list, read in the background
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
 mod finding;
@@ -104,6 +103,7 @@ mod desk;
 
 
 fn main() {
+    winrust_common::crash::log_panics("rust-explorer");
     if env::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }

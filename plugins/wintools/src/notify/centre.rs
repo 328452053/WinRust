@@ -122,7 +122,10 @@ pub(super) fn toggle_quiet(h: HWND) {
 
 pub(super) fn knob_step(h: HWND) {
     let target = if quiet() { 1.0 } else { 0.0 };
-    let step = if anim::enabled() { 15.0 / 160.0 } else { 1.0 };
+    // by elapsed time: the whole way in 160 ms (a first frame counts as 15)
+    thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
+    let ms = LAST.replace(Some(std::time::Instant::now())).map_or(15.0, |t| t.elapsed().as_secs_f32() * 1000.0);
+    let step = if anim::enabled() { (if ms > 50.0 { 15.0 } else { ms }) / 160.0 } else { 1.0 };
     let k = KNOB.get();
     let k = if target > k { (k + step).min(target) } else { (k - step).max(target) };
     KNOB.set(k);
@@ -131,6 +134,8 @@ pub(super) fn knob_step(h: HWND) {
         InvalidateRect(h, &area, 0);
         if k == target {
             KillTimer(h, 3);
+        } else {
+            winrust_common::frames::next(h, 3);
         }
     }
 }

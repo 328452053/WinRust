@@ -86,7 +86,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
         }));
         let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
-            (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
+            glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
         };
         let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
         for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     SelectObject(dc, of);
     if BUSY.get() {
-        SetTimer(hwnd, 4, 16, None); // next animation frame
+        winrust_common::frames::next(hwnd, 4); // next animation frame
     } else {
         KillTimer(hwnd, 4);
     }

@@ -2,9 +2,9 @@ use super::*;
 
 static HAS_WLAN: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1); // -1 unread, 0 no Wi-Fi interface, 1 at least one
 
-thread_local! {
-    static WLAN: Cell<usize> = const { Cell::new(0) }; // WLAN client handle, opened once (opening it talks to wlansvc every time)
-}
+static WLAN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); // WLAN client handle, opened once (opening it talks to wlansvc every time)
+static READING: AtomicBool = AtomicBool::new(false);
+static READ: std::sync::Mutex<Option<(i32, bool, bool)>> = std::sync::Mutex::new(None); // the last answer: WIFI, INET, WIRED
 
 pub(crate) fn wlan_present() -> Option<bool> {
     match HAS_WLAN.load(Relaxed) {
@@ -86,7 +86,7 @@ fn start_probe() {
     if PROBE_STARTED.swap(true, Relaxed) {
         return;
     }
-    std::thread::spawn(|| {
+    let started = crate::shared::spawn(|| {
         let mut wait = 2u64; // seconds until the next probe; grows while the hint stays dark
         loop {
             std::thread::sleep(std::time::Duration::from_secs(wait));
@@ -103,10 +103,34 @@ fn start_probe() {
             };
         }
     });
+    if !started {
+        PROBE_STARTED.store(false, Relaxed);
+    }
 }
 
-pub(crate) unsafe fn read_wifi() {
-    let mut h: HANDLE = WLAN.get() as HANDLE;
+/// Asks Windows about the network again, on a worker: the WLAN service takes 6 to 26 ms, a dropped frame on the bar's own
+/// thread. `show_wifi` takes the answer. Only the first reading is waited for: the bar must not start with a crossed-out icon.
+pub(crate) fn read_wifi() {
+    fn read() {
+        let net = unsafe { ask_network() };
+        *READ.lock().unwrap() = Some(net);
+    }
+    let first = READ.lock().unwrap().is_none();
+    if first { read(); } else { crate::shared::spawn_one(&READING, read); }
+    show_wifi();
+}
+
+/// Gives the last answer to the icon and the panels.
+pub(crate) fn show_wifi() {
+    if let Some((wifi, inet, wired)) = *READ.lock().unwrap() {
+        WIFI.set(wifi);
+        INET.set(inet);
+        WIRED.set(wired);
+    }
+}
+
+unsafe fn ask_network() -> (i32, bool, bool) {
+    let mut h: HANDLE = WLAN.load(Relaxed) as HANDLE;
     let mut q = -1;
     if h.is_null() {
         let mut ver = 0u32;
@@ -114,13 +138,13 @@ pub(crate) unsafe fn read_wifi() {
             h = null_mut();
             HAS_WLAN.store(0, Relaxed);
         }
-        WLAN.set(h as usize);
+        WLAN.store(h as usize, Relaxed);
     }
     if !h.is_null() {
         let mut list: *mut WLAN_INTERFACE_INFO_LIST = null_mut();
         if WlanEnumInterfaces(h, null(), &mut list) != 0 {
             WlanCloseHandle(h, null()); // stale handle (service restarted): reopen next time
-            WLAN.set(0);
+            WLAN.store(0, Relaxed);
         } else {
             let l = &*list;
             HAS_WLAN.store(if l.dwNumberOfItems > 0 { 1 } else { 0 }, Relaxed);
@@ -141,7 +165,6 @@ pub(crate) unsafe fn read_wifi() {
             WlanFreeMemory(list as *const _);
         }
     }
-    WIFI.set(q);
     // Windows' own verdict (the same one its tray icon shows): a connection without internet is not "online"
     use windows_sys::Win32::{Foundation::FARPROC, Networking::WinSock::{NL_NETWORK_CONNECTIVITY_HINT, NetworkConnectivityLevelHintConstrainedInternetAccess, NetworkConnectivityLevelHintInternetAccess}};
     type Hint = unsafe extern "system" fn(*mut NL_NETWORK_CONNECTIVITY_HINT) -> u32;
@@ -158,8 +181,7 @@ pub(crate) unsafe fn read_wifi() {
     // so a verdict that is wrong or late does not hang on the icon (see the probe above)
     PROBE_WANTED.store(!hint_online, Relaxed);
     start_probe();
-    INET.set(hint_online || probe_online());
-    WIRED.set(wired_in_use());
+    (q, hint_online || probe_online(), wired_in_use())
 }
 
 /// What the network icon shows: the connection in use (see `link`).

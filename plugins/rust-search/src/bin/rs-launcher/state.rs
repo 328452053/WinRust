@@ -90,6 +90,8 @@ pub(crate) struct St {
     pub(crate) run: bool,              // Run mode (Win+R through the topbar): rows are commands, Enter starts the selected one
     pub(crate) run_src: Vec<run::Src>, // where each row of `results` comes from, in Run mode
     pub(crate) programs: Vec<String>,  // what Run can start by name (PATH, App Paths): read when Run mode opens
+    pub(crate) folder: run::Folder,    // the entries of the folder typed last into Run
+    pub(crate) folder_asked: String,   // the folder being read, or read last
     pub(crate) mods: Vec<winrust_common::mods::Mod>, // the user's mods, re-read on every open
     pub(crate) pins: Vec<String>,      // results pinned to the top of search (right-click menu), re-read on every open
     pub(crate) mod_keys: Vec<String>,  // command of each registered mod hotkey (hotkey id = MOD_KEY0 + index)

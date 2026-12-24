@@ -30,7 +30,7 @@ static ICON_DONE: Mutex<Vec<(Vec<u16>, isize)>> = Mutex::new(Vec::new());
 fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     ICON_WORK.get_or_init(|| {
         let pair = (Mutex::new(IconQueue::default()), Condvar::new());
-        std::thread::spawn(|| unsafe {
+        crate::shared::spawn(|| unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (lock, cvar) = ICON_WORK.get().unwrap();
             loop {

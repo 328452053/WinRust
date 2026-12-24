@@ -73,7 +73,12 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             let f = if mat == Mat::Panel && crate::SCALE.get() >= 2.0 { 2 } else { 1 };
             let (lw, lh) = ((sw + f - 1) / f, (sh + f - 1) / f);
             let mut glass = None;
-            if use_gpu {
+            // a render this surface already waited for goes on: its answer is taken even when the picture behind has changed
+            // since (asked anew each time, a slow GPU would never get one through), and the next frame asks for the new one
+            let same = |a: &Key| Key { serial: a.serial, x: a.x, y: a.y, ..key } == *a;
+            let mut asked = e.asked.take().filter(|a| use_gpu && same(&a.0));
+            let mut made = key;
+            if use_gpu && asked.is_none() {
                 // the backdrop of the scene, cut from the copy and averaged down (black where it runs off the screen)
                 let (cw, ch) = (e.cap.right - e.cap.left, e.cap.bottom - e.cap.top);
                 let (ox, oy) = (scene.left - e.cap.left, scene.top - e.cap.top);
@@ -110,25 +115,49 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 let k = 1.0 / f as f32;
                 let (reply, got) = sync_channel(1);
                 let job = Job { w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
-                let sent = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                asked = match TX.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     Some(t) => match t.try_send((job, reply)) {
-                        Ok(()) => true,
+                        Ok(()) => Some((key, got)),
                         Err(TrySendError::Disconnected(_)) => {
                             READY.store(false, Relaxed);
                             STATE.store(3, Relaxed);
-                            false
+                            None
                         }
-                        Err(TrySendError::Full(_)) => false,
+                        Err(TrySendError::Full(_)) => None,
                     },
-                    None => false,
+                    None => None,
                 };
-                glass = if sent { got.recv_timeout(Duration::from_millis(400)).ok().filter(|px| px.len() == (lw * lh * 4) as usize) } else { None };
+            }
+            if use_gpu {
+                // The whole bar waits here. On screen already: two frames at most, then the old glass stays until the new one
+                // is there. A surface that has nothing to show yet waits a little longer, or it would open plain.
+                let old = e.shown && e.baked.len() == frame.len();
+                let wait = std::time::Instant::now();
+                if let Some((of, got)) = asked {
+                    made = of;
+                    match got.recv_timeout(Duration::from_millis(if old { 30 } else { 150 })) {
+                        Ok(px) => glass = Some(px).filter(|px| px.len() == (lw * lh * 4) as usize),
+                        Err(RecvTimeoutError::Timeout) => e.asked = Some((of, got)),
+                        Err(RecvTimeoutError::Disconnected) => {}
+                    }
+                }
                 // a busy GPU (4K, capture overlays) misses a few frames: pause and try again, never give up for good (#928)
                 if glass.is_some() {
                     FAILS.store(0, Relaxed);
-                } else if FAILS.fetch_add(1, Relaxed) >= 2 {
-                    FAILS.store(0, Relaxed);
-                    PAUSED.store(unsafe { crate::now_ms() } + 30_000, Relaxed);
+                } else {
+                    // counted in waited time: about a second in all, whatever the length of one wait
+                    let ms = wait.elapsed().as_millis() as u32 + 1;
+                    if FAILS.fetch_add(ms, Relaxed) + ms >= 1000 {
+                        FAILS.store(0, Relaxed);
+                        PAUSED.store(crate::now_ms() + 30_000, Relaxed);
+                    }
+                    if old {
+                        e.key = Key::default();
+                        trace("late", t0, w, h);
+                        InvalidateRect(hwnd, std::ptr::null(), 0); // looks for the answer again
+                        frame.copy_from_slice(&e.baked);
+                        return;
+                    }
                 }
             }
             let mut baked = vec![0xFF00_0000 | flat(mat, light); frame.len()];
@@ -160,7 +189,10 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                 e.was = old;
             }
             // a failed render is tried again on the next frame (until the GPU is given up on)
-            e.key = if use_gpu && glass.is_none() { Key::default() } else { key };
+            e.key = if use_gpu && glass.is_none() { Key::default() } else { made };
+            if e.key != key && glass.is_some() {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
             trace(if glass.is_some() { "glass" } else { "plain" }, t0, w, h);
         }
         frame.copy_from_slice(&e.baked);

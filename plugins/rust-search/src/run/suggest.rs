@@ -99,8 +99,9 @@ pub enum Src {
 
 /// Rows for the typed text, best first: the text itself (Enter runs the selected row); history lines, known commands
 /// and programs that start with it; history lines and known commands whose text or description contains it; the
-/// entries of a typed folder (`C:\Us` → `C:\Users\`). Empty text: the recent history, topped up with common commands.
-pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(String, Src)> {
+/// entries of a typed folder (`C:\Us` → `C:\Users\`), read before by `read_folder`. Empty text: the recent history, topped
+/// up with common commands.
+pub fn suggest(text: &str, history: &[String], programs: &[String], folder: Option<&Folder>) -> Vec<(String, Src)> {
     let t = text.trim();
     let add = |s: &str, src: Src, out: &mut Vec<(String, Src)>| {
         if out.len() < 30 && !out.iter().any(|o| o.0.eq_ignore_ascii_case(s)) {
@@ -142,24 +143,37 @@ pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(Stri
             add(k.0, Src::Known(i), &mut out);
         }
     }
-    if let Some((dir, prefix)) = t.trim_start_matches('"').rsplit_once('\\') {
-        let real = expand(&format!("{dir}\\"));
-        if let Ok(rd) = std::fs::read_dir(&real) {
-            let pl = prefix.to_lowercase();
-            let mut v: Vec<(bool, String)> = rd
-                .flatten()
-                .filter_map(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    let d = e.file_type().is_ok_and(|t| t.is_dir());
-                    n.to_lowercase().starts_with(&pl).then(|| (!d, format!("{dir}\\{n}{}", if d { "\\" } else { "" })))
-                })
-                .collect();
-            v.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))); // folders first
-            for (_, s) in v {
-                add(&s, Src::Folder, &mut out);
-            }
+    if let (Some((dir, prefix)), Some(f)) = (typed_folder(t), folder) {
+        let pl = prefix.to_lowercase();
+        for n in f.names.iter().filter(|n| f.dir == dir && n.to_lowercase().starts_with(&pl)) {
+            add(&format!("{dir}\\{n}"), Src::Folder, &mut out);
         }
     }
     out
+}
+
+/// The entries of a folder typed into Run: folders first, with a `\` at the end.
+#[derive(Default)]
+pub struct Folder {
+    pub dir: String, // as typed
+    pub names: Vec<String>,
+}
+
+/// The folder in a typed path, as typed, and the start of the name after it.
+pub fn typed_folder(text: &str) -> Option<(&str, &str)> {
+    text.trim().trim_start_matches('"').rsplit_once('\\')
+}
+
+/// Can take long (a sleeping disk, a server that does not answer): never on the card's thread.
+pub fn read_folder(dir: String) -> Folder {
+    let mut v: Vec<(bool, String, String)> = std::fs::read_dir(expand(&format!("{dir}\\"))).into_iter().flatten().flatten()
+        .map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let d = e.file_type().is_ok_and(|t| t.is_dir());
+            (!d, n.to_lowercase(), if d { n + "\\" } else { n })
+        })
+        .collect();
+    v.sort();
+    Folder { dir, names: v.into_iter().map(|x| x.2).collect() }
 }
 

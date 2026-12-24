@@ -1,7 +1,5 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::load::load_rows;
-use super::select::{selected, selection_indices};
 use super::{auto_sizes_marker, group_on, sort_and_regroup, sort_rows};
 use crate::*;
 
@@ -69,23 +67,26 @@ pub(crate) fn date_text(ft: u64) -> String {
 
 /// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
 /// None = `dir` itself is unreadable. The rows carry their date group; headings are added by the caller.
-pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
+pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
+
+/// The same in the order `(col, asc)`; for a plain folder also away from the UI thread.
+pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Vec<Row>> {
     if this_pc(dir) { return Some(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
         let mut rows: Vec<Row> = shares_of_cached(&server)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), false);
+        sort_rows(&mut rows, col, asc, false);
         return Some(rows);
     }
     let grouped = group_on(dir);
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), false);
+        sort_rows(&mut rows, col, asc, false);
         return Some(rows);
     }
     if !desk() {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
             let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).ok()?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: i.size, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-            sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), grouped);
+            sort_rows(&mut rows, col, asc, grouped);
             return Some(rows);
         }
     }
@@ -109,7 +110,7 @@ pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
         }
     }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
-    sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), grouped);
+    sort_rows(&mut rows, col, asc, grouped);
     Some(rows)
 }
 
@@ -186,49 +187,3 @@ pub(crate) fn desk_rows_changed() -> bool {
     let Some(fresh) = rows_of(&dir) else { return true };
     rows_changed_from(&dir, &fresh)
 }
-
-/// A local folder's write time moves when something in it appears, vanishes or is renamed; polled, so no handle is held
-/// that would block renaming a parent or ejecting a drive.
-// shortcut: network folders (a dead share would stall the window) and FAT drives (no folder times) still need F5
-pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
-    // a running copy / move / delete already owns the disks and reloads the list when it posts WM_JOB; polling the
-    // folder from the UI thread meanwhile queues metadata calls behind saturated I/O and freezes the window
-    if RENAMING.load(Relaxed) || jobs::busy() { return; }
-    let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
-    if windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(h) == 0 && ui::refresh_capacity() && showing_drives() {
-        InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays
-        details::refresh();
-    }
-    if ui::searching() || this_pc(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
-    let root: PathBuf = dir.components().take(2).collect();
-    if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
-    let now = changed_at(&dir);
-    if now == SEEN_CHANGE.get() { return; }
-    if ABSORB_POLLS.get() > 0 { // our own rename's folder time landing late: take it, do not reload
-        ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
-        SEEN_CHANGE.set(now);
-        return;
-    }
-    // not under a drag, an open menu or a name box: the next tick
-    let busy = !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
-        || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
-        || put(list, LVM_GETEDITCONTROL, 0, 0) != 0;
-    if busy { return; }
-    // A folder's write time can move without changing any visible row (hidden/temp files, metadata noise);
-    // skipping reload avoids wiping thumbnails and restarting folder-size walks every 1.5 s.
-    let Some(fresh) = rows_of(&dir) else { return };
-    if !rows_changed_from(&dir, &fresh) {
-        SEEN_CHANGE.set(now);
-        return;
-    }
-    // Only enumerate selected items when we actually need to replace the rows.
-    let paths = selected().2;
-    load_rows(h, dir, now, fresh);
-    let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
-    for i in again {
-        let mut item: LVITEMW = std::mem::zeroed();
-        (item.stateMask, item.state) = (LVIS_SELECTED, LVIS_SELECTED);
-        put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
-    }
-}}
-

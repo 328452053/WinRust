@@ -187,7 +187,7 @@ fn open_with(uri: &str, own: bool) {
         }
     }
     let uri = uri.to_string();
-    std::thread::spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
+    let _ = std::thread::Builder::new().spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
 }
 
 /// `rust-explorer --settings <address>`: the desktop's helper, lives until Settings is closed.

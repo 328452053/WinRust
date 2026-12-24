@@ -124,6 +124,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_TIMER if wp == 4 => {
                 if APP.with_borrow(|a| a.pick.as_ref().is_none_or(|pk| pk.t0.elapsed().as_millis() > 220)) {
                     KillTimer(hwnd, 4);
+                } else {
+                    winrust_common::frames::next(hwnd, 4);
                 }
                 InvalidateRect(hwnd, null(), 0);
                 0

@@ -35,6 +35,8 @@ pub(super) struct Cache {
     pub(super) key: Key,
     pub(super) baked: Vec<u32>,
     pub(super) spans: Vec<(i32, i32)>,
+    /// A render the GPU has not answered yet, and what it is of.
+    pub(super) asked: Option<(Key, Receiver<Vec<u8>>)>,
     /// A surface that stays (the dock) goes over to new glass in a moment (see fade.rs). `last`: the frame painted
     /// last, kept only for a surface `present` shows; `was`: the glass that frame was painted over, kept from when
     /// the glass is made anew until the next frame; `fade`: the way under way.

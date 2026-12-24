@@ -131,7 +131,7 @@ pub fn media(cmd: u8) {
         }
     }
     let selected = displayed_session();
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let Some(s) = selected.or_else(session) {
             let _ = match cmd {
@@ -156,7 +156,7 @@ pub fn seek(part: f32) {
         (m.pos, m.at) = ((m.len as f32 * part) as i64, wall_ms()); // the line follows the click at once
         m.len
     };
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         if let Some(s) = session() {
             let start = s.GetTimelineProperties().and_then(|t| t.StartTime()).map_or(0, |t| t.Duration);
             let _ = s.TryChangePlaybackPositionAsync(start + (len as f64 * part as f64) as i64 * 10_000).and_then(|a| a.join());

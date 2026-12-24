@@ -232,7 +232,7 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
     let started = unsafe { now_ms() };
     BT_BUSY.set(Some((dev.id.clone(), connect, started)));
     NOTE.set(String::new());
-    thread::spawn(move || {
+    crate::shared::spawn(move || {
         let count = unsafe { bt_audio_ks(&dev.mac, &dev.name, connect) }.unwrap_or(0);
         if count == 0 {
             let msg = if connect {

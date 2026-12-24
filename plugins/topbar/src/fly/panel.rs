@@ -18,8 +18,8 @@ pub fn close() {
         close_pin_group(h, true);
         cancel_pin_drag(true);
     }
+    draw::release_canvas();
     match FLY.replace(None) {
-        Some(Kind::Cal) => draw::release_month(),
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}
@@ -106,6 +106,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
             kill_ghost();
+        } else {
+            winrust_common::frames::next(hw, 3);
         }
     } else if hw == FH.get() {
         let p = opening_opacity(now);
@@ -115,6 +117,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         if now.saturating_sub(T0.get()) >= 220 {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
+        } else {
+            winrust_common::frames::next(hw, 3);
         }
     } else {
         KillTimer(hw, 3);

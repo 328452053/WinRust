@@ -108,4 +108,4 @@ mod volume;
 mod wifi;
 
 pub(crate) use volume::{read_volume, set_volume, add_volume, toggle_mute};
-pub(crate) use wifi::{wlan_present, read_wifi, net};
+pub(crate) use wifi::{wlan_present, read_wifi, show_wifi, net};

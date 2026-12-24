@@ -1,4 +1,4 @@
-use super::{QUAR_DAYS, now, size_of, subdirs};
+use super::{QUAR_DAYS, linked, now, size_of, subdirs};
 use crate::*;
 
 fn qroot(drive: char) -> PathBuf { PathBuf::from(format!(r"{}:\.rs-du-quarantine", drive.to_ascii_uppercase())) }
@@ -10,10 +10,15 @@ fn mpath(drive: char) -> PathBuf {
 }
 
 /// Closes the quarantine folder to everyone but administrators and SYSTEM (inherited from a drive root, users could edit it).
-// shortcut: a folder a user created before rs-du ever ran stays owned by them; the trusted list above keeps that harmless.
+/// The owner goes too: whoever created the folder first could otherwise grant themselves access again.
 fn lock(root: &Path) {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| { let _ = std::process::Command::new("icacls").arg(root).args(["/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/Q"]).output(); });
+    ONCE.call_once(|| {
+        let icacls = winrust_common::launch::system_program("icacls");
+        let run = |args: &[&str]| { let _ = std::process::Command::new(&icacls).arg(root).args(args).output(); };
+        run(&["/setowner", "*S-1-5-32-544", "/Q"]);
+        run(&["/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/Q"]);
+    });
 }
 
 pub(super) fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
@@ -21,8 +26,10 @@ pub(super) fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
     let root = qroot(drive);
     let dir = root.join(stamp.to_string());
     let to = dir.join(format!("{n}_{}", p.file_name().unwrap_or_default().to_string_lossy()));
-    let made = fs::create_dir_all(&dir).is_ok();
-    if made { lock(&root); }
+    if linked(&root) { return false; } // before icacls, which would change the target's access list
+    if fs::create_dir_all(&root).is_err() { return false; }
+    lock(&root);
+    let made = fs::create_dir_all(&dir).is_ok() && !linked(&dir);
     // the row goes down before the move: a moved file with no row could never be restored. A row whose move failed is
     // dropped by the next purge or restore, its quarantined path does not exist.
     made && fs::OpenOptions::new().append(true).create(true).open(mpath(drive)).and_then(|mut f| writeln!(f, "{stamp}\t{}\t{}", p.display(), to.display()).and_then(|_| f.sync_all())).is_ok()
@@ -66,6 +73,7 @@ pub fn purge(drive: char, all: bool) {
     let (mut keep, mut freed) = (vec![], 0);
     for r in rows {
         if all || now().saturating_sub(r.0) > QUAR_DAYS * 86400 {
+            if r.2.parent().is_some_and(linked) { keep.push(r); continue; }
             let before = size_of(&r.2);
             remove(&r.2);
             freed += before.saturating_sub(size_of(&r.2));
@@ -85,7 +93,7 @@ pub fn restore(drive: char) {
     for r in rows {
         if !r.2.exists() { continue; }
         if r.1.exists() { println!("{}", tf!("не восстановлено (место занято): {}", "not restored (the place is taken): {}", ja: "復元できません (場所が使われています): {}", pt: "não restaurado (o local está ocupado): {}", zh: "未恢复（原位置已被占用）：{}", es: "no restaurado (el lugar está ocupado): {}", de: "nicht wiederhergestellt (der Ort ist belegt): {}", fr: "non restauré (l’emplacement est occupé) : {}", tr: "geri yüklenmedi (konum dolu): {}", tw: "未還原（原位置已有檔案）：{}", uk: "не відновлено (місце зайняте): {}", r.1.display())); keep.push(r); continue; }
-        let moved = r.1.parent().is_some_and(|d| fs::create_dir_all(d).is_ok()) && fs::rename(&r.2, &r.1).is_ok();
+        let moved = !r.2.parent().is_some_and(linked) && r.1.parent().is_some_and(|d| !linked(d) && fs::create_dir_all(d).is_ok()) && fs::rename(&r.2, &r.1).is_ok();
         println!("{} {}", if moved { t!("восстановлено", "restored", ja: "復元しました", pt: "restaurado", zh: "已恢复", es: "restaurado", de: "wiederhergestellt", fr: "restauré", tr: "geri yüklendi", tw: "已還原", uk: "відновлено") } else { t!("ОШИБКА", "FAILED", ja: "失敗", pt: "FALHOU", zh: "失败", es: "FALLÓ", de: "FEHLER", fr: "ÉCHEC", tr: "BAŞARISIZ", tw: "失敗", uk: "ПОМИЛКА") }, r.1.display());
         if !moved { keep.push(r); }
     }

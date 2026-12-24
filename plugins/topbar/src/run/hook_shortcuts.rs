@@ -122,7 +122,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                 eat_win();
                 let need_win = cur & sc::MOD_WIN == 0;
-                std::thread::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
+                crate::shared::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
             }
             return true;
         }
@@ -146,11 +146,11 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     eat_win();
                     match act {
-                        ShellHook::Files => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                        ShellHook::Files => { crate::shared::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
                         // Show desktop: the shortcut alone may be primary-only (setting read on each press)
-                        ShellHook::Desktop => { std::thread::spawn(winrust_common::desktop::toggle_shortcut); }
-                        ShellHook::Settings => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
-                        ShellHook::Terminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
+                        ShellHook::Desktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
+                        ShellHook::Settings => { crate::shared::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                        ShellHook::Terminal => { crate::shared::spawn(|| unsafe { open_terminal(); }); }
                     }
                 }
                 return true;

@@ -65,6 +65,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             });
             if done {
                 KillTimer(hw, ANIM_TIMER);
+            } else {
+                winrust_common::frames::next(hw, ANIM_TIMER);
             }
             for r in dirty.into_iter().flatten() {
                 InvalidateRect(hw, &r, 0);

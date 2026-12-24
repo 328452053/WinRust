@@ -54,6 +54,10 @@ pub(crate) fn metrics(compact: bool) -> Spacing { if compact { COMPACT_SPACING }
 /// The spacing in effect now.
 pub(crate) fn cur() -> Spacing { metrics(on()) }
 
+/// Held by the tests that switch the spacing or measure rows by it: they run at the same time.
+#[cfg(test)]
+pub(crate) static TESTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;

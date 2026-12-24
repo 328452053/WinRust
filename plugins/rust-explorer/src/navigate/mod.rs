@@ -12,14 +12,14 @@ pub(super) fn nav(h: HWND, back: bool) {
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);
-        load(h, p.clone());
+        go(h, p.clone());
         NAV.store(false, Relaxed);
-        scrolls::restore(&p);
+        scrolls::restore(&p); // a folder still being read: `reader::opened` does it
     }
 }
 
 mod scrolls;
-pub(super) use scrolls::remember_scroll;
+pub(super) use scrolls::{remember_scroll, restore as restore_scroll};
 
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
@@ -76,7 +76,7 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
 
 /// Opens `p` from the address bar or the left pane: network paths connect on a worker (the server and the login box
 /// can wait), virtual/portable/archive folders load directly, bare commands like `cmd` or `code .` run in the current
-/// folder, and everything else loads right away.
+/// folder, and everything else opens right away (`go`).
 pub(super) fn open_path(h: HWND, p: PathBuf) {
     let request = wm::NETWORK_NAV.bump();
     let (server, share) = (unc_server(&p), unc_share(&p));
@@ -95,7 +95,7 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
             let _ = wm::NET.post(hw as isize, (request, p, result));
         });
     } else if this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
-        load(h, p);
+        go(h, p);
     }
 }
 

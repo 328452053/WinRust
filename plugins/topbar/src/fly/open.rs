@@ -71,7 +71,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if catalog.is_none() && (empty || stale) {
                     // refresh at most once a minute, never blocking Start open and not while it slides in
-                    std::thread::spawn(move || {
+                    crate::shared::spawn(move || {
                         if !empty {
                             std::thread::sleep(std::time::Duration::from_millis(400));
                         }

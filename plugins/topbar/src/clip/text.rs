@@ -29,7 +29,7 @@ pub(crate) fn joined(lines: &[String]) -> Option<String> {
 /// the clipboard and `bar` is told (`SNIP` 5) how it went.
 pub(crate) fn start(bar: HWND, w: i32, h: i32, bgra: Vec<u8>) {
     let bar_raw = bar as isize; // an HWND is a raw pointer: it crosses the thread as a number
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         let bar = bar_raw as HWND;
         let done = unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

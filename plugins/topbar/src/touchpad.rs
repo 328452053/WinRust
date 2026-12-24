@@ -192,7 +192,7 @@ unsafe fn act(a: Option<Act>) {
     let bar = BAR.load(Relaxed) as HWND;
     match a {
         Some(Act::ShowDesktop) if !shell_surface_in_front() => {
-            std::thread::spawn(i18n::desktop::toggle);
+            crate::shared::spawn(i18n::desktop::toggle);
         }
         // the same messages the keyboard hook posts for Alt+Tab, its arrows and the Alt release
         Some(Act::Switch { back }) if !SWITCHING.load(Relaxed) => {

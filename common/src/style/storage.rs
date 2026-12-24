@@ -101,7 +101,7 @@ pub(super) fn rename_or_cleanup(tmp: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Writes `bytes` to `path` via a unique sibling temp file and replaces it atomically with `rename`.
-pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let (dir, name) = split_atomic_target(path)?;
     if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;

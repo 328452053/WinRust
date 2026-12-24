@@ -159,6 +159,9 @@ pub(super) fn tick(h: HWND) {
                     }
                 });
                 unsafe { InvalidateRect(h, null(), 0) };
+                unsafe { SetTimer(h, 1, 15, None) }; // the countdown line needs no frame pacing
+            } else {
+                unsafe { winrust_common::frames::next(h, 1) };
             }
         }
         Phase::Shown => {
@@ -179,6 +182,8 @@ pub(super) fn tick(h: HWND) {
             place(t * t * 28.0, 1.0 - t);
             if t >= 1.0 {
                 unsafe { DestroyWindow(h) };
+            } else {
+                unsafe { winrust_common::frames::next(h, 1) };
             }
         }
     }

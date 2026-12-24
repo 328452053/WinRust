@@ -44,13 +44,7 @@ pub(crate) unsafe fn update() {
 
 /// Reads the media session on a worker thread (WinRT calls wait); one at a time.
 pub(super) fn poll_media() {
-    if POLLING.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(|| {
-        crate::quick::read_media();
-        POLLING.store(false, Relaxed);
-    });
+    crate::shared::spawn_one(&POLLING, crate::quick::read_media);
 }
 
 /// Windows' media events: a new track, play / pause, or another player taking over are read and shown at once
@@ -60,7 +54,7 @@ pub(super) fn watch_media() {
     if WATCHING.swap(true, Relaxed) {
         return;
     }
-    std::thread::spawn(|| {
+    let started = crate::shared::spawn(|| {
         use windows::Foundation::TypedEventHandler;
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager};
         unsafe {
@@ -110,6 +104,9 @@ pub(super) fn watch_media() {
             let _ = &mgr;
         }
     });
+    if !started {
+        WATCHING.store(false, Relaxed);
+    }
 }
 
 /// A maximized window is under the island (on this screen, in front). Our own menus and the bar do not count:

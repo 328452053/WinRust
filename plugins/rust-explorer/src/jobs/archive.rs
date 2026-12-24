@@ -150,9 +150,11 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
-        let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, path| {
+        // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP
+        let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
-            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), path)
+            let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };
+            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path)
         });
         if p.cancelled() { return Err("cancelled".into()); }
         return r.map_err(|e| e.to_string());

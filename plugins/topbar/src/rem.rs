@@ -106,7 +106,7 @@ pub fn check() {
     for r in &due {
         crate::island::remind(&r.text); // the island shows it too, without taking the keyboard
     }
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
         let body: String = due.iter().map(|r| format!("{:02}:{:02}  {}", r.at.3, r.at.4, r.text)).collect::<Vec<_>>().join("\n");

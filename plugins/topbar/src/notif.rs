@@ -50,7 +50,7 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
     if BUSY.swap(true, Relaxed) && f.is_none() {
         return;
     }
-    std::thread::spawn(move || {
+    let started = crate::shared::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let (Some(f), Ok(l)) = (f, UserNotificationListener::Current()) {
             f(&l);
@@ -58,6 +58,9 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
         *LIST.lock().unwrap() = read().ok().flatten();
         BUSY.store(false, Relaxed);
     });
+    if !started {
+        BUSY.store(false, Relaxed);
+    }
 }
 
 pub fn refresh() {
@@ -77,10 +80,7 @@ fn fresh(seen: &mut Option<Vec<u32>>, now: &[Note]) -> Vec<Note> {
 /// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll() {
-    if BUSY.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(|| {
+    crate::shared::spawn_one(&BUSY, || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let Ok(Some(v)) = read() {
             let new = fresh(&mut SEEN.lock().unwrap(), &v);
@@ -92,7 +92,6 @@ pub fn poll() {
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
             }
         }
-        BUSY.store(false, Relaxed);
     });
 }
 

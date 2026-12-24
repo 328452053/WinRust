@@ -44,7 +44,7 @@ pub(crate) fn list() -> Vec<Dev> {
 pub(crate) fn start() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        std::thread::spawn(|| loop {
+        crate::shared::spawn(|| loop {
             let mut v = unsafe { bluetooth() };
             let ds = v.iter().any(|d| d.name.contains("DualSense"));
             for d in unsafe { hid_devices(ds) } {

@@ -199,7 +199,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         // off: every shortcut of the Start menu folders, manuals and uninstallers too, as before
         toggle(t!("Список приложений как в Пуске Windows", "App list like Windows' Start", ja: "Windows のスタートと同じアプリ一覧", pt: "Lista de apps como no Iniciar do Windows", zh: "应用列表与 Windows 开始菜单一致", es: "Lista de aplicaciones como en el Inicio de Windows", de: "App-Liste wie im Windows-Start", fr: "Liste d’applications comme dans Démarrer de Windows", tr: "Windows Başlat'taki gibi uygulama listesi", tw: "應用程式清單與 Windows 開始功能表一致", ko: "Windows 시작 메뉴와 같은 앱 목록", uk: "Список програм як у меню «Пуск» Windows"), crate::opt(Opt::StartAll) == 0, tb(|| {
             flip(Opt::StartAll);
-            std::thread::spawn(crate::fly::load_apps); // the list follows at once
+            crate::shared::spawn(crate::fly::load_apps); // the list follows at once
         })),
         toggle(t!("Число непрочитанных у Discord", "Discord's unread count", ja: "Discord の未読数", pt: "Contagem de não lidas do Discord", zh: "Discord 未读数", es: "Contador de no leídos de Discord", tw: "Discord 未讀數", uk: "Кількість непрочитаних у Discord"), crate::opt(Opt::NoDiscordCount) == 0, tb(|| flip(Opt::NoDiscordCount))),
         toggle(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура"), crate::opt(Opt::Keyboard) != 0, tb(|| flip(Opt::Keyboard))),

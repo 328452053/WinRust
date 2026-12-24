@@ -109,12 +109,12 @@ mod write;
 use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
-pub use read::{list_dir, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
 use write::{set_mtime};
 #[cfg(test)]
-use read::{CP437_HIGH, decode_name, safe_path};
+use read::{CP437_HIGH, decode_name};
 
 #[cfg(test)]
 mod tests {

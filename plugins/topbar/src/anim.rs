@@ -290,6 +290,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         }
     } else {
         BAR_SLIDE.set(Some(slide));
+        winrust_common::frames::next(hwnd, 5);
     }
 }
 

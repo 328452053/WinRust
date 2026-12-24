@@ -14,6 +14,7 @@
 mod autostart;
 mod lnk;
 mod overlay;
+mod restarts;
 mod schedule;
 mod shell;
 

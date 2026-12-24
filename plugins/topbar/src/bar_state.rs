@@ -76,7 +76,7 @@ pub(crate) const WIN_MIN: u32 = WM_APP + 25; // posted by the keyboard hook with
 pub(crate) const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED // posted by the keyboard hook: Win+. / Win+; with no explorer (#581)
 pub(crate) const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process of explorer's taskbar ended
 pub(crate) const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
-pub(crate) const HOST_TIMER: usize = 45; // tray host gone with explorer: is the new explorer the shell yet (host_back)
+pub(crate) const HOST_TIMER: usize = 48; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 pub(crate) const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 pub(crate) static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 
@@ -237,3 +237,14 @@ pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::
 
 pub(crate) const FCELL: i32 = 38;
 
+/// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
+#[test]
+fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
+    let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
+        .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
+    assert!(used.contains(&45));
+    let named = [HOST_TIMER, FLASH_TIMER, LANG_TIMER, tray::hover::TIMER];
+    for (i, t) in named.iter().enumerate() {
+        assert!(!used.contains(t) && !named[..i].contains(t), "{t}");
+    }
+}

@@ -50,11 +50,15 @@ pub(super) unsafe fn watch_explorer(bar: HWND, tray: HWND) {
         return;
     }
     let (p, bar) = (p as usize, bar as usize);
-    thread::spawn(move || unsafe {
+    let started = crate::shared::spawn(move || unsafe {
         WaitForSingleObject(p as HANDLE, INFINITE);
         CloseHandle(p as HANDLE);
         PostMessageW(bar as HWND, EXPLORER_GONE, 0, 0);
     });
+    if !started {
+        CloseHandle(p as HANDLE);
+        WATCHED.set(0); // tried again on the next look
+    }
 }
 
 /// Explorer's process ended, and Winlogon starts a new one at once. That one becomes the shell only in part when it finds

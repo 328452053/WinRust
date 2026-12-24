@@ -18,6 +18,11 @@ struct Item { risk: Risk, how: How, label: String, note: &'static str, paths: Ve
 
 pub(super) fn size_of(p: &Path) -> u64 { if p.is_dir() { dir_size(p) } else { p.metadata().map_or(0, |m| m.len()) } }
 
+/// True when `p` or a folder above it is a symlink or junction. A user can put one in place of %TEMP%, a cache or the
+/// quarantine, and this elevated process would then delete or move what it points at.
+// shortcut: checked right before use, not held open: a swap during the operation itself still wins; open by handle if that matters.
+pub(super) fn linked(p: &Path) -> bool { p.ancestors().any(|a| a.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())) }
+
 pub(super) fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 /// True when nothing touched the file (written, read, created) for `days`.
@@ -186,7 +191,7 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     items.extend(dl);
     items.extend(big_old(recs, tot, drive, &skip));
     items.retain_mut(|i| {
-        i.paths.retain(|p| p.exists());
+        i.paths.retain(|p| p.exists() && !linked(p));
         if i.bytes == 0 { i.bytes = i.paths.iter().map(|p| size_of(p)).sum(); }
         i.bytes >= 1 << 20 // crumbs (an "empty" recycle bin is 987 bytes) are noise
     });
@@ -220,12 +225,13 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     purge(drive, false);
     let log = env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("rs-du")).unwrap_or_default();
     let _ = fs::create_dir_all(&log);
-    if let Ok(mut f) = fs::File::create(log.join("clean-log.txt")) {
+    if !linked(&log) && let Ok(mut f) = fs::File::create(log.join("clean-log.txt")) {
         for (i, _) in items.iter().zip(&sel).filter(|(_, s)| **s) { for p in &i.paths { let _ = writeln!(f, "{}\t{}", i.bytes, p.display()); } }
     }
     let (stamp, mut seq, mut freed, mut held) = (now(), 0, 0u64, 0u64);
     for (i, _) in items.iter().zip(&sel).filter(|(_, s)| **s) {
         for p in &i.paths {
+            if linked(p) { continue; } // again: the answer above may have taken minutes
             match i.how {
                 How::Wipe => wipe(p, i.min_age),
                 How::Remove => remove(p),
@@ -268,6 +274,20 @@ mod tests {
     fn rule_paths_are_absolute() {
         // a missing env var must never turn into a relative path that wipes something in the current dir
         for i in rules() { for p in &i.paths { assert!(p.is_absolute(), "{}", p.display()); } }
+    }
+
+    #[test]
+    fn junctions_and_everything_under_them_are_linked() {
+        let d = env::temp_dir().join(format!("rs-du-test-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("real/sub")).unwrap();
+        let link = d.join("link");
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(d.join("real")).output().unwrap().status.success());
+        assert!(!linked(&d.join("real/sub")) && !linked(&d.join("missing")));
+        assert!(linked(&link) && linked(&link.join("sub")));
+        fs::remove_dir(&link).unwrap(); // the junction itself, never its target
+        assert!(d.join("real/sub").is_dir());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

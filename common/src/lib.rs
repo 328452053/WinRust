@@ -13,6 +13,7 @@ pub mod audio;
 pub mod apps;
 pub mod assoc;
 pub mod bar_displays;
+pub mod crash;
 pub mod desktop;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
@@ -28,6 +29,7 @@ pub mod mem;
 pub mod mft;
 pub mod mft_runs;
 pub mod mods;
+pub mod frames;
 pub mod motion;
 pub mod msg;
 pub mod place;

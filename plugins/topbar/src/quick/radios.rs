@@ -22,7 +22,7 @@ pub fn refresh() {
     if BUSY.swap(true, Relaxed) {
         return;
     }
-    std::thread::spawn(|| {
+    let started = crate::shared::spawn(|| {
         let rs = radios();
         let on = |r: &Radio| r.State().is_ok_and(|s| s == RadioState::On);
         let wifi: Vec<_> = rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)).collect();
@@ -38,6 +38,9 @@ pub fn refresh() {
         BUSY.store(false, Relaxed);
         crate::fly::radios_changed();
     });
+    if !started {
+        BUSY.store(false, Relaxed);
+    }
 }
 
 /// Whether Windows refused the last radio switch, and forgets it: the panel reports it once. The panel also calls it when it
@@ -107,7 +110,7 @@ pub fn set(air: bool, on: bool) {
     } else {
         BT.store(on as i8, Relaxed);
     }
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         let rs = radios();
         let hit = |r: &&Radio| {
             let kind = r.Kind().ok();
@@ -126,7 +129,7 @@ pub fn set(air: bool, on: bool) {
 /// Switches Wi-Fi through Windows' radio manager, like Settings does: the WLAN API alone cannot turn on a radio that airplane
 /// mode or Settings switched off ("Wi-Fi is locked"). `fallback` runs when there is no Wi-Fi radio to ask or it refuses.
 pub fn set_wifi(on: bool, fallback: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         let state = if on { RadioState::On } else { RadioState::Off };
         if switch(radios().iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)), state) != Some(true) {
             fallback();

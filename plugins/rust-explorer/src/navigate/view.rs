@@ -133,6 +133,7 @@ mod imagelist_resize_tests {
     /// keeps the selection and the top row where they were.
     #[test]
     fn repitch_details_applies_the_compact_pitch_in_place() {
+        let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());

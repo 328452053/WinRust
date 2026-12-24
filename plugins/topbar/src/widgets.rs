@@ -9,6 +9,9 @@
 use super::*;
 use std::sync::Mutex;
 
+mod net;
+use net::{Rates, net_octets, rates};
+
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
 
@@ -77,27 +80,6 @@ mod gpu_tests {
     }
 }
 
-static NET: Mutex<Option<(std::time::Instant, u64, u64)>> = Mutex::new(None); // (when, bytes in, bytes out) at the last look
-
-/// Bytes received and sent by the physical adapters that are up (virtual ones would count the same traffic twice).
-fn net_octets() -> (u64, u64) {
-    use windows_sys::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
-    let mut t: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    let (mut rx, mut tx) = (0u64, 0u64);
-    unsafe {
-        if GetIfTable2(&mut t) != 0 || t.is_null() {
-            return (0, 0);
-        }
-        let rows = std::slice::from_raw_parts((*t).Table.as_ptr(), (*t).NumEntries as usize);
-        for r in rows.iter().filter(|r| r.OperStatus == 1 && r.InterfaceAndOperStatusFlags._bitfield & 1 != 0) {
-            rx += r.InOctets;
-            tx += r.OutOctets;
-        }
-        FreeMibTable(t as _);
-    }
-    (rx, tx)
-}
-
 /// A rate in at most 4 characters ("512B", "34K", "1.2M", "120M"), so the pill never needs more than `sample` gives it.
 fn rate(bytes: u64) -> String {
     let b = bytes as f64;
@@ -108,16 +90,8 @@ fn rate(bytes: u64) -> String {
 }
 
 fn net_text() -> String {
-    let (rx, tx) = net_octets();
-    let now = std::time::Instant::now();
-    let was = NET.lock().unwrap().replace((now, rx, tx));
-    let (down, up) = match was {
-        Some((t, r0, t0)) if now > t => {
-            let secs = (now - t).as_secs_f64();
-            ((rx.saturating_sub(r0) as f64 / secs) as u64, (tx.saturating_sub(t0) as f64 / secs) as u64)
-        }
-        _ => (0, 0),
-    };
+    static LAST: Mutex<Rates> = Mutex::new(None);
+    let (down, up) = rates(&mut LAST.lock().unwrap(), net_octets()).unwrap_or((0, 0));
     format!("↓{} ↑{}", rate(down), rate(up))
 }
 
@@ -177,23 +151,20 @@ fn mem_load() -> u32 {
 /// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
 /// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
 pub(crate) fn island_stats() -> String {
-    type Last = (std::time::Instant, (u64, u64), u64, u64, String);
+    type Last = (std::time::Instant, (u64, u64), String);
+    static NET: Mutex<Rates> = Mutex::new(None);
     static LAST: Mutex<Option<Last>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap();
     let now = std::time::Instant::now();
     if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
-        return l.4.clone();
+        return l.2.clone();
     }
-    let (cpu, (rx, tx), mem) = (cpu_times(), net_octets(), mem_load());
-    let text = match last.as_ref() {
-        Some((t, c0, r0, t0, _)) => {
-            let secs = now.duration_since(*t).as_secs_f64().max(0.001);
-            let per_s = |b: u64, a: u64| (b.saturating_sub(a) as f64 / secs) as u64;
-            format!("CPU {}%   RAM {mem}%   ↓{} ↑{}", busy(*c0, cpu), rate(per_s(rx, *r0)), rate(per_s(tx, *t0)))
-        }
-        None => format!("CPU –   RAM {mem}%   ↓– ↑–"), // a rate needs two readings
-    };
-    *last = Some((now, cpu, rx, tx, text.clone()));
+    let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
+    // a rate needs two readings
+    let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
+    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
+    let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
+    *last = Some((now, cpu, text.clone()));
     text
 }
 

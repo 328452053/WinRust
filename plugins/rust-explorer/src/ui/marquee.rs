@@ -260,7 +260,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
 
 #[test]
 pub(crate) fn shrinking_a_details_marquee_deselects_rows_outside_the_box() {
-    unsafe {
+    let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner()); unsafe {
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
         let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 360, 400, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());

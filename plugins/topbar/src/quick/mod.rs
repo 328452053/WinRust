@@ -29,7 +29,7 @@ pub(crate) fn toggle_windows_theme() -> bool {
         set(0, apps);
         return false;
     }
-    std::thread::spawn(|| unsafe {
+    crate::shared::spawn(|| unsafe {
         let change = crate::wide("ImmersiveColorSet");
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, change.as_ptr() as isize, SMTO_ABORTIFHUNG, 200, std::ptr::null_mut());
     });

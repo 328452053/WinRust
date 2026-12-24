@@ -166,7 +166,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 }
                 1 => {
                     // on its own thread: the call returns only after wake-up
-                    std::thread::spawn(sleep_now);
+                    crate::shared::spawn(sleep_now);
                 }
                 // the macOS style with a Windows update waiting: the buttons say "Update and ...", and do that
                 2 if update_at_power() && crate::mac::power_with_update(true) => {}

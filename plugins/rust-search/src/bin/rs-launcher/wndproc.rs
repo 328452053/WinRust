@@ -185,15 +185,13 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_PROGRAMS => {
             let names = PROGRAMS.lock().unwrap().take();
             if let Some(names) = names {
-                let update = st(|s| {
-                    s.programs = names;
-                    // Never move a selection or change the command under an open menu.
-                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
-                });
-                if update { text_changed(h); }
+                st(|s| s.programs = names);
+                suggest_again(h);
             }
             0
         }
+        WM_FOLDER => { folder_read(h); 0 }
+        WM_GONE => { drop_gone(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed

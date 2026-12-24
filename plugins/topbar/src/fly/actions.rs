@@ -226,7 +226,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             // WinRust Settings takes a moment to switch it: not on the panel's thread
             menu(pt.x, None, items, |i| {
                 let k = i.checked_sub(1).and_then(|i| crate::quick::NIGHT_STEPS.get(i).copied()).unwrap_or(0);
-                std::thread::spawn(move || crate::quick::set_night_kelvin(k));
+                crate::shared::spawn(move || _ = crate::quick::set_night_kelvin(k));
             });
         }
         Act::VpnQuit => crate::quick::quit_vpn(),

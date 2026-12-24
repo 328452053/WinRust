@@ -131,6 +131,8 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             InvalidateRect(hwnd, null(), 0);
             if e >= 1.0 {
                 KillTimer(hwnd, 1);
+            } else {
+                winrust_common::frames::next(hwnd, 1);
             }
             0
         }

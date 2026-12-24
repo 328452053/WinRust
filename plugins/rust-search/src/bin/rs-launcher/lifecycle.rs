@@ -18,6 +18,71 @@ pub(crate) fn refresh_programs(h: HWND) {
     }).is_err() { BUSY.store(false, Relaxed); }
 }
 
+pub(crate) const WM_FOLDER: u32 = WM_APP + 12;
+pub(crate) static FOLDERS: std::sync::Mutex<Vec<run::Folder>> = std::sync::Mutex::new(Vec::new());
+
+/// Reads the folder typed into Run on a worker, once: the letters typed after it only filter its entries. A server that
+/// does not answer holds a thread, not the card.
+pub(crate) fn read_typed_folder(h: HWND) {
+    let new = st(|s| {
+        let text = String::from_utf16_lossy(&s.text);
+        let dir = run::typed_folder(&text)?.0;
+        (s.folder_asked != dir).then(|| { s.folder_asked = dir.into(); s.folder_asked.clone() })
+    });
+    let Some(dir) = new else { return };
+    let hw = h as isize;
+    let _ = std::thread::Builder::new().spawn(move || {
+        let read = run::read_folder(dir);
+        FOLDERS.lock().unwrap().push(read);
+        unsafe { PostMessageW(hw as HWND, WM_FOLDER, 0, 0); }
+    });
+}
+
+pub(crate) unsafe fn folder_read(h: HWND) {
+    let read = std::mem::take(&mut *FOLDERS.lock().unwrap());
+    // an answer for a folder the user has typed past is not wanted
+    let wanted = st(|s| read.into_iter().find(|f| f.dir == s.folder_asked).map(|f| s.folder = f).is_some());
+    if wanted { suggest_again(h); }
+}
+
+/// The rows once more, now that more is known; never moves a selection or changes the command under an open menu.
+pub(crate) unsafe fn suggest_again(h: HWND) {
+    if st(|s| s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()) { text_changed(h); }
+}
+
+pub(crate) const WM_GONE: u32 = WM_APP + 13;
+pub(crate) static GONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The recent files are shown at once; the ones that are gone leave the list when the disks have answered.
+pub(crate) fn check_recent(h: HWND) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let paths = st(|s| if s.recent { s.results.clone() } else { vec![] });
+    if paths.is_empty() || BUSY.swap(true, Relaxed) { return; }
+    let hw = h as isize;
+    if std::thread::Builder::new().spawn(move || {
+        let gone = recent::gone(paths);
+        BUSY.store(false, Relaxed);
+        if gone.is_empty() { return; }
+        *GONE.lock().unwrap() = gone;
+        unsafe { PostMessageW(hw as HWND, WM_GONE, 0, 0); }
+    }).is_err() { BUSY.store(false, Relaxed); }
+}
+
+pub(crate) unsafe fn drop_gone(h: HWND) {
+    let gone = std::mem::take(&mut *GONE.lock().unwrap());
+    let changed = st(|s| {
+        // not under an open menu or a name box: they belong to a row
+        if !s.recent || s.menu.is_some() || s.rename.is_some() || s.purge.is_some() { return false; }
+        s.sel = recent::drop_gone(&mut s.results, s.sel, &gone);
+        s.top = s.top.min(s.results.len().saturating_sub(MAX_ROWS)).min(s.sel);
+        s.recent = !s.results.is_empty();
+        s.th = target_height(s);
+        true
+    });
+    if changed { start_anim(h); }
+}
+
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
     let (x, y) = {
@@ -35,10 +100,11 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     st(|s| {
         s.pins = pins;
         s.run = run;
+        (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
         s.restore_query();
         // Run mode opens on the recent history; search opens on the recently opened files
         (s.results, s.run_src) = if run {
-            run::suggest("", &run::history(), &[]).into_iter().unzip()
+            run::suggest("", &run::history(), &[], None).into_iter().unzip()
         } else if s.text.is_empty() {
             (recent::paths(), vec![])
         } else {
@@ -65,6 +131,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
+    check_recent(h);
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
 }
 
@@ -122,6 +189,8 @@ pub(crate) unsafe fn step(h: HWND) {
         KillTimer(h, T_CARET);
     } else if !moving {
         KillTimer(h, T_ANIM);
+    } else if winrust_common::motion::enabled() {
+        winrust_common::frames::next(h, T_ANIM);
     }
 }
 
@@ -209,7 +278,7 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
     start_anim(h);
 }
 
-/// Empty query: the files opened most recently, read again so the list is current.
+/// Empty query: the files opened most recently.
 pub(crate) unsafe fn apply_recent(h: HWND) {
     st(|s| {
         s.results = recent::paths();
@@ -219,5 +288,6 @@ pub(crate) unsafe fn apply_recent(h: HWND) {
         s.th = target_height(s);
     });
     start_anim(h);
+    check_recent(h);
 }
 
