@@ -8,7 +8,7 @@ mod load;
 pub(crate) use load::{key_line, load_pins};
 use load::{unpinned_file, real_dir};
 #[cfg(test)]
-use load::{order_rank, unique_by_key};
+use load::{arrange_pins, order_rank, unique_by_key};
 #[cfg(test)]
 pub(crate) use load::load_pin_files;
 
@@ -234,7 +234,7 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{order_rank, unique_by_key};
+    use super::{arrange_pins, order_rank, unique_by_key};
     use std::path::PathBuf;
 
     #[test]
@@ -257,6 +257,29 @@ mod tests {
             (n.trim_end_matches(" (2).lnk").trim_end_matches(".lnk").to_string(), String::new())
         });
         assert_eq!(files, [PathBuf::from(r"C:\p\discord.lnk"), PathBuf::from(r"C:\p\chrome.lnk")], "the first (most used) one stays");
+    }
+
+    #[test]
+    fn each_shortcut_is_read_once_while_the_pins_are_ordered() {
+        let calls = std::cell::Cell::new(0);
+        let key_of = |f: &PathBuf| {
+            calls.set(calls.get() + 1);
+            let n = f.file_stem().unwrap().to_string_lossy().trim_end_matches(" (2)").to_string();
+            (if n.starts_with("nokey") { String::new() } else { format!(r"c:\apps\{n}.exe") }, String::new())
+        };
+        let mut files: Vec<PathBuf> = (0..40).map(|i| PathBuf::from(format!(r"C:\p\app{i}.lnk"))).collect();
+        files.insert(3, PathBuf::from(r"C:\p\app1 (2).lnk"));
+        files.extend([PathBuf::from(r"C:\p\nokey1.lnk"), PathBuf::from(r"C:\p\nokey2.lnk")]);
+        let fav: Vec<_> = [7, 2, 50].iter().map(|i| ((format!(r"c:\apps\app{i}.exe"), String::new()), PathBuf::from(format!(r"C:\t\app{i}.lnk")))).collect();
+        let order = vec![r"c:\apps\app9.exe|".to_string(), "nokey2.lnk".to_string(), r"c:\apps\app50.exe|".to_string()];
+        let out = arrange_pins(files, key_of, &fav, &order);
+        // 43 files in the folder and the one listed pin without a file: one read each, none during the sorts
+        assert_eq!(calls.get(), 44);
+        let names: Vec<String> = out.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names[..6], ["app9.lnk", "nokey2.lnk", "app50.lnk", "app7.lnk", "app2.lnk", "app0.lnk"]);
+        assert_eq!(out.len(), 43, "the second app1 shortcut is dropped, both pins without a key stay");
+        assert_eq!(out[42], PathBuf::from(r"C:\p\nokey1.lnk"));
+        assert_eq!(out[41], PathBuf::from(r"C:\p\app39.lnk"));
     }
 
     #[test]

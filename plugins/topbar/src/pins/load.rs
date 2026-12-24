@@ -29,6 +29,25 @@ pub(super) fn unique_by_key<T>(v: &mut Vec<T>, key_of: impl Fn(&T) -> (String, S
     });
 }
 
+/// The pins in bar order. `files` (the pin folder, most used first) loses a second shortcut of one app, the pins Windows
+/// lists without a file in the folder come after, the taskbar's own order goes first and the user's order (`order`) wins.
+/// `key_of` loads a shortcut twice through COM, so it is read once per file and never inside a sort comparison.
+pub(super) fn arrange_pins(files: Vec<PathBuf>, key_of: impl Fn(&PathBuf) -> (String, String), fav: &[((String, String), PathBuf)], order: &[String]) -> Vec<PathBuf> {
+    // (file, key, key for the user's order): one key for a file of the folder, the listed one and the file's own for the rest
+    let mut pins: Vec<_> = files.into_iter().map(|f| { let k = key_of(&f); (f, k, None) }).collect();
+    // Windows' pin folder can keep two shortcuts of one app ("discord.lnk" and "discord (2).lnk"): one button, not two
+    unique_by_key(&mut pins, |p| p.1.clone());
+    for (k, f) in fav {
+        if !pins.iter().any(|p| &p.1 == k) {
+            pins.push((f.clone(), k.clone(), Some(key_of(f))));
+        }
+    }
+    // stable: pins the taskbar does not list keep the most-used order, after the listed ones
+    pins.sort_by_cached_key(|p| fav.iter().position(|(fk, _)| *fk == p.1).unwrap_or(usize::MAX));
+    pins.sort_by_cached_key(|p| order_rank(order, p.2.as_ref().unwrap_or(&p.1), &p.0.file_name().unwrap_or_default().to_string_lossy()));
+    pins.into_iter().map(|p| p.0).collect()
+}
+
 /// The bar runs elevated and the folders under %APPDATA% are the user's to change: it deletes there only when no part
 /// of the path below %APPDATA% is a junction or a symlink.
 pub(super) fn real_dir(dir: &std::path::Path) -> bool {
@@ -125,24 +144,12 @@ pub(crate) unsafe fn load_pins() {
             let _ = std::fs::copy(f, bk.join(n));
         }
     }
-    files.sort_by_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
-    // Windows' pin folder can keep two shortcuts of one app ("discord.lnk" and "discord (2).lnk"): one button, not two
-    let key_of = |f: &PathBuf| pin_key(&wide(&f.to_string_lossy()));
-    unique_by_key(&mut files, key_of);
+    files.sort_by_cached_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
     // the Windows taskbar's own order (#90) and the pins that have no file in the folder (#93)
     let fav = taskband_links();
-    let mut keys: Vec<_> = files.iter().map(key_of).collect();
-    for (k, f) in &fav {
-        if !keys.contains(k) {
-            keys.push(k.clone());
-            files.push(f.clone());
-        }
-    }
-    let at: HashMap<PathBuf, usize> = files.iter().cloned().zip(&keys).map(|(f, k)| (f, fav.iter().position(|(fk, _)| fk == k).unwrap_or(usize::MAX))).collect();
-    files.sort_by_key(|f| at[f]); // stable: pins the taskbar does not list keep the most-used order, after the listed ones
     // an order the user set (Move left / right) wins; pins not in it keep the order above, after the listed ones
     let order: Vec<String> = std::fs::read_to_string(pin_order_file()).unwrap_or_default().lines().map(|l| l.to_lowercase()).collect();
-    files.sort_by_key(|f| order_rank(&order, &key_of(f), &f.file_name().unwrap_or_default().to_string_lossy()));
+    let files = arrange_pins(files, |f| pin_key(&wide(&f.to_string_lossy())), &fav, &order);
     let suppressed = std::fs::read_to_string(unpinned_file()).unwrap_or_default().lines().any(|s| s == file_manager::UNPINNED);
     PINS.set(load_pin_files(files, replacement.as_deref(), suppressed));
     // topbar-taskband\pins.log: one line per pin, problems marked, so a blank icon or a dead pin shows up without looking at the bar
