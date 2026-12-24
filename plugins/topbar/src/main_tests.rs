@@ -858,6 +858,18 @@ mod announce_tests {
     }
 
     #[test]
+    fn a_hidden_full_screen_window_with_its_own_app_window_in_front_ends_fullscreen() {
+        use crate::back_to_own_window;
+        // Telegram Desktop's fullscreen media viewer closes by hiding its window and focusing the chat window (#2003)
+        assert!(back_to_own_window(true, true, true, false, false));
+        assert!(!back_to_own_window(false, true, true, false, false)); // still shown: a game switching modes, wait it out
+        assert!(!back_to_own_window(true, false, true, false, false)); // another program in front: left_for_real decides
+        assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
+        assert!(!back_to_own_window(true, true, true, true, false)); // minimized
+        assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
+    }
+
+    #[test]
     fn empty_bar_right_click_uses_screen_axis() {
         assert_eq!(super::bar_click_axis(false, 0, 240, 20), 240);
         assert_eq!(super::bar_click_axis(false, 560, 240, 20), 800);
