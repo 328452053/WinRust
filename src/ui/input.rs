@@ -30,8 +30,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     match PAGE.get() {
         0 => {
             let upd = UPD_ONLY.get();
-            if !upd && inside(desk::gear_box()) {
-                return Some(ID_GEAR);
+            if let Some(i) = desk::gear_at(inside).filter(|_| !upd) {
+                return Some(ID_GEAR + i);
             }
             if let Some(i) = desk::part_at(inside) {
                 return (!upd || STALE[i].load(Relaxed)).then_some(ID_CHECK + i);
@@ -70,8 +70,10 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
 /// Runs `job` off the UI thread; its Ok/Err text becomes the status line and the done page follows. `which` = plugin
 /// index, n = rollback.
 pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
-    if SETTINGS.get().is_some() {
-        if id == ID_SWITCH {
+    if let Some(i) = SETTINGS.get() {
+        if id == ID_SWITCH && PLUGINS[i].name == "rust-search" {
+            switch_windows_search(hwnd);
+        } else if id == ID_SWITCH {
             if let Err(e) = set_od_hidden(!od_hidden()) {
                 *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false);
             }
@@ -129,8 +131,8 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             HOVER.set(None);
             repaint();
         }
-        (0, ID_GEAR) => {
-            SETTINGS.set(PLUGINS.iter().position(|p| p.settings));
+        (0, i) if (ID_GEAR..ID_CHECK).contains(&i) => {
+            SETTINGS.set(Some(i - ID_GEAR));
             HOVER.set(None);
             repaint();
         }

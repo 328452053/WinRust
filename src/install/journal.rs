@@ -75,12 +75,25 @@ impl Journal {
         run("sc.exe", &["config", name, "start=", mode])
     }
 
-    /// Puts everything back, newest first. The journal is deleted only when every entry was restored, so a retry can finish.
-    pub(crate) fn undo(&self) -> Result<(), String> {
+    /// Puts everything back, newest first. Nothing is taken out of the journal here, so a retry can finish.
+    fn play_back(&self) -> Result<(), String> {
         let errs: Vec<String> = self.entries()?.iter().rev().filter_map(|e| restore(e).err()).collect();
         if !errs.is_empty() {
             return Err(errs.join("; "));
         }
+        Ok(())
+    }
+
+    /// Puts everything back while the plugin stays installed. The journal stays too, empty: a missing one would be taken
+    /// for an install by a launcher from before the journal and be filled with Windows' defaults (`open`).
+    pub(crate) fn give_back(&self) -> Result<(), String> {
+        self.play_back()?;
+        fs::write(&self.0, "").map_err(|e| format!("{}: {e}", self.0.display()))
+    }
+
+    /// Puts everything back for an uninstall. The journal is deleted only when every entry was restored.
+    pub(crate) fn undo(&self) -> Result<(), String> {
+        self.play_back()?;
         let _ = fs::remove_file(&self.0);
         let _ = fs::remove_dir(self.0.parent().unwrap()); // only when empty
         Ok(())

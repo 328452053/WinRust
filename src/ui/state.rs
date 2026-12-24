@@ -7,7 +7,6 @@ pub(crate) const ID_ROLLBACK: usize = 1;
 pub(crate) const ID_OK: usize = 2;
 pub(crate) const ID_CANCEL: usize = 3;
 pub(crate) const ID_SWITCH: usize = 4;
-pub(crate) const ID_GEAR: usize = 5;
 pub(crate) const ID_LANG: usize = 6;
 pub(crate) const ID_UPDATE: usize = 9; // "update available" link in the footer
 pub(crate) const ID_BACK: usize = 10;
@@ -15,6 +14,7 @@ pub(crate) const ID_TRY: usize = 13; // "try without installing" on the first pa
 pub(crate) const ID_UPD_PAGE: usize = 15; // "Update" picks among the installed components (#539)
 pub(crate) const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
 pub(crate) const ID_DEFAULT_APPS: usize = 17; // done page: opens Default apps for WinRust Notepad
+pub(crate) const ID_GEAR: usize = 50; // + plugin index: its settings panel
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole window toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
 

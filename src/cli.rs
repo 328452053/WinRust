@@ -34,7 +34,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
 
     let document = preview::json(indices.into_iter().map(|i| {
         let plugin = &PLUGINS[i];
-        let warning = if plugin.actions.is_some() { plugin.warn.get() } else { plugin.desc.get() };
+        let warning = if plugin.actions.is_some() { kept_text(plugin.name).unwrap_or(plugin.warn.get()) } else { plugin.desc.get() };
         (plugin.name, warning)
     }));
     let mut stdout = std::io::stdout().lock();
@@ -126,7 +126,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             };
             if !yes {
                 for &i in &idx {
-                    say(&format!("{}: {}", PLUGINS[i].name, PLUGINS[i].warn.get()));
+                    say(&format!("{}: {}", PLUGINS[i].name, kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].warn.get())));
                 }
                 return { say(t!("Ничего не изменено. Повторите с --yes, чтобы установить.", "Nothing changed. Repeat with --yes to install.", ja: "何も変更していません。--yes を付けてやり直してください。", pt: "Nada foi alterado. Repita com --yes para instalar.", zh: "没有任何更改。请加上 --yes 重新执行以安装。", es: "No se cambió nada. Repite con --yes para instalar.", de: "Nichts geändert. Zum Installieren mit --yes wiederholen.", fr: "Aucune modification. Relancez avec --yes pour installer.", tr: "Hiçbirşey değişikliğe uğramadı Lütfen indirmeyi --yes yazarak tekrar deneyin.", tw: "沒有任何變更。請加上 --yes 重新執行以安裝。", uk: "Нічого не змінено. Повторіть із --yes, щоб встановити.")); 2 };
             }

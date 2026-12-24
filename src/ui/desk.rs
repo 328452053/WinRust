@@ -75,9 +75,17 @@ pub(crate) fn part_box(name: &str) -> Box4 {
     place(name).unwrap_or(if name == "topbar" { [0.0, BAR_T, DESK_W, DESK_H] } else { [0.0; 4] })
 }
 
-/// The settings gear at the right end of the taskbar.
-pub(super) fn gear_box() -> Box4 {
-    [DESK_W - 44.0, BAR_T + 8.0, DESK_W - 14.0, DESK_H - 8.0]
+/// The settings gear: at the right end of the taskbar, in a window's caption before the tick.
+pub(super) fn gear_box(name: &str) -> Box4 {
+    match place(name) {
+        Some(b) => [b[2] - 49.0, b[1], b[2] - 27.0, b[1] + 25.0],
+        None => [DESK_W - 44.0, BAR_T + 8.0, DESK_W - 14.0, DESK_H - 8.0],
+    }
+}
+
+/// The plugin whose gear is under the point.
+pub(super) fn gear_at(inside: impl Fn(Box4) -> bool) -> Option<usize> {
+    rows().find(|&i| PLUGINS[i].settings && inside(gear_box(PLUGINS[i].name)))
 }
 
 /// The primary button: its label and kind (see `button`).
@@ -115,6 +123,14 @@ pub(super) unsafe fn paint(ui: &Ui, hover: Option<usize>) {
     ui.gradient([0.0, 0.0, DESK_W, DESK_H], rgb(15, 42, 71), rgb(40, 112, 160));
     for i in rows().filter(|&i| place(PLUGINS[i].name).is_some()) {
         window(ui, i, &s.look(i), hover == Some(ID_CHECK + i));
+        if PLUGINS[i].settings && s.page == 0 && !s.upd {
+            let fg = match (s.look(i).on, hover == Some(ID_GEAR + i)) {
+                (true, false) => ON_ACCENT,
+                (false, true) => ACCENT,
+                _ => INK,
+            };
+            ui.text_in("\u{E713}", gear_box(PLUGINS[i].name), 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+        }
     }
     if let Some(i) = PLUGINS.iter().position(|p| p.name == "topbar") {
         taskbar(ui, i, &s, hover);
@@ -196,7 +212,7 @@ pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>)
         let x = DESK_W / 2.0 + (k as f32 - 2.0) * 36.0;
         ui.text_in(g, [x - 14.0, b[1], x + 14.0, b[3]], 17.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
-    let gear = gear_box();
+    let gear = gear_box("topbar");
     if let Some((word, bad)) = l.word {
         ui.text(word, [600.0, b[1], gear[0] - 8.0, b[3]], 12.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     }
@@ -204,7 +220,7 @@ pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>)
         ui.shape(b, 0.0, argb(rgb(22, 62, 98), 170));
     }
     if s.page == 0 && !s.upd {
-        ui.text_in("\u{E713}", gear, 15.0, 400, if hover == Some(ID_GEAR) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
+        ui.text_in("\u{E713}", gear, 15.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
     }
 }
 
@@ -217,7 +233,7 @@ pub(crate) unsafe fn headline(ui: &Ui, s: &State, over: Option<usize>) {
         0 => {
             let head = if s.upd { t!("Обновление", "Update", ja: "更新", pt: "Atualização", zh: "更新", es: "Actualizar", tw: "更新", uk: "Оновлення") } else { t!("Щёлкните по тому, что хотите заменить", "Click what you want to replace", ja: "置き換えたいものをクリックしてください", pt: "Clique no que você quer substituir", zh: "点击想要替换的部分", cs: "Klikněte na to, co chcete nahradit", es: "Haz clic en lo que quieras reemplazar", de: "Klicken Sie auf das, was ersetzt werden soll", fr: "Cliquez sur ce que vous voulez remplacer", tr: "Değiştirmek istediğine tıkla", tw: "點選想要取代的部分", ko: "바꾸고 싶은 것을 클릭하세요", uk: "Клацніть те, що хочете замінити") };
             let (sub, fg) = if let Some(i) = over {
-                (PLUGINS[i].desc.get().to_string(), SOFT)
+                (kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].desc.get()).to_string(), SOFT)
             } else if !msg.is_empty() {
                 (msg, if ok { SOFT } else { red })
             } else if !winrust_common::proc::elevated() {

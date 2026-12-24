@@ -42,6 +42,22 @@ pub(crate) fn start(hwnd: HWND, which: usize, job: impl FnOnce() -> Result<Strin
     });
 }
 
+/// The switch in the search's settings. Off the UI thread: with the search installed, services and the launcher change at once.
+pub(crate) fn switch_windows_search(hwnd: HWND) {
+    if BUSY.swap(true, Relaxed) {
+        return;
+    }
+    let h = hwnd as isize;
+    thread::spawn(move || {
+        *MSG.lock().unwrap() = match set_keep_windows_search(!keep_windows_search()) {
+            Ok(()) => (String::new(), true),
+            Err(e) => (tf!("Ошибка: {e}", "Error: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false),
+        };
+        BUSY.store(false, Relaxed);
+        unsafe { InvalidateRect(h as HWND, null(), 0) };
+    });
+}
+
 /// The job ended (WM_DONE): the done page.
 pub(crate) unsafe fn finished(hwnd: HWND) {
     KillTimer(hwnd, 1);
