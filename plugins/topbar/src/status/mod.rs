@@ -66,8 +66,14 @@ pub(crate) unsafe fn wifi_glyph(dc: HDC, cx: i32, cy: i32, s: i32, lit: i32, on:
     GdipDeleteGraphics(g);
 }
 
-/// Hover key of the tray chevron's turn.
-pub(crate) const TF_KEY: i32 = -13;
+/// Fade key of the tray chevron's turn: a number no element of the bar has, or the two fades undo each other.
+pub(crate) const TF_KEY: i32 = -42;
+
+#[test]
+fn the_chevrons_turn_has_a_fade_of_its_own() {
+    let ids = [SEARCH, SYS_GRP, GEAR, SHOWDESK, TASKVIEW, POW_R, POW_S, KEYB, CPU_METER, POW_H, BELL, DEV_I, TRASH, TOOLS, CLOCK, LANG, WIFI_I, VOL_I, BAT_I];
+    assert!(!ids.contains(&TF_KEY));
+}
 
 /// A chevron of half-width `s` around (cx, cy), drawn with round line ends; `deg` 0 points up, 180 down.
 pub(crate) unsafe fn chevron(dc: HDC, cx: i32, cy: i32, s: i32, deg: f32, c: u32) {
