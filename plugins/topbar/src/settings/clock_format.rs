@@ -8,6 +8,7 @@ struct Format {
     weekday: bool,
     inline: bool,
     date_first: bool,
+    week: bool,
 }
 
 const FILE: &str = "bar-clock.txt";
@@ -23,16 +24,16 @@ fn path() -> Option<PathBuf> {
 fn load() -> Format {
     let raw = path().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
     match raw.as_slice() {
-        [1, hour @ (0 | 12 | 24), date @ 0..=3, flags @ 0..=15] => Format {
+        [1, hour @ (0 | 12 | 24), date @ 0..=3, flags @ 0..=31] => Format {
             hour: *hour, date: *date, seconds: flags & 1 != 0, weekday: flags & 2 != 0,
-            inline: flags & 4 != 0, date_first: flags & 8 != 0,
+            inline: flags & 4 != 0, date_first: flags & 8 != 0, week: flags & 16 != 0,
         },
         _ => Format::default(),
     }
 }
 
 fn save(f: Format) {
-    let flags = f.seconds as u8 | (f.weekday as u8) << 1 | (f.inline as u8) << 2 | (f.date_first as u8) << 3;
+    let flags = f.seconds as u8 | (f.weekday as u8) << 1 | (f.inline as u8) << 2 | (f.date_first as u8) << 3 | (f.week as u8) << 4;
     let path = path();
     if !path.is_some_and(|p| std::fs::write(p, [1, f.hour, f.date, flags]).is_ok()) {
         unsafe { MessageBoxW(WIN.get(), wide(t!("Не удалось сохранить", "Could not save", tw: "無法儲存", zh: "无法保存", ja: "保存できません", ko: "저장 실패", de: "Speichern fehlgeschlagen", fr: "Échec de l’enregistrement", es: "Error al guardar", pt: "Falha ao salvar", cs: "Nelze uložit", tr: "Kaydedilemedi", uk: "Не вдалося зберегти")).as_ptr(), wide(label()).as_ptr(), MB_ICONERROR); }
@@ -56,6 +57,22 @@ fn localized(t: &SYSTEMTIME, pattern: &str, date: bool) -> String {
     String::from_utf16_lossy(&buf[..n.saturating_sub(1).max(0) as usize])
 }
 
+/// "W52", short enough for the bar, as the user's language writes it.
+pub(crate) fn week_label(n: i32) -> String {
+    tf!("нед. {n}", "W{n}", tw: "第{n}週", zh: "第{n}周", ja: "第{n}週", ko: "{n}주차", de: "KW {n}", fr: "S{n}", es: "sem. {n}", pt: "sem. {n}", cs: "{n}. týden", tr: "{n}. hafta", uk: "тиж. {n}")
+}
+
+fn week_of(t: &SYSTEMTIME) -> i32 {
+    crate::week::number(t.wYear.into(), t.wMonth.into(), t.wDay.into(), week_rule())
+}
+
+/// The week number of the day the clock shows, when the clock is set to show it.
+pub(crate) fn week(t: &SYSTEMTIME) -> Option<i32> {
+    CURRENT.get().week.then(|| week_of(t))
+}
+
+pub(crate) fn shows_week() -> bool { CURRENT.get().week }
+
 impl Format {
     fn render(self, t: &SYSTEMTIME, (mut time, mut date): (String, String)) -> (String, String) {
         let (y, m, d) = (t.wYear, t.wMonth, t.wDay);
@@ -72,14 +89,16 @@ impl Format {
             _ => date,
         };
         if self.weekday { date.push_str(&format!(" {}", localized(t, "ddd", true))); }
+        if self.week { date.push_str(&format!(" {}", week_label(week_of(t)))); }
         if self.date_first { std::mem::swap(&mut time, &mut date); }
         if self.inline { return (format!("{time}  {date}"), String::new()); }
         (time, date)
     }
 }
 
-pub(crate) fn render(t: &SYSTEMTIME, original: (String, String)) -> (String, String) {
-    CURRENT.get().render(t, original)
+pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> (String, String) {
+    let f = CURRENT.get();
+    Format { week: f.week && !side, ..f }.render(t, original)
 }
 
 pub(crate) fn custom() -> bool { CURRENT.get() != Format::default() }
@@ -116,6 +135,7 @@ pub(super) fn rows() -> Vec<Row> {
     }
     rows.extend([
         toggle(t!("День недели", "Weekday", tw: "顯示星期", zh: "显示星期", ja: "曜日", ko: "요일", de: "Wochentag", fr: "Jour de la semaine", es: "Día de la semana", pt: "Dia da semana", cs: "Den v týdnu", tr: "Haftanın günü", uk: "День тижня"), f.weekday, move || save(Format { weekday: !f.weekday, ..f })),
+        toggle(t!("Номер недели", "Week number", tw: "顯示週數", zh: "显示周数", ja: "週番号", ko: "주 번호", de: "Kalenderwoche", fr: "Numéro de semaine", es: "Número de semana", pt: "Número da semana", cs: "Číslo týdne", tr: "Hafta numarası", uk: "Номер тижня"), f.week, move || save(Format { week: !f.week, ..f })),
         toggle(t!("Сначала дата", "Date first", tw: "日期在前", zh: "日期在前", ja: "日付を先に表示", ko: "날짜 먼저", de: "Datum zuerst", fr: "Date en premier", es: "Fecha primero", pt: "Data primeiro", cs: "Nejdříve datum", tr: "Önce tarih", uk: "Спочатку дата"), f.date_first, move || save(Format { date_first: !f.date_first, ..f })),
         toggle(t!("В одну строку", "Single line", tw: "合併成一行", zh: "合并为一行", ja: "1 行で表示", ko: "한 줄", de: "Eine Zeile", fr: "Une ligne", es: "Una línea", pt: "Uma linha", cs: "Jeden řádek", tr: "Tek satır", uk: "Один рядок"), f.inline, move || save(Format { inline: !f.inline, ..f })),
     ]);
@@ -144,5 +164,17 @@ mod tests {
         assert_eq!(Format::default().render(&t, old.clone()), old);
         let f = Format { inline: true, ..Format::default() };
         assert_eq!(f.render(&t, old), ("08:12  date".into(), String::new()));
+    }
+    #[test]
+    fn week_follows_the_date() {
+        let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        (t.wYear, t.wMonth, t.wDay) = (2026, 6, 17); // mid-year: any region's rule gives 24 or 25
+        let old = ("08:12".to_string(), "date".to_string());
+        let week = week_label(week_of(&t));
+        assert!(week == "нед. 24" || week == "нед. 25", "{week}");
+        let f = Format { week: true, ..Format::default() };
+        assert_eq!(f.render(&t, old.clone()), ("08:12".into(), format!("date {week}")));
+        let f = Format { inline: true, date_first: true, ..f };
+        assert_eq!(f.render(&t, old), (format!("date {week}  08:12"), String::new()));
     }
 }

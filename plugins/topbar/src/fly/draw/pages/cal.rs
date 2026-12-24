@@ -34,6 +34,15 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
         }
         let (first, dim) = cal_grid(y, m);
+        // week numbers left of the rows, with the clock's; a row is one week only where weeks start on Monday
+        let rule = week_rule();
+        if settings::clock_format::shows_week() && rule.first_day == 0 {
+            SelectObject(dc, f_tiny);
+            for row in 0..=(first + dim - 1) / 7 {
+                let week = crate::week::number(y, m, (7 * row - first + 1).max(1), rule);
+                text(dc, &week.to_string(), rm(2, 84 + 40 * row, 18, 120 + 40 * row), pal().dim, DT_CENTER);
+            }
+        }
         let page = calendar_page();
         let lunar_ui = lunar_ui();
         SelectObject(dc, f_txt);
