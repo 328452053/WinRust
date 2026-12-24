@@ -89,9 +89,9 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(view, "\u{E8A9}", t!("Размер значков рабочего стола", "Desktop icon size", ja: "デスクトップ アイコンのサイズ", pt: "Tamanho dos ícones da área de trabalho", zh: "桌面图标大小", es: "Tamaño de los iconos del escritorio", de: "Größe der Desktopsymbole", fr: "Taille des icônes du bureau", tr: "Masaüstü simge boyutu", tw: "桌面圖示大小", uk: "Розмір значків робочого стола"), sizes);
         let labels = CreatePopupMenu();
         for (id, size, name) in [
-            (58usize, 125, t!("Крупный", "Large", ja: "大", pt: "Grande", zh: "大", cs: "Velká", es: "Grande", de: "Groß", fr: "Grande", tr: "Büyük", tw: "大", ko: "크게", uk: "Великий")),
-            (57, 100, t!("Обычный", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "標準", ko: "보통", uk: "Звичайний")),
-            (56, 85, t!("Мелкий", "Small", ja: "小", pt: "Pequeno", zh: "小", cs: "Malá", es: "Pequeño", de: "Klein", fr: "Petite", tr: "Küçük", tw: "小", ko: "작게", uk: "Дрібний")),
+            (62usize, 125, t!("Крупный", "Large", ja: "大", pt: "Grande", zh: "大", cs: "Velká", es: "Grande", de: "Groß", fr: "Grande", tr: "Büyük", tw: "大", ko: "크게", uk: "Великий")),
+            (61, 100, t!("Обычный", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "標準", ko: "보통", uk: "Звичайний")),
+            (60, 85, t!("Мелкий", "Small", ja: "小", pt: "Pequeno", zh: "小", cs: "Malá", es: "Pequeño", de: "Klein", fr: "Petite", tr: "Küçük", tw: "小", ko: "작게", uk: "Дрібний")),
         ] {
             menu::item(labels, id, "\u{E8D2}", name, desktop_label_size() == size);
         }
@@ -157,7 +157,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),
         40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
-        56..=58 if desk() => set_desktop_label_size(LABEL_SIZES[id as usize - 56]),
+        60..=62 if desk() => set_desktop_label_size(LABEL_SIZES[id as usize - 60]),
         8..=12 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             let list = ST.with_borrow(|st| st.list);
             let before = desk::snapshot(list).0;
