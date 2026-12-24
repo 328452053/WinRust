@@ -79,10 +79,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         SelectObject(dc, f_small);
         let typed = REM_TEXT.with_borrow(|t| t.clone());
         let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
-        if typed.is_empty() {
+        if !ime::paint(dc, &typed, inner) {
             text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter"), inner, pal().dim, DT_LEFT);
-        } else {
-            text(dc, &format!("{typed}|"), inner, pal().text, DT_LEFT);
         }
         fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
         g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));

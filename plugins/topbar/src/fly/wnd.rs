@@ -19,7 +19,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
     }
     let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
-    if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())
+    if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && !CAL_MINI.get()))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
         return result;
