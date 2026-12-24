@@ -43,7 +43,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts is, and whether Windows' setting leaves it to the bar (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
-| `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `panel.rs`, `store.rs`, `wnd.rs`, `hist_tests.rs`). |
+| `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen |
 | `lang.rs` | the keyboard layout button |

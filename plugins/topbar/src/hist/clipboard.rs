@@ -2,6 +2,7 @@
 
 use super::*;
 use super::panel::resize_and_repaint;
+use super::pack::*;
 use super::store::*;
 
 /// Posted to the bar when a copy has been read: `read_done` keeps it.
@@ -85,6 +86,7 @@ pub(super) unsafe fn read() -> Option<Content> {
         }
     }
     let mut captured = None;
+    let mut image = None;
     if allowed && has_text {
         let h = GetClipboardData(CF_UNICODETEXT);
         if !h.is_null() {
@@ -109,14 +111,15 @@ pub(super) unsafe fn read() -> Option<Content> {
                     let bytes = std::slice::from_raw_parts(p, len).to_vec();
                     GlobalUnlock(h as _);
                     if let Some((w, h)) = dib_dims(&bytes).filter(|_| dib_complete(&bytes)) {
-                        captured = Some(Content::Image { dib: bytes, w, h });
+                        image = Some((bytes, w, h));
                     }
                 }
             }
         }
     }
     CloseClipboard();
-    captured
+    // packed only now: other programs must not wait for the clipboard meanwhile
+    captured.or_else(|| image.map(|(dib, w, h)| Content::Image { thumb: thumbnail(&dib, w, h), dib: Packed::new(dib), w, h }))
 }
 
 unsafe fn set_bytes(bar: HWND, fmt: u32, bytes: &[u8]) -> bool {
@@ -170,7 +173,7 @@ pub(crate) unsafe fn set_text(bar: HWND, s: &str) -> bool {
 pub(super) unsafe fn set_entry(bar: HWND, entry: &Entry) -> bool {
     match &entry.content {
         Content::Text(s) => set_text(bar, s),
-        Content::Image { dib, .. } => set_bytes(bar, CF_DIB, dib),
+        Content::Image { dib, .. } => dib.unpack().is_some_and(|b| set_bytes(bar, CF_DIB, &b)),
     }
 }
 

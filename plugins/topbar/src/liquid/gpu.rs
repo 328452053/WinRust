@@ -102,6 +102,7 @@ unsafe fn cards() -> usize {
 
 /// Lets the GPU go (the style has no glass any more): the worker ends and drops its device. `warm` starts a new one.
 pub(crate) fn stop() {
+    super::capture::CACHE.with_borrow_mut(|c| c.clear()); // the pictures of its surfaces are of no use to another style
     let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
     *slot = None;
     EPOCH.fetch_add(1, Relaxed);

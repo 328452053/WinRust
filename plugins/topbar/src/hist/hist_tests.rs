@@ -1,5 +1,6 @@
 use super::*;
 use super::layout::*;
+use super::pack::*;
 use super::store::*;
 
 fn fake_dib(w: i32, h: i32, fill: u8) -> Vec<u8> {
@@ -48,11 +49,91 @@ fn images_are_stored_deduplicated_and_parsed() {
     assert_eq!(dib_pixel_offset(&d1), Some(40));
     assert_eq!(fit_image(1920, 1080, 200, 100), (178, 100));
 
-    push(&mut v, Content::Image { dib: d1.clone(), w: 1920, h: 1080 });
+    let image = || Content::Image { dib: Packed::new(d1.clone()), thumb: vec![], w: 1920, h: 1080 };
+    push(&mut v, image());
     push(&mut v, Content::Text("hello".into()));
-    push(&mut v, Content::Image { dib: d1.clone(), w: 1920, h: 1080 });
+    push(&mut v, image());
     assert_eq!(v.len(), 2);
-    assert_eq!(v[0].content, Content::Image { dib: d1, w: 1920, h: 1080 });
+    assert_eq!(v[0].content, image());
+}
+
+/// A DIB of `w` x `h` with `bpp` bits a pixel: a gradient, like a window with a wallpaper behind it.
+fn gradient(w: i32, h: i32, bpp: u16) -> Vec<u8> {
+    let stride = (w * bpp as i32).div_euclid(32) * 4 + if w * bpp as i32 % 32 != 0 { 4 } else { 0 };
+    let mut b = fake_dib(w, -h, 0);
+    b[12] = 1; // biPlanes: GDI draws nothing without it
+    b[14..16].copy_from_slice(&bpp.to_le_bytes());
+    b.resize(40, 0);
+    b.extend((0..stride * h).map(|i| ((i % stride) / 16 + i / stride) as u8));
+    b
+}
+
+#[test]
+fn images_come_back_as_they_were_copied() {
+    for dib in [gradient(301, 200, 32), gradient(301, 200, 24), gradient(7, 3, 24)] {
+        assert!(dib_complete(&dib));
+        let p = Packed::new(dib.clone());
+        assert_eq!(p.unpack().as_ref(), Some(&dib));
+        assert_eq!(p, Packed::new(dib.clone()), "a repeat is found by its packed bytes");
+        assert!(dib.len() < 1000 || p.size() * 4 < dib.len(), "{} of {}", p.size(), dib.len());
+    }
+    // noise does not get smaller: kept as long as it was
+    let mut seed = 0x2545_f491_u32;
+    let noise: Vec<u8> = std::iter::repeat_with(|| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as u8
+    }).take(100_001).collect();
+    let p = Packed::new(noise.clone());
+    assert_eq!((p.size(), p.unpack()), (noise.len(), Some(noise)));
+}
+
+#[test]
+fn a_thumbnail_is_a_small_picture_of_the_image() {
+    let mut dib = gradient(2000, 1000, 32);
+    for (i, p) in dib[40..].chunks_exact_mut(4).enumerate() {
+        p.copy_from_slice(if i / 2000 < 500 { &[0, 0, 255, 0] } else { &[255, 0, 0, 0] }); // red over blue
+    }
+    let t = unsafe { thumbnail(&dib, 2000, 1000) };
+    let (w, h) = dib_dims(&t).unwrap();
+    assert!(dib_complete(&t) && (w - 2 * h).abs() <= 1 && w < 800, "{w}x{h}");
+    let px = |y: i32| &t[(40 + (y * w + w / 2) * 4) as usize..][..3];
+    assert_eq!((px(h / 4), px(h * 3 / 4)), (&[0, 0, 255][..], &[255, 0, 0][..]));
+    // an image smaller than the card stays as it is
+    assert_eq!(dib_dims(&unsafe { thumbnail(&gradient(20, 10, 24), 20, 10) }), Some((20, 10)));
+}
+
+/// How small and how fast: `cargo test --release -p topbar --bin topbar packing_speed -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn packing_speed() {
+    let dib = unsafe {
+        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let scr = GetDC(null_mut());
+        let dc = CreateCompatibleDC(scr);
+        let (bmp, bits) = crate::back_buffer(scr, w, h, true);
+        let old = SelectObject(dc, bmp);
+        BitBlt(dc, 0, 0, w, h, scr, 0, 0, SRCCOPY);
+        GdiFlush();
+        let mut b = gradient(w, h, 32);
+        b[40..].copy_from_slice(std::slice::from_raw_parts(bits.cast(), (w * h * 4) as usize));
+        SelectObject(dc, old);
+        DeleteObject(bmp);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), scr);
+        b
+    };
+    let (w, h) = dib_dims(&dib).unwrap();
+    let t = std::time::Instant::now();
+    let thumb = unsafe { thumbnail(&dib, w, h) };
+    let t_thumb = t.elapsed();
+    let t = std::time::Instant::now();
+    let p = Packed::new(dib.clone());
+    let t_pack = t.elapsed();
+    let t = std::time::Instant::now();
+    assert!(p.unpack() == Some(dib.clone()));
+    println!("{w}x{h}: {} KB -> {} KB + {} KB preview; preview {t_thumb:?}, pack {t_pack:?}, unpack {:?}", dib.len() / 1024, p.size() / 1024, thumb.len() / 1024, t.elapsed());
 }
 
 #[test]

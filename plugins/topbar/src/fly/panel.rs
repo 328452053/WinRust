@@ -43,6 +43,7 @@ pub fn close() {
             KillTimer(h, 2);
             SetTimer(h, 3, 15, None);
         } else {
+            crate::liquid::forget(h);
             DestroyWindow(h); // with Windows' animation effects off there is no fade-out
         }
     }
@@ -57,6 +58,7 @@ pub fn close_now() {
 unsafe fn kill_ghost() {
     let (g, _, _) = GHOST.replace((null_mut(), 0, (0, 0)));
     if !g.is_null() {
+        crate::liquid::forget(g);
         DestroyWindow(g);
     }
 }

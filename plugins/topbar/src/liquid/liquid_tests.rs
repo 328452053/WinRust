@@ -88,6 +88,19 @@ fn a_window_is_hidden_from_copies_by_another_thread() {
     }
 }
 
+/// A panel is a new window each time it opens: the pictures of the closed ones must not pile up.
+#[test]
+fn closed_windows_leave_no_pictures() {
+    let mut px = vec![0u32; 8 * 4];
+    for id in [0x7771usize, 0x7772, 0x7773] {
+        // no such windows; a label needs no GPU
+        unsafe { base(id as HWND, px.as_mut_ptr(), 8, 4, 0, Mat::Label, false) };
+    }
+    assert_eq!(CACHE.with_borrow(|c| c.keys().copied().collect::<Vec<_>>()), [0x7773]);
+    stop();
+    assert!(CACHE.with_borrow(|c| c.is_empty()));
+}
+
 /// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`
 #[test]
 #[ignore]

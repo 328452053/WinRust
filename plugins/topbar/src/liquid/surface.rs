@@ -33,6 +33,11 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
     let want = if id == crate::BAR.load(Relaxed) { Area { left: vx, right: vr, ..need } } else { need };
     let use_gpu = gpu && ready();
+    CACHE.with_borrow_mut(|c| {
+        if !c.contains_key(&id) {
+            c.retain(|&k, _| IsWindow(k as HWND) != 0); // closed windows: each keeps about 5 MB of pictures
+        }
+    });
     if use_gpu {
         let (have, shown) = CACHE.with_borrow_mut(|c| {
             c.get_mut(&id).map_or((false, false), |e| {
@@ -50,9 +55,6 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             let px = grab_for(hwnd, shown, want);
             trace(if shown { "capture-behind" } else { "capture" }, t0, want.right - want.left, want.bottom - want.top);
             CACHE.with_borrow_mut(|c| {
-                if c.len() > 12 {
-                    c.retain(|&k, _| k == id || IsWindow(k as HWND) != 0);
-                }
                 let e = c.entry(id).or_default();
                 keep(e, want, px);
                 (e.stale, e.look) = (false, None);
