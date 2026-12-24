@@ -63,4 +63,26 @@ pub fn clock(ticks: i64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
+/// What a timer tick can change on the painted window: the two clocks (in whole seconds, as `clock` shows them),
+/// the seek knob and the play button.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shown {
+    pos: i64,
+    len: i64,
+    prog: u32,
+    playing: bool,
+}
+
+impl Shown {
+    pub fn new(pos: i64, len: i64, prog: f32, playing: bool) -> Self {
+        Shown { pos: pos / TICKS, len: len / TICKS, prog: prog.to_bits(), playing }
+    }
+}
+
+/// Whether a timer tick repaints the main window. `last` is what the window showed at its last full repaint:
+/// a paused track no longer repaints the whole window four times a second.
+pub fn tick_repaints(last: Option<Shown>, now: Shown, len: i64, sub_changed: bool, waiting: bool) -> bool {
+    sub_changed || waiting || (len > 0 && last != Some(now))
+}
+
 

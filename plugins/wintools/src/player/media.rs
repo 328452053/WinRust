@@ -1,4 +1,4 @@
-use super::playlist::{folder_of, is_media, is_video, m3u, neighbour, srt};
+use super::playlist::{folder_of, is_media, is_video, m3u, neighbour, srt, tick_repaints};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use super::layout::layout;
 use super::state::*;
@@ -221,7 +221,7 @@ pub(super) fn tick(h: HWND) {
     } else if len > 0 && pos >= len - TICKS / 4 && state(&p) == MFP_MEDIAPLAYER_STATE_STOPPED {
         step(h, 1);
     }
-    if sub_changed || len > 0 || WAIT.get() > 0 {
+    if tick_repaints(SHOWN.get(), shown(), len, sub_changed, WAIT.get() > 0) {
         redraw(h);
     }
 }

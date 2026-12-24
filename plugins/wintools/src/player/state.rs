@@ -1,4 +1,4 @@
-use super::playlist::Cue;
+use super::playlist::{Cue, Shown};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
@@ -97,6 +97,7 @@ thread_local! {
     pub(super) static POS: Cell<i64> = const { Cell::new(0) };
     pub(super) static DUR: Cell<i64> = const { Cell::new(0) };
     pub(super) static PLAYING: Cell<bool> = const { Cell::new(false) };
+    pub(super) static SHOWN: Cell<Option<Shown>> = const { Cell::new(None) }; // what the last full repaint of the main window showed
     pub(super) static PENDING: Cell<u32> = const { Cell::new(0) }; // timer ticks left in which the play button keeps the state its click asked for
     pub(super) static VOL: Cell<f32> = const { Cell::new(0.8) };
     pub(super) static WAIT: Cell<u32> = const { Cell::new(0) }; // timer ticks since open with nothing loaded
@@ -150,7 +151,15 @@ pub(super) fn set_vol(v: f32) {
     }
 }
 
+pub(super) fn shown() -> Shown {
+    Shown::new(POS.get(), DUR.get(), PROG.get(), PLAYING.get())
+}
+
+/// Every change to what `shown` reads ends here, so `tick` knows what the window shows.
 pub(super) fn redraw(h: HWND) {
+    if h as isize != SCREEN_HWND.get() {
+        SHOWN.set(Some(shown()));
+    }
     unsafe { InvalidateRect(h, std::ptr::null(), 0) };
 }
 

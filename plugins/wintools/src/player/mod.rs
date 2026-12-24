@@ -38,7 +38,7 @@ pub fn run(path: Option<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::playlist::{clock, m3u, neighbour, srt};
+    use super::playlist::{Shown, clock, m3u, neighbour, srt, tick_repaints};
     use super::state::TICKS;
     use std::path::PathBuf;
 
@@ -74,5 +74,23 @@ mod tests {
         assert_eq!(neighbour(&[], 0, 1), None);
         assert_eq!(m3u("#EXTM3U\r\na.mp3\r\nhttp://x/y\r\n", &f("d")), [f("d").join("a.mp3")]);
         assert_eq!(clock(3723 * TICKS), "1:02:03");
+    }
+
+    #[test]
+    fn timer_repaints_only_what_changed_on_screen() {
+        let len = 600 * TICKS;
+        let at = |pos: i64, playing| Shown::new(pos, len, (pos as f64 / len as f64) as f32, playing);
+        let paused = at(90 * TICKS, false);
+        assert!(!tick_repaints(Some(paused), paused, len, false, false));
+        assert!(tick_repaints(None, paused, len, false, false));
+        assert!(tick_repaints(Some(paused), at(90 * TICKS, true), len, false, false));
+        assert!(tick_repaints(Some(paused), at(90 * TICKS + TICKS / 4, false), len, false, false)); // one timer step: the knob moved
+        assert_eq!(Shown::new(TICKS, len, 0.5, false), Shown::new(2 * TICKS - 1, len, 0.5, false)); // the clock did not
+        assert_ne!(Shown::new(TICKS, len, 0.5, false), Shown::new(TICKS, len + TICKS, 0.5, false));
+        assert!(tick_repaints(Some(paused), paused, len, true, false));
+        assert!(tick_repaints(Some(paused), paused, len, false, true));
+        // never more than before: with no length, only subtitles and the open wait repaint
+        assert!(!tick_repaints(None, paused, 0, false, false));
+        assert!(tick_repaints(None, paused, 0, false, true));
     }
 }
