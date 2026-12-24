@@ -131,7 +131,9 @@ pub fn set(air: bool, on: bool) {
 pub fn set_wifi(on: bool, fallback: impl FnOnce() + Send + 'static) {
     crate::shared::spawn(move || {
         let state = if on { RadioState::On } else { RadioState::Off };
-        if switch(radios().iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)), state) != Some(true) {
+        let res = switch(radios().iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)), state);
+        DENIED.store(res == Some(false), Relaxed);
+        if res != Some(true) {
             fallback();
         }
         refresh();

@@ -168,14 +168,19 @@ pub fn scan() {
 /// Windows 11 24H2 hides the networks while location access is off for desktop apps (#279).
 pub static DENIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+fn merge_denied(prev: bool, err: u32) -> bool {
+    prev || err == ERROR_ACCESS_DENIED
+}
+
 /// Visible networks from the last scan. Empty without a Wi-Fi adapter or with the radio off.
 pub fn list() -> Vec<Net> {
     let Some((c, guids)) = open_all() else { return vec![] };
     let mut out = vec![];
+    let mut denied = false;
     for guid in guids {
         let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
         let err = unsafe { WlanGetAvailableNetworkList(c.0, &guid, 0, null(), &mut nl) };
-        DENIED.store(err == 5, std::sync::atomic::Ordering::Relaxed); // ERROR_ACCESS_DENIED
+        denied = merge_denied(denied, err);
         if err != 0 || nl.is_null() {
             continue;
         }
@@ -195,6 +200,7 @@ pub fn list() -> Vec<Net> {
         }));
         unsafe { WlanFreeMemory(nl as _) };
     }
+    DENIED.store(denied, std::sync::atomic::Ordering::Relaxed);
     tidy(out)
 }
 
@@ -344,6 +350,14 @@ mod tests {
         assert!(x.contains("<nonBroadcast>true</nonBroadcast>") && x.contains("<authentication>WPA2PSK</authentication><encryption>AES</encryption>"));
         let o = profile_xml("open", b"open", Sec::Open, "", "", false);
         assert!(!o.contains("sharedKey") && !o.contains("nonBroadcast") && o.contains("<encryption>none</encryption>"));
+    }
+
+    #[test]
+    fn access_denied_on_any_adapter_is_preserved() {
+        assert!(!merge_denied(false, 0));
+        assert!(merge_denied(false, ERROR_ACCESS_DENIED));
+        assert!(merge_denied(true, 0));
+        assert!(merge_denied(true, 1168));
     }
 }
 

@@ -2,6 +2,26 @@
 
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::fly) enum EmptyWifi {
+    Loading,
+    NoAccess,
+    NoNetworks,
+    RadioOff,
+}
+
+pub(in crate::fly) fn empty_wifi_kind(ready: bool, denied: bool, on: bool) -> EmptyWifi {
+    if !ready {
+        EmptyWifi::Loading
+    } else if denied {
+        EmptyWifi::NoAccess
+    } else if on {
+        EmptyWifi::NoNetworks
+    } else {
+        EmptyWifi::RadioOff
+    }
+}
+
 pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_title: HFONT, f_semi: HFONT, f_gs: HFONT) {
     let card = card();
     let over = OVER.get();
@@ -16,7 +36,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         } else if !NET_READY.get() {
             None
         } else if NO_ACCESS.get() {
-            Some((t!("Список сетей: включите геолокацию в Windows", "Turn on Windows location to see networks", ja: "一覧には Windows の位置情報が必要です", pt: "Ative a localização para ver as redes", zh: "请开启 Windows 定位以查看网络", es: "Activa la ubicación de Windows para ver las redes", de: "Standort in Windows aktivieren, um Netzwerke zu sehen", fr: "Activez la localisation Windows pour voir les réseaux", tr: "Ağları görmek için Windows konum hizmetini aç", tw: "請開啟 Windows 定位以檢視網路", uk: "Список мереж: увімкніть геолокацію у Windows").into(), pal().dim))
+            Some((t!("Включите геолокацию для приложений", "Turn on location for desktop apps", ja: "デスクトップ アプリの位置情報をオンにしてください", pt: "Ative a localização para apps de área de trabalho", zh: "请为桌面应用开启定位", cs: "Zapněte polohu pro desktopové aplikace", es: "Activa la ubicación para apps de escritorio", de: "Standort für Desktop-Apps aktivieren", fr: "Activez la localisation pour les applications de bureau", tr: "Masaüstü uygulamaları için konumu açın", tw: "請為桌面應用程式開啟位置權限", ko: "데스크톱 앱의 위치 권한을 켜세요", uk: "Увімкніть геолокацію для програм").into(), pal().dim))
         } else {
             match state {
                 Link::Wifi(_) => None,
@@ -87,12 +107,11 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             NETS.with_borrow(|nets| {
                 if nets.is_empty() {
                     SelectObject(dc, f_txt);
-                    let label = if !NET_READY.get() {
-                        t!("Поиск сетей…", "Looking for networks…", ja: "ネットワークを検索中…", pt: "Procurando redes…", zh: "正在查找网络…", es: "Buscando redes…", tw: "正在尋找網路…", uk: "Пошук мереж…")
-                    } else if on {
-                        t!("Рядом нет сетей", "No networks nearby", ja: "近くにネットワークがありません", pt: "Nenhuma rede por perto", zh: "附近没有网络", es: "No hay redes cerca", de: "Keine Netzwerke in der Nähe", fr: "Aucun réseau à proximité", tr: "Yakında ağ yok", tw: "附近沒有網路", uk: "Поблизу немає мереж")
-                    } else {
-                        t!("Включите Wi‑Fi, чтобы увидеть сети", "Turn Wi‑Fi on to see networks", ja: "ネットワークを表示するには Wi‑Fi をオンにしてください", pt: "Ative o Wi‑Fi para ver as redes", zh: "开启 Wi‑Fi 以查看网络", es: "Activa el Wi‑Fi para ver las redes", de: "Wi‑Fi einschalten, um Netzwerke zu sehen", fr: "Activez le Wi‑Fi pour voir les réseaux", tr: "Ağları görmek için Wi-Fi'yi aç", tw: "開啟 Wi‑Fi 以檢視網路", uk: "Увімкніть Wi‑Fi, щоб побачити мережі")
+                    let label = match empty_wifi_kind(NET_READY.get(), NO_ACCESS.get(), on) {
+                        EmptyWifi::Loading => t!("Поиск сетей…", "Looking for networks…", ja: "ネットワークを検索中…", pt: "Procurando redes…", zh: "正在查找网络…", cs: "Hledání sítí…", es: "Buscando redes…", de: "Netzwerke werden gesucht…", fr: "Recherche de réseaux…", tr: "Ağlar aranıyor…", tw: "正在尋找網路…", ko: "네트워크 검색 중…", uk: "Пошук мереж…"),
+                        EmptyWifi::NoAccess => t!("Геолокация для приложений выключена в Windows", "Location is off for desktop apps in Windows", ja: "Windows でデスクトップ アプリの位置情報がオフです", pt: "A localização está desativada para apps de área de trabalho no Windows", zh: "Windows 中桌面应用的定位已关闭", cs: "Poloha pro desktopové aplikace je ve Windows vypnutá", es: "La ubicación está desactivada para apps de escritorio en Windows", de: "Standort für Desktop-Apps ist in Windows ausgeschaltet", fr: "La localisation des applications de bureau est désactivée dans Windows", tr: "Windows'ta masaüstü uygulamaları için konum kapalı", tw: "Windows 中桌面應用程式的位置權限已關閉", ko: "Windows에서 데스크톱 앱의 위치 권한이 꺼져 있습니다", uk: "Геолокацію для програм вимкнено у Windows"),
+                        EmptyWifi::NoNetworks => t!("Рядом нет сетей", "No networks nearby", ja: "近くにネットワークがありません", pt: "Nenhuma rede por perto", zh: "附近没有网络", es: "No hay redes cerca", de: "Keine Netzwerke in der Nähe", fr: "Aucun réseau à proximité", tr: "Yakında ağ yok", tw: "附近沒有網路", uk: "Поблизу немає мереж"),
+                        EmptyWifi::RadioOff => t!("Включите Wi‑Fi, чтобы увидеть сети", "Turn Wi‑Fi on to see networks", ja: "ネットワークを表示するには Wi‑Fi をオンにしてください", pt: "Ative o Wi‑Fi para ver as redes", zh: "开启 Wi‑Fi 以查看网络", es: "Activa el Wi‑Fi para ver las redes", de: "Wi‑Fi einschalten, um Netzwerke zu sehen", fr: "Activez le Wi‑Fi pour voir les réseaux", tr: "Ağları görmek için Wi-Fi'yi aç", tw: "開啟 Wi‑Fi 以檢視網路", uk: "Увімкніть Wi‑Fi, щоб побачити мережі"),
                     };
                     text(dc, label, r(18, 70, w - 18, 110), pal().dim, DT_LEFT);
                 }
@@ -219,4 +238,19 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                 text(dc, label, RECT { left: ir.left + sc(12), ..*ir }, if *what == 2 { BAD } else { pal().text }, DT_LEFT);
             }
         }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EmptyWifi, empty_wifi_kind};
+
+    #[test]
+    fn empty_wifi_reports_location_denied_before_empty_or_off() {
+        assert_eq!(empty_wifi_kind(false, false, false), EmptyWifi::Loading);
+        assert_eq!(empty_wifi_kind(false, true, true), EmptyWifi::Loading);
+        assert_eq!(empty_wifi_kind(true, true, true), EmptyWifi::NoAccess);
+        assert_eq!(empty_wifi_kind(true, true, false), EmptyWifi::NoAccess);
+        assert_eq!(empty_wifi_kind(true, false, true), EmptyWifi::NoNetworks);
+        assert_eq!(empty_wifi_kind(true, false, false), EmptyWifi::RadioOff);
+    }
 }
