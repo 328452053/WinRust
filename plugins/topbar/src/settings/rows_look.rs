@@ -68,24 +68,27 @@ pub(super) unsafe fn saved_looks_rows() -> Vec<Row> {
             }
         }).swatch(accent).hint(hint));
     }
-    // Follow Windows: one saved look for the light app mode, one for the dark; a click takes the next one
-    if !list.is_empty() {
+    // The Windows pair also works before the first custom look has been saved.
+    {
         let names = st::windows_looks();
         v.push(head(t!("Как в Windows", "Follow Windows", ja: "Windows に合わせる", pt: "Seguir o Windows", zh: "跟随 Windows", es: "Seguir a Windows", tw: "跟隨 Windows", uk: "Як у Windows")));
         for light in [true, false] {
             let label = if light { t!("Светлый", "Light", ja: "ライト", pt: "Claro", zh: "浅色", es: "Claro", tw: "淺色", uk: "Світлий") } else { t!("Тёмный", "Dark", ja: "ダーク", pt: "Escuro", zh: "深色", es: "Oscuro", tw: "深色", uk: "Темний") };
             let cur = if light { &names.light } else { &names.dark };
-            let hint = if cur.is_empty() { t!("Выбрать…", "Choose…", ja: "選択…", pt: "Escolher…", zh: "选择…", es: "Elegir…", tw: "選擇…", uk: "Вибрати…").to_string() } else { cur.clone() };
+            let hint = if let Some(style) = st::WindowsLooks::builtin_style(cur) {
+                style_name(style).to_string()
+            } else if cur.is_empty() {
+                t!("Выбрать…", "Choose…", ja: "選択…", pt: "Escolher…", zh: "选择…", tw: "選擇…", uk: "Вибрати…", cs: "Vybrat…", es: "Elegir…", de: "Auswählen…", fr: "Choisir…", tr: "Seç…", ko: "선택…").to_string()
+            } else { cur.clone() };
             v.push(Row::new(label, Kind::Action, move |_| {
-                let list = st::themes();
+                let mut choices: Vec<_> = st::themes().into_iter().map(|t| t.name).collect();
+                choices.extend(ALL.iter().copied().map(st::WindowsLooks::builtin_key));
                 let mut names = st::windows_looks();
                 let slot = if light { &mut names.light } else { &mut names.dark };
-                let next = list.iter().position(|t| t.name == *slot).map_or(0, |i| (i + 1) % list.len().max(1));
-                if let Some(t) = list.get(next) {
-                    *slot = t.name.clone();
-                    let _ = st::set_windows_looks(&names);
-                    relook(true);
-                }
+                let next = choices.iter().position(|key| key == slot).map_or(0, |i| (i + 1) % choices.len());
+                *slot = choices.swap_remove(next);
+                let _ = st::set_windows_looks(&names);
+                relook(true);
             }).hint(hint));
         }
         if names != st::WindowsLooks::default() {
