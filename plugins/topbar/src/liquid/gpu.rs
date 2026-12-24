@@ -46,6 +46,9 @@ pub(crate) fn warm() {
             }
         }
         let _reset = Reset(mine);
+        if winrust_common::vulkan::crashed() {
+            rust_glass::avoid_vulkan();
+        }
         let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
             return;
         };

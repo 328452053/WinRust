@@ -178,6 +178,9 @@ fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
 }
 
 fn main() -> Result<(), String> {
+    if winrust_common::vulkan::crashed() {
+        rust_glass::avoid_vulkan();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut app = Glass::load();
     // asked for, or nobody has been here yet: the bar opens the page after a first install, this covers its failing to

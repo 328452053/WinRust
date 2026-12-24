@@ -38,6 +38,14 @@ const HALF_MIN: f32 = 64.0;
 /// Shape kind of the inside of glass drawn at half resolution.
 const HALF_SHAPE: u32 = 6;
 
+static NO_VULKAN: AtomicBool = AtomicBool::new(false);
+
+/// Draws with DirectX 12 or Metal only, for a machine whose Vulkan driver crashes. Call it before the first window or
+/// [`Headless`](crate::headless::Headless). The environment variable `WGPU_BACKEND` still wins. Added for WinRust.
+pub fn avoid_vulkan() {
+    NO_VULKAN.store(true, Ordering::Relaxed);
+}
+
 /// Device and queue, shared by all windows.
 pub struct Gpu {
     // Kept for as long as the device and its surfaces live.
@@ -54,6 +62,9 @@ impl Gpu {
     pub fn instance() -> wgpu::Instance {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = wgpu::Backends::PRIMARY;
+        if NO_VULKAN.load(Ordering::Relaxed) {
+            desc.backends -= wgpu::Backends::VULKAN;
+        }
         if cfg!(not(debug_assertions)) {
             desc.flags = wgpu::InstanceFlags::empty();
         }
