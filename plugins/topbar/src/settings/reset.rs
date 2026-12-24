@@ -75,8 +75,10 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             crate::arrange::LOCK.store(0xFF, Relaxed);
             off!(Opt::NoMenuHints);
         }
+        10 => clock_format::reset(),
         // the Reset section: everything at once, the way its own row does
         _ => {
+            clock_format::reset();
             i18n::style::reset_all();
             crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
             crate::barmon::set_chosen("");
