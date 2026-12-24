@@ -1,8 +1,11 @@
 #![windows_subsystem = "windows"]
-// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from winrust-common).
+// wiztree [X:]  Disk usage treemap: NTFS MFT, or a directory walk on ReFS and other file systems (the same reader as rs-du, from winrust-common).
 // Click a folder: go in. Right click / Backspace: up. Click a file: show it in Explorer. Tab: next drive. F5: rescan. Esc: quit.
-// Needs admin (raw volume); starts itself elevated (UAC) when it is not.
+// Needs admin for the NTFS MFT (raw volume); starts itself elevated (UAC) when it is not.
 // shortcuts: one level of the tree at a time, expand Other to see smaller entries; a folder's own index size is not counted (see common/src/mft.rs).
+// limitations: on the directory-walk path hard links count per entry, ReFS block clones can push allocated totals above physical usage,
+// inaccessible folders are skipped and reported in the status line, and on NTFS attribute lists are not followed
+// (extension records found in the MFT are merged; data outside the read MFT range can be missed).
 mod layout;
 mod ui;
 
@@ -116,7 +119,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::{layout::*, ui::footer_hint};
+    use crate::{layout::*, ui, ui::footer_hint};
     use windows_sys::Win32::Foundation::RECT;
     use winrust_common::mft::*;
 
@@ -178,6 +181,22 @@ mod tests {
         let total: f64 = (1..=5).map(a).sum();
         assert!((total - 120_000.0).abs() < 1.0, "area {total}");
         assert!((a(1) / a(2) - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scan_issues_are_shown_in_status() {
+        assert_eq!(ui::issue_status(&[]), "");
+        let one = ScanIssue { path: r"X:\locked".into(), kind: IssueKind::Open, code: 5 };
+        assert!(ui::issue_status(std::slice::from_ref(&one)).contains(r"X:\locked"));
+        let two = ui::issue_status(&[one, ScanIssue { path: r"X:\x".into(), kind: IssueKind::List, code: 2 }]);
+        assert!(two.contains(r"X:\locked") && two.ends_with("(+1)"), "{two}");
+    }
+
+    #[test]
+    fn footer_keeps_scan_warnings_visible() {
+        assert_eq!(ui::footer_text("", None, || "hint".into()), "hint");
+        assert_eq!(ui::footer_text("Could not open X:\\locked", None, || "hint".into()), "Could not open X:\\locked");
+        assert_eq!(ui::footer_text("warn", Some("hover".into()), || "hint".into()), "hover");
     }
 
     #[test]

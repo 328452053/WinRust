@@ -6,9 +6,11 @@
 extern crate winrust_common;
 mod clean;
 use winrust_common::mft::*;
-// Reads the NTFS MFT (see mft.rs), sums sizes up the parent chain, prints the biggest folders and files. Needs admin (raw volume handle).
-// shortcuts: attribute lists / extension records are ignored (very fragmented files are undercounted),
-// folder index sizes are not counted; upgrade if numbers drift from Explorer.
+// Reads the NTFS MFT (see mft.rs), or walks folders on ReFS and other file systems, sums sizes up the parent chain, prints the biggest folders and files. Needs admin for the MFT (raw volume handle).
+// shortcuts: on NTFS attribute lists are not followed; extension records found in the MFT are merged, but data outside the read MFT
+// range can be missed (very fragmented files may be undercounted); folder index sizes are not counted.
+// On the directory-walk path hard links are counted per directory entry, ReFS block clones can make allocated totals exceed physical
+// usage, inaccessible folders are skipped with a warning on stderr, and reparse points are listed with zero size and not followed.
 use std::{collections::{HashMap, HashSet}, env, fs, io::Write, path::{Path, PathBuf}};
 
 /// Bytes under `p`, not following symlinks/junctions.
@@ -107,7 +109,9 @@ fn main() {
     if flag("--restore") { return clean::restore(drive); }
     if flag("--purge") { return clean::purge(drive, true); }
     let t = std::time::Instant::now();
-    let recs = scan(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let out = scan_detailed(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    for issue in &out.issues { eprintln!("{}", issue.message()); }
+    let recs = out.recs; // warnings go to stderr, keeping --json stdout valid
     let tot = totals(&recs, logical);
     if flag("--clean") { clean::clean(&recs, &tot, drive, flag("--apply"), flag("--ask"), flag("--all"), flag("--safe")); return; }
     let mut dirs: Vec<(u32, u64)> = vec![];
@@ -189,6 +193,12 @@ mod tests {
         b[o..o + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
         b[0x18] = (o + 8) as u8; b[0x19] = ((o + 8) >> 8) as u8;
         b
+    }
+
+    #[test]
+    fn json_escape_keeps_output_valid() {
+        assert_eq!(json_escape("a\\b\"c"), "a\\\\b\\\"c");
+        assert_eq!(json_escape("a\nb\tc\u{1}"), "a\\nb\\tc\\u0001");
     }
 
     #[test]

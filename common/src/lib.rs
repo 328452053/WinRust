@@ -27,6 +27,7 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
+pub(crate) mod mft_walk;
 pub mod mft_runs;
 pub mod mods;
 pub mod frames;
