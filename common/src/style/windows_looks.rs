@@ -85,7 +85,7 @@ fn find_pair(names: &WindowsLooks, themes: &[Theme]) -> Option<[Look; 2]> {
     Some([find(names.light.as_str())?, find(names.dark.as_str())?])
 }
 
-fn windows_is_light() -> bool {
+pub(super) fn windows_is_light() -> bool {
     crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme").unwrap_or(1) != 0
 }
 
@@ -105,8 +105,13 @@ pub(super) fn reload() -> bool {
     changed
 }
 
-/// Update the effective saved look on a Windows appearance notification. No settings are written.
+/// Update the effective look on a Windows appearance notification: whether this program looks different now. No settings are written.
 pub fn refresh_windows_look() -> bool {
+    let shared = refresh_shared();
+    super::own::refresh().unwrap_or(shared)
+}
+
+fn refresh_shared() -> bool {
     let mut state = STATE.lock().unwrap();
     let before = state.active();
     if before.is_none() { return false; }

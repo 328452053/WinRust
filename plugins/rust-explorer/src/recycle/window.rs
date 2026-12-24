@@ -14,7 +14,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         && winrust_common::style::refresh_windows_look();
     if style_changed || windows_changed {
         // the topbar switched the WinRust style: new colours and fonts now, like the file manager
-        if style_changed { winrust_common::style::reload(); }
+        if style_changed { crate::ownstyle::load(); winrust_common::style::reload(); }
         let old = FONTS.replace([0; 4]);
         for f in old.into_iter().filter(|&f| f != 0) { DeleteObject(f as _); }
         style_edit(EDIT.get());

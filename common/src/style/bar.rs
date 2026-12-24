@@ -1,5 +1,5 @@
 //! Taskbar placement, sizing, opacity, auto-hide, and Alt+Tab monitor preferences.
-use super::{CachedU8, Flag, Style, style, windows_looks};
+use super::{CachedU8, Flag, Style, bar_style, windows_looks};
 use std::io;
 
 pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
@@ -55,7 +55,7 @@ static ALIGN_LEFT: Flag = Flag::new("align-left.txt");
 /// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
 /// Windows it runs on: left on 10, centered on 11. Re-read once a second.
 pub fn align_left() -> bool {
-    if style() == Style::Win7 {
+    if bar_style() == Style::Win7 {
         return true; // the Windows 7 style always runs from the left corner
     }
     ALIGN_LEFT.get(|| !crate::win11())
@@ -85,7 +85,7 @@ static START_LEFT: Flag = Flag::new("start-left.txt");
 
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
-    if style() == Style::Win7 {
+    if bar_style() == Style::Win7 {
         return true; // in the Windows 7 style Start sits in the left corner, as on Windows 7
     }
     START_LEFT.get(|| false)
@@ -168,7 +168,7 @@ pub fn reset_side() {
 
 /// The tiling style's strip sits at the top until an edge is chosen; a chosen bottom counts too (#1745).
 pub fn tiling_top() -> bool {
-    tiling_top_of(style(), SIDE.get(|s| saved_side(s.as_deref())))
+    tiling_top_of(bar_style(), SIDE.get(|s| saved_side(s.as_deref())))
 }
 
 fn tiling_top_of(style: Style, side: u8) -> bool {

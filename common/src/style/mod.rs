@@ -12,6 +12,7 @@ mod cache;
 mod corners;
 mod fonts;
 mod glass;
+mod own;
 mod palette;
 mod storage;
 mod themes;
@@ -39,6 +40,7 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
+pub use own::{OwnStyle, set_own_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
@@ -164,8 +166,13 @@ fn reload_manual_style() {
     store(Style::parse(&name.unwrap_or_default()));
 }
 
-/// The current style. The file is read again within a second of a change, so a program that missed the broadcast still follows.
+/// The style this program shows: the shared one, unless it has its own (`set_own_style`).
 pub fn style() -> Style {
+    own::active().unwrap_or_else(bar_style)
+}
+
+/// The shared style, which the bar shows. The file is read again within a second of a change, so a program that missed the broadcast still follows.
+pub fn bar_style() -> Style {
     if let Some(look) = windows_looks::active() { return look.style; }
     if CUR.load(Relaxed) == u8::MAX || stale(READ_AT.load(Relaxed)) {
         reload_manual_style();

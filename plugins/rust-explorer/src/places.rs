@@ -135,7 +135,7 @@ pub(super) fn work_strips() -> (i32, i32) {
     use winrust_common::style::{self, Side, Style};
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::style());
+    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::bar_style());
     let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
     let autohide = style::autohide() || floats;
     let bar_s = bar_strips(side, theme, autohide, b, sh);
@@ -187,5 +187,5 @@ pub(super) fn desk_bottom() -> i32 {
     if reserved > 0 { return reserved + ui::sc(4); }
     if top > 0 { return 0; } // a top bar leaves the bottom edge available for desktop icons
     let bar_up = unsafe { !FindWindowW(w("topbar").as_ptr(), ptr::null()).is_null() };
-    if bar_up && matches!(winrust_common::style::style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
+    if bar_up && matches!(winrust_common::style::bar_style(), winrust_common::style::Style::Dock | winrust_common::style::Style::Mac) { ui::sc(52) } else { ui::sc(8) }
 }
