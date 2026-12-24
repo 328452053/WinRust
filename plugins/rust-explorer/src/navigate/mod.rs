@@ -202,12 +202,12 @@ fn starts_with_lower(name: &str, lower: &str) -> bool {
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
-/// round to the top. Case is ignored; `name_at(i)` is None for the date-group heading rows, which are never a match. A list
+/// round to the top. Case is ignored; `names_at(i)` is empty for the date-group heading rows, which are never a match. A list
 /// with LVS_OWNERDATA asks us because it has no items of its own to search: unanswered, it always lands on the first row.
-pub(super) fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(usize) -> Option<String>) -> Option<usize> {
+pub(super) fn find_row<N: IntoIterator<Item = String>>(len: usize, start: usize, typed: &str, names_at: impl Fn(usize) -> N) -> Option<usize> {
     let typed = typed.to_lowercase();
     if typed.is_empty() || len == 0 { return None; }
-    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| name_at(i).is_some_and(|n| starts_with_lower(&n, &typed)))
+    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| names_at(i).into_iter().any(|n| starts_with_lower(&n, &typed)))
 }
 
 pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }

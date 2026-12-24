@@ -17,24 +17,6 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
-            // typing a letter jumps to the next row that starts with it (#81): a virtual list asks us to search
-            LVN_ODFINDITEMW if nm.hwndFrom == list => {
-                let f = &*(lp as *const NMLVFINDITEMW);
-                if f.lvfi.flags & (LVFI_STRING | LVFI_PARTIAL) == 0 || f.lvfi.psz.is_null() { return -1; }
-                let mut n = 0;
-                while *f.lvfi.psz.add(n) != 0 { n += 1; }
-                let q = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n)).to_lowercase();
-                return ST.with_borrow(|st| {
-                    let len = st.rows.len();
-                    let start = usize::try_from(f.iStart).unwrap_or(0);
-                    let drives = this_pc(&st.dir) && !ui::searching();
-                    (0..len).map(|k| (start + k) % len).find(|&i| {
-                        let row = &st.rows[i];
-                        !row.hdr && (row.name.to_lowercase().starts_with(&q)
-                            || (drives && ui::drive_text(&row.name, 0).to_lowercase().starts_with(&q)))
-                    }).map_or(-1, |i| i as isize)
-                });
-            }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
@@ -93,15 +75,17 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
-                // typing a name in the list selects the matching row (#130); -1 = no match, the selection stays
+                // typing a name in the list selects the matching row (#81, #130); -1 = no match, the selection stays
                 let f = &*(lp as *const NMLVFINDITEMW);
-                if f.lvfi.flags & LVFI_STRING == 0 || f.lvfi.psz.is_null() { return -1; }
+                if f.lvfi.flags & (LVFI_STRING | LVFI_PARTIAL) == 0 || f.lvfi.psz.is_null() { return -1; }
                 let mut n = 0;
                 while *f.lvfi.psz.add(n) != 0 { n += 1; }
                 let typed = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n));
                 let start = usize::try_from(f.iStart).unwrap_or(0);
                 let hit = ST.with(|c| c.try_borrow().ok().and_then(|st| {
-                    find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).map(|r| shown_name(&r.name, desk())))
+                    let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
+                    find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).into_iter()
+                        .flat_map(move |r| [Some(shown_name(&r.name, desk())), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
                 }));
                 return hit.map_or(-1, |i| i as LRESULT);
             }
@@ -274,3 +258,49 @@ pub(crate) unsafe fn keyboard_menu(h: HWND, list: HWND) {
     list_menu(h, i, at);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The row the list is told when `typed` is typed with the search starting at row `start`.
+    fn typed_row(start: i32, typed: &str) -> isize {
+        let text = w(typed);
+        let mut f: NMLVFINDITEMW = unsafe { std::mem::zeroed() }; // no window: `hwndFrom` is null, like `ST.list` in a test
+        f.hdr.code = LVN_ODFINDITEMW;
+        f.iStart = start;
+        f.lvfi.flags = LVFI_STRING | LVFI_PARTIAL;
+        f.lvfi.psz = text.as_ptr();
+        unsafe { on_notify(ptr::null_mut(), &f as *const _ as LPARAM) }
+    }
+
+    fn show(dir: &str, names: &[&str]) {
+        ST.with_borrow_mut(|st| {
+            st.dir = PathBuf::from(dir);
+            st.rows = names.iter().map(|n| Row { name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        });
+    }
+
+    #[test]
+    fn typing_selects_by_the_name_the_list_shows() {
+        // search results carry whole paths, the list shows the file names
+        show(r"C:\", &[r"C:\a\report.txt", r"C:\b\tool.lnk"]);
+        ui::set_search(Some("o".into()));
+        assert_eq!(typed_row(0, "rep"), 0);
+        assert_eq!(typed_row(0, "Tool"), 1);
+        assert_eq!(typed_row(0, "c"), -1, "no shown name starts with the drive letter");
+        ui::set_search(None);
+        // a folder
+        show(r"C:\a", &["notes.txt", "report.txt", "Reports"]);
+        assert_eq!(typed_row(0, "rep"), 1);
+        assert_eq!(typed_row(2, "rep"), 2);
+        assert_eq!(typed_row(0, "x"), -1);
+        // This PC: by the volume label and by the letter
+        show(THIS_PC, &[r"C:\", r"D:\"]);
+        ui::DRIVES.set([(r"C:\", "System (C:)"), (r"D:\", "Games (D:)")].map(|(root, title)| ui::Drive { root: root.into(), title: title.into(), kind: "", cap: None, icon: 0, sys: -1 }).into());
+        assert_eq!(typed_row(0, "games"), 1);
+        assert_eq!(typed_row(0, "d"), 1);
+        assert_eq!(typed_row(0, "c"), 0);
+        ui::DRIVES.take();
+        show("", &[]);
+    }
+}
