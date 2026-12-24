@@ -8,6 +8,7 @@ mod ui;
 pub(crate) mod pin;
 mod lens;
 mod frame;
+mod modes;
 pub(crate) mod hint;
 mod actions;
 mod capture;
@@ -130,8 +131,12 @@ pub fn running() -> bool {
 }
 
 /// `video`: opened to record (Win+Shift+R).
-pub fn start(video: bool) {
-    crate::shared::spawn_one(&BUSY, move || unsafe { run(video) });
+pub fn start(video: bool, key: u32) {
+    if running() {
+        if !video && key != 0 { modes::request(key); }
+        return;
+    }
+    crate::shared::spawn_one(&BUSY, move || unsafe { capture::run_with_key(video, key) });
 }
 
 pub(in crate::clip) fn sound_on() -> bool {

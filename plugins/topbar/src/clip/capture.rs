@@ -56,6 +56,10 @@ unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
 
 /// The overlay from opening to the end. `topbar --clip` calls it directly.
 pub(crate) unsafe fn run(video: bool) {
+    run_with_key(video, 0);
+}
+
+pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     // physical pixels on every monitor: with system awareness a secondary monitor at another scale is cut short (#77)
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
     let (vx, vy, w, h) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
@@ -96,6 +100,7 @@ pub(crate) unsafe fn run(video: bool) {
     let f_ico = CreateFontW(-((15.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(icon_face()).as_ptr());
     let f_dim = CreateFontW(-((12.0 * scale).round() as i32), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, crate::wide(ui_face()).as_ptr());
 
+    let initial = if video { Mode::Region } else { modes::load() };
     ST.set(Some(St {
         toolbar: toolbar::current(),
         orig,
@@ -106,12 +111,12 @@ pub(crate) unsafe fn run(video: bool) {
         w,
         h,
         scale,
-        mode: Mode::Region,
+        mode: initial,
         video,
         scroll_hint: None,
         mon: pointer_monitor(vx, vy, bounds),
         film: None,
-        sel: None,
+        sel: (initial == Mode::Full).then_some(bounds),
         drag: None,
         tool: None,
         strokes: Vec::new(),
@@ -151,6 +156,7 @@ pub(crate) unsafe fn run(video: bool) {
     if !hw.is_null() {
         OVERLAY.store(hw as usize, Relaxed);
         crate::force_fg(hw);
+        modes::listen(hw, key);
         SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None);
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
@@ -166,6 +172,9 @@ pub(crate) unsafe fn run(video: bool) {
     DeleteObject(dim);
     DeleteObject(dim_sel);
     let state = ST.take().unwrap();
+    if !video && !state.video && state.mode != initial {
+        modes::save(state.mode);
+    }
     if !state.crosshair.is_null() { DestroyCursor(state.crosshair); }
     if let Some((r, win)) = state.film {
         if win != 0 {

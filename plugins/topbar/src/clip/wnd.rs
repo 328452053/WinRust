@@ -19,6 +19,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         return scroll::dispatch(hw, msg, wp, lp);
     }
     match msg {
+        modes::CYCLE => {
+            if GetFocus() == hw { modes::cycle(hw); }
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_SETCURSOR => {
             let cur = ST.with_borrow(|slot| slot.as_ref().map_or(IDC_CROSS, |s| s.cursor));
@@ -125,6 +129,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_DESTROY => {
+            modes::listen(null_mut(), 0);
             scroll::clear();
             KillTimer(hw, ANIM_TIMER);
             PostQuitMessage(0);
