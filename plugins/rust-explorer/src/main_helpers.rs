@@ -49,3 +49,18 @@ pub(crate) unsafe fn toggle_fullscreen(h: HWND) { unsafe {
         SetWindowPos(h, ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     }
 }}
+
+/// The mouse wheel over the folder area (items, empty space and margins). With Ctrl: bigger or smaller, as in Explorer.
+/// Without it: empty space in the list reports itself transparent, so there and in the left margin Windows gives the wheel
+/// to the window behind the list, which passes it on (#1779). True when the message is done with.
+pub(crate) unsafe fn folder_wheel(msg: &MSG) -> bool { unsafe {
+    let list = ST.with_borrow(|st| st.list);
+    if msg.wParam & 0x0008 != 0 { // 8 = MK_CONTROL
+        if msg.hwnd != list && !ui::over_list_area(list, msg.lParam) { return false; }
+        zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
+    } else {
+        if desk() || msg.hwnd != GetParent(list) || !ui::over_list_area(list, msg.lParam) { return false; }
+        SendMessageW(list, WM_MOUSEWHEEL, msg.wParam, msg.lParam);
+    }
+    true
+}}
