@@ -53,8 +53,35 @@ pub fn show(ty: u32, b: &[u8]) -> String {
         7 => String::from_utf16_lossy(&units(b)).trim_end_matches('\0').replace('\0', "|"),
         4 if b.len() == 4 => format!("0x{:x}", u32::from_le_bytes(b.try_into().unwrap())),
         11 if b.len() == 8 => format!("0x{:x}", u64::from_le_bytes(b.try_into().unwrap())),
-        _ => b.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "),
+        _ => hex(b, usize::MAX),
     }
+}
+
+/// The first `max` characters of `show`; hex data is formatted only as far as that, not for the whole value.
+pub fn preview(ty: u32, b: &[u8], max: usize) -> String {
+    match ty {
+        1 | 2 | 7 => {}
+        4 if b.len() == 4 => {}
+        11 if b.len() == 8 => {}
+        _ => return hex(b, max),
+    }
+    show(ty, b).chars().take(max).collect()
+}
+
+/// Bytes as "0a ff 10", cut to `max` characters, in one buffer. Byte i starts at character 3 * i.
+fn hex(b: &[u8], max: usize) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let b = &b[..b.len().min(max / 3 + 1)];
+    let mut s = String::with_capacity(b.len() * 3);
+    for (i, &x) in b.iter().enumerate() {
+        if i > 0 {
+            s.push(' ');
+        }
+        s.push(DIGITS[(x >> 4) as usize] as char);
+        s.push(DIGITS[(x & 15) as usize] as char);
+    }
+    s.truncate(max);
+    s
 }
 
 /// The typed text back to bytes. Numbers: decimal or 0x..; binary: hex pairs; multi-string: lines split by |.

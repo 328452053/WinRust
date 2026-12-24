@@ -9,7 +9,7 @@ mod ops;
 mod value;
 
 use ops::{delete, edit_value, export, import, new_key, new_value, rename};
-use value::{ROOTS, kind, readable, show};
+use value::{ROOTS, kind, preview, readable, show};
 
 thread_local! {
     pub(super) static TREE: Cell<isize> = const { Cell::new(0) };
@@ -73,7 +73,7 @@ pub(super) fn show_values() {
     let mut v = if item == 0 { vec![] } else { reg::values(&readable(&path)) };
     v.sort_by_key(|v| v.0.to_lowercase());
     for (name, ty, data) in &v {
-        let mut shown: String = show(*ty, data).chars().take(300).collect();
+        let mut shown = preview(*ty, data, 300);
         if *ty == 7 {
             shown = shown.replace('|', " ");
         }
@@ -273,7 +273,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::value::{parse, show};
+    use super::value::{parse, preview, show};
 
     #[test]
     fn typed_values_round_trip() {
@@ -284,5 +284,23 @@ mod tests {
         assert_eq!(parse(4, "0x100000000"), None);
         assert_eq!(parse(3, "abc"), None);
         assert_eq!(parse(3, "ёё"), None);
+    }
+
+    #[test]
+    fn preview_is_the_start_of_show() {
+        let bytes: Vec<u8> = (0..5000u32).map(|i| (i * 37) as u8).collect();
+        let text: Vec<u8> = "aé😀|b\0c\0\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for n in [0, 1, 2, 4, 8, 99, 100, 101, 102, 300, 5000] {
+            for ty in [0, 3, 4, 8, 11] {
+                for max in [0, 1, 2, 3, 299, 300, 301] {
+                    assert_eq!(preview(ty, &bytes[..n], max), show(ty, &bytes[..n]).chars().take(max).collect::<String>(), "{ty} {n} {max}");
+                }
+            }
+        }
+        for ty in [1, 2, 7] {
+            assert_eq!(preview(ty, &text, 3), show(ty, &text).chars().take(3).collect::<String>());
+        }
+        assert_eq!(show(3, &[0x0a, 0xff, 0x10]), "0a ff 10");
+        assert_eq!(preview(3, &vec![0xab; 1 << 20], 300).len(), 300);
     }
 }
