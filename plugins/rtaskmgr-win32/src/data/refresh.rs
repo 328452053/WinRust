@@ -96,6 +96,7 @@ impl Data {
         // ---- processes and suspicious activity ----
         static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
+        let lang = lang!();
         for p in self.sys.processes().values() {
             let pid = p.pid().as_u32();
             let exe = p.exe().map(|e| e.display().to_string()).filter(|e| !e.is_empty());
@@ -113,7 +114,8 @@ impl Data {
                 _ => suspect::Sig::Unknown,
             };
             let name = p.name().to_string_lossy().into_owned();
-            let reasons = suspect::assess(&suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir });
+            let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir };
+            let reasons = self.assessed.reasons(pid, &facts, lang, suspect::assess);
             let d = p.disk_usage();
             self.procs.push(Proc {
                 pid,
@@ -133,6 +135,7 @@ impl Data {
             });
         }
         self.susp_info.retain(|k, _| cur.contains_key(k));
+        self.assessed.retain(|pid| cur.contains_key(&pid));
         self.user_cache.retain(|k, _| cur.contains_key(k));
         self.efficiency.retain(|p| cur.contains_key(p));
         self.suspended.retain(|p| cur.contains_key(p));

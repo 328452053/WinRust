@@ -8,6 +8,7 @@ use std::{
 use store::Rule;
 use sysinfo::{Networks, Pid, System};
 
+mod assess;
 mod hints;
 mod refresh;
 
@@ -131,6 +132,7 @@ pub struct Data {
     pub cfg: store::Settings,
     sig: suspect::SigCache,
     susp_info: HashMap<u32, (u8, u32)>,
+    assessed: assess::Assessed,
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
     pub perf: Option<perf::Perf>,
@@ -222,6 +224,7 @@ impl Data {
             cfg,
             sig: suspect::SigCache::new(),
             susp_info: HashMap::new(),
+            assessed: Default::default(),
             net: HashMap::new(),
             perf: perf::Perf::new(),
             sample: perf::Sample::default(),
