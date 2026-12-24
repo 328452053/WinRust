@@ -140,3 +140,46 @@ pub(crate) unsafe fn output_menu(back: bool) {
         }
     });
 }
+
+/// SndVol can leave an existing mixer minimized when launched again.
+pub(in crate::fly) unsafe fn open_mixer() {
+    let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+    let mixer = windows.join(r"System32\SndVol.exe");
+    let existing = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).copied().find(|&w| {
+        IsWindowVisible(w) != 0 && GetWindow(w, GW_OWNER).is_null() && exe_of(w).eq_ignore_ascii_case(&mixer.to_string_lossy())
+    }));
+    if let Some(w) = existing {
+        bring(w);
+    } else if Command::new(mixer).creation_flags(NO_WINDOW).spawn().is_err() {
+        open(&wide("ms-settings:apps-volume"));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpeakerAction { Mixer, Output, Settings }
+
+fn speaker_items() -> [(SpeakerAction, &'static str); 3] {
+    [
+        (SpeakerAction::Mixer, t!("Микшер громкости", "Volume mixer", ja: "音量ミキサー", pt: "Mixer de volume", zh: "音量合成器", cs: "Směšovač hlasitosti", es: "Mezclador de volumen", de: "Lautstärkemixer", fr: "Mélangeur de volume", tr: "Ses düzeyi karıştırıcısı", tw: "音量混音器", ko: "볼륨 믹서", uk: "Мікшер гучності")),
+        (SpeakerAction::Output, output_title()),
+        (SpeakerAction::Settings, t!("Параметры звука", "Sound settings", ja: "サウンド設定", pt: "Configurações de som", zh: "声音设置", cs: "Nastavení zvuku", es: "Configuración de sonido", de: "Soundeinstellungen", fr: "Paramètres audio", tr: "Ses ayarları", tw: "音效設定", ko: "소리 설정", uk: "Параметри звуку")),
+    ]
+}
+
+pub(crate) unsafe fn speaker_menu(cx: i32) {
+    let entries = speaker_items();
+    let rows = entries.iter().map(|&(_, label)| MItem::new(label)).collect();
+    menu(cx, None, rows, move |i| match entries[i].0 {
+        SpeakerAction::Mixer => open_mixer(),
+        SpeakerAction::Output => output_menu(false),
+        SpeakerAction::Settings => open(&wide("ms-settings:sound")),
+    });
+}
+
+#[test]
+fn speaker_menu_keeps_mixer_first_and_links_the_output_picker() {
+    let rows = speaker_items();
+    assert_eq!(rows.map(|(action, _)| action), [SpeakerAction::Mixer, SpeakerAction::Output, SpeakerAction::Settings]);
+    assert_eq!(rows[1].1, output_title());
+    assert!(rows.iter().all(|(_, label)| !label.is_empty()));
+}

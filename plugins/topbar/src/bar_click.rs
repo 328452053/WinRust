@@ -56,10 +56,13 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                 });
             }
         },
-        // right click on the speaker: straight to the list of sound outputs
         VOL_I if !left => {
             fly::close_now();
-            fly::output_menu(false);
+            if mid {
+                fly::output_menu(false);
+            } else {
+                fly::speaker_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), VOL_I));
+            }
         }
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
