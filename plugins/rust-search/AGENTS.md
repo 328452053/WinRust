@@ -17,6 +17,7 @@ The client side of the pipe is in `common/src/search.rs`; topbar uses it too.
 |---|---|
 | `main.rs`, `index.rs`, `ntfs.rs`, `search.rs`, `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
 | `bin/rs-launcher/` | `rs-launcher.exe` UI, window procedure, input/IME, launch/mods/hotkeys, context menu, purge flow, and GDI/GDI+ rendering |
+| `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
 | `common.rs` | NTFS drive list and helpers shared by both programs |
 | `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name |
 | `recent.rs` | search history |

@@ -1,6 +1,9 @@
 use super::*;
 
 /// `5.min` and friends: seconds.
+/// A century: a longer interval does not fit the clock, and adding it would panic.
+const LONGEST: f64 = 100.0 * 365.0 * 86400.0;
+
 fn secs(x: &Dynamic) -> Option<f64> {
     x.as_int().map(|i| i as f64).or_else(|_| x.as_float()).ok()
 }
@@ -198,7 +201,7 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.register_fn("command", move |name: &str, f: FnPtr| a(&|r| r.commands.push((name.to_string(), f.clone()))));
     let a = add.clone();
     e.register_fn("every", move |s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
+        let s = secs(&s).filter(|s| *s >= 1.0).map(|s| s.min(LONGEST)).ok_or_else(|| -> Box<EvalAltResult> { t!("every: интервал не меньше 1 секунды (пример: every 5.min { ... })", "every: the interval is at least 1 second (example: every 5.min { ... })", ja: "every: 間隔は 1 秒以上です (例: every 5.min { ... })", pt: "every: o intervalo é de pelo menos 1 segundo (exemplo: every 5.min { ... })", zh: "every：间隔至少 1 秒（例如 every 5.min { ... }）", es: "every: el intervalo es de al menos 1 segundo (ejemplo: every 5.min { ... })", de: "every: Das Intervall beträgt mindestens 1 Sekunde (Beispiel: every 5.min { ... })", fr: "every : l’intervalle doit être d’au moins 1 seconde (exemple : every 5.min { ... })", tr: "every: aralık en az 1 saniye olmalı (örnek: every 5.min { ... })", tw: "every：間隔至少需 1 秒（範例：every 5.min { ... }）", uk: "every: інтервал не менше 1 секунди (приклад: every 5.min { ... })").into() })?;
         a(&|r| r.every.push((s, f.clone())));
         Ok(())
     });
@@ -223,7 +226,7 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     });
     let a = add.clone();
     e.register_fn("widget", move |name: &str, s: Dynamic, f: FnPtr| -> Res<()> {
-        let s = secs(&s).filter(|s| *s >= 1.0).unwrap_or(5.0);
+        let s = secs(&s).filter(|s| *s >= 1.0).map_or(5.0, |s| s.min(LONGEST));
         a(&|r| r.widgets.push((name.to_string(), s, f.clone())));
         Ok(())
     });

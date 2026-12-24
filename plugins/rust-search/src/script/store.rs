@@ -65,7 +65,7 @@ mod tests {
     use super::*;
 
     fn script(name: &str, src: &str) -> Script {
-        let dir = std::env::temp_dir().join(format!("winrust-store-test-{}", std::process::id())).join(name);
+        let dir = crate::script::tests::dir().join(name);
         let _ = std::fs::remove_dir_all(&dir);
         load(src, Arc::new(NullHost), Ctx { name: name.into(), dir }).unwrap()
     }

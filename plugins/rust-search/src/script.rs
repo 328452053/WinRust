@@ -338,9 +338,13 @@ mod tests {
         }
     }
 
-    fn dir() -> PathBuf {
-        std::env::temp_dir().join(format!("winrust-script-test-{}", std::process::id()))
+    thread_local! { static DIR: Dir = Dir(std::env::temp_dir().join(format!("winrust-script-test-{}-{:?}", std::process::id(), std::thread::current().id()))); }
+    struct Dir(PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
     }
+    /// A folder of the running test, gone with its thread.
+    pub(super) fn dir() -> PathBuf { DIR.with(|d| d.0.clone()) }
     fn run(src: &str) -> (Result<Script, String>, Arc<Rec>) {
         let h = Arc::new(Rec::default());
         let ctx = Ctx { name: format!("t{}", src.len()), dir: dir() };
@@ -397,6 +401,15 @@ mod tests {
             check(src).map_err(|e| format!("{src}{e}")).unwrap();
         }
         assert_eq!(pre("let a = 1\ninside(a)\n!a\n"), "let a = 1;\ninside(a);\n!a\n", "these start a statement");
+    }
+
+    #[test]
+    fn a_timer_longer_than_the_clock_does_not_panic() {
+        let (s, _) = run("every 1e300 { }\nwidget(\"w\", 1e300, || \"\");");
+        let s = s.unwrap();
+        for secs in [s.every[0].0, s.widgets[0].1] {
+            let _ = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
+        }
     }
 
     #[test]

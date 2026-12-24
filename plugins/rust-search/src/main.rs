@@ -31,6 +31,7 @@ mod index;
 mod install;
 mod ntfs;
 mod search;
+mod watch;
 use index::*;
 use install::*;
 use ntfs::*;
@@ -102,13 +103,14 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
 
 /// One pipe instance: a client at a time, for ever.
 fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
+    let watch = watch::Watch::new();
     loop {
         let ok = unsafe { ConnectNamedPipe(pipe, ptr::null_mut()) };
         if ok != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED {
             // ManuallyDrop: the pipe handle is reused for the next client, so File must not close it
             let mut f = ManuallyDrop::new(unsafe { File::from_raw_handle(pipe as _) });
             let mut buf = [0u8; REQUEST_MAX];
-            if let Ok(n) = f.read(&mut buf) {
+            if let Ok(n) = watch.within(watch::REQUEST_TIME, || f.read(&mut buf)) {
                 // the typed text, then the client's exclusions, one per line (common/src/search.rs, request)
                 let req = String::from_utf8_lossy(&buf[..n]);
                 let (q, rest) = req.split_once('\n').unwrap_or((&req, ""));
@@ -121,8 +123,8 @@ fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
                     None => (!terms.is_empty()).then(|| render(&lock(idx).idx, drive, &terms, &rules)),
                 })).ok().flatten();
                 if let Some(out) = out {
-                    let _ = f.write_all(out.as_bytes());
-                    let _ = f.sync_all(); // FlushFileBuffers: wait until the client has read the reply
+                    // sync_all is FlushFileBuffers: wait until the client has read the reply
+                    let _ = watch.within(watch::REPLY_TIME, || f.write_all(out.as_bytes()).and_then(|_| f.sync_all()));
                 }
             }
         }
@@ -175,7 +177,7 @@ fn main() {
     if winrust_common::extract::serve_filter() {
         return;
     }
-    let mut args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let (mut drive, mut explicit) = ('C', None);
     if args.first().map(|a| a == "-d").unwrap_or(false) && args.len() >= 2 {
         drive = args[1].chars().next().unwrap_or('C').to_ascii_uppercase();

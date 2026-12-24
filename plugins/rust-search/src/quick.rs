@@ -127,25 +127,26 @@ pub fn expression(s: &str) -> Option<(String, usize)> {
     for c in s.chars().filter(|c| !c.is_whitespace()) {
         let c = match c {
             '（' => '(', '）' => ')', '＋' => '+', '－' | '−' => '-', '＊' | '×' | 'x' => '*',
-            '／' | '÷' => '/', '，' | ',' | '。' | '．' => '.', '％' => '%', '＾' => '^',
+            '／' | '÷' => '/', '，' => ',', '。' | '．' => '.', '％' => '%', '＾' => '^',
             '０'..='９' => (b'0' + (c as u32 - '０' as u32) as u8) as char,
             c => c,
         };
         match c {
             '(' => missing += 1,
             ')' => missing = missing.checked_sub(1)?,
-            '0'..='9' | '+' | '-' | '*' | '/' | '%' | '^' | '.' => {}
+            '0'..='9' | '+' | '-' | '*' | '/' | '%' | '^' | '.' | ',' => {}
             _ => return None,
         }
         value.push(c);
     }
     value.extend(std::iter::repeat_n(')', missing));
-    Some((value, missing))
+    Some((winrust_common::numbers::points(&value, winrust_common::numbers::decimal_comma()), missing))
 }
-/// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator.
+/// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator. `%` is the
+/// remainder in 7%3 and percent in 200+10%; "100%" alone is a search.
 pub fn calc(s: &str) -> Option<f64> {
     let t: Vec<char> = expression(s)?.0.chars().collect();
-    let ops = t.iter().skip(1).any(|c| "+-*/%^".contains(*c));
+    let ops = t[..t.len() - usize::from(t.last() == Some(&'%'))].iter().skip(1).any(|c| "+-*/%^".contains(*c));
     if !ops || !t.iter().any(char::is_ascii_digit) {
         return None;
     }
@@ -167,32 +168,47 @@ impl Parser<'_> {
         let mut v = self.product()?;
         while let Some(c @ ('+' | '-')) = self.peek() {
             self.i += 1;
+            if let Some((p, n)) = winrust_common::numbers::percent_term(&self.t[self.i..]) {
+                self.i += n;
+                v += if c == '+' { v } else { -v } * p / 100.0;
+                continue;
+            }
             let r = self.product()?;
             v = if c == '+' { v + r } else { v - r };
         }
         Some(v)
     }
     fn product(&mut self) -> Option<f64> {
-        let mut v = self.power()?;
+        let mut v = self.unary()?;
         while let Some(c @ ('*' | '/' | '%')) = self.peek() {
             self.i += 1;
-            let r = self.power()?;
+            if c == '%' && matches!(self.peek(), None | Some('+' | '-' | '*' | '/' | ')')) {
+                v /= 100.0;
+                continue;
+            }
+            let r = self.unary()?;
             v = match c { '*' => v * r, '/' => v / r, _ => v % r };
         }
         Some(v)
     }
-    fn power(&mut self) -> Option<f64> {
-        let b = self.unary()?;
-        if self.peek() == Some('^') {
-            self.i += 1;
-            return Some(b.powf(self.power()?)); // right-associative
-        }
-        Some(b)
-    }
+    /// A sign is weaker than a power: -2^2 is -4, as in the Calculator.
     fn unary(&mut self) -> Option<f64> {
         match self.peek()? {
             '-' => { self.i += 1; Some(-self.unary()?) }
             '+' => { self.i += 1; self.unary() }
+            _ => self.power(),
+        }
+    }
+    fn power(&mut self) -> Option<f64> {
+        let b = self.atom()?;
+        if self.peek() == Some('^') {
+            self.i += 1;
+            return Some(b.powf(self.unary()?)); // right-associative
+        }
+        Some(b)
+    }
+    fn atom(&mut self) -> Option<f64> {
+        match self.peek()? {
             '(' => {
                 self.i += 1;
                 let v = self.sum()?;
@@ -210,8 +226,14 @@ impl Parser<'_> {
     }
 }
 
-/// 4 → "4", 0.1+0.2 → "0.3": at most 10 decimals, trailing zeros dropped.
+/// 4 → "4", 0.1+0.2 → "0.3": at most 10 decimals, trailing zeros dropped. A small number keeps its digits, and one past what
+/// f64 holds exactly is shown rounded, not with digits that are wrong.
 fn num(x: f64) -> String {
+    let a = x.abs();
+    if a != 0.0 && (a < 1e-4 || a > 9_007_199_254_740_991.0) {
+        let s = format!("{:e}", format!("{x:.14e}").parse().unwrap_or(x));
+        return s.replace('e', "*10^");
+    }
     let s = format!("{x:.10}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
@@ -239,6 +261,11 @@ mod tests {
         assert_eq!(calc("1+(2+"), None);
         assert_eq!(num(0.1 + 0.2), "0.3");
         assert_eq!(num(-0.0), "0");
+        for (s, v) in [("1/100000000000", "1*10^-11"), ("0.1^11", "1*10^-11"), ("2^53+1", "9.00719925474099*10^15"), ("2^53-1", "9007199254740991"), ("1/3", "0.3333333333"),
+            ("-2^2", "-4"), ("2^-1", "0.5"), ("2^3^2", "512"), ("(-2)^2", "4"), ("200+10%", "220"), ("200-10%-20", "160"), ("(100+5%)*2", "210"), ("50%*200", "100"), ("7%3", "1"), ("1,234,567*1", "1234567")] {
+            assert_eq!(calc(s).map(num).as_deref(), Some(v), "{s}");
+        }
+        assert_eq!(calc("100%"), None);
     }
 
     #[test]

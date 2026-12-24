@@ -22,6 +22,11 @@ use std::{path::Path, process::Command};
 /// CreateProcessW flag: no console window for the helper.
 const NO_WINDOW: u32 = 0x0800_0000;
 
+/// `std::env::args`, but a name with half a surrogate pair (NTFS allows it) does not end the program: that half becomes U+FFFD.
+pub fn args() -> impl Iterator<Item = String> {
+    std::env::args_os().map(|a| a.to_string_lossy().into_owned())
+}
+
 /// Starts a program with the desktop user's normal token, without a UAC prompt: true when something was started.
 /// `runas` starts executables only (it cannot pass them arguments), so the console and control-panel files go through the
 /// shell's own association, which is also where their elevation comes from.

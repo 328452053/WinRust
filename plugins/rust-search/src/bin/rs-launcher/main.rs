@@ -130,10 +130,10 @@ fn main() {
     if winrust_common::extract::serve_filter() {
         return;
     }
-    if std::env::args().nth(1).as_deref() == Some("--check") {
-        std::process::exit(mods_rt::check_cli(&std::env::args().nth(2).unwrap_or_default()));
+    if winrust_common::launch::args().nth(1).as_deref() == Some("--check") {
+        std::process::exit(mods_rt::check_cli(&winrust_common::launch::args().nth(2).unwrap_or_default()));
     }
-    if std::env::args().nth(1).as_deref() == Some("--autostart") {
+    if winrust_common::launch::args().nth(1).as_deref() == Some("--autostart") {
         let exe = std::env::current_exe().unwrap();
         let ok = std::process::Command::new("reg")
             .args(winrust_common::reg::user_args(&["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"]))

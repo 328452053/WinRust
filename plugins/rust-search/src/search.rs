@@ -99,9 +99,19 @@ pub(crate) fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude
     query_page(idx, drive, terms, rules, 0)
 }
 
+/// The terms that can change the answer: one that repeats or is part of another says nothing new. A request of two
+/// thousand times "a" kept every other search waiting for 15 seconds. The first stays, the ranking goes by it.
+fn needed(terms: &[String]) -> Vec<String> {
+    let implied = |i: usize, t: &String| terms.iter().enumerate().any(|(j, o)| {
+        j != i && if o == t { j < i } else { !t.starts_with('*') && o.trim_start_matches('*').contains(t.as_str()) }
+    });
+    terms.iter().enumerate().filter(|(i, t)| *i == 0 || !implied(*i, t)).map(|(_, t)| t.clone()).collect()
+}
+
 /// Rank one fixed-size candidate block at a time. The record number breaks ties, so a stable index
 /// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
 pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
+    let terms = &needed(terms)[..];
     // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
     let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
@@ -162,7 +172,7 @@ pub(crate) fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclud
 /// extensions. Names only: the client reads them with its own rights.
 pub(crate) fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclude]) -> String {
     let (folder, exts) = request.split_once(LIST).unwrap_or((request, ""));
-    let folder = format!("{}\\", folder.trim_end_matches('\\').to_lowercase());
+    let folder = format!("{}\\", folder.replace('/', "\\").trim_end_matches('\\').to_lowercase());
     let exts: Vec<&str> = exts.split(',').collect();
     let paths = idx.par_filter_map(|rec, n| {
         let (_, ext) = n.rsplit_once('.')?;
@@ -178,6 +188,17 @@ pub(crate) fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclu
 #[cfg(test)]
 mod hit_key_tests {
     use super::*;
+
+    #[test]
+    fn terms_that_say_nothing_new_are_dropped() {
+        for (q, want) in [("a a a a", "a"), ("note notepad note", "note notepad"), ("x notepad note pad", "x notepad"), ("a *.txt txt *.txt", "a *.txt"), ("a *", "a *"), ("txt *.txt", "txt *.txt")] {
+            let terms: Vec<String> = q.split(' ').map(String::from).collect();
+            assert_eq!(needed(&terms).join(" "), want, "{q}");
+            for n in ["a.txt", "Notepad.exe", "xnotepad", "txt.a", "aaa"] {
+                assert_eq!(terms.iter().all(|t| term_matches(n, t)), needed(&terms).iter().all(|t| term_matches(n, t)), "{q} {n}");
+            }
+        }
+    }
 
     fn lowered(name: &str, t: &str) -> (u8, u8, usize) {
         let n = name.to_lowercase();
