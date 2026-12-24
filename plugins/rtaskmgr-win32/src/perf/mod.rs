@@ -7,10 +7,12 @@ pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-struct Counter(PDH_HCOUNTER);
+/// Хэндл счётчика как usize: `Perf` создаётся в фоновом потоке и живёт в UI-потоке (#1790), а сырой указатель
+/// не дал бы отправить его между потоками. Тип тот же, что у PDH_HCOUNTER.
+struct Counter(usize);
 
 pub struct Perf {
-    query: PDH_HQUERY,
+    query: usize, // PDH_HQUERY; usize по той же причине, что и у Counter
     disk_time: Option<Counter>,
     disk_read: Option<Counter>,
     disk_write: Option<Counter>,
@@ -101,10 +103,10 @@ impl Perf {
             }
             let add = |path: &str| -> Option<Counter> {
                 let mut c: PDH_HCOUNTER = null_mut();
-                (PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) == 0).then_some(Counter(c))
+                (PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) == 0).then_some(Counter(c as usize))
             };
             let p = Perf {
-                query,
+                query: query as usize,
                 disk_time: add(r"\PhysicalDisk(_Total)\% Disk Time"),
                 disk_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
                 disk_write: add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
@@ -135,7 +137,7 @@ impl Perf {
         let Some(c) = c else { return 0.0 };
         unsafe {
             let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
-            if PdhGetFormattedCounterValue(c.0, PDH_FMT_DOUBLE, null_mut(), &mut v) == 0 && v.CStatus == 0 {
+            if PdhGetFormattedCounterValue(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, null_mut(), &mut v) == 0 && v.CStatus == 0 {
                 v.Anonymous.doubleValue
             } else {
                 0.0
@@ -148,13 +150,13 @@ impl Perf {
         let Some(c) = c else { return vec![] };
         unsafe {
             let (mut size, mut count) = (0u32, 0u32);
-            let rc = PdhGetFormattedCounterArrayW(c.0, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut());
+            let rc = PdhGetFormattedCounterArrayW(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, &mut size, &mut count, null_mut());
             if rc != PDH_MORE_DATA || size == 0 {
                 return vec![];
             }
             let mut buf = vec![0u64; size as usize / 8 + 8]; // u64 — выравнивание под структуры
             let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(c.0, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
+            if PdhGetFormattedCounterArrayW(c.0 as PDH_HCOUNTER, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
                 return vec![];
             }
             (0..count as usize)
@@ -175,7 +177,7 @@ impl Perf {
     }
 
     pub fn sample(&mut self) -> Sample {
-        unsafe { PdhCollectQueryData(self.query) };
+        unsafe { PdhCollectQueryData(self.query as PDH_HQUERY) };
         let mut s = Sample {
             disk_active: Self::value(&self.disk_time).clamp(0.0, 100.0) as f32,
             disk_read: Self::value(&self.disk_read),
@@ -241,7 +243,7 @@ impl Perf {
 
 impl Drop for Perf {
     fn drop(&mut self) {
-        unsafe { PdhCloseQuery(self.query) };
+        unsafe { PdhCloseQuery(self.query as PDH_HQUERY) };
     }
 }
 

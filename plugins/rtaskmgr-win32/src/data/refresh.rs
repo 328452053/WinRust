@@ -2,11 +2,12 @@ use crate::{gpu, hw, net, perf, store, suspect, sys};
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-use super::{Data, DiskState, EMA_SECS, HistAcc, NicState, Proc, disk_capacity, push, timestamp};
+use super::{Data, DiskState, EMA_SECS, HistAcc, NicState, Proc, disk_capacity, push, timestamp, warm};
 
 impl Data {
     /// Один такт обновления. Возвращает сообщения от правил (их показывает интерфейс).
     pub fn refresh(&mut self) -> Vec<String> {
+        self.take_warm();
         let dt = self.prev.elapsed().as_secs_f64().clamp(0.3, 5.0);
         self.prev = Instant::now();
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
@@ -255,6 +256,19 @@ impl Data {
         notes
     }
 
+    /// Забирает готовое из фоновой подготовки запуска (#1790): адаптеры и счётчики PDH. Не блокирует:
+    /// пока поток не кончил, `gpus` пуст и `perf` нет — первый такт это переживает.
+    fn take_warm(&mut self) {
+        let Some(rx) = self.warm.take() else { return };
+        match warm::poll(&rx) {
+            warm::Ready::Pending => self.warm = Some(rx),
+            warm::Ready::Done((g, p)) => {
+                self.gpus = g;
+                self.perf = p;
+            }
+            warm::Ready::Failed => {}
+        }
+    }
 }
 
 fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item = (u32, Option<String>)>) -> HashMap<u32, String> {
