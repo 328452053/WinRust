@@ -1,6 +1,6 @@
 use crate::{
     APP, App, BG, FULL_SCALE_MAX_PIXELS, HQ_DELAY_MS, SCALE_GEN, TIMER_HQ, WM_SCALED,
-    cache, decode, view, wide,
+    buttons, cache, decode, view, wide,
 };
 use std::{
     ptr::null_mut,
@@ -218,6 +218,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         } else if arm_timer {
             SetTimer(hwnd, TIMER_HQ, HQ_DELAY_MS, None);
         }
+        buttons::draw(mem, cw, ch);
         BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteObject(bmp as _);

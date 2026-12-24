@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    cache, decode, frame, go, load, open, title, view, wide,
+    buttons, cache, decode, frame, go, load, open, title, view, wide,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor, zoomed};
 use std::{
@@ -37,12 +37,52 @@ fn delete_current(hwnd: HWND) {
     }
 }
 
+/// Does what a key or an on-screen button asks for.
+pub(crate) fn run(hwnd: HWND, act: KeyAction) {
+    match act {
+        KeyAction::Close => unsafe { DestroyWindow(hwnd); },
+        KeyAction::Next => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
+        KeyAction::Prev => go(hwnd, |i, _| i.saturating_sub(1)),
+        KeyAction::First => go(hwnd, |_, _| 0),
+        KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
+        KeyAction::Delete => delete_current(hwnd),
+        KeyAction::ActualSize | KeyAction::Fit => {
+            let one = act == KeyAction::ActualSize;
+            cancel_hq(hwnd);
+            APP.with_borrow_mut(|a| {
+                a.immediate_hq = !one;
+                (a.zoom, a.off) = (if one { Some(1.0) } else { None }, (0.0, 0.0));
+            });
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            title(hwnd);
+        }
+        KeyAction::Rotate(cw) => {
+            // R: a quarter turn right (Shift: left); the view fits again
+            cancel_hq(hwnd);
+            APP.with_borrow_mut(|a| {
+                if let Some(i) = a.img.as_ref() {
+                    a.img = Some(Arc::new(decode::turned(i, cw)));
+                    a.img_gen = a.img_gen.wrapping_add(1);
+                    (a.zoom, a.off) = (None, (0.0, 0.0));
+                    a.small.clear();
+                    a.immediate_hq = true;
+                }
+            });
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            title(hwnd);
+        }
+    }
+}
+
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             frame::refresh(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             return 0;
+        }
+        if let Some(r) = buttons::message(hwnd, msg, wp, lp) {
+            return r;
         }
         let client = || {
             let mut rc: RECT = std::mem::zeroed();
@@ -199,39 +239,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 use winrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
-                    match act {
-                        KeyAction::Close => { DestroyWindow(hwnd); }
-                        KeyAction::Next => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
-                        KeyAction::Prev => go(hwnd, |i, _| i.saturating_sub(1)),
-                        KeyAction::First => go(hwnd, |_, _| 0),
-                        KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
-                        KeyAction::Delete => delete_current(hwnd),
-                        KeyAction::ActualSize | KeyAction::Fit => {
-                            let one = act == KeyAction::ActualSize;
-                            cancel_hq(hwnd);
-                            APP.with_borrow_mut(|a| {
-                                a.immediate_hq = !one;
-                                (a.zoom, a.off) = (if one { Some(1.0) } else { None }, (0.0, 0.0));
-                            });
-                            InvalidateRect(hwnd, null(), 0);
-                            title(hwnd);
-                        }
-                        KeyAction::Rotate(cw) => {
-                            // R: a quarter turn right (Shift: left); the view fits again
-                            cancel_hq(hwnd);
-                            APP.with_borrow_mut(|a| {
-                                if let Some(i) = a.img.as_ref() {
-                                    a.img = Some(Arc::new(decode::turned(i, cw)));
-                                    a.img_gen = a.img_gen.wrapping_add(1);
-                                    (a.zoom, a.off) = (None, (0.0, 0.0));
-                                    a.small.clear();
-                                    a.immediate_hq = true;
-                                }
-                            });
-                            InvalidateRect(hwnd, null(), 0);
-                            title(hwnd);
-                        }
-                    }
+                    run(hwnd, act);
                 }
                 0
             }
