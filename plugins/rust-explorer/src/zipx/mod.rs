@@ -108,7 +108,7 @@ mod write;
 #[cfg(test)]
 use deflate::{deflate, CHUNK};
 #[cfg(test)]
-use inflate::{inflate};
+use inflate::{copy_match, inflate};
 pub use read::{list_dir, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
@@ -168,6 +168,29 @@ mod tests {
         mixed.extend(noise(70_000));
         mixed.extend(sample(100_000, 4));
         round(&mixed);
+    }
+
+    #[test]
+    fn overlapping_matches_repeat_the_last_bytes() {
+        // distances 1..=300 with lengths from 3 to 258, against the copy one byte at a time
+        let start = sample(300, 21);
+        for dist in 1..=start.len() {
+            for len in (3..=258).step_by(5).chain([258]) {
+                let mut want = start.clone();
+                for _ in 0..len {
+                    want.push(want[want.len() - dist]);
+                }
+                let mut got = start.clone();
+                copy_match(&mut got, dist, len);
+                assert_eq!(got, want, "dist {dist}, len {len}");
+            }
+        }
+        let mut runs = vec![];
+        for (period, len) in [(1, 5000), (2, 777), (3, 1000), (4, 259), (7, 3), (100, 10_000), (258, 600)] {
+            runs.extend((0..len).map(|k| (k % period) as u8 ^ period as u8));
+            runs.extend(sample(50, period as u32));
+        }
+        round(&runs);
     }
 
     #[test]

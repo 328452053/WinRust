@@ -131,6 +131,18 @@ impl Table {
     }
 }
 
+/// Appends `len` bytes that start `dist` back (1 ..= out.len()). A match that overlaps itself repeats the last `dist` bytes:
+/// what is copied so far is a whole number of periods, so each copy can take all of it and the copies double in size.
+pub(super) fn copy_match(out: &mut Vec<u8>, dist: usize, len: usize) {
+    let from = out.len() - dist;
+    let mut left = len;
+    while left > 0 {
+        let k = left.min(out.len() - from);
+        out.extend_from_within(from..from + k);
+        left -= k;
+    }
+}
+
 /// Inflates `r` into `w`; returns the CRC-32 and the size of the output. `progress` gets the bytes written so far in each step:
 /// answering false stops with an Interrupted error.
 pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
@@ -224,14 +236,7 @@ pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64)
                         if dist > out.len() {
                             return Err(bad("distance reaches before the start"));
                         }
-                        let from = out.len() - dist;
-                        if dist >= len {
-                            out.extend_from_within(from..from + len);
-                        } else {
-                            for k in 0..len {
-                                out.push(out[from + k]);
-                            }
-                        }
+                        copy_match(&mut out, dist, len);
                     }
                     if out.len() >= FLUSH_AT {
                         flush(&mut out, w, false)?;
