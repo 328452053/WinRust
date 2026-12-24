@@ -185,3 +185,59 @@ fn preview_text_of_a_huge_copy_stays_short() {
     assert!(p.ends_with('…'));
     assert_eq!(p, preview_text_full(&one_line));
 }
+
+#[test]
+fn pins_do_not_count_toward_history_limit_or_get_truncated() {
+    let mut v = vec![];
+    for i in 0..25 {
+        let text = format!("pin-{i}");
+        push(&mut v, Content::Text(text.clone()));
+        let idx = v.iter().position(|e| e.content == Content::Text(text.clone())).unwrap();
+        toggle_pin(&mut v, idx);
+    }
+    for i in 0..30 {
+        push(&mut v, Content::Text(format!("item-{i}")));
+    }
+    assert_eq!(v.len(), 50);
+    assert_eq!(v.iter().filter(|e| e.pinned).count(), 25);
+    let ordinary: Vec<_> = v.iter().filter(|e| !e.kept()).collect();
+    assert_eq!(ordinary.len(), 25);
+    assert_eq!(ordinary[0].content, Content::Text("item-29".into()));
+    assert_eq!(ordinary[24].content, Content::Text("item-5".into()));
+
+    let mut all_pins = vec![];
+    for i in 0..30 {
+        let text = format!("p-{i}");
+        push(&mut all_pins, Content::Text(text.clone()));
+        let idx = all_pins.iter().position(|e| e.content == Content::Text(text.clone())).unwrap();
+        toggle_pin(&mut all_pins, idx);
+    }
+    push(&mut all_pins, Content::Text("p-0".into()));
+    assert_eq!(all_pins.len(), 30);
+    assert!(all_pins.iter().all(|e| e.pinned));
+}
+
+#[test]
+fn repushing_a_pinned_entry_preserves_pin_order() {
+    let mut v = vec![];
+    for s in ["a", "b", "c"] {
+        push(&mut v, Content::Text(s.into()));
+    }
+    for _ in 0..3 {
+        toggle_pin(&mut v, 2);
+    }
+    let pinned_order = |v: &[Entry]| -> Vec<String> {
+        v.iter().filter(|e| e.pinned).map(|e| match &e.content { Content::Text(s) => s.clone(), _ => String::new() }).collect()
+    };
+    assert_eq!(pinned_order(&v), ["c", "b", "a"]);
+    push(&mut v, Content::Text("a".into()));
+    assert_eq!(pinned_order(&v), ["c", "b", "a"]);
+
+    push(&mut v, Content::Text("x".into()));
+    toggle_protection(&mut v, 3);
+    push(&mut v, Content::Text("y".into()));
+    push(&mut v, Content::Text("x".into()));
+    assert_eq!(v[3].content, Content::Text("x".into()));
+    assert!(v[3].protected && !v[3].pinned);
+    assert_eq!(v[4].content, Content::Text("y".into()));
+}

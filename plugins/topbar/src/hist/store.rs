@@ -58,13 +58,11 @@ pub(super) fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
 }
 
 pub(super) fn trim(v: &mut Vec<Entry>) {
-    // Keep pinned entries intact while enforcing MAX on unpinned history.
-    while v.len() > MAX {
+    // Enforce MAX only on ordinary (unkept) entries so pins and protected entries never shrink history.
+    let unkept = v.iter().filter(|e| !e.kept()).count();
+    for _ in 0..unkept.saturating_sub(MAX) {
         if let Some(pos) = v.iter().rposition(|e| !e.kept()) {
             v.remove(pos);
-        } else {
-            v.truncate(MAX);
-            break;
         }
     }
     // Bound total in-memory image bytes by dropping oldest unpinned images first.
@@ -79,18 +77,18 @@ pub(super) fn trim(v: &mut Vec<Entry>) {
     }
 }
 
-/// A repeat updates recency but preserves both choices independently.
+/// A repeat updates recency for unpinned entries whilst keeping pinned entries in their pin order.
 pub fn push(v: &mut Vec<Entry>, content: Content) {
     match &content {
         Content::Text(s) if s.trim().is_empty() => return,
         Content::Image { dib, w, h } if dib.is_empty() || dib.len() > MAX_IMAGE_BYTES || *w <= 0 || *h <= 0 => return,
         _ => {}
     }
-    let order = v.iter().map(|e| e.order).max().unwrap_or_default() + 1;
-    let (pinned, protected) = v.iter().position(|e| e.content == content).map(|i| {
+    let next_order = v.iter().map(|e| e.order).max().unwrap_or_default() + 1;
+    let (pinned, protected, order) = v.iter().position(|e| e.content == content).map(|i| {
         let old = v.remove(i);
-        (old.pinned, old.protected)
-    }).unwrap_or_default();
+        (old.pinned, old.protected, if old.pinned { old.order } else { next_order })
+    }).unwrap_or((false, false, next_order));
     v.push(Entry { content, pinned, protected, order });
     by_recency(v);
     trim(v);
