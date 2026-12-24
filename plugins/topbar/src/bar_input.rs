@@ -27,6 +27,31 @@ pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
     steps
 }
 
+/// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
+/// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
+pub(super) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
+    match (delay, dock) {
+        (1, false) => (200, 0),
+        (1, true) => (200, 200),
+        (2, false) => (900, 0),
+        (2, true) => (600, 1400),
+        (_, false) => (450, 0),
+        (_, true) => (380, 900),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hover_delay_is_unchanged_by_default_and_ordered() {
+    assert_eq!(hover_ms(0, false), (450, 0));
+    assert_eq!(hover_ms(0, true), (380, 900));
+    assert_eq!(hover_ms(7, true), hover_ms(0, true)); // an unknown value in the file
+    for dock in [false, true] {
+        let total = |delay| { let (first, then) = hover_ms(delay, dock); first + then };
+        assert!(total(1) < total(0) && total(0) < total(2));
+    }
+}
+
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
     match msg {
         WM_MOUSEMOVE => {
@@ -58,7 +83,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     tray::hover::primary(hwnd, h);
                 } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
-                    SetTimer(hwnd, 2, if mac_dock() { 380 } else { 450 }, None);
+                    SetTimer(hwnd, 2, hover_ms(opt(Opt::PreviewDelay), mac_dock()).0, None);
                 }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
