@@ -231,7 +231,7 @@ pub fn drive_columns(list: HWND, drives: bool) {
     let free = t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно");
     let size = t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір");
     let cap = t!("Ёмкость", "Capacity", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість");
-    for (i, txt) in [(1, if drives { free } else { date }), (3, if drives { cap } else { size })] {
+    for (i, txt) in [(1, if drives { free } else if recent() { opened_label() } else { date }), (3, if drives { cap } else { size })] {
         let mut text = w(txt);
         let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: text.as_mut_ptr(), ..Default::default() };
         put(list, LVM_SETCOLUMNW, i, &col as *const _ as isize);

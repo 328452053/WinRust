@@ -101,7 +101,7 @@ pub(super) fn snapshot() -> Info {
         if (!*is_dir || *size > 0) && *size != SIZE_UNKNOWN { fields.push(Field { cap: size_label(), val: size_text(*size) }); }
         fields.push(Field { cap: location_label(), val: location_of(&path) });
         let date = date_text(*time);
-        if !date.is_empty() { fields.push(Field { cap: modified_label(), val: date }); }
+        if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }
         return Info {
             path: path.clone(),
             name: file,

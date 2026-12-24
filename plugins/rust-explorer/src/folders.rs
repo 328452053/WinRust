@@ -81,6 +81,7 @@ pub(super) fn sort_of(dir: &Path) -> (usize, bool) {
 
 /// The user picked the order shown now for `dir`.
 pub(super) fn remember_sort(dir: &Path) {
+    if ui::recent() { return; } // the order of the recent files, not of the folder behind them
     let sort = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
     change(|v| entry(v, &dir.to_string_lossy(), today()).sort = Some(sort));
 }

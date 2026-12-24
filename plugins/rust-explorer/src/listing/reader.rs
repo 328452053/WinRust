@@ -14,7 +14,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Changed(Changed) }
+pub(crate) enum Answer { Opened(Opened), Changed(Changed), Recent(finding::Recent) }
 
 /// The rows of a folder the user goes to; None = unreadable. `tab`: the closed tab that comes back with them.
 pub(crate) struct Opened { request: u32, trail: bool, tab: Option<Closed>, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>> }
@@ -69,7 +69,7 @@ fn read(h: HWND, trail: bool, tab: Option<Closed>, dir: PathBuf) -> Result<(), (
 }
 
 pub(crate) fn answered(h: HWND, a: Answer) {
-    match a { Answer::Opened(o) => opened(h, o), Answer::Changed(c) => unsafe { changed(h, c) } }
+    match a { Answer::Opened(o) => opened(h, o), Answer::Changed(c) => unsafe { changed(h, c) }, Answer::Recent(r) => finding::recent_answered(h, r) }
 }
 
 fn opened(h: HWND, o: Opened) {

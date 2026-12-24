@@ -115,7 +115,10 @@ pub(crate) fn open_code(h: HWND, paths: &[PathBuf]) {
 }
 
 /// Where a shortcut points, when that still exists ("Open file location" on a .lnk).
-pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> {
+pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> { link_path(lnk).filter(|t| t.exists()) }
+
+/// The file or folder a shortcut names, there or not.
+pub(crate) fn link_path(lnk: &Path) -> Option<PathBuf> {
     use windows::{core::{Interface, PCWSTR}, Win32::{System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ}, UI::Shell::{IShellLinkW, ShellLink}}};
     if !lnk.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) { return None; }
     unsafe {
@@ -124,8 +127,7 @@ pub(crate) fn link_target(lnk: &Path) -> Option<PathBuf> {
         let mut b = [0u16; 1024];
         l.GetPath(&mut b, ptr::null_mut(), 0).ok()?; // no resolve: a dead link must not make the menu wait
         let n = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-        let t = PathBuf::from(String::from_utf16_lossy(&b[..n]));
-        (n > 0 && t.exists()).then_some(t)
+        (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&b[..n])))
     }
 }
 

@@ -46,7 +46,7 @@ pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
 pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
-pub use drives::{MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
+pub use drives::{command_row, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
 pub(crate) use drives::*;
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
@@ -96,6 +96,9 @@ thread_local! {
 /// The list shows search hits for `q` (None: a folder again); the pill says so instead of showing the path.
 pub fn set_search(q: Option<String>) { SEARCHING.set(q); }
 pub fn searching() -> bool { SEARCHING.with_borrow(|query| query.is_some()) }
+/// The left pane's "Recent files" row, no folder either; as a query (no file name has a colon): the list shows those files.
+pub const RECENT: &str = "::recent";
+pub fn recent() -> bool { SEARCHING.with_borrow(|q| q.as_deref() == Some(RECENT)) }
 
 thread_local! {
     pub(crate) static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -110,7 +113,7 @@ pub(crate) fn search_scope() -> crate::finding::SearchScope { SEARCH_SCOPE.get()
 pub(crate) fn set_search_scope(s: crate::finding::SearchScope) { SEARCH_SCOPE.set(s); }
 
 pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(String, i32)> {
-    if !(asking() || searching()) { return None; }
+    if !(asking() || searching() && !recent()) { return None; }
     let label = crate::finding::scope_chip_label(search_scope(), dir);
     let dc = GetDC(chrome);
     if dc.is_null() { return None; }
