@@ -4,7 +4,7 @@ use super::*;
 
 impl State {
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None });
         self.dirty = true;
     }
 }

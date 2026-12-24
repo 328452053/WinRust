@@ -84,7 +84,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
             s.flash(G_NOTE, title.clone(), -1, 2600);
         }
         s.track = title;
-        if s.hud.as_ref().is_some_and(|h| t >= h.until) {
+        if s.hud.as_ref().is_some_and(|h| h.expired(t)) {
             s.hud = None;
             s.dirty = true;
         }

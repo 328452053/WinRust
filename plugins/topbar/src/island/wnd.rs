@@ -55,8 +55,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let t = now();
             let fs = fullscreen_app();
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
-            let was_open = ST.with_borrow(|s| s.hover || s.pinned);
-            let over = if on() && !fs { pointer_in(h, was_open) } else { None };
+            let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
+            let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
+            // Pause only on the actual alert. The strip above it still opens the island.
+            let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
+            let over = if on() && !holding { hit } else { None };
             let hot = over.filter(|_| was_open).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
@@ -68,6 +71,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     // a game or a video has the screen: shut, and not open again when it ends
                     (s.hover, s.pinned, s.hud) = (false, false, None);
                 }
+                if let Some(hud) = &mut s.hud { hud.hold(t, holding); }
                 match over {
                     Some(_) => {
                         s.left = 0;
