@@ -52,6 +52,10 @@ pub(super) fn rename_position(h: HWND, old: &str, new: &str) {
     if let Err(e) = Store::local().and_then(|s| s.rename_position(old, new)) { report(h, e); }
 }
 
+pub(super) fn add_positions(list: HWND, entries: &[(String, (i32, i32))]) {
+    if let Err(e) = Store::local().and_then(|s| s.add_positions(entries)) { report(unsafe { GetParent(list) }, e); }
+}
+
 pub fn before_arrange(h: HWND) -> bool {
     if let Err(e) = Store::local().and_then(|s| s.arrange()) { report(h, e); return false; }
     true
@@ -163,6 +167,18 @@ mod tests {
             fs::rename(&from, from.with_file_name("moved.txt")).unwrap();
             fs::write(&to, b"replacement").unwrap();
             assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate != id));
+        });
+    }
+
+    #[test]
+    fn adding_new_positions_preserves_offscreen_entries_and_supports_rename() {
+        isolated(|s| {
+            let initial = "-2000\t300\tOffScreen\n0\t0\tKeep\n";
+            s.persist(initial).unwrap();
+            s.add_positions(&[("New folder".into(), (200, 180)), ("Keep".into(), (400, 400)), ("Collide".into(), (0, 0))]).unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some("-2000\t300\tOffScreen\n0\t0\tKeep\n200\t180\tNew folder\n"));
+            s.rename_position("New folder", "Notes").unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some("-2000\t300\tOffScreen\n0\t0\tKeep\n200\t180\tNotes\n"));
         });
     }
 

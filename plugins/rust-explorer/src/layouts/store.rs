@@ -57,6 +57,23 @@ fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<
     }).collect()))
 }
 
+/// Append newly created icon positions while leaving every existing saved cell intact (including off-screen ones).
+fn add_positions_text(text: &str, entries: &[(String, (i32, i32))]) -> io::Result<Option<String>> {
+    let (_, mut points) = validate(text)?;
+    let mut taken: HashSet<(i32, i32)> = points.values().copied().collect();
+    let mut out = text.to_owned();
+    let mut added = false;
+    for (name, p) in entries {
+        if name.is_empty() || name.contains(['\r', '\n', '\0']) || p.0.unsigned_abs() > 1_000_000 || p.1.unsigned_abs() > 1_000_000 { continue; }
+        if !points.contains_key(name) && taken.insert(*p) {
+            out.push_str(&format!("{}\t{}\t{name}\n", p.0, p.1));
+            points.insert(name.clone(), *p);
+            added = true;
+        }
+    }
+    Ok(added.then_some(out))
+}
+
 pub(super) fn unique() -> String {
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos(),
@@ -196,6 +213,12 @@ impl Store {
     pub(super) fn rename_position(&self, old: &str, new: &str) -> io::Result<()> {
         let Some(text) = self.current()? else { return Ok(()) };
         if let Some(renamed) = renamed_position_text(&text, old, new)? { self.persist(&renamed)?; }
+        Ok(())
+    }
+
+    pub(super) fn add_positions(&self, entries: &[(String, (i32, i32))]) -> io::Result<()> {
+        let Some(text) = self.current()? else { return Ok(()) };
+        if let Some(updated) = add_positions_text(&text, entries)? { self.persist(&updated)?; }
         Ok(())
     }
 
