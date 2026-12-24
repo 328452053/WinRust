@@ -27,6 +27,7 @@ pub(crate) unsafe fn bar_settings() {
         return;
     }
     WIN.set(h);
+    refresh_page();
     frame(h);
     winrust_common::icons::apply(h, 1);
     ShowWindow(h, SW_SHOW);
@@ -40,9 +41,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {
+            clear_measurements();
             InvalidateRect(h, null(), 0);
         }
         WM_DPICHANGED => {
+            clear_measurements();
             if lp != 0 {
                 let r = &*(lp as *const RECT);
                 SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -71,7 +74,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             autoscroll(h, false, x, y);
             let clicked = hit(x, y);
             if FIELD.with(|f| f.borrow().is_some()) {
-                let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(rows(SEC.get()).get(i).map(|r| &r.kind), Some(Kind::Field)));
+                let on_field = matches!(clicked, Some(Hit::Row(i)) if matches!(page().get(i).map(|r| &r.kind), Some(Kind::Field)));
                 if !on_field {
                     FIELD.with(|f| *f.borrow_mut() = None); // a click elsewhere drops the open text box
                 } else {
@@ -210,6 +213,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             InvalidateRect(h, null(), 0);
         }
         WM_DESTROY => {
+            super::cache::PAGE.take();
+            MENU_ROWS.take();
+            clear_measurements();
             super::draw::CANVAS.take();
             autoscroll(h, false, 0, 0);
             KillTimer(h, SLIDE_TIMER);
@@ -233,6 +239,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             InvalidateRect(h, null(), 0);
         }
         _ => return DefWindowProcW(h, msg, wp, lp),
+    }
+    if !WIN.get().is_null() && (matches!(msg, WM_LBUTTONDOWN | WM_CHAR)
+        || (msg == WM_KEYDOWN && matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_SPACE | VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT))
+        || msg == WM_APP + 86 || msg == i18n::style::msg() || msg == i18n::shortcuts::msg()) {
+        refresh_page();
     }
     0
 }

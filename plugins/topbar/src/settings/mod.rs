@@ -137,6 +137,9 @@ fn row_matches(label: &str, hint: &str, q: &str) -> bool {
     !q.is_empty() && (label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q))
 }
 
+mod cache;
+use cache::*;
+
 /// The rows the content shows: the chosen section's, or, while there is text in the search, every setting of every
 /// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
 /// with the focus ring on.
@@ -199,6 +202,7 @@ thread_local! {
 pub unsafe fn invalidate() {
     let h = WIN.get();
     if !h.is_null() && IsWindow(h) != 0 {
+        refresh_page();
         InvalidateRect(h, null(), 0);
     }
 }
@@ -277,7 +281,7 @@ fn pct(v: impl std::fmt::Display) -> String {
 /// Height of the Bar menu editor's picture of the menu, in logical px: the menu's own paddings, its rows, and
 /// the room a divider takes above the row it breaks.
 fn menu_preview_h() -> i32 {
-    let preview = crate::barmenu::shown(&crate::barmenu::order(), |_| true);
+    let preview = MENU_ROWS.with_borrow(|entries| crate::barmenu::shown(entries, |_| true));
     12 + preview.iter().map(|(_, sep)| if *sep { 9 } else { 0 } + crate::fly::menu_row_h()).sum::<i32>()
 }
 

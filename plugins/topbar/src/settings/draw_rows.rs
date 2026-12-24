@@ -15,6 +15,7 @@ pub(super) unsafe fn paint_rows(
     dc: HDC,
     rs: &[Row],
     tops: &[i32],
+    widths: &[(i32, Vec<i32>)],
     scroll: i32,
     cl: i32,
     crt: i32,
@@ -139,15 +140,18 @@ pub(super) unsafe fn paint_rows(
                 rx -= w + sc(14);
             }
             Kind::Choice(opts, cur) => {
-                let label_w = text_size(dc, f_body, &r.label).0;
+                let (label_w, natural) = &widths[i];
                 SelectObject(dc, f_small);
-                let natural: Vec<i32> = opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect();
                 let total: i32 = natural.iter().sum();
                 // a narrow window shrinks the chips (their text ends in "…") instead of pushing the row's label out;
                 // the reservation matches what the drawing below takes off `rx` (a gap after every chip, then 12 px)
                 let room = rx - lx - label_w - sc(4) * natural.len() as i32 - sc(12);
                 let avail = room.max(sc(48) * natural.len() as i32);
-                let ws: Vec<i32> = if total <= avail { natural } else { natural.iter().map(|&w| (w * avail / total.max(1)).max(sc(48))).collect() };
+                let shrunk: Vec<i32>;
+                let ws = if total <= avail { natural } else {
+                    shrunk = natural.iter().map(|&w| (w * avail / total.max(1)).max(sc(48))).collect();
+                    &shrunk
+                };
                 let mut x = rx - ws.iter().sum::<i32>() - sc(4) * (ws.len() as i32 - 1).max(0);
                 let pill = sc(28);
                 for (k, o) in opts.iter().enumerate() {
@@ -191,7 +195,7 @@ pub(super) unsafe fn paint_rows(
 /// but keeps its place: it is the user's to arrange all the same.
 unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_menu: HFONT, f_small: HFONT, f_gs: HFONT, hits: &mut Vec<(RECT, Hit)>, hov: Option<Hit>) {
     let p = pal();
-    let entries = crate::barmenu::order();
+    let entries = MENU_ROWS.with_borrow(Rc::clone);
     let preview = crate::barmenu::shown(&entries, |_| true);
     let op = i18n::style::bar_opacity();
     let rh = sc(crate::fly::menu_row_h());

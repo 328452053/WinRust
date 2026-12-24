@@ -107,7 +107,8 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
     if bar_settings_locked() && SEC.get() != 7 {
         return; // the policy forbids changing bar settings
     }
-    let Some(r) = current_rows().into_iter().nth(i).filter(Row::live) else { return };
+    let rows = page();
+    let Some(r) = rows.get(i).filter(|r| r.live()) else { return };
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);
@@ -123,7 +124,7 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
 }
 
 pub(super) unsafe fn key(h: HWND, vk: u16) {
-    let rs = current_rows();
+    let rs = page();
     let live: Vec<bool> = rs.iter().map(Row::live).collect();
     let n = sections().len();
     FOCUS.set(FOCUS.get().filter(|&i| i < live.len())); // a deleted template took its row away
