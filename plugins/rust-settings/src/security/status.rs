@@ -65,7 +65,7 @@ pub(crate) fn smartscreen_on() -> Option<bool> {
 }
 
 pub(super) fn edge_flag_on(policy: Option<u32>, user: Option<u32>) -> bool {
-    policy != Some(0) && user != Some(0)
+    policy.map_or(user != Some(0), |v| v != 0)
 }
 
 pub(crate) fn edge_smartscreen_on() -> Option<bool> {

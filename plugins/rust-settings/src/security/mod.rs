@@ -295,6 +295,9 @@ mod tests {
         assert!(edge_flag_on(None, None));
         assert!(edge_flag_on(None, Some(1)));
         assert!(edge_flag_on(Some(1), Some(1)));
+        assert!(edge_flag_on(Some(1), Some(0)));
+        assert!(edge_flag_on(Some(1), None));
+        assert!(edge_flag_on(Some(2), Some(0)));
     }
 
     #[test]
