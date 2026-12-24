@@ -310,7 +310,7 @@ permissions = ["network"]
 
     #[test]
     fn project_names_cannot_escape_the_store_folder() {
-        for bad in ["", "   ", ".", "..", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
+        for bad in ["", "   ", ".", "..", "...", ". .", ".. .", "App.", "NUL", "com1.x", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
             assert!(!safe_project_name(bad), "accepted {bad:?}");
             assert!(install_dir(bad).is_none(), "install_dir accepted {bad:?}");
             assert!(remove_project(bad).is_err(), "remove_project accepted {bad:?}");

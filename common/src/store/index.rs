@@ -96,12 +96,9 @@ pub fn parse_deny_list(text: &str) -> Vec<Blocked> {
     out
 }
 
-/// Fetch a deny list from a URL and parse it. Returns an empty list on failure (network or parse).
-pub fn fetch_deny_list(url: &str) -> Vec<Blocked> {
-    match crate::mods::fetch(url) {
-        Some(text) => parse_deny_list(&text),
-        None => Vec::new(),
-    }
+/// Fetch a deny list from a URL and parse it. None when it could not be fetched: nobody knows then what is blocked.
+pub fn fetch_deny_list(url: &str) -> Option<Vec<Blocked>> {
+    crate::mods::fetch(url).map(|text| parse_deny_list(&text))
 }
 
 /// True when the given commit/hash is on the deny list.
