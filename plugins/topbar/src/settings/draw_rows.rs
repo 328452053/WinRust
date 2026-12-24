@@ -23,7 +23,7 @@ pub(super) unsafe fn paint_rows(
     card: u32,
     line: u32,
     hover_c: u32,
-    hov: Option<Hit>,
+    hov: Option<(i32, i32)>,
     keys: bool,
     f: &RowFonts,
     hits: &mut Vec<(RECT, Hit)>,
@@ -35,6 +35,7 @@ pub(super) unsafe fn paint_rows(
         fill(dc, RECT { left: r.left + sc(2), top: r.top + sc(2), right: r.right - sc(2), bottom: r.bottom - sc(2) }, card, rad - sc(4));
     };
     let note = |rc: RECT| RECT { left: cl + sc(4), top: rc.top + sc(10), right: crt - sc(4), bottom: rc.bottom };
+    let hov = hov.filter(|&(_, y)| y >= sc(TOP - 8) && y < ch); // same clip as the content
     let y_of = |i: usize| sc(TOP + tops[i] - scroll);
     for (i, r) in rs.iter().enumerate() {
         let rc = RECT { left: cl, top: y_of(i), right: crt, bottom: y_of(i + 1) };
@@ -106,7 +107,7 @@ pub(super) unsafe fn paint_rows(
         if focused {
             ring(inner, rr(12));
         }
-        if hov == Some(Hit::Row(i)) && !matches!(r.kind, Kind::Choice(..) | Kind::Field) {
+        if over(&rc, hov) && !matches!(r.kind, Kind::Choice(..) | Kind::Field) {
             fill(dc, if focused { RECT { left: inner.left + sc(2), top: inner.top + sc(2), right: inner.right - sc(2), bottom: inner.bottom - sc(2) } } else { inner }, hover_c, sc(10));
         }
         let (mut lx, mut rx) = (rc.left + sc(16), rc.right - sc(16));
@@ -157,7 +158,7 @@ pub(super) unsafe fn paint_rows(
                 for (k, o) in opts.iter().enumerate() {
                     let pr = RECT { left: x, top: cy - pill / 2, right: x + ws[k], bottom: cy - pill / 2 + pill };
                     let on = *cur == Some(k);
-                    let bg = if on { p.accent } else if hov == Some(Hit::Chip(i, k)) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
+                    let bg = if on { p.accent } else if over(&pr, hov) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
                     fill(dc, pr, bg, sc(14));
                     text(dc, o, pr, if on { on_accent() } else { p.text }, DT_CENTER);
                     hits.push((pr, Hit::Chip(i, k)));
@@ -193,7 +194,7 @@ pub(super) unsafe fn paint_rows(
 /// a divider over the row or takes it back (the chip is lit while one stands). A row the bar cannot show right
 /// now (Oxid without the glass style, the junk row without the cleaner installed) stands dimmed and says so,
 /// but keeps its place: it is the user's to arrange all the same.
-unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_menu: HFONT, f_small: HFONT, f_gs: HFONT, hits: &mut Vec<(RECT, Hit)>, hov: Option<Hit>) {
+unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_menu: HFONT, f_small: HFONT, f_gs: HFONT, hits: &mut Vec<(RECT, Hit)>, hov: Option<(i32, i32)>) {
     let p = pal();
     let entries = MENU_ROWS.with_borrow(Rc::clone);
     let preview = crate::barmenu::shown(&entries, |_| true);
@@ -215,7 +216,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         y += rh;
         let danger = matches!(item, crate::barmenu::Item::CloseBar);
         let shown_now = crate::fly::menus::available(*item);
-        let hot_row = hov == Some(Hit::MenuRow(e)) || matches!(hov, Some(Hit::Chip(ci, k)) if ci == ml_i && k / 4 == e);
+        let hot_row = over(&row, hov);
         if hot_row {
             fill(dc, row, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { p.hover }, sc(8));
         }
@@ -225,7 +226,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         let chip_x0 = cx; // where the edit chips start: the words keep left of this
         for (a, glyph) in [(0usize, "\u{E711}"), (1, "\u{E70E}"), (2, "\u{E70D}"), (3, "\u{E921}")] {
             let chip = RECT { left: cx, top: cy - sc(11), right: cx + cw, bottom: cy + sc(11) };
-            let hot_chip = hov == Some(Hit::Chip(ml_i, e * 4 + a));
+            let hot_chip = over(&chip, hov);
             let on = a == 3 && crate::barmenu::has_divider_above(&entries, *item);
             if hot_chip {
                 fill(dc, chip, if danger { mix(p.bg, i18n::style::BAD, 0.22) } else { mix(p.bg, p.text, 0.12) }, sc(7));

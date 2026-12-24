@@ -70,6 +70,22 @@ fn a_tall_note_pushes_the_rows_after_it_down() {
 }
 
 #[test]
+fn a_stationary_pointer_follows_the_new_layout_after_a_wheel_step() {
+    let row = |i: i32, scroll: i32| {
+        let top = TOP + i * ROW - scroll;
+        RECT { left: 250, right: 800, top, bottom: top + ROW }
+    };
+    let pointer = Some((300, TOP + ROW / 2));
+    assert!(over(&row(0, 0), pointer));
+    assert!(!over(&row(0, 2 * ROW), pointer));
+    let next = row(2, 2 * ROW);
+    assert!(over(&next, pointer));
+    assert!(!over(&next, None));
+    assert!(!over(&next, Some((next.right, next.top))));
+    assert!(!over(&next, Some((next.left, next.bottom))));
+}
+
+#[test]
 fn a_click_on_a_chip_picks_the_chip_not_its_row() {
     let rc = |l, t, r, b| RECT { left: l, top: t, right: r, bottom: b };
     // the order paint() records them in: the side list, then each chip of a row, then the whole row on top

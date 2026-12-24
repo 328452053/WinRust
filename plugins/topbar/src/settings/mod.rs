@@ -182,7 +182,8 @@ thread_local! {
     static FOCUS: Cell<Option<usize>> = const { Cell::new(None) }; // the keyboard's row in the content
     static IN_SIDE: Cell<bool> = const { Cell::new(true) }; // the keyboard is in the section list
     static KEYS: Cell<bool> = const { Cell::new(false) }; // the last input was a key: the focus ring shows
-    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
+    static HOVER: Cell<Option<Hit>> = const { Cell::new(None) }; // last hit, to skip repaints on mouse moves within it
+    static POINTER: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
