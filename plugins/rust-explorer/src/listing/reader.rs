@@ -16,8 +16,8 @@ const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 /// What the reader sends back in `WM_ROWS`.
 pub(crate) enum Answer { Opened(Opened), Changed(Changed) }
 
-/// The rows of a folder the user goes to; None = unreadable.
-pub(crate) struct Opened { request: u32, trail: bool, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>> }
+/// The rows of a folder the user goes to; None = unreadable. `tab`: the closed tab that comes back with them.
+pub(crate) struct Opened { request: u32, trail: bool, tab: Option<Closed>, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>> }
 
 /// The rows of the folder on screen, whose write time moved.
 pub(crate) struct Changed { era: u32, dir: PathBuf, now: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row> }
@@ -41,18 +41,31 @@ fn soon<T>(rx: Receiver<T>, wait: std::time::Duration) -> Result<Option<T>, ()> 
 pub(crate) fn go(h: HWND, dir: PathBuf) {
     let dir = folder_path::normalize(dir);
     if desk() || dir == cur_dir() || this_pc(&dir) || unc_server(&dir).is_some() || sh::is_portable(&dir) { return load(h, dir); }
-    let (request, trail, hw, to) = (wm::NETWORK_NAV.bump(), NAV.load(Relaxed), h as isize, dir.clone());
+    if read(h, NAV.load(Relaxed), None, dir.clone()).is_err() { load(h, dir); } // no thread to be had
+}
+
+/// Brings a closed tab back once its folder is read, in the same way.
+pub(crate) fn reopen(h: HWND, closed: Closed) {
+    let dir = folder_path::normalize(closed.tab.dir.clone());
+    if this_pc(&dir) || sh::is_portable(&dir) { // read on the UI thread only
+        let (request, sort) = (wm::NETWORK_NAV.bump(), folders::sort_of(&dir));
+        let rows = rows_sorted(&dir, sort);
+        return opened(h, Opened { request, trail: false, tab: Some(closed), dir, seen: None, sort, rows });
+    }
+    let _ = read(h, false, Some(closed), dir);
+}
+
+/// Reads `dir` on a worker for `opened`, now or as WM_ROWS. Err: no worker.
+fn read(h: HWND, trail: bool, tab: Option<Closed>, dir: PathBuf) -> Result<(), ()> {
+    let (request, hw) = (wm::NETWORK_NAV.bump(), h as isize);
     let (tx, rx) = sync_channel(0);
     let started = std::thread::Builder::new().spawn(move || {
         let (seen, sort) = (changed_at(&dir), folders::sort_of(&dir)); // the time before the rows: a change in between is not missed
         let rows = rows_sorted(&dir, sort);
-        hand_over(tx, Opened { request, trail, dir, seen, sort, rows }, |o| _ = wm::ROWS.post(hw, Answer::Opened(o)));
+        hand_over(tx, Opened { request, trail, tab, dir, seen, sort, rows }, |o| _ = wm::ROWS.post(hw, Answer::Opened(o)));
     });
-    match started.map_err(|_| ()).and_then(|_| soon(rx, WAIT)) {
-        Ok(Some(o)) => opened(h, o),
-        Ok(None) => {} // comes as WM_ROWS
-        Err(()) => load(h, to), // no thread to be had
-    }
+    if let Some(o) = started.map_err(|_| ()).and_then(|_| soon(rx, WAIT))? { opened(h, o); }
+    Ok(())
 }
 
 pub(crate) fn answered(h: HWND, a: Answer) {
@@ -60,7 +73,17 @@ pub(crate) fn answered(h: HWND, a: Answer) {
 }
 
 fn opened(h: HWND, o: Opened) {
-    if !wm::NETWORK_NAV.is_live(o.request) { return; }
+    let live = wm::NETWORK_NAV.is_live(o.request);
+    if let Some(closed) = o.tab {
+        match o.rows {
+            Some(rows) if live => navigate::tab_put_back(closed, || show_folder(h, o.dir, o.seen, rows, o.sort)),
+            Some(_) => tab_insert(h, closed.at, o.dir, false), // the user went on meanwhile: the tab comes back behind
+            None if live => tab_reopen(h), // gone: the tab closed before it
+            None => {}
+        }
+        return;
+    }
+    if !live { return; }
     let Some(rows) = o.rows else { return }; // unreadable: the view stays as it is
     let was = NAV.swap(o.trail, Relaxed);
     show_folder(h, o.dir.clone(), o.seen, rows, o.sort);

@@ -197,7 +197,7 @@ fn main() {
         while winrust_common::msg::next(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
-            // edit and navigation all share the close-tab shortcut, but owned dialogs have their own root
+            // edit and navigation all share the close-tab and reopen-tab shortcuts, but owned dialogs have their own root
             // and bare/Shift-only bindings must not steal typing in text boxes.
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
@@ -207,6 +207,12 @@ fn main() {
                     && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCloseTab).matches(mods, msg.wParam as u32)
                 {
                     if msg.lParam & (1 << 30) == 0 { tab_close(browser); }
+                    continue;
+                }
+                if handlers::allow_close_tab_globally(msg.hwnd == list, mods)
+                    && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerReopenTab).matches(mods, msg.wParam as u32)
+                {
+                    if msg.lParam & (1 << 30) == 0 { tab_reopen(browser); }
                     continue;
                 }
             }

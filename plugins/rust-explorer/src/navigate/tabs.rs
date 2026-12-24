@@ -1,5 +1,5 @@
 use crate::*;
-use super::{cur_dir, put, tab_text};
+use super::{closed, cur_dir, put, tab_text};
 #[cfg(test)]
 use super::{col, w};
 
@@ -21,7 +21,7 @@ pub(super) fn tab_scroll() -> Option<TabScroll> {
     }
 }
 
-fn save_tab_view() -> Option<TabScroll> {
+pub(super) fn save_tab_view() -> Option<TabScroll> {
     let scroll = tab_scroll();
     // A phone's display names are not stable item identities; search results can span folders.
     let paths = (!desk() && !ui::searching() && cur_dir().is_absolute() && !in_zip()).then(|| selected().2);
@@ -63,7 +63,7 @@ pub(super) fn restore_tab_scroll(list: HWND, scroll: TabScroll) {
     }
 }
 
-fn restore_tab_view(i: usize) {
+pub(super) fn restore_tab_view(i: usize) {
     let (scroll, paths) = ST.with_borrow_mut(|st| {
         let tab = &mut st.tabs[i];
         (tab.scroll, tab.selected.take())
@@ -215,18 +215,15 @@ pub(crate) fn tab_select(h: HWND, i: usize) {
 
 pub(crate) fn tab_close(h: HWND) {
     let (count, active) = ST.with_borrow(|st| (st.tabs.len(), st.active));
-    if count == 1 {
-        unsafe { SendMessageW(h, WM_CLOSE, 0, 0) };
-    } else {
-        tab_close_at(h, active);
-    }
+    if count == 1 { unsafe { SendMessageW(h, WM_CLOSE, 0, 0) }; } else { tab_close_at(h, active); }
 }
 
 /// Closes tab `i` (the last one stays). The listing changes only when the active tab was the one closed.
 pub(crate) fn tab_close_at(h: HWND, i: usize) {
+    save_tab_view(); // Ctrl+Shift+T brings the tab back as it was left
     let (tab, was_active) = ST.with_borrow_mut(|st| {
         if st.tabs.len() < 2 || i >= st.tabs.len() { return (st.tab, None); }
-        st.tabs.remove(i);
+        closed::remember(i, st.tabs.remove(i));
         let before = st.active;
         st.active = if i < before { before - 1 } else { before.min(st.tabs.len() - 1) };
         (st.tab, Some(i == before))
