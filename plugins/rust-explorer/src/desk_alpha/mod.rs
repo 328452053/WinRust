@@ -6,7 +6,7 @@
 //! - Static wallpaper mode: identical compositing over WALL HBITMAP via dirty-rect BitBlt.
 //! - Per-item cached Gaussian-shadowed labels (SPI_GETICONTITLELOGFONT) keep hover/marquee < 1 ms (144Hz+).
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathBuf, ptr};
+use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, path::PathBuf, ptr, rc::Rc};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}};
 use crate::{desk_icons::{PX_PARGB, argb}};
 #[cfg(test)]
@@ -74,11 +74,16 @@ struct DeskState {
     marquee_base: Vec<usize>,
     drag_ghost: Option<DragGhost>,
     pending: bool,
-    items: Vec<ItemLayout>,
+    /// Shared with the snapshot a render takes, so a hover or marquee frame does not copy every name and path.
+    items: Rc<Vec<ItemLayout>>,
     icon_px: i32,
     font_px: f32,
     cw: i32,
     ch: i32,
+}
+impl DeskState {
+    /// The items for editing: copied only while a render still holds its snapshot of them.
+    fn items_mut(&mut self) -> &mut Vec<ItemLayout> { Rc::make_mut(&mut self.items) }
 }
 
 thread_local! {
@@ -277,6 +282,28 @@ mod tests {
     }
 
     #[test]
+    fn render_snapshot_shares_items_until_they_are_edited() {
+        let item = |idx: usize| ItemLayout {
+            idx, name: format!("Item {idx}"), sys_idx: 0, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
+            cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
+        };
+        let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
+        // a render snapshot is the same list, not a copy of every name and path
+        let snap = Rc::clone(&s.items);
+        assert!(Rc::ptr_eq(&snap, &s.items));
+        // an edit while the snapshot is alive leaves the snapshot as it was
+        s.items_mut()[1].sel = true;
+        assert!(!snap[1].sel && s.items[1].sel);
+        assert!(!Rc::ptr_eq(&snap, &s.items));
+        // with no snapshot alive the edit is made in place
+        drop(snap);
+        let before = Rc::as_ptr(&s.items);
+        s.items_mut()[0].sel = true;
+        assert_eq!(Rc::as_ptr(&s.items), before);
+        assert!(s.items[0].sel && s.items[1].sel);
+    }
+
+    #[test]
     fn surface_clear_and_drop_do_not_recurse() {
         let mut s = Surface::default();
         unsafe { s.clear(); }
@@ -375,7 +402,7 @@ mod tests {
                     if self.subclassed && !self.lv.is_null() {
                         RemoveWindowSubclass(self.lv, Some(desk_list_sub), 2);
                     }
-                    STATE.with_borrow_mut(|s| s.items.clear());
+                    STATE.with_borrow_mut(|s| s.items_mut().clear());
                     self._suppress = None;
                     if !self.host.is_null() { DestroyWindow(self.host); }
                     if self.il != 0 { ImageList_Destroy(self.il); }
@@ -440,10 +467,10 @@ mod tests {
             // Populate cached Win11 tile covering `edge`, attach subclass, and suppress render posts.
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
-                s.items = vec![ItemLayout {
+                s.items = Rc::new(vec![ItemLayout {
                     idx: 0, name: "App".into(), sys_idx: 0, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
                     tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
-                }];
+                }]);
             });
             guard._suppress = Some(SuppressPostGuard::new());
             guard.subclassed = SetWindowSubclass(guard.lv, Some(desk_list_sub), 2, 0) != 0;

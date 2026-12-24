@@ -157,7 +157,7 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
     let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
     STATE.with_borrow_mut(|s| {
-        for it in &mut s.items {
+        for it in s.items_mut() {
             let want = rects_intersect(mr, it.tile) || base.contains(&it.idx);
             if want != it.sel {
                 let old = it.tile;
@@ -219,7 +219,7 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
                     let mut it: LVITEMW = std::mem::zeroed(); it.stateMask = LVIS_SELECTED;
                     put(h, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
                     SUPPRESS_POST.set(false);
-                    STATE.with_borrow_mut(|s| for it in &mut s.items { if it.sel { it.sel = false; dirty = rect_union(dirty, rect_inflate(it.tile, 6)); } });
+                    STATE.with_borrow_mut(|s| for it in s.items_mut() { if it.sel { it.sel = false; dirty = rect_union(dirty, rect_inflate(it.tile, 6)); } });
                 }
                 if let Some(hr) = STATE.with_borrow_mut(|s| { let old = s.hot; s.marquee = Some((pt, pt)); s.marquee_base = base; s.hot = -1; s.items.iter().find(|it| it.idx as isize == old).map(|it| rect_inflate(it.tile, 6)) }) {
                     dirty = rect_union(dirty, hr);

@@ -68,7 +68,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
         items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
     }
-    STATE.with_borrow_mut(|s| { s.items = items; s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
+    STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = icon_px; s.font_px = font_px; s.cw = cw; s.ch = ch; });
 }
 
 unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[RECT]) {
@@ -136,14 +136,14 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
 
     let (items, cutouts, hot, marquee, drag_ghost, icon_px, font_px) = STATE.with_borrow_mut(|s| {
         if need_full { s.pending = false; }
-        (s.items.clone(), s.cutouts.clone(), s.hot, s.marquee, s.drag_ghost.clone(), s.icon_px.max(1), s.font_px.max(10.0))
+        (Rc::clone(&s.items), s.cutouts.clone(), s.hot, s.marquee, s.drag_ghost.clone(), s.icon_px.max(1), s.font_px.max(10.0))
     });
     let full = RECT { left: 0, top: 0, right: cw, bottom: ch };
     let dirty = if need_full || SURFACE_DIRTY.get() { full } else { rect_clamp(dirty_opt.unwrap_or(full), cw, ch) };
     if !rect_empty(dirty) {
     // Pre-warm shell icons before borrowing SURFACE: SHGetImageList / GetIcon can pump COM messages (#722).
     // Files with a thumbnail are asked for it here; the system icon stays as fallback until it arrives (#1109).
-    for it in &items {
+    for it in items.iter() {
         if rects_intersect(rect_inflate(it.tile, 6), dirty) {
             let thumb = it.thumb_path.as_ref().map_or(ptr::null_mut(), |p| crate::desk_thumbs::get(p, icon_px));
             if thumb.is_null() { let _ = desk_icons::ensure_cached(it.sys_idx, icon_px); }
@@ -175,7 +175,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
                 let (accent, rad) = (ui::pal().accent, ui::sc(4) as f32);
 
-                for it in &items {
+                for it in items.iter() {
                     if !rects_intersect(rect_inflate(it.tile, 6), eff) { continue; }
                     let is_hot = hot == it.idx as isize;
                     if it.drop_lit { draw_rounded_rect(g, it.tile, rad, argb(96, accent), Some((argb(215, accent), 1.5))); }
