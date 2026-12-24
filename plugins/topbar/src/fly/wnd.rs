@@ -71,6 +71,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_APP_APPS => {
+            if wp == 1 && k == Kind::Start {
+                // an uninstalled app's pins are gone: an open group or a drag may point at another tile now
+                PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+                sync_start_after_pin_change(true);
+            }
             InvalidateRect(hw, null(), 0);
         }
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {

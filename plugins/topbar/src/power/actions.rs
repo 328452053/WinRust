@@ -91,7 +91,7 @@ pub(crate) fn power_cancel() -> &'static str {
 
 /// Topbar, Win+X and the secondary power menus share the same modal prompt.
 pub(crate) unsafe fn ask_power(p: u8) -> bool {
-    dialog::confirm(p)
+    dialog::confirm(fly::power_face(p).0, power_question(p).to_string(), power_verb(p), matches!(p, 2 | 3))
 }
 
 /// Restart, shut down or hibernate only when the selected key is still available.

@@ -58,9 +58,11 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         (2, admin_label()),
         (3, t!("Расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Розташування файлу")),
         (4, pin_label),
+        (5, uninstall::label()),
     ];
+    let removable = uninstall::removable(path);
     for (id, label) in menu {
-        if file || id != 3 {
+        if (file || id != 3) && (removable || id != 5) {
             let flags = if id == 2 && admin.is_none() { MF_GRAYED } else { MF_STRING };
             AppendMenuW(m, flags, id, wide(label).as_ptr());
         }
@@ -91,6 +93,11 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         4 => {
             start_toggle(path);
             return; // stay open, the list just changed
+        }
+        5 => {
+            close();
+            uninstall::ask(path);
+            return;
         }
         _ => return,
     }

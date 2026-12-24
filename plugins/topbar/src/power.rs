@@ -11,6 +11,7 @@ mod paint;
 
 pub(crate) use actions::{power_keys, power_name, hibernate_glyph, power_shown, set_power_shown, power_question, power_verb, power_cancel, ask_power, power_click, restart_menu, sleep_menu};
 pub(crate) use close::{close_bar};
+pub(crate) use dialog::confirm;
 pub(crate) use paint::{paint_power, tools_keys, lead_keys, paint_lead};
 #[cfg(test)]
 use actions::{pill_keys};

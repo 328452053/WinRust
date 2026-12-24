@@ -119,7 +119,7 @@ pub fn load_apps() {
             }
             continue;
         }
-        if ok {
+        if ok && !uninstall::gone(&id) {
             let entry = AppEntry::new(name, wide(&format!(r"shell:AppsFolder\{id}")), false);
             if !have.contains(&entry.lower) && !entry.lower.contains("uninstall") {
                 if time > 0 { born.insert(entry.path_str.clone(), time); }
@@ -174,6 +174,7 @@ pub fn load_apps() {
     // scrolling caught blank rows).
     let px = icon_px().max(sc(48)).max(16);
     *BORN.lock().unwrap() = Some(born);
+    uninstall::refresh(&v);
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
     let mut apps = APPS.lock().unwrap();
