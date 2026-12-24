@@ -188,12 +188,17 @@ pub(super) fn shown_name(name: &str, desktop: bool) -> String {
 /// row's own name otherwise.
 fn display_label(name: &str, desktop: bool, search: bool) -> String {
     if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").to_string(); }
-    let shown = if desktop || search {
-        std::path::Path::new(name).file_name().map_or_else(|| name.to_string(), |n| n.to_string_lossy().into_owned())
-    } else {
-        name.to_string()
-    };
-    strip_link_ext(&shown).to_string()
+    // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
+    let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name };
+    strip_link_ext(shown).to_string()
+}
+
+/// Whether `name`, lowercased, begins with `lower` (already lowercase). Only as much of `name` is lowercased as `lower`
+/// is long, and nothing is copied. 'Σ' lowercases by what follows it (a final 'ς'), so a name with one is converted whole.
+fn starts_with_lower(name: &str, lower: &str) -> bool {
+    if name.contains('Σ') { return name.to_lowercase().starts_with(lower); }
+    let mut have = name.chars().flat_map(char::to_lowercase);
+    lower.chars().all(|c| have.next() == Some(c))
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
@@ -202,7 +207,7 @@ fn display_label(name: &str, desktop: bool, search: bool) -> String {
 pub(super) fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(usize) -> Option<String>) -> Option<usize> {
     let typed = typed.to_lowercase();
     if typed.is_empty() || len == 0 { return None; }
-    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| name_at(i).is_some_and(|n| n.to_lowercase().starts_with(&typed)))
+    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| name_at(i).is_some_and(|n| starts_with_lower(&n, &typed)))
 }
 
 pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
@@ -316,7 +321,27 @@ mod icon_reentrancy_tests {
 
 #[cfg(test)]
 mod name_tests {
-    use super::display_label;
+    use super::{display_label, starts_with_lower};
+
+    #[test]
+    fn prefix_match_agrees_with_lowercasing_the_whole_name() {
+        let names = ["Documentos", "DOCS.txt", "Música", "ΟΔΟΣ", "ΟΔΟΣΑ", "Σ", "İstanbul", "STRASSE", "Straße", "ǅemal", "", "a"];
+        let typed = ["", "d", "doc", "docs.txt!", "mú", "οδος", "οδοσ", "οδοσα", "σ", "ς", "i", "i\u{307}s", "str", "straß", "ǆe", "a"];
+        for name in names {
+            for t in typed {
+                let t = t.to_lowercase();
+                assert_eq!(starts_with_lower(name, &t), name.to_lowercase().starts_with(&t), "{name:?} / {t:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn labels_cut_the_shortcut_extension_of_the_file_name() {
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", false, true), "Steam");
+        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam");
+        assert_eq!(display_label(r"C:\", true, false), r"C:\"); // no file name: the whole text
+        assert_eq!(display_label(r"C:\x\.lnk", true, false), ".lnk");
+    }
 
     #[test]
     fn search_results_show_the_file_name_not_the_whole_path() {
