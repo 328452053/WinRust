@@ -1,4 +1,5 @@
 use crate::*;
+use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::MutexGuard};
 
 pub(crate) fn open_volume(drive: char) -> Result<HANDLE, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
@@ -105,6 +106,12 @@ pub(crate) struct Shared {
     pub(crate) saved: Option<i64>, // the journal position of the last snapshot; None: none that fits, write one
 }
 
+/// The index, also after a thread panicked while it held it: one bad query or record must not end the search for good
+/// (`maintain` builds the index anew when it was the writer that failed).
+pub(crate) fn lock(sh: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    sh.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Applies journal changes to the shared index. Returns only when the journal can no longer be followed.
 pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
     let h = match open_volume(drive) {
@@ -114,7 +121,7 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
     let mask = USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE | USN_REASON_RENAME_NEW_NAME;
     let mut buf = vec![0u8; 1 << 16];
     let (jid, mut usn) = {
-        let g = sh.lock().unwrap();
+        let g = lock(sh);
         (g.jid, g.usn)
     };
     loop {
@@ -130,7 +137,7 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
         }
         let b = &buf[..n as usize];
         usn = i64::from_le_bytes(b[..8].try_into().unwrap());
-        let mut g = sh.lock().unwrap();
+        let mut g = lock(sh);
         if b.len() > 8 {
             records(b, |frn, parent, reason, name| {
                 if reason & USN_REASON_FILE_DELETE != 0 {
@@ -154,7 +161,9 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
     let mut backoff = 15u64;
     loop {
         let t0 = Instant::now();
-        tail(drive, &sh);
+        if catch_unwind(AssertUnwindSafe(|| tail(drive, &sh))).is_err() {
+            lock(&sh).saved = Some(i64::MAX); // half a change may be in it: not written to disk, scanned again below
+        }
         backoff = next_backoff(backoff, t0.elapsed());
         thread::sleep(Duration::from_secs(backoff)); // never spin or hammer a resetting disk
         loop {
@@ -165,7 +174,7 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
                 r
             }) {
                 Ok((idx, j)) => {
-                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
+                    *lock(&sh) = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
                     eprintln!("{}", winrust_common::t!("индекс создан заново", "index rebuilt", zh: "索引已重建", ja: "索引を再構築しました", pt: "Índice recriado", cs: "Index byl znovu vytvořen", de: "Index neu erstellt", fr: "Index reconstruit", tr: "Dizin yeniden oluşturuldu", ko: "색인 다시 만들기 완료", tw: "已重建索引", uk: "індекс перебудовано", es: "índice reconstruido"));
                     break;
                 }
@@ -196,7 +205,7 @@ pub(crate) fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index,
 pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let mut bytes = Vec::new();
     {
-        let mut g = sh.lock().unwrap();
+        let mut g = lock(sh);
         if g.saved.is_some_and(|at| g.usn - at < SAVE_STEP) {
             return Ok(());
         }
@@ -205,7 +214,7 @@ pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::R
         g.idx.write_to(&mut bytes, g.jid, g.usn)?;
         g.saved = Some(g.usn);
     }
-    persist(&bytes).inspect_err(|_| sh.lock().unwrap().saved = None)
+    persist(&bytes).inspect_err(|_| lock(sh).saved = None)
 }
 
 /// Queries and journal updates can run while the filesystem writes and renames the snapshot.

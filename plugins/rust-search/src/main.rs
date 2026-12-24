@@ -115,10 +115,11 @@ fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
                 let list = q.strip_prefix(LIST);
                 let terms = if list.is_some() { vec![] } else { split_terms(q) };
                 let rules: Vec<Exclude> = parse_excludes(rest).into_iter().filter(|r| r.drive.is_none_or(|d| d == drive)).collect();
-                let out = match list {
-                    Some(l) => Some(list_files(&idx.lock().unwrap().idx, drive, l, &rules)),
-                    None => (!terms.is_empty()).then(|| render(&idx.lock().unwrap().idx, drive, &terms, &rules)),
-                };
+                // a query that panics gets no answer, the pipe goes on to the next one
+                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match list {
+                    Some(l) => Some(list_files(&lock(idx).idx, drive, l, &rules)),
+                    None => (!terms.is_empty()).then(|| render(&lock(idx).idx, drive, &terms, &rules)),
+                })).ok().flatten();
                 if let Some(out) = out {
                     let _ = f.write_all(out.as_bytes());
                     let _ = f.sync_all(); // FlushFileBuffers: wait until the client has read the reply
@@ -301,6 +302,17 @@ mod tests {
         }).unwrap();
         sh.lock().unwrap().usn += SAVE_STEP - 1;
         save_with(&sh, |_| panic!("written again before the journal moved far enough")).unwrap();
+    }
+
+    #[test]
+    fn the_index_answers_on_after_a_panic_under_its_lock() {
+        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: Some(i64::MAX) });
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _g = lock(&sh);
+            panic!("a bad record");
+        })).is_err());
+        assert_eq!(query(&lock(&sh).idx, 'C', &["report".into()], &[]).1, 2);
+        save_with(&sh, |_| panic!("a half changed index was written to disk")).unwrap();
     }
 
     #[test]
