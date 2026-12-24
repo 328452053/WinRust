@@ -146,6 +146,8 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
     clear_search_live();
     ui::set_search(None);
     ui::place_edit(ST.with_borrow(|st| st.tab));
+    let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
+    if !this_pc(&dir) { apply_folder_view(size, thumbs); }
     folders::visited(&dir);
     load_rows(h, dir, seen, rows);
 }

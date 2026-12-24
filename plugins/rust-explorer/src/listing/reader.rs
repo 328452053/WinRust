@@ -48,7 +48,7 @@ pub(crate) fn go(h: HWND, dir: PathBuf) {
 pub(crate) fn reopen(h: HWND, closed: Closed) {
     let dir = folder_path::normalize(closed.tab.dir.clone());
     if this_pc(&dir) || sh::is_portable(&dir) { // read on the UI thread only
-        let (request, sort) = (wm::NETWORK_NAV.bump(), folders::sort_of(&dir));
+        let (request, sort) = (wm::NETWORK_NAV.bump(), folders::for_dir(&dir).0);
         let rows = rows_sorted(&dir, sort);
         return opened(h, Opened { request, trail: false, tab: Some(closed), dir, seen: None, sort, rows });
     }
@@ -60,7 +60,7 @@ fn read(h: HWND, trail: bool, tab: Option<Closed>, dir: PathBuf) -> Result<(), (
     let (request, hw) = (wm::NETWORK_NAV.bump(), h as isize);
     let (tx, rx) = sync_channel(0);
     let started = std::thread::Builder::new().spawn(move || {
-        let (seen, sort) = (changed_at(&dir), folders::sort_of(&dir)); // the time before the rows: a change in between is not missed
+        let (seen, sort) = (changed_at(&dir), folders::for_dir(&dir).0); // the time before the rows: a change in between is not missed
         let rows = rows_sorted(&dir, sort);
         hand_over(tx, Opened { request, trail, tab, dir, seen, sort, rows }, |o| _ = wm::ROWS.post(hw, Answer::Opened(o)));
     });

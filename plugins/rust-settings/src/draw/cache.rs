@@ -37,10 +37,7 @@ pub(super) unsafe fn program_icon(src: &Option<(String, i32)>, px: i32) -> HICON
             PROGRAM_ICONS.lock().unwrap().insert(key.clone(), None);
             let _ = WANTED.send(key);
         }
-        known.flatten().unwrap_or_else(|| {
-            SCROLLED.set(None); // the next picture is drawn anew, not moved along with this stand-in
-            0
-        })
+        known.flatten().unwrap_or(0)
     });
     if ic == 0 { unsafe { LoadIconW(null_mut(), IDI_APPLICATION) } } else { ic as HICON }
 }
