@@ -30,6 +30,15 @@ pub(crate) unsafe fn refresh_page(hwnd: HWND) {
 
 /// Opens page `i` (the pages that change by themselves are read fresh).
 pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
+    unsafe { show_page(hwnd, i, false) }
+}
+
+/// Grows tile `i` into its page.
+pub(crate) unsafe fn open_tile(hwnd: HWND, i: usize) {
+    unsafe { show_page(hwnd, i, true) }
+}
+
+unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
     unsafe {
         close_prompt(hwnd);
         let search = GetDlgItem(hwnd, APP_SEARCH);
@@ -49,6 +58,8 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 security::forget();
             }
         });
+        // Reads below can pump messages: the first paint of the page must already know its transition.
+        home::FX.with_borrow_mut(|f| f.enter(from_tile.then_some((i, true))));
         match i {
             APPS_PAGE => open_app_search(hwnd),
             NET_PAGE => {
@@ -65,16 +76,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
             }
             _ => {}
         }
-        home::FX.with_borrow_mut(|f| f.enter(None));
         refresh_page(hwnd);
-    }
-}
-
-/// Grows tile `i` into its page.
-pub(crate) unsafe fn open_tile(hwnd: HWND, i: usize) {
-    unsafe {
-        goto(hwnd, i);
-        home::FX.with_borrow_mut(|f| f.enter(Some((i, true))));
     }
 }
 
