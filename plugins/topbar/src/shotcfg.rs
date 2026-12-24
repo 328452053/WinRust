@@ -162,6 +162,17 @@ pub(crate) fn hotkey_allowed(set: u32) -> bool {
     set & (CTRL | ALT | WIN) != 0 || matches!(vk, PRTSC | 0x13 | 0x91 | 0x70..=0x87)
 }
 
+// ---------- after the capture ----------
+
+/// What `save_bitmap` hands back: the file's path ("": none wanted) when anything worked. Err: a file was wanted and not
+/// written; it holds whether the picture is on the clipboard all the same.
+pub(crate) fn outcome(file_wanted: bool, saved: String, clip: bool, sent: bool) -> Result<Option<String>, bool> {
+    if file_wanted && saved.is_empty() {
+        return Err(clip);
+    }
+    Ok((!saved.is_empty() || clip || sent).then_some(saved))
+}
+
 // ---------- upload ----------
 
 fn base64(data: &[u8]) -> String {
@@ -287,6 +298,18 @@ mod tests {
         assert_eq!(key_label(CTRL | SHIFT | 0x34), "Ctrl+Shift+4");
         assert!(hotkey_allowed(0x7B) && hotkey_allowed(CTRL | 0x41));
         assert!(!hotkey_allowed(0x41) && !hotkey_allowed(SHIFT | 0x41));
+    }
+
+    #[test]
+    fn a_file_that_was_not_written_is_not_a_screenshot_taken() {
+        let s = String::from;
+        // file wanted, its path, on the clipboard, uploading
+        assert_eq!(outcome(true, s(""), true, false), Err(true));
+        assert_eq!(outcome(true, s(""), false, false), Err(false));
+        assert_eq!(outcome(true, s(r"C:\s\a.png"), true, false), Ok(Some(s(r"C:\s\a.png"))));
+        assert_eq!(outcome(false, s(""), true, false), Ok(Some(s("")))); // "To a file" is off
+        assert_eq!(outcome(false, s(""), false, true), Ok(Some(s(""))));
+        assert_eq!(outcome(false, s(""), false, false), Ok(None));
     }
 
     #[test]

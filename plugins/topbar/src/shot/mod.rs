@@ -14,3 +14,4 @@ pub(crate) use notice::{NoticeBtn, success, notice_on, forget_notice, notice_vid
 pub(crate) use editor::{open_editor, edit};
 #[cfg(test)]
 pub(crate) use editor::editor_class;
+pub(crate) use upload::unsaved_notice;

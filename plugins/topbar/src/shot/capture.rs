@@ -83,7 +83,8 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
 }
 
 /// Saves a screen bitmap to the folder, puts it on the clipboard (which then owns it) and uploads it, each as the
-/// settings say. Returns the file's path ("": not saved) when anything worked. `app`: what %window stands for.
+/// settings say. Returns the file's path ("": none wanted) when anything worked, None also when a wanted file was not
+/// written: the bar is told that itself. `app`: what %window stands for.
 pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     let mut t: SYSTEMTIME = zeroed();
@@ -120,7 +121,11 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     if !clip {
         DeleteObject(bmp);
     }
-    (!saved.is_empty() || clip || sent).then_some(saved)
+    // posted: the bar says it after whatever the caller says about a None
+    shotcfg::outcome(disk, saved, clip, sent).unwrap_or_else(|on_clipboard| {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
+        None
+    })
 }
 
 /// Puts `bmp` directly on the clipboard (`CF_BITMAP`, which takes ownership on success; frees it on failure).
