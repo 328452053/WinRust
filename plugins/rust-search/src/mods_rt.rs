@@ -180,7 +180,7 @@ pub unsafe fn tick() {
             if now >= *next {
                 if let Some(sc) = all.get(*si).cloned().flatten() {
                     let (s, f) = sc.every[*i].clone();
-                    *next = now + Duration::from_secs_f64(s);
+                    *next = next_run(*next, s, now);
                     runs.push(('e', *i, sc, f));
                 }
             }
@@ -195,7 +195,7 @@ pub unsafe fn tick() {
         for (si, i, next) in r.widgets.iter_mut() {
             if now >= *next {
                 if let Some(sc) = all.get(*si).cloned().flatten() {
-                    *next = now + Duration::from_secs_f64(sc.widgets[*i].1);
+                    *next = next_run(*next, sc.widgets[*i].1, now);
                     wjobs.push((*si, *i, sc.clone(), sc.widgets[*i].2.clone()));
                 }
             }
@@ -235,7 +235,9 @@ pub unsafe fn tick() {
     }
 }
 
-
+#[path = "mods_rt/pace.rs"]
+mod pace;
+use pace::next_run;
 #[path = "mods_rt/dispatch.rs"]
 mod dispatch;
 pub use dispatch::{check_cli, clipboard_changed, expand, search_rows};
