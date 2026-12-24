@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) unsafe fn reset_section(h: HWND, s: usize) {
-    use i18n::style::{self as st, Side, Style};
+    use i18n::style::{self as st, Style};
     if bar_settings_locked() && s != 7 {
         RESET_ARMED.set(false);
         InvalidateRect(h, null(), 0);
@@ -24,7 +24,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(true);
         }
         2 => {
-            st::set_side(Side::Bottom);
+            st::reset_side();
             st::set_bar_size(1);
             st::set_icon_size(60);
             st::set_autohide_mode(st::AutoHide::Off);

@@ -8,9 +8,9 @@ pub(super) fn rr(v: i32) -> i32 {
     if style().square() { 0 } else { sc(v) }
 }
 
-/// The bar sits at the top of the screen (by position setting or tiling theme).
+/// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
 pub(super) fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || (style() == Style::Tiling && !dock()))
+    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
 }
 
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).

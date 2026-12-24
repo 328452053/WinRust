@@ -1,8 +1,8 @@
 //! Saved look templates (themes.txt), shareable look codes, and bar settings reset.
 use super::{
-    AutoHide, Side, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
+    AutoHide, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
     save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, style, windows_looks,
-    set_bar_size, set_floating, set_icon_size, set_side, set_start_left, set_style, write_file,
+    set_bar_size, set_floating, set_icon_size, reset_side, set_start_left, set_style, write_file,
 };
 
 /// A saved look (a "template"): the style, the user's colours and the bar's opacity. One per line of
@@ -127,7 +127,7 @@ pub fn themes_from_text(text: &str) -> Vec<Theme> {
 
 /// Everything the bar settings window sets, back to how a fresh install looks (the saved templates stay).
 pub fn reset_all() {
-    set_side(Side::Bottom);
+    reset_side();
     set_bar_size(1);
     set_icon_size(60);
     set_autohide_mode(AutoHide::Off);

@@ -27,7 +27,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     .collect();
     let mut rows = vec![
         head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення")),
-        choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치", uk: "Де панель"), &sides, st::side(), |s| {
+        choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치", uk: "Де панель"), &sides, if crate::at_top() { Side::Top } else { st::side() }, |s| {
             st::set_side(s);
             relook(true);
         }),

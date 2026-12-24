@@ -91,7 +91,7 @@ pub(super) fn bar_strips(side: winrust_common::style::Side, theme: winrust_commo
     if autohide || (theme == Style::Dock && side == Side::Bottom) { return (0, 0); }
     let thick = b.bottom - b.top;
     let valid_thick = thick > 0 && thick <= (sh / 4).max(1);
-    if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
+    if side == Side::Top {
         if valid_thick && b.top <= sh / 4 && b.bottom >= 0 { (b.bottom.max(thick), 0) } else { (0, 0) }
     } else if side == Side::Bottom {
         if valid_thick && b.bottom >= sh * 3 / 4 && b.top <= sh { (0, (sh - b.top).max(thick)) } else { (0, 0) }
@@ -124,12 +124,12 @@ pub(super) fn work_strips() -> (i32, i32) {
     use winrust_common::style::{self, Side, Style};
     let mut b: RECT = unsafe { std::mem::zeroed() };
     if unsafe { GetWindowRect(bar, &mut b) } == 0 { return fallback; }
-    let (side, theme) = (style::side(), style::style());
+    let (side, theme) = (if style::tiling_top() { Side::Top } else { style::side() }, style::style());
     let floats = theme == Style::Mac && (style::glass_cfg().fill || !style::dock_apps().is_empty());
     let autohide = style::autohide() || floats;
     let bar_s = bar_strips(side, theme, autohide, b, sh);
     if bar_s == (0, 0) && !autohide && !(theme == Style::Dock && side == Side::Bottom) {
-        if side == Side::Top || (side == Side::Bottom && theme == Style::Tiling) {
+        if side == Side::Top {
             return (fallback.0, 0);
         } else if side == Side::Bottom {
             return (0, fallback.1);
