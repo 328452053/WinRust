@@ -132,12 +132,21 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                         }
                         if manager {
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
-                        } else if let Some(w) = hidden_window_of(&target) {
-                            // the app is running with its window hidden: show it instead of starting a second instance
-                            if IsIconic(w) != 0 { ShowWindow(w, SW_RESTORE); } else { ShowWindow(w, SW_SHOW); }
-                            bring(w);
                         } else {
-                            open(&lnk);
+                            // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
+                            // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
+                            // restores its own real window (#1787, #1405, #1607)
+                            let hidden = hidden_window_of(&target);
+                            let tray = app_has_tray_icon(&target, 0);
+                            if hidden_pin_action(hidden.is_some(), tray) == PinAction::ShowHidden {
+                                if let Some(w) = hidden {
+                                    let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
+                                    ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
+                                    bring(w);
+                                }
+                            } else {
+                                open(&lnk);
+                            }
                         }
                     }
                 }

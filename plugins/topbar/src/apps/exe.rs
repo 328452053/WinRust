@@ -1,4 +1,5 @@
 use super::*;
+use super::winfilter::{hidden_app_score, too_small, visible_listable, WinFacts};
 
 pub(crate) unsafe fn exe_of(h: HWND) -> String {
     let mut pid = 0u32;
@@ -37,53 +38,115 @@ pub(crate) unsafe fn exe_raw(h: HWND) -> String {
     if ok == 0 { String::new() } else { String::from_utf16_lossy(&b[..n as usize]) }
 }
 
+/// A window's class name. 128 UTF-16 units: the old 32-char buffer cut longer classes (Qt, Chromium, helpers) short.
+unsafe fn window_class(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
+/// A window's title, long enough to match helper titles such as "DWM Notification Window" or Qt tray sinks.
+unsafe fn window_title(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
 pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
+    if IsWindowVisible(h) == 0 {
+        return 1;
+    }
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
     let mut cloaked = 0u32; // UWP windows that are suspended / on another desktop are visible but cloaked
     DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(h, cls.as_mut_ptr(), 32) as usize;
-    let ours = String::from_utf16_lossy(&cls[..n]) == "topbar";
-    let skipped = SKIP.with_borrow(|s| s.contains(&h));
-    if IsWindowVisible(h) != 0 && winrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex) && cloaked == 0 && !ours && winrust_common::window_list::listed(GetWindowTextLengthW(h) > 0, ex, GetWindowLongW(h, GWL_STYLE) as u32) && app_style(ex) && !skipped {
-        (*(lp as *mut Vec<HWND>)).push(h);
+    let class = window_class(h);
+    let title_len = GetWindowTextLengthW(h);
+    let title = if title_len > 0 { window_title(h) } else { String::new() };
+    let facts = WinFacts {
+        class: &class,
+        title: &title,
+        has_title: title_len > 0,
+        ex,
+        style: GetWindowLongW(h, GWL_STYLE) as u32,
+        owned: !GetWindow(h, GW_OWNER).is_null(),
+        cloaked: cloaked != 0,
+        skipped: SKIP.with_borrow(|s| s.contains(&h)),
+        iconic: IsIconic(h) != 0,
+        width: 0,
+        height: 0,
+        hung: false,
+    };
+    if !visible_listable(&facts) {
+        return 1;
     }
+    let mut r: RECT = std::mem::zeroed();
+    if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) {
+        return 1;
+    }
+    (*(lp as *mut Vec<HWND>)).push(h);
     1
 }
 
 /// Shared with `winrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
+#[cfg(test)]
 pub(crate) use winrust_common::window_list::app_style;
 
-/// A hidden top-level window of `exe` that can stand for the app. `collect` only lists visible windows, so a pinned
-/// app hidden to the tray (or hidden by ShowWindow) looks "not running"; a click would launch a second instance,
-/// which a single-instance app forwards to the hidden one and exits, and nothing appears.
+/// Whether `exe` or the process `pid` has a tray icon registered with the bar. Such an app restores its own window
+/// from the tray when its shortcut is launched; we must not force-show its hidden helper or Chromium/CEF window.
+pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
+    let name = exe.rsplit('\\').next().unwrap_or(exe);
+    TAPPS.with_borrow(|t| t.iter().any(|x| !x.hwnd.is_null() && (x.pid == pid || x.key.eq_ignore_ascii_case(name))))
+}
+
+/// A hidden top-level main window of `exe` that can stand for the app. `collect` only lists visible windows, so a
+/// pinned app hidden by ShowWindow looks "not running"; a click would launch a second instance, which a
+/// single-instance app forwards to the hidden one and exits, and nothing appears (#1193). Message sinks, tray helper
+/// windows, overlays and tiny placeholders are skipped and the best real app frame wins; tray apps are launched by the
+/// caller instead (see `hidden_pin_action`).
 pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
-    struct Find { exe: String, found: Option<HWND> }
+    struct Find { exe: String, best: Option<(u64, HWND)> }
     unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
         let f = &mut *(lp as *mut Find);
-        if f.found.is_some() {
-            return 0;
+        if IsWindowVisible(h) != 0 || exe_of(h) != f.exe {
+            return 1;
         }
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
         let mut cloaked = 0u32;
         DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
-        let skipped = SKIP.with_borrow(|s| s.contains(&h));
-        if IsWindowVisible(h) == 0
-            && winrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex)
-            && cloaked == 0
-            && !skipped
-            && app_style(ex)
-            && (GetWindowTextLengthW(h) > 0 || ex & WS_EX_APPWINDOW != 0)
-            && exe_of(h) == f.exe
-        {
-            f.found = Some(h);
-            return 0;
+        let class = window_class(h);
+        let title_len = GetWindowTextLengthW(h);
+        let title = if title_len > 0 { window_title(h) } else { String::new() };
+        let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let placed = GetWindowPlacement(h, &mut wp) != 0;
+        let (width, height) = if placed {
+            (wp.rcNormalPosition.right - wp.rcNormalPosition.left, wp.rcNormalPosition.bottom - wp.rcNormalPosition.top)
+        } else {
+            (0, 0)
+        };
+        let facts = WinFacts {
+            class: &class,
+            title: &title,
+            has_title: title_len > 0,
+            ex,
+            style: GetWindowLongW(h, GWL_STYLE) as u32,
+            owned: !GetWindow(h, GW_OWNER).is_null(),
+            cloaked: cloaked != 0,
+            skipped: SKIP.with_borrow(|s| s.contains(&h)),
+            iconic: IsIconic(h) != 0,
+            width,
+            height,
+            hung: IsHungAppWindow(h) != 0,
+        };
+        let Some(score) = hidden_app_score(&facts) else { return 1; };
+        if f.best.is_none_or(|(best, _)| score > best) {
+            f.best = Some((score, h));
         }
         1
     }
-    let mut f = Find { exe: exe.to_string(), found: None };
+    let mut f = Find { exe: exe.to_string(), best: None };
     EnumWindows(Some(find), &mut f as *mut _ as LPARAM);
-    f.found
+    f.best.map(|(_, h)| h)
 }
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).

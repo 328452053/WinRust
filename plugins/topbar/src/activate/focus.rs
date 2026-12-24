@@ -110,6 +110,10 @@ pub(crate) unsafe fn restore_card(w: HWND) {
 }
 
 unsafe fn bring_ex(w: HWND, fast: bool) {
+    // queued on the switch thread, the window may have closed before its turn came
+    if IsWindow(w) == 0 {
+        return;
+    }
     // the calls below wait for the window's thread: a hung one would freeze the bar, so only ask and move on
     if IsHungAppWindow(w) != 0 {
         if IsIconic(w) != 0 {
@@ -128,15 +132,19 @@ unsafe fn bring_ex(w: HWND, fast: bool) {
     let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
     if was_max && placed {
         // show it maximized straight away: SwitchToThisWindow first restores it, and maximizing after visibly flickers
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-            clamp_rect(&mut wp.rcNormalPosition, workspace(mi.rcWork, mi.rcMonitor));
+        // an empty rcNormalPosition (some frameless windows) must not be clamped into a monitor's work area
+        if wp.rcNormalPosition.right > wp.rcNormalPosition.left && wp.rcNormalPosition.bottom > wp.rcNormalPosition.top {
+            let mut mi: MONITORINFO = zeroed();
+            mi.cbSize = size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+                clamp_rect(&mut wp.rcNormalPosition, workspace(mi.rcWork, mi.rcMonitor));
+            }
         }
         wp.showCmd = 3; // SW_SHOWMAXIMIZED
         if SetWindowPlacement(w, &wp) == 0 {
             SwitchToThisWindow(w, 1);
         }
+        nudge_repaint(w);
         if GetForegroundWindow() != w {
             force_fg(w);
         }
@@ -149,9 +157,16 @@ unsafe fn bring_ex(w: HWND, fast: bool) {
             // (the call itself used to inject an Alt keystroke into whichever window was in front then).
             force_fg_restore(w);
         }
+        nudge_repaint(w);
     } else if GetForegroundWindow() != w {
         force_fg(w); // the click that called us owns the foreground, so showing it may not have taken it
     }
+}
+
+/// Chromium/CEF windows restored from minimized sometimes come back unpainted (blank gray, #1787): ask for a repaint.
+unsafe fn nudge_repaint(w: HWND) {
+    use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+    InvalidateRect(w, std::ptr::null(), 0);
 }
 
 /// Restores and raises every window in a snap group together, bringing `focus` (if live) to the front last.

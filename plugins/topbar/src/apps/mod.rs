@@ -17,8 +17,10 @@ mod icons;
 mod process;
 mod win_icon;
 mod msix;
+mod winfilter;
 
-pub(crate) use exe::{exe_of, exe_raw, collect, hidden_window_of, expand_env, lnk_path, read_link, lnk_target};
+pub(crate) use exe::{exe_of, exe_raw, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
+pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use exe::resolve_cmd;
 pub(crate) use icons::{lnk_icon_at, lnk_icon, icon_px, labeled_icon_cap, item_icon, reload_icons};
 use icons::msix_exe_icon;
