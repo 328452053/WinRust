@@ -1,5 +1,6 @@
 //! The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses them.
 //! The calls wait, so they run in a thread; the flyout paints the last answer.
+use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -67,14 +68,71 @@ pub fn refresh() {
     run(None);
 }
 
+const MAX_SEEN: usize = 1024;
+
+#[derive(Default)]
+struct Seen {
+    live: HashSet<u32>,
+    recent: VecDeque<u32>,
+    recent_set: HashSet<u32>,
+}
+
+impl Seen {
+    fn remember_recent(&mut self, id: u32) {
+        if self.live.contains(&id) || !self.recent_set.insert(id) {
+            return;
+        }
+        self.recent.push_back(id);
+        while self.recent.len() > MAX_SEEN {
+            if let Some(old) = self.recent.pop_front() {
+                self.recent_set.remove(&old);
+            }
+        }
+    }
+
+    fn take_recent(&mut self, id: u32) {
+        if self.recent_set.remove(&id) {
+            self.recent.retain(|&x| x != id);
+        }
+    }
+}
+
 /// Notifications that came since the last look, for the bar's pop-up.
 pub static FRESH: Mutex<Vec<Note>> = Mutex::new(Vec::new());
-static SEEN: Mutex<Option<Vec<u32>>> = Mutex::new(None);
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+fn record_seen(seen: &mut Option<Seen>, ids: &[u32]) {
+    if let Some(s) = seen.as_mut() {
+        for &id in ids {
+            s.remember_recent(id);
+        }
+    }
+}
 
 /// What is new in `now`; the first look only remembers.
-fn fresh(seen: &mut Option<Vec<u32>>, now: &[Note]) -> Vec<Note> {
-    let old = seen.replace(now.iter().map(|n| n.id).collect());
-    old.map(|o| now.iter().filter(|n| !o.contains(&n.id)).cloned().collect()).unwrap_or_default()
+/// Live IDs stay tracked in full, and vanished IDs stay remembered up to `MAX_SEEN`
+/// (in last-seen order) so transient gaps or disappear/reappear cycles do not re-toast.
+fn fresh(seen: &mut Option<Seen>, now: &[Note]) -> Vec<Note> {
+    let new_live: HashSet<u32> = now.iter().map(|n| n.id).collect();
+    match seen.as_mut() {
+        None => {
+            *seen = Some(Seen { live: new_live, ..Seen::default() });
+            Vec::new()
+        }
+        Some(s) => {
+            let new: Vec<Note> = now.iter().filter(|n| !s.live.contains(&n.id) && !s.recent_set.contains(&n.id)).cloned().collect();
+            for n in now {
+                s.take_recent(n.id);
+            }
+            let old_live = std::mem::replace(&mut s.live, new_live);
+            for id in old_live {
+                if !s.live.contains(&id) {
+                    s.remember_recent(id);
+                }
+            }
+            new
+        }
+    }
 }
 
 /// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
@@ -128,11 +186,13 @@ pub fn dismiss(id: u32) {
     if let Some(v) = LIST.lock().unwrap().as_mut() {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it
     }
+    record_seen(&mut SEEN.lock().unwrap(), &[id]);
     run(Some(Box::new(move |l| _ = l.RemoveNotification(id))));
 }
 
 pub fn clear() {
     let ids: Vec<u32> = LIST.lock().unwrap().as_mut().map(|v| v.drain(..).map(|n| n.id).collect()).unwrap_or_default();
+    record_seen(&mut SEEN.lock().unwrap(), &ids);
     run(Some(Box::new(move |l| {
         let _ = l.ClearNotifications(); // fails for an unpackaged app like this one: they came back on the next look (#315)
         for id in ids {
@@ -151,6 +211,54 @@ mod tests {
         assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty()); // the bar just started
         assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2)])), [3]);
         assert!(super::fresh(&mut seen, &[n(2)]).is_empty());
+    }
+
+    #[test]
+    fn transient_empty_poll_and_reappearance_do_not_retoast() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty());
+        assert!(super::fresh(&mut seen, &[]).is_empty());
+        assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty());
+        assert!(super::fresh(&mut seen, &[n(2)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(1), n(3)])), [3]);
+    }
+
+    #[test]
+    fn dismiss_and_clear_record_ids_only_after_initial_poll() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let mut seen = None;
+        super::record_seen(&mut seen, &[10]);
+        assert!(seen.is_none());
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        super::record_seen(&mut seen, &[10, 11]);
+        assert!(super::fresh(&mut seen, &[n(1), n(10), n(11)]).is_empty());
+    }
+
+    #[test]
+    fn seen_history_is_bounded_and_preserves_live_ids() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        // Long-lived id 1 stays live across > MAX_SEEN vanished notifications and a 1-poll gap.
+        for id in 2..=super::MAX_SEEN as u32 + 50 {
+            let _ = super::fresh(&mut seen, &[n(1), n(id)]);
+        }
+        let _ = super::fresh(&mut seen, &[n(9999)]);
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        // Dismissing at capacity never evicts a live id.
+        super::record_seen(&mut seen, &[5000]);
+        assert!(super::fresh(&mut seen, &[n(1), n(5000)]).is_empty());
+        // Vanished history stays strictly bounded and coherent.
+        let state = seen.as_ref().unwrap();
+        assert!(state.recent.len() <= super::MAX_SEEN);
+        assert_eq!(state.recent.len(), state.recent_set.len());
+        assert!(state.recent.iter().all(|id| state.recent_set.contains(id) && !state.live.contains(id)));
+        // More than MAX_SEEN simultaneous live IDs never evict each other or re-toast.
+        let big: Vec<_> = (20_000..20_000 + super::MAX_SEEN as u32 + 20).map(n).collect();
+        let _ = super::fresh(&mut seen, &big);
+        assert!(super::fresh(&mut seen, &big).is_empty());
     }
 
     #[test]
