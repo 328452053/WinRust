@@ -27,16 +27,16 @@ pub(super) unsafe fn paint_page(ui: &Ui, w: f32, page: u8, mode: usize, hover: O
             let (adds, all_there) = safe_steps();
             let cards = [
                 (
-                    t!("Рекомендуемая", "Recommended", ja: "推奨", pt: "Recomendada", zh: "推荐", tw: "建議", uk: "Рекомендована"),
+                    t!("Рекомендуемая", "Recommended", ja: "推奨", pt: "Recomendada", zh: "推荐", es: "Recomendado", tw: "建議", uk: "Рекомендована"),
                     if all_there {
-                        t!("Анализ диска, просмотр фото и параметры уже стоят. Остальное выбирается ниже.", "Disk analysis, the photo viewer and Settings are already installed. Pick anything else below.", ja: "ディスク分析、フォト ビューアー、設定はインストール済みです。ほかのものは下で選べます。", pt: "Análise de disco, visualizador de fotos e Configurações já estão instalados. Escolha o resto abaixo.", zh: "磁盘分析、图片查看器和设置都已安装。其他组件请在下方选择。", tw: "磁碟分析、相片檢視器與設定均已安裝。其他元件請在下方選擇。", uk: "Аналіз диска, перегляд фото й параметри вже встановлено. Решту вибирайте нижче.").to_string()
+                        t!("Анализ диска, просмотр фото и параметры уже стоят. Остальное выбирается ниже.", "Disk analysis, the photo viewer and Settings are already installed. Pick anything else below.", ja: "ディスク分析、フォト ビューアー、設定はインストール済みです。ほかのものは下で選べます。", pt: "Análise de disco, visualizador de fotos e Configurações já estão instalados. Escolha o resto abaixo.", zh: "磁盘分析、图片查看器和设置都已安装。其他组件请在下方选择。", es: "El análisis de disco, el visor de fotos y Configuración ya están instalados. Elija cualquier otra cosa abajo.", tw: "磁碟分析、相片檢視器與設定均已安裝。其他元件請在下方選擇。", uk: "Аналіз диска, перегляд фото й параметри вже встановлено. Решту вибирайте нижче.").to_string()
                     } else {
-                        tf!("Установит: {}. Ничего в Windows не заменяется и не удаляется.", "Installs {}. Nothing in Windows is replaced or removed.", ja: "インストールするもの: {}。Windows のものは何も置き換えず、削除もしません。", pt: "Instala: {}. Nada no Windows é substituído ou removido.", zh: "将安装：{}。不替换也不删除 Windows 的任何东西。", tw: "將安裝：{}。不會取代或移除 Windows 的任何項目。", uk: "Установить: {}. Нічого у Windows не замінюється й не видаляється.", names(&adds))
+                        tf!("Установит: {}. Ничего в Windows не заменяется и не удаляется.", "Installs {}. Nothing in Windows is replaced or removed.", ja: "インストールするもの: {}。Windows のものは何も置き換えず、削除もしません。", pt: "Instala: {}. Nada no Windows é substituído ou removido.", zh: "将安装：{}。不替换也不删除 Windows 的任何东西。", es: "Instala {}. No se reemplaza ni se quita nada de Windows.", tw: "將安裝：{}。不會取代或移除 Windows 的任何項目。", uk: "Установить: {}. Нічого у Windows не замінюється й не видаляється.", names(&adds))
                     },
                 ),
                 (
-                    t!("Выбрать самому", "Choose yourself", ja: "自分で選ぶ", pt: "Escolher você mesmo", zh: "自己选择", tw: "自行選擇", uk: "Вибрати самостійно"),
-                    t!("Панель задач, замена Проводника, поиск, диспетчер задач, очистка Windows. Здесь же удаляется установленное.", "The taskbar, the Explorer replacement, search, Task Manager, the Windows clean-up. Installed components are removed here too.", ja: "タスクバー、エクスプローラーの置き換え、検索、タスク マネージャー、Windows のクリーンアップ。インストール済みのものの削除もここで行います。", pt: "Barra de tarefas, substituição do Explorer, pesquisa, Gerenciador de Tarefas, limpeza do Windows. Os componentes instalados também são removidos aqui.", zh: "任务栏、替换资源管理器、搜索、任务管理器、Windows 清理。已安装的组件也在这里移除。", tw: "工作列、取代檔案總管、搜尋、工作管理員、Windows 清理。已安裝的元件也可在此移除。", uk: "Панель завдань, заміна Провідника, пошук, диспетчер завдань, очищення Windows. Тут також видаляється встановлене.").to_string(),
+                    t!("Выбрать самому", "Choose yourself", ja: "自分で選ぶ", pt: "Escolher você mesmo", zh: "自己选择", es: "Elija usted mismo", tw: "自行選擇", uk: "Вибрати самостійно"),
+                    t!("Панель задач, замена Проводника, поиск, диспетчер задач, очистка Windows. Здесь же удаляется установленное.", "The taskbar, the Explorer replacement, search, Task Manager, the Windows clean-up. Installed components are removed here too.", ja: "タスクバー、エクスプローラーの置き換え、検索、タスク マネージャー、Windows のクリーンアップ。インストール済みのものの削除もここで行います。", pt: "Barra de tarefas, substituição do Explorer, pesquisa, Gerenciador de Tarefas, limpeza do Windows. Os componentes instalados também são removidos aqui.", zh: "任务栏、替换资源管理器、搜索、任务管理器、Windows 清理。已安装的组件也在这里移除。", es: "La barra de tareas, el reemplazo del Explorador, la búsqueda, el Administrador de tareas y la limpieza de Windows. Los componentes instalados también se quitan aquí.", tw: "工作列、取代檔案總管、搜尋、工作管理員、Windows 清理。已安裝的元件也可在此移除。", uk: "Панель завдань, заміна Провідника, пошук, диспетчер завдань, очищення Windows. Тут також видаляється встановлене.").to_string(),
                 ),
             ];
             for (k, (&id, (head, text))) in MODE_CARDS.iter().zip(&cards).enumerate() {
@@ -56,11 +56,11 @@ pub(super) unsafe fn paint_page(ui: &Ui, w: f32, page: u8, mode: usize, hover: O
                 let rb = rollback_box(w);
                 ui.text(t!("Удалить WinRust", "Remove WinRust", ja: "WinRust を削除", pt: "Remover a WinRust", zh: "移除 WinRust", es: "Quitar WinRust", de: "WinRust entfernen", fr: "Désinstaller WinRust", tr: "WinRust'u kaldır", tw: "移除 WinRust", ko: "WinRust 제거", uk: "Видалити WinRust"), rb, 13.0, 400, if hot(ID_ROLLBACK) { lerp(BAD, TEXT, 0.3) } else { BAD }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 if winrust_common::shortcuts::tool_exe().is_some() {
-                    ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                    ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", es: "Accesos directos.", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 }
             }
             if any_stale() {
-                button(ui, back_box(), t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", tw: "更新…", uk: "Оновити…"), 1, hot(ID_UPD_PAGE));
+                button(ui, back_box(), t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", es: "Actualización.", tw: "更新…", uk: "Оновити…"), 1, hot(ID_UPD_PAGE));
             }
             let label = if mode == ID_CUSTOM {
                 t!("Далее", "Next", ja: "次へ", pt: "Avançar", zh: "下一步", es: "Siguiente", de: "Weiter", fr: "Suivant", tr: "İleri", tw: "下一步", ko: "다음", uk: "Далі")
@@ -73,7 +73,7 @@ pub(super) unsafe fn paint_page(ui: &Ui, w: f32, page: u8, mode: usize, hover: O
         1 => {
             let upd = UPD_ONLY.get();
             if upd {
-                title(ui, t!("Обновление", "Update", ja: "更新", pt: "Atualização", zh: "更新", tw: "更新", uk: "Оновлення"), t!("Отмеченное обновится из этой версии установщика. Настройки сохраняются.", "The ticked components are updated from this installer. Settings are kept.", ja: "チェックしたものをこのインストーラーから更新します。設定は保持されます。", pt: "Os marcados são atualizados a partir deste instalador. As configurações são mantidas.", zh: "勾选的组件将用此安装程序更新，设置会保留。", tw: "已勾選的元件將由此安裝程式進行更新，設定將會保留。", uk: "Позначені компоненти оновляться з цієї версії інсталятора. Параметри зберігаються."));
+                title(ui, t!("Обновление", "Update", ja: "更新", pt: "Atualização", zh: "更新", es: "Actualizar", tw: "更新", uk: "Оновлення"), t!("Отмеченное обновится из этой версии установщика. Настройки сохраняются.", "The ticked components are updated from this installer. Settings are kept.", ja: "チェックしたものをこのインストーラーから更新します。設定は保持されます。", pt: "Os marcados são atualizados a partir deste instalador. As configurações são mantidas.", zh: "勾选的组件将用此安装程序更新，设置会保留。", es: "Los componentes marcados se actualizan desde este instalador. La configuración se conserva.", tw: "已勾選的元件將由此安裝程式進行更新，設定將會保留。", uk: "Позначені компоненти оновляться з цієї версії інсталятора. Параметри зберігаються."));
             } else {
                 title(ui, t!("Выборочная установка", "Custom installation", ja: "カスタム インストール", pt: "Instalação personalizada", zh: "自定义安装", es: "Instalación personalizada", de: "Benutzerdefinierte Installation", fr: "Installation personnalisée", tr: "Özel kurulum", tw: "自訂安裝", ko: "사용자 지정 설치", uk: "Вибіркове встановлення"), t!("Отметьте, что должно стоять. Снятая галочка у установленного компонента удалит его.", "Tick what should be installed. Unticking an installed component removes it.", ja: "インストールするものにチェックを入れてください。インストール済みのもののチェックを外すと削除されます。", pt: "Marque o que deve ficar instalado. Desmarcar um componente instalado o remove.", zh: "勾选要安装的组件。取消勾选已安装的组件会将其移除。", es: "Marca lo que se debe instalar. Desmarcar un componente instalado lo quita.", de: "Haken Sie an, was installiert werden soll. Wenn Sie den Haken bei einer installierten Komponente entfernen, wird sie entfernt.", fr: "Cochez les composants à installer. Décocher un composant installé le supprimera.", tr: "Yüklemek istediklerini işaretle. Kurulu bir bileşenin işaretini kaldırırsan o bileşen silinir.", tw: "勾選要安裝的元件。取消勾選已安裝的元件將會移除它。", ko: "설치할 구성 요소를 선택하세요. 이미 설치된 항목의 선택을 해제하면 제거됩니다.", uk: "Позначте, що має бути встановлено. Зняття позначки з установленого компонента видалить його."));
             }
@@ -107,9 +107,9 @@ pub(super) unsafe fn paint_page(ui: &Ui, w: f32, page: u8, mode: usize, hover: O
                     Some(if !stale {
                         (t!("Актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Актуально"), DIM)
                     } else if on {
-                        (t!("Будет обновлён", "Will be updated", ja: "更新されます", pt: "Será atualizado", zh: "将被更新", tw: "將會更新", uk: "Буде оновлено"), ACCENT)
+                        (t!("Будет обновлён", "Will be updated", ja: "更新されます", pt: "Será atualizado", zh: "将被更新", es: "Se actualizarán", tw: "將會更新", uk: "Буде оновлено"), ACCENT)
                     } else {
-                        (t!("Не меняется", "Left as it is", ja: "変更なし", pt: "Fica como está", zh: "保持不变", tw: "保持不變", uk: "Не змінюється"), DIM)
+                        (t!("Не меняется", "Left as it is", ja: "変更なし", pt: "Fica como está", zh: "保持不变", es: "Se deja como está", tw: "保持不變", uk: "Не змінюється"), DIM)
                     })
                 } else if to_rm.contains(&i) {
                     Some((t!("Будет удалён", "Will be removed", ja: "削除されます", pt: "Será removido", zh: "将被移除", es: "Se quitará", de: "Wird entfernt", fr: "Sera supprimé", tr: "Kaldırılacak", tw: "將會移除", uk: "Буде видалено"), BAD))
@@ -138,10 +138,10 @@ pub(super) unsafe fn paint_page(ui: &Ui, w: f32, page: u8, mode: usize, hover: O
             button(ui, back_box(), t!("Назад", "Back", ja: "戻る", pt: "Voltar", zh: "上一步", es: "Atrás", de: "Zurück", fr: "Retour", tr: "Geri", tw: "上一步", ko: "뒤로", uk: "Назад"), 1, hot(ID_BACK));
             let n_pick = picked().len();
             let (label, kind) = if upd {
-                if n_pick == 0 { (t!("Ничего не выбрано", "Nothing selected", ja: "未選択", pt: "Nada selecionado", zh: "未选择", tw: "未選取任何項目", uk: "Нічого не вибрано").to_string(), 3) } else { (tf!("Обновить ({n_pick})", "Update ({n_pick})", ja: "更新 ({n_pick})", pt: "Atualizar ({n_pick})", zh: "更新（{n_pick}）", tw: "更新（{n_pick}）", uk: "Оновити ({n_pick})"), 0) }
+                if n_pick == 0 { (t!("Ничего не выбрано", "Nothing selected", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", tw: "未選取任何項目", uk: "Нічого не вибрано").to_string(), 3) } else { (tf!("Обновить ({n_pick})", "Update ({n_pick})", ja: "更新 ({n_pick})", pt: "Atualizar ({n_pick})", zh: "更新（{n_pick}）", es: "Actualizar ({n_pick})", tw: "更新（{n_pick}）", uk: "Оновити ({n_pick})"), 0) }
             } else { match (to_rm.len(), to_add.len()) {
                 (0, 0) if n_inst == 0 => (t!("Ничего не выбрано", "Nothing selected", ja: "未選択", pt: "Nada selecionado", zh: "未选择", es: "No hay nada seleccionado", de: "Nichts ausgewählt", fr: "Aucun composant sélectionné", tr: "Hiçbir şey seçilmedi", tw: "未選取任何項目", uk: "Нічого не вибрано").to_string(), 3),
-                (0, 0) if any_stale() => (t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", tw: "更新…", uk: "Оновити…").to_string(), 0), // not a dead button on an installed set (#932)
+                (0, 0) if any_stale() => (t!("Обновить…", "Update…", ja: "更新…", pt: "Atualizar…", zh: "更新…", es: "Actualización.", tw: "更新…", uk: "Оновити…").to_string(), 0), // not a dead button on an installed set (#932)
                 (0, 0) => (t!("Всё актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新版本", ko: "최신 상태입니다", uk: "Усе актуально").to_string(), 3),
                 (0, a) => (tf!("Установить ({a})", "Install ({a})", ja: "インストール ({a})", pt: "Instalar ({a})", zh: "安装（{a}）", es: "Instalar ({a})", de: "Installieren ({a})", fr: "Installer ({a})", tr: "Yükle ({a})", tw: "安裝（{a}）", uk: "Установити ({a})"), 0),
                 (r, 0) => (tf!("Удалить ({r})", "Remove ({r})", ja: "削除 ({r})", pt: "Remover ({r})", zh: "移除（{r}）", es: "Quitar ({r})", de: "Entfernen ({r})", fr: "Supprimer ({r})", tr: "Kaldır ({r})", tw: "移除（{r}）", uk: "Видалити ({r})"), 2),

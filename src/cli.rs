@@ -4,7 +4,7 @@ use crate::*;
 mod preview;
 
 fn preview_usage() -> &'static str {
-    t!("Usage: plugin-launcher install <plugin>...|all --dry-run --json", "Usage: plugin-launcher install <plugin>...|all --dry-run --json", tw: "用法：plugin-launcher install <外掛程式>...|all --dry-run --json", uk: "Використання: plugin-launcher install <plugin>...|all --dry-run --json")
+    t!("Usage: plugin-launcher install <plugin>...|all --dry-run --json", "Usage: plugin-launcher install <plugin>...|all --dry-run --json", tw: "用法：plugin-launcher install <外掛程式>...|all --dry-run --json", uk: "Використання: plugin-launcher install <plugin>...|all --dry-run --json", es: "Uso: plugin-launcher install <plugin>...|all --dry-run --json")
 }
 
 fn plugin_index(name: &str) -> Option<usize> {
@@ -41,7 +41,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
     match writeln!(stdout, "{document}").and_then(|_| stdout.flush()) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("{}", winrust_common::tf!("Could not write the install preview: {error}", "Could not write the install preview: {error}", tw: "無法輸出安裝預覽：{error}", uk: "Не вдалося записати попередній перегляд установлення: {error}"));
+            eprintln!("{}", winrust_common::tf!("Could not write the install preview: {error}", "Could not write the install preview: {error}", tw: "無法輸出安裝預覽：{error}", uk: "Не вдалося записати попередній перегляд установлення: {error}", es: "No se pudo escribir la vista previa de instalación: {error}"));
             1
         }
     }
@@ -141,7 +141,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                     Ok(m) => say(&m),
                     Err(e) => {
                         failed = true;
-                        say(&tf!("ошибка: {0}: {1}", "error: {0}: {1}", ja: "エラー: {0}: {1}", pt: "erro: {0}: {1}", zh: "错误：{0}：{1}", de: "Fehler: {0}: {1}", fr: "erreur : {0} : {1}", tr: "hata: {0}: {1}", tw: "錯誤：{0}：{1}", uk: "помилка: {0}: {1}", PLUGINS[i].name, e));
+                        say(&tf!("ошибка: {0}: {1}", "error: {0}: {1}", ja: "エラー: {0}: {1}", pt: "erro: {0}: {1}", zh: "错误：{0}：{1}", es: "error: {0}: {1}", de: "Fehler: {0}: {1}", fr: "erreur : {0} : {1}", tr: "hata: {0}: {1}", tw: "錯誤：{0}：{1}", uk: "помилка: {0}: {1}", PLUGINS[i].name, e));
                     }
                 }
             }
@@ -155,7 +155,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                     Ok(m) => say(&m),
                     Err(e) => {
                         failed = true;
-                        say(&tf!("ошибка: {0}: {1}", "error: {0}: {1}", ja: "エラー: {0}: {1}", pt: "erro: {0}: {1}", zh: "错误：{0}：{1}", de: "Fehler: {0}: {1}", fr: "erreur : {0} : {1}", tr: "hata: {0}: {1}", tw: "錯誤：{0}：{1}", uk: "помилка: {0}: {1}", PLUGINS[i].name, e));
+                        say(&tf!("ошибка: {0}: {1}", "error: {0}: {1}", ja: "エラー: {0}: {1}", pt: "erro: {0}: {1}", zh: "错误：{0}：{1}", es: "error: {0}: {1}", de: "Fehler: {0}: {1}", fr: "erreur : {0} : {1}", tr: "hata: {0}: {1}", tw: "錯誤：{0}：{1}", uk: "помилка: {0}: {1}", PLUGINS[i].name, e));
                     }
                 }
             }
@@ -179,7 +179,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             Some(i) if !(PLUGINS[i].installed)() && !leftovers(n) => return { say(&tf!("{n} не установлен", "{n} is not installed", ja: "{n} はインストールされていません", pt: "{n} não está instalado", zh: "{n} 未安装", es: "{n} no está instalado", de: "{n} ist nicht installiert", fr: "{n} n’est pas installé", tr: "{n} inik değil", tw: "{n} 尚未安裝", uk: "{n} не встановлено")); 0 },
             Some(i) => match linked(PLUGINS[i].name, false).and_then(|(dep, _)| plugin_index(dep)).filter(|&d| (PLUGINS[d].installed)()) {
                 // the window switches the dependent off first; without its bar the replaced Explorer has no taskbar
-                Some(d) => return { say(&tf!("сначала удалите {}: он не работает без {n}", "uninstall {} first: it needs {n}", tw: "請先解除安裝 {}：它需要 {n}", uk: "спочатку видаліть {}: він не працює без {n}", PLUGINS[d].name)); 2 },
+                Some(d) => return { say(&tf!("сначала удалите {}: он не работает без {n}", "uninstall {} first: it needs {n}", tw: "請先解除安裝 {}：它需要 {n}", uk: "спочатку видаліть {}: він не працює без {n}", es: "desinstale {} primero: necesita {n}", PLUGINS[d].name)); 2 },
                 None => uninstall_plugin(i),
             },
         },
@@ -224,7 +224,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["autoupdate", "now"] => {
             let r = manual_check(|new| {
                 let old = current();
-                let prompt = tf!("Установить WinRust {new} вместо {old}? Локальные изменения будут заменены.", "Install WinRust {new} over {old}? This replaces local builds.", tw: "要將 WinRust 從 {old} 更新到 {new} 嗎？更新會覆蓋目前的客製版本。", uk: "Установити WinRust {new} замість {old}? Локальні збірки буде замінено.");
+                let prompt = tf!("Установить WinRust {new} вместо {old}? Локальные изменения будут заменены.", "Install WinRust {new} over {old}? This replaces local builds.", tw: "要將 WinRust 從 {old} 更新到 {new} 嗎？更新會覆蓋目前的客製版本。", uk: "Установити WinRust {new} замість {old}? Локальні збірки буде замінено.", es: "¿Instalar WinRust {new} sobre {old}? Esto reemplaza las compilaciones locales.");
                 unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
             });
             let text = match &r {
@@ -248,6 +248,6 @@ pub(crate) fn cli(args: &[String]) -> i32 {
     };
     match result {
         Ok(m) => { say(&m); 0 }
-        Err(e) => { say(&tf!("ошибка: {e}", "error: {e}", ja: "エラー: {e}", pt: "erro: {e}", zh: "错误：{e}", de: "Fehler: {e}", fr: "erreur : {e}", tr: "hata: {e}", tw: "錯誤：{e}", uk: "помилка: {e}")); 1 }
+        Err(e) => { say(&tf!("ошибка: {e}", "error: {e}", ja: "エラー: {e}", pt: "erro: {e}", zh: "错误：{e}", es: "error: {e}", de: "Fehler: {e}", fr: "erreur : {e}", tr: "hata: {e}", tw: "錯誤：{e}", uk: "помилка: {e}")); 1 }
     }
 }
