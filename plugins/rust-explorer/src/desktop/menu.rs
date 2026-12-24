@@ -90,7 +90,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(view, 45, "\u{E74D}", t!("Показать корзину", "Show Recycle Bin", ja: "ごみ箱を表示", pt: "Mostrar Lixeira", zh: "显示回收站", es: "Mostrar Papelera de reciclaje", de: "Papierkorb anzeigen", fr: "Afficher la Corbeille", tr: "Geri Dönüşüm Kutusu'nu göster", tw: "顯示資源回收筒", ko: "휴지통 표시", uk: "Показати Кошик"), !bin_hidden());
         menu::item(view, 44, "\u{E790}", t!("Стиль WinRust для меню значков", "Use WinRust theme for icon menus",
             ja: "アイコンのメニューに WinRust テーマを使う", pt: "Usar o tema WinRust nos menus dos ícones",
-            zh: "图标右键菜单使用 WinRust 主题", tw: "圖示選單使用 WinRust 佈景主題", uk: "Стиль WinRust для меню значків"), desktop_menu_theme().exists());
+            zh: "图标右键菜单使用 WinRust 主题", es: "Usar el tema de WinRust para los menús de iconos", tw: "圖示選單使用 WinRust 佈景主題", uk: "Стиль WinRust для меню значків"), desktop_menu_theme().exists());
         menu::submenu(m, "\u{E890}", t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Перегляд"), view);
         layouts_menu.append(m, layouts::Store::local());
         menu::sep(m);

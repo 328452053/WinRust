@@ -92,7 +92,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| {
                             a.table = t;
                             a.status = Some(match res {
-                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто").into(), false),
+                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто").into(), false),
                                 Err(e) => (e, true),
                             });
                         });

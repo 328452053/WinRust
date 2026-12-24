@@ -41,7 +41,7 @@ pub(crate) fn wu_rows() -> Vec<Row> {
         (_, Some(_)) if wu::available(&found) == 0 => t!("Всё установлено", "Up to date", ja: "最新の状態です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新狀態", uk: "Усе встановлено").into(),
         (_, Some(_)) => tf!("Доступно обновлений: {}", "Updates available: {}", ja: "利用可能な更新プログラム: {}", pt: "Atualizações disponíveis: {}", zh: "可用更新：{}", es: "Actualizaciones disponibles: {}", de: "Verfügbare Updates: {}", fr: "Mises à jour disponibles\u{00a0}: {}", tr: "Mevcut güncellemeler: {}", tw: "有可用更新：{}", uk: "Доступно оновлень: {}", wu::available(&found)),
     };
-    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", tw: "Windows Update", uk: "Центр оновлення Windows").into()), Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан").into(), status)];
+    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", tw: "Windows Update", uk: "Центр оновлення Windows").into()), Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан").into(), status)];
     if !s.note.is_empty() {
         rows.push(Row::Info(t!("Результат", "Result", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат").into(), s.note.clone()));
     }
@@ -57,7 +57,7 @@ pub(crate) fn wu_rows() -> Vec<Row> {
     }
     // the optional ones, as the Settings app's "Optional updates": nothing is picked until the user picks it
     let group = |driver: bool| found.iter().filter(move |f| f.optional && f.driver == driver);
-    for (driver, name) in [(true, t!("Обновления драйверов", "Driver updates", ja: "ドライバー更新プログラム", pt: "Atualizações de driver", zh: "驱动程序更新", tw: "驅動程式更新", uk: "Оновлення драйверів")), (false, t!("Другие обновления", "Other updates", ja: "その他の更新プログラム", pt: "Outras atualizações", zh: "其他更新", tw: "其他更新", uk: "Інші оновлення"))] {
+    for (driver, name) in [(true, t!("Обновления драйверов", "Driver updates", ja: "ドライバー更新プログラム", pt: "Atualizações de driver", zh: "驱动程序更新", es: "Actualizaciones de controladores", tw: "驅動程式更新", uk: "Оновлення драйверів")), (false, t!("Другие обновления", "Other updates", ja: "その他の更新プログラム", pt: "Outras atualizações", zh: "其他更新", es: "Otras actualizaciones", tw: "其他更新", uk: "Інші оновлення"))] {
         let n = group(driver).count();
         if n > 0 {
             rows.push(Row::Header(format!("{name} ({n})")));
@@ -66,11 +66,11 @@ pub(crate) fn wu_rows() -> Vec<Row> {
     }
     if idle && found.iter().any(|f| f.optional) {
         let picked = s.picked.len();
-        let label = t!("Установить выбранные", "Install selected", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", tw: "安裝所選項目", uk: "Установити вибрані");
+        let label = t!("Установить выбранные", "Install selected", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", es: "Instalar seleccionadas", tw: "安裝所選項目", uk: "Установити вибрані");
         rows.push(if picked == 0 {
-            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", tw: "勾選您要安裝的更新", uk: "виберіть потрібні оновлення").into())
+            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", es: "selecciona las actualizaciones que quieras", tw: "勾選您要安裝的更新", uk: "виберіть потрібні оновлення").into())
         } else {
-            Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", tw: "已選取：{}", uk: "вибрано: {}", picked), Cmd::InstallPicked)
+            Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", es: "seleccionadas: {}", tw: "已選取：{}", uk: "вибрано: {}", picked), Cmd::InstallPicked)
         });
     }
     rows
@@ -91,25 +91,25 @@ pub(crate) fn shortcuts_rows() -> Vec<Row> {
     let installed = sc::tool_exe().is_some();
     let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
     let status = if custom == 0 {
-        t!("По умолчанию", "Defaults", ja: "既定", pt: "Padrão", zh: "默认", tw: "預設", uk: "За замовчуванням").into()
+        t!("По умолчанию", "Defaults", ja: "既定", pt: "Padrão", zh: "默认", es: "Predeterminados", tw: "預設", uk: "За замовчуванням").into()
     } else {
-        tf!("Изменено: {}", "Modified: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", tw: "已修改：{}", uk: "Змінено: {}", custom)
+        tf!("Изменено: {}", "Modified: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", es: "Modificados: {}", tw: "已修改：{}", uk: "Змінено: {}", custom)
     };
     let action_label = if installed {
-        t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…", tw: "開啟 WinRust 快速鍵…", uk: "Відкрити налаштування клавіш…")
+        t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…", es: "Abrir Atajos de WinRust…", tw: "開啟 WinRust 快速鍵…", uk: "Відкрити налаштування клавіш…")
     } else {
-        t!("Открыть shortcuts.txt в Блокноте…", "Edit shortcuts.txt in Notepad…", ja: "メモ帳で shortcuts.txt を編集…", pt: "Editar shortcuts.txt no Bloco de Notas…", zh: "用记事本编辑 shortcuts.txt…", tw: "以記事本編輯 shortcuts.txt…", uk: "Відкрити shortcuts.txt у Блокноті…")
+        t!("Открыть shortcuts.txt в Блокноте…", "Edit shortcuts.txt in Notepad…", ja: "メモ帳で shortcuts.txt を編集…", pt: "Editar shortcuts.txt no Bloco de Notas…", zh: "用记事本编辑 shortcuts.txt…", es: "Editar shortcuts.txt en el Bloc de notas…", tw: "以記事本編輯 shortcuts.txt…", uk: "Відкрити shortcuts.txt у Блокноті…")
     };
     let mut rows = vec![
         Row::Item(action_label.into(), status, Cmd::OpenShortcuts(None)),
         Row::Info(
-            t!("Когда подействует", "Takes effect", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", tw: "生效時機", uk: "Коли подіє").into(),
-            t!("сразу в запущенных инструментах, перезапуск не нужен", "immediately in running tools, no restart needed", ja: "実行中のツールに即座に反映（再起動不要）", pt: "imediatamente nas ferramentas abertas, sem reiniciar", zh: "在运行中的工具里立即生效，无需重启", tw: "立即套用至執行中的工具，無需重新啟動", uk: "одразу в запущених інструментах, перезапуск не потрібен").into(),
+            t!("Когда подействует", "Takes effect", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", es: "Cuándo surte efecto", tw: "生效時機", uk: "Коли подіє").into(),
+            t!("сразу в запущенных инструментах, перезапуск не нужен", "immediately in running tools, no restart needed", ja: "実行中のツールに即座に反映（再起動不要）", pt: "imediatamente nas ferramentas abertas, sem reiniciar", zh: "在运行中的工具里立即生效，无需重启", es: "inmediatamente en las herramientas abiertas, sin reiniciar", tw: "立即套用至執行中的工具，無需重新啟動", uk: "одразу в запущених інструментах, перезапуск не потрібен").into(),
         ),
     ];
     let tools: Vec<_> = TOOLS.into_iter().filter(|t| t.is_installed()).collect();
     if tools.is_empty() {
-        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具", tw: "已安裝的工具", uk: "Установлені інструменти").into(), t!("Не найдены", "None found", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到", tw: "找不到項目", uk: "Не знайдено").into()));
+        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具", es: "Herramientas instaladas", tw: "已安裝的工具", uk: "Установлені інструменти").into(), t!("Не найдены", "None found", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到", es: "No se encontró ninguna", tw: "找不到項目", uk: "Не знайдено").into()));
         return rows;
     }
     for tool in tools {

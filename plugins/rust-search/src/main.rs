@@ -44,7 +44,7 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
     let mut sd = ptr::null_mut();
     let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, ptr::null_mut()) };
     if ok == 0 {
-        return Err(winrust_common::tf!("bad --allow SID (error {})", "bad --allow SID (error {})", tw: "--allow 指定的 SID 無效（錯誤 {}）", uk: "неправильний --allow SID (помилка {})", unsafe { GetLastError() }));
+        return Err(winrust_common::tf!("bad --allow SID (error {})", "bad --allow SID (error {})", tw: "--allow 指定的 SID 無效（錯誤 {}）", uk: "неправильний --allow SID (помилка {})", es: "--allow SID no válido (error {})", unsafe { GetLastError() }));
     }
     // sd is intentionally never freed: it lives as long as the pipe, i.e. the process
     Ok(Some(SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd, bInheritHandle: 0 }))
@@ -84,7 +84,7 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
             CreateNamedPipeW(name.as_ptr(), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, INSTANCES, 1 << 16, 1 << 16, 0, sa.as_ref().map_or(ptr::null(), |s| s as *const _))
         };
         if pipe == INVALID_HANDLE_VALUE {
-            return Err(winrust_common::tf!("cannot create pipe (error {}); is a server already running?", "cannot create pipe (error {}); is a server already running?", tw: "無法建立管道（錯誤 {}）。服務可能已在執行。", uk: "не вдалося створити канал (помилка {}); можливо, сервер уже запущено?", unsafe { GetLastError() }));
+            return Err(winrust_common::tf!("cannot create pipe (error {}); is a server already running?", "cannot create pipe (error {}); is a server already running?", tw: "無法建立管道（錯誤 {}）。服務可能已在執行。", uk: "не вдалося створити канал (помилка {}); можливо, сервер уже запущено?", es: "no se puede crear la tubería (error {}); ¿ya hay un servidor en ejecución?", unsafe { GetLastError() }));
         }
         pipes.push(pipe as usize);
     }
@@ -129,7 +129,7 @@ fn answer(pipe: HANDLE, drive: char, idx: &Mutex<Shared>) -> ! {
 fn bench(drive: char, args: &[String]) -> Result<(), String> {
     let terms = split_terms(&args.join(" "));
     if terms.is_empty() {
-        return Err(winrust_common::t!("usage: rs --bench <term>", "usage: rs --bench <term>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>").into());
+        return Err(winrust_common::t!("usage: rs --bench <term>", "usage: rs --bench <term>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>", es: "uso: rs --bench <term>").into());
     }
     let h = open_volume(drive)?;
     let idx = scan(h);
@@ -138,7 +138,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     for _ in 0..5 {
         let t = Instant::now();
         let (_, total) = query(&idx, drive, &terms, &[]);
-        println!("{}", winrust_common::tf!("query {:?} -> {total} hits in {:?}", "query {:?} -> {total} hits in {:?}", tw: "查詢 {:?}，找到 {total} 筆結果，耗時 {:?}", uk: "запит {:?} -> {total} збігів за {:?}", terms, t.elapsed()));
+        println!("{}", winrust_common::tf!("query {:?} -> {total} hits in {:?}", "query {:?} -> {total} hits in {:?}", tw: "查詢 {:?}，找到 {total} 筆結果，耗時 {:?}", uk: "запит {:?} -> {total} збігів за {:?}", es: "consulta {:?} -> {total} resultados en {:?}", terms, t.elapsed()));
     }
     Ok(())
 }
@@ -163,7 +163,7 @@ fn serve_log(drive: char) {
     let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) else { return };
     unsafe { SetStdHandle(STD_ERROR_HANDLE, f.into_raw_handle() as _) };
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    eprintln!("{}", winrust_common::tf!("[{t}] serve {drive}: start", "[{t}] serve {drive}: start", tw: "[{t}] 正在啟動 {drive}: 的搜尋服務", uk: "[{t}] serve {drive}: старт")); // unix seconds, like the launcher's install.log
+    eprintln!("{}", winrust_common::tf!("[{t}] serve {drive}: start", "[{t}] serve {drive}: start", tw: "[{t}] 正在啟動 {drive}: 的搜尋服務", uk: "[{t}] serve {drive}: старт", es: "[{t}] serve {drive}: inicio")); // unix seconds, like the launcher's install.log
 }
 
 fn main() {
@@ -200,7 +200,7 @@ fn main() {
         match content::search(&query, || true, |_| ()) {
             Some(paths) => paths.iter().for_each(|p| println!("{p}")),
             None => {
-                eprintln!("{}", winrust_common::t!("searching inside files needs the running rust-search service (update it if it is old)", "searching inside files needs the running rust-search service (update it if it is old)", tw: "搜尋檔案內容需要執行 rust-search 服務。如果版本過舊，請先更新。", uk: "для пошуку всередині файлів потрібна запущена служба rust-search (оновіть її, якщо вона застаріла)"));
+                eprintln!("{}", winrust_common::t!("searching inside files needs the running rust-search service (update it if it is old)", "searching inside files needs the running rust-search service (update it if it is old)", tw: "搜尋檔案內容需要執行 rust-search 服務。如果版本過舊，請先更新。", uk: "для пошуку всередині файлів потрібна запущена служба rust-search (оновіть її, якщо вона застаріла)", es: "buscar dentro de archivos necesita el servicio rust-search en ejecución (actualízalo si está anticuado)"));
                 std::process::exit(1);
             }
         }
@@ -208,7 +208,7 @@ fn main() {
     }
     let terms = split_terms(&q);
     if terms.is_empty() {
-        eprintln!("{}", winrust_common::t!("usage: rs [-d X] <term>...   |   rs [-d X] --serve", "usage: rs [-d X] <term>...   |   rs [-d X] --serve", tw: "用法：rs [-d X] <關鍵字>...   |   rs [-d X] --serve", uk: "використання: rs [-d X] <term>...   |   rs [-d X] --serve"));
+        eprintln!("{}", winrust_common::t!("usage: rs [-d X] <term>...   |   rs [-d X] --serve", "usage: rs [-d X] <term>...   |   rs [-d X] --serve", tw: "用法：rs [-d X] <關鍵字>...   |   rs [-d X] --serve", uk: "використання: rs [-d X] <term>...   |   rs [-d X] --serve", es: "uso: rs [-d X] <term>...   |   rs [-d X] --serve"));
         std::process::exit(2);
     }
 
@@ -222,7 +222,7 @@ fn main() {
                 print!("{out}");
             }
             Some(Err(e)) => {
-                eprintln!("{}", winrust_common::tf!("cannot reach the {d}: service: {e}", "cannot reach the {d}: service: {e}", tw: "無法連線至 {d}: 的搜尋服務：{e}", uk: "не вдалося зв'язатися зі службою {d}: {e}"));
+                eprintln!("{}", winrust_common::tf!("cannot reach the {d}: service: {e}", "cannot reach the {d}: service: {e}", tw: "無法連線至 {d}: 的搜尋服務：{e}", uk: "не вдалося зв'язатися зі службою {d}: {e}", es: "no se puede conectar al servicio de {d}: {e}"));
                 std::process::exit(1);
             }
             None => {}
@@ -244,7 +244,7 @@ fn main() {
             eprintln!("{e}");
             std::process::exit(1);
         });
-        eprintln!("{}", winrust_common::tf!("no server running; indexed {} entries on {d}: in {:?}", "no server running; indexed {} entries on {d}: in {:?}", tw: "搜尋服務未啟動，已為 {d}: 的 {} 個項目建立索引，耗時 {:?}", uk: "сервер не запущено; проіндексовано {} записів на {d}: за {:?}", idx.len(), t.elapsed()));
+        eprintln!("{}", winrust_common::tf!("no server running; indexed {} entries on {d}: in {:?}", "no server running; indexed {} entries on {d}: in {:?}", tw: "搜尋服務未啟動，已為 {d}: 的 {} 個項目建立索引，耗時 {:?}", uk: "сервер не запущено; проіндексовано {} записів на {d}: за {:?}", es: "no hay servidor en ejecución; se indexaron {} entradas en {d}: en {:?}", idx.len(), t.elapsed()));
         let rules: Vec<Exclude> = rules.iter().filter(|r| r.drive.is_none_or(|x| x == d)).cloned().collect();
         print!("{}", render(&idx, d, &terms, &rules));
     }

@@ -163,7 +163,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
         if stale_count > 0 {
             rows.push(Row::Item(
                 t!("Перезапустить все обновлённые приложения", "Restart all updated apps", ja: "更新されたアプリをすべて再起動", pt: "Reiniciar todos os apps atualizados", zh: "重启所有已更新的应用", es: "Reiniciar todas las aplicaciones actualizadas", de: "Alle aktualisierten Apps neu starten", fr: "Redémarrer toutes les applications mises à jour", tr: "Güncellenen tüm uygulamaları yeniden başlat", tw: "重新啟動所有已更新的應用程式", ko: "업데이트된 모든 앱 다시 시작", uk: "Перезапустити всі оновлені програми").into(),
-                tf!("{stale_count}", "{stale_count}", tw: "{stale_count}", uk: "{stale_count}"),
+                tf!("{stale_count}", "{stale_count}", tw: "{stale_count}", uk: "{stale_count}", es: "{stale_count}"),
                 Cmd::WinRustRestartAll,
             ));
         }

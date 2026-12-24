@@ -59,7 +59,7 @@ pub fn set(on: bool, done: impl FnOnce() + Send + 'static) {
                 let r = if on { m.StartTetheringAsync() } else { m.StopTetheringAsync() }.and_then(|a| a.join());
                 match r {
                     Ok(r) if r.Status().is_ok_and(|s| s == TetheringOperationStatus::Success) => String::new(),
-                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tf!("ошибка {}", "error {}", ja: "エラー {}", pt: "erro {}", zh: "错误 {}", de: "Fehler {}", fr: "erreur {}", tr: "hata {}", tw: "錯誤 {}", uk: "помилка {}", r.Status().map_or(-1, |s| s.0))),
+                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tf!("ошибка {}", "error {}", ja: "エラー {}", pt: "erro {}", zh: "错误 {}", es: "error {}", de: "Fehler {}", fr: "erreur {}", tr: "hata {}", tw: "錯誤 {}", uk: "помилка {}", r.Status().map_or(-1, |s| s.0))),
                     Err(e) => e.message(),
                 }
             }

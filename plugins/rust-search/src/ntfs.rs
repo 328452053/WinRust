@@ -9,7 +9,7 @@ pub(crate) fn open_volume(drive: char) -> Result<HANDLE, String> {
         return Err(winrust_common::tf!(
             "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
             "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
-            tw: "無法開啟 {drive}:（錯誤 {}）。請以系統管理員身分執行，並確認磁碟區使用 NTFS。", uk: "не вдалося відкрити {drive}: (помилка {}). Запустіть з оболонки з правами адміністратора; том має бути NTFS.",
+            tw: "無法開啟 {drive}:（錯誤 {}）。請以系統管理員身分執行，並確認磁碟區使用 NTFS。", uk: "не вдалося відкрити {drive}: (помилка {}). Запустіть з оболонки з правами адміністратора; том має бути NTFS.", es: "no se puede abrir {drive}: (error {}). Ejecuta desde una consola con privilegios elevados (administrador); el volumen debe ser NTFS.",
             unsafe { GetLastError() }
         ));
     }
@@ -63,7 +63,7 @@ pub(crate) fn scan(h: HANDLE) -> Result<Index, String> {
             return if e == ERROR_HANDLE_EOF {
                 idx.shrink();
                 Ok(idx)
-            } else { Err(winrust_common::tf!("FSCTL_ENUM_USN_DATA failed (error {e})", "FSCTL_ENUM_USN_DATA failed (error {e})", tw: "FSCTL_ENUM_USN_DATA 失敗（錯誤 {e}）", uk: "Помилка FSCTL_ENUM_USN_DATA (код {e})")) };
+            } else { Err(winrust_common::tf!("FSCTL_ENUM_USN_DATA failed (error {e})", "FSCTL_ENUM_USN_DATA failed (error {e})", tw: "FSCTL_ENUM_USN_DATA 失敗（錯誤 {e}）", uk: "Помилка FSCTL_ENUM_USN_DATA (код {e})", es: "FSCTL_ENUM_USN_DATA falló (error {e})")) };
         }
         let b = &buf[..n as usize];
         med.StartFileReferenceNumber = u64::from_le_bytes(b[..8].try_into().unwrap());
@@ -84,14 +84,14 @@ pub(crate) fn journal(h: HANDLE) -> Result<USN_JOURNAL_DATA_V0, String> {
     }
     let err = unsafe { GetLastError() };
     if err != ERROR_JOURNAL_NOT_ACTIVE {
-        return Err(winrust_common::tf!("USN journal not available (error {err})", "USN journal not available (error {err})", tw: "無法使用 USN 變更日誌（錯誤 {err}）", uk: "Журнал USN недоступний (помилка {err})"));
+        return Err(winrust_common::tf!("USN journal not available (error {err})", "USN journal not available (error {err})", tw: "無法使用 USN 變更日誌（錯誤 {err}）", uk: "Журнал USN недоступний (помилка {err})", es: "el diario USN no está disponible (error {err})"));
     }
     // A drive nobody asked for one yet (a games or data disk) has none and the search used to give up on it. Made with
     // Windows' own default size (32 MB, grown 8 MB at a time), as its indexer would; nothing else on the drive changes.
     let create = CREATE_USN_JOURNAL_DATA { MaximumSize: 32 << 20, AllocationDelta: 8 << 20 };
     let made = unsafe { DeviceIoControl(h, FSCTL_CREATE_USN_JOURNAL, &create as *const _ as _, size_of::<CREATE_USN_JOURNAL_DATA>() as u32, ptr::null_mut(), 0, &mut n, ptr::null_mut()) != 0 };
     if !made || !query(&mut j, &mut n) {
-        return Err(winrust_common::tf!("USN journal not available and could not be made (error {})", "USN journal not available and could not be made (error {})", tw: "無法使用或建立 USN 變更日誌（錯誤 {}）", uk: "Журнал USN недоступний і не вдалося його створити (помилка {})", unsafe { GetLastError() }));
+        return Err(winrust_common::tf!("USN journal not available and could not be made (error {})", "USN journal not available and could not be made (error {})", tw: "無法使用或建立 USN 變更日誌（錯誤 {}）", uk: "Журнал USN недоступний і не вдалося його створити (помилка {})", es: "el diario USN no está disponible y no se pudo crear (error {})", unsafe { GetLastError() }));
     }
     Ok(j)
 }
@@ -124,7 +124,7 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
             DeviceIoControl(h, FSCTL_READ_USN_JOURNAL, &rd as *const _ as _, size_of::<READ_USN_JOURNAL_DATA_V0>() as u32, buf.as_mut_ptr() as _, buf.len() as u32, &mut n, ptr::null_mut())
         };
         if ok == 0 {
-            eprintln!("{}", winrust_common::tf!("journal read failed (error {}); rebuilding the index", "journal read failed (error {}); rebuilding the index", tw: "無法讀取變更日誌（錯誤 {}），正在重建索引", uk: "не вдалося прочитати журнал (помилка {}); перебудова індексу", unsafe { GetLastError() }));
+            eprintln!("{}", winrust_common::tf!("journal read failed (error {}); rebuilding the index", "journal read failed (error {}); rebuilding the index", tw: "無法讀取變更日誌（錯誤 {}），正在重建索引", uk: "не вдалося прочитати журнал (помилка {}); перебудова індексу", es: "no se pudo leer el diario (error {}); se reconstruye el índice", unsafe { GetLastError() }));
             unsafe { CloseHandle(h) };
             return;
         }
@@ -166,12 +166,12 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
             }) {
                 Ok((idx, j)) => {
                     *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
-                    eprintln!("{}", winrust_common::t!("index rebuilt", "index rebuilt", tw: "已重建索引", uk: "індекс перебудовано"));
+                    eprintln!("{}", winrust_common::t!("index rebuilt", "index rebuilt", tw: "已重建索引", uk: "індекс перебудовано", es: "índice reconstruido"));
                     break;
                 }
                 Err(e) => {
                     backoff = (backoff * 2).min(120);
-                    eprintln!("{}", winrust_common::tf!("rebuild failed: {e}; retrying in {backoff}s", "rebuild failed: {e}; retrying in {backoff}s", tw: "重建失敗：{e}。將於 {backoff} 秒後重試。", uk: "не вдалося перебудувати: {e}; повтор через {backoff}с"));
+                    eprintln!("{}", winrust_common::tf!("rebuild failed: {e}; retrying in {backoff}s", "rebuild failed: {e}; retrying in {backoff}s", tw: "重建失敗：{e}。將於 {backoff} 秒後重試。", uk: "не вдалося перебудувати: {e}; повтор через {backoff}с", es: "error al reconstruir: {e}; reintentando en {backoff}s"));
                     thread::sleep(Duration::from_secs(backoff));
                 }
             }
@@ -218,7 +218,7 @@ pub(crate) fn save(drive: char, sh: &Mutex<Shared>) {
         fs::rename(&tmp, &path)
     });
     if let Err(e) = r {
-        eprintln!("{}", winrust_common::tf!("cannot save index to {}: {e}", "cannot save index to {}: {e}", tw: "無法將索引儲存至 {}：{e}", uk: "не вдалося зберегти індекс до {}: {e}", path.display()));
+        eprintln!("{}", winrust_common::tf!("cannot save index to {}: {e}", "cannot save index to {}: {e}", tw: "無法將索引儲存至 {}：{e}", uk: "не вдалося зберегти індекс до {}: {e}", es: "no se puede guardar el índice en {}: {e}", path.display()));
     }
 }
 

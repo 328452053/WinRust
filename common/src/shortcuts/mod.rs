@@ -169,7 +169,7 @@ impl Shortcut {
         if self.is_none() { "none".into() } else { self.parts().join("+") }
     }
     pub fn display(self) -> String {
-        if self.is_none() { t!("Отключено", "Disabled", ja: "無効", pt: "Desativado", zh: "已禁用", tw: "已停用", uk: "Вимкнено").to_string() } else { self.format() }
+        if self.is_none() { t!("Отключено", "Disabled", ja: "無効", pt: "Desativado", zh: "已禁用", es: "Desactivado", tw: "已停用", uk: "Вимкнено").to_string() } else { self.format() }
     }
 }
 

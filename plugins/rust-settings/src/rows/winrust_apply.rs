@@ -270,9 +270,9 @@ pub(crate) fn run_winrust(args: &'static str) {
     std::thread::spawn(move || {
         let code = run_elevated_hidden(&exe, args);
         let notice = match code {
-            Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。", uk: "Команду не запущено або скасовано.")),
+            Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 WinRust。", uk: "Команду не запущено або скасовано.", es: "El comando se canceló o no pudo iniciarse.")),
             Ok(0) => None,
-            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.")),
+            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.", es: "No se pudo cambiar la preferencia de actualización ni la tarea programada. Comprueba WinRust-update.")),
             Ok(_) => None,
         };
         if let Some(msg) = notice {

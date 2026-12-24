@@ -120,8 +120,8 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         text(dc, fonts[F_SMALL], bc, rect(badge), bt, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         text(dc, fonts[F_BUTTON], lc, rect(b), label, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         text(dc, fonts[F_NAME], txt, rect((r.0 + 86, r.1 + 18, badge.0 - 10, r.1 + 44)), &e.name, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-        let kind = if script { t!("Скрипт", "Script", ja: "スクリプト", pt: "Script", zh: "脚本", de: "Skript", tr: "Betik", tw: "指令碼", uk: "Скрипт") } else { t!("Команды", "Commands", ja: "コマンド", pt: "Comandos", zh: "命令", es: "Comandos", de: "Befehle", fr: "Commandes", tr: "Komutlar", tw: "命令", uk: "Команди") };
-        let by = if e.author.is_empty() { kind.to_string() } else { tf!("{kind}  ·  {}", "{kind}  ·  {}", ja: "{kind}  ·  {}", pt: "{kind}  ·  {}", zh: "{kind}  ·  {}", tr: "{kind} · {}", tw: "{kind}  ·  {}", uk: "{kind}  ·  {}", e.author) };
+        let kind = if script { t!("Скрипт", "Script", ja: "スクリプト", pt: "Script", zh: "脚本", es: "Script", de: "Skript", tr: "Betik", tw: "指令碼", uk: "Скрипт") } else { t!("Команды", "Commands", ja: "コマンド", pt: "Comandos", zh: "命令", es: "Comandos", de: "Befehle", fr: "Commandes", tr: "Komutlar", tw: "命令", uk: "Команди") };
+        let by = if e.author.is_empty() { kind.to_string() } else { tf!("{kind}  ·  {}", "{kind}  ·  {}", ja: "{kind}  ·  {}", pt: "{kind}  ·  {}", zh: "{kind}  ·  {}", es: "{kind}  ·  {}", tr: "{kind} · {}", tw: "{kind}  ·  {}", uk: "{kind}  ·  {}", e.author) };
         text(dc, fonts[F_SMALL], dim, rect((r.0 + 86, r.1 + 46, r.2 - 18, r.1 + 68)), &by, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         text(dc, fonts[F_BODY], mix(dim, txt, 0.25), rect((r.0 + 18, r.1 + 82, r.2 - 18, b.1 - 6)), &e.desc, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
         let tools = if inst { tools_of(*row) } else { None };

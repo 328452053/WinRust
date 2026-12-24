@@ -67,27 +67,28 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         if let Mod::Command { name, cmd } = m {
             if name.to_lowercase().contains(&ql) {
                 let shown = if cmd.starts_with(SCRIPT) { "" } else { cmd.as_str() }; // a script mod's command is its own name
-                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
+                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", es: "Mod  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
             }
         }
     }
     // wintools has its own Start Menu entry for these: keep Windows' row only when the command itself is typed
     let ours = !cfg!(test) && std::env::var_os("ProgramFiles").is_some_and(|p| std::path::Path::new(&p).join(r"wintools\wintools.exe").is_file());
     let replaced = |c: &str| ["notepad", "calc", "regedit", "devmgmt.msc", "diskmgmt.msc", "eventvwr.msc"].contains(&c);
-    let description = |k: &(&'static str, &'static str, &'static str, &'static str, &'static str, &'static str)| {
+    let description = |k: &(&'static str, &'static str, &'static str, &'static str, &'static str, &'static str, &'static str)| {
         use winrust_common::Lang;
         winrust_common::tables::text(lang, k.2).unwrap_or(match lang {
             Lang::Ru => k.1,
             Lang::Ja => k.3,
             Lang::Pt => k.4,
             Lang::Zh => k.5,
+            Lang::Es => k.6,
             _ => k.2,
         })
     };
     // These destinations are suggestions for Rust Search, not Run history presets.
-    const SETTINGS: &[(&str, &str, &str, &str, &str, &str)] = &[
-        ("ms-settings:regionlanguage", "Язык и регион", "Language and region", "言語と地域", "Idioma e região", "语言和区域"),
-        ("ms-settings:dateandtime", "Дата и время, часовой пояс", "Date and time, time zone", "日付と時刻、タイム ゾーン", "Data e hora, fuso horário", "日期和时间、时区"),
+    const SETTINGS: &[(&str, &str, &str, &str, &str, &str, &str)] = &[
+        ("ms-settings:regionlanguage", "Язык и регион", "Language and region", "言語と地域", "Idioma e região", "语言和区域", "Idioma y región"),
+        ("ms-settings:dateandtime", "Дата и время, часовой пояс", "Date and time, time zone", "日付と時刻、タイム ゾーン", "Data e hora, fuso horário", "日期和时间、时区", "Fecha y hora, zona horaria"),
     ];
     // For a short localized Settings query, rank the Settings home above its individual pages and legacy applets.
     let settings_home = short_ideographs
