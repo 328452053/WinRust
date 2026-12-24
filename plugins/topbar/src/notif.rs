@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
@@ -65,6 +65,8 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
 }
 
 pub fn refresh() {
+    IDLE.store(0, Relaxed); // the calendar is open or was just used: look again at once (#2027)
+    NEXT.store(0, Relaxed);
     run(None);
 }
 
@@ -135,14 +137,40 @@ fn fresh(seen: &mut Option<Seen>, now: &[Note]) -> Vec<Note> {
     }
 }
 
+/// How long to wait before reading the toast list again while nothing changes (#2027): four seconds for the first
+/// idle reads, then doubling up to half a minute. Every read makes Windows write the whole history to the
+/// WpnUserService database, so a bar asking every four seconds all day keeps that service busy for nothing. Anything
+/// new, or opening the calendar, starts again at four seconds.
+pub(crate) const IDLE_CAP_MS: u64 = 30_000;
+
+pub(crate) const fn idle_gap(unchanged: u32) -> u64 {
+    let step = if unchanged > 4 { 4 } else { unchanged };
+    let gap = 4_000u64 << step;
+    if gap > IDLE_CAP_MS {
+        IDLE_CAP_MS
+    } else {
+        gap
+    }
+}
+
+/// Reads that found nothing new in a row, and when the next one is due (#2027).
+static IDLE: AtomicU32 = AtomicU32::new(0);
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
 /// Looks for new notifications and tells the bar; nothing pops up over a game, a presentation or in quiet hours.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll() {
+    if unsafe { crate::anim::now_ms() } < NEXT.load(Relaxed) {
+        return; // the list has not changed: leave the notification service alone (#2027)
+    }
     crate::shared::spawn_one(&BUSY, || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let Ok(Some(v)) = read() {
             let new = fresh(&mut SEEN.lock().unwrap(), &v);
             *LIST.lock().unwrap() = Some(v);
+            let idle = if new.is_empty() { IDLE.load(Relaxed).saturating_add(1) } else { 0 };
+            IDLE.store(idle, Relaxed);
+            NEXT.store(unsafe { crate::anim::now_ms() } + idle_gap(idle), Relaxed);
             let mut quns = 0;
             let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
             if !new.is_empty() && free {
@@ -264,5 +292,22 @@ mod tests {
     #[test]
     fn toast_lines_become_one() {
         assert_eq!(super::one_line(&["Title".into(), "two\r\n lines".into(), String::new()]), "Title two lines");
+    }
+
+    #[test]
+    fn an_idle_notification_list_is_read_less_and_less_often() {
+        // #2027: every read makes Windows write the whole toast history, so a list that never changes must not be
+        // asked for every four seconds all day. The first idle read still costs four seconds, then it doubles ...
+        assert_eq!(super::idle_gap(0), 4_000);
+        assert_eq!(super::idle_gap(1), 8_000);
+        assert_eq!(super::idle_gap(2), 16_000);
+        // ...and stops growing, so a toast that turns up later is still picked up within half a minute.
+        assert_eq!(super::idle_gap(3), 30_000);
+        assert_eq!(super::idle_gap(4), 30_000);
+        assert_eq!(super::idle_gap(500), 30_000);
+        let mut gaps: Vec<u64> = (0..8).map(super::idle_gap).collect();
+        let before = gaps.clone();
+        gaps.sort_unstable();
+        assert_eq!(gaps, before, "the wait only ever grows");
     }
 }
