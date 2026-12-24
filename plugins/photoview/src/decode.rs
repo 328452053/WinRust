@@ -64,15 +64,27 @@ pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
         }
         let mut bgra = vec![0u8; w as usize * h as usize * 4];
         src.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
-        for p in bgra.as_chunks_mut::<4>().0 {
-            let inv = 255 - p[3] as u32; // premultiplied: result = colour + bg * (1 - alpha)
-            for c in 0..3 {
-                p[c] = (p[c] as u32 + bg[c] as u32 * inv / 255).min(255) as u8;
-            }
-            p[3] = 255;
-        }
+        composite_over(&mut bgra, bg);
         Ok(Img { w: w as i32, h: h as i32, bgra })
     }
+}
+
+/// Premultiplied BGRA made opaque over `bg`: colour + bg * (1 - alpha). Returns how many pixels needed blending.
+/// An opaque pixel (every JPEG, most photos) is already its own result and is skipped.
+fn composite_over(bgra: &mut [u8], bg: [u8; 3]) -> usize {
+    let mut blended = 0;
+    for p in bgra.as_chunks_mut::<4>().0 {
+        if p[3] == 255 {
+            continue;
+        }
+        blended += 1;
+        let inv = 255 - p[3] as u32;
+        for c in 0..3 {
+            p[c] = (p[c] as u32 + bg[c] as u32 * inv / 255).min(255) as u8;
+        }
+        p[3] = 255;
+    }
+    blended
 }
 
 /// Copies a top-down `rw` x `rh` BGRA rectangle starting at `(rx, ry)` from a `sw`-wide image into `out`.
@@ -196,6 +208,25 @@ mod tests {
         assert_eq!((img.w, img.h), (2, 1));
         assert_eq!(img.bgra[..4], [0, 0, 255, 255]); // BGRA of opaque red
         assert_eq!(img.bgra[4..8], [10, 20, 30, 255]); // the background, as given (BGR)
+    }
+
+    #[test]
+    fn compositing_blends_only_translucent_pixels_and_matches_the_full_formula() {
+        let bg = [24, 22, 22];
+        let mut px: Vec<u8> = (0..=255u8).flat_map(|a| (0..=255u8).flat_map(move |v| [v, v.wrapping_mul(7), v.wrapping_add(91), a])).collect();
+        let mut expected = px.clone();
+        for p in expected.as_chunks_mut::<4>().0 {
+            let inv = 255 - p[3] as u32;
+            for c in 0..3 {
+                p[c] = (p[c] as u32 + bg[c] as u32 * inv / 255).min(255) as u8;
+            }
+            p[3] = 255;
+        }
+        assert_eq!(composite_over(&mut px, bg), 255 * 256); // every alpha but 255
+        assert_eq!(px, expected);
+        let mut opaque = [9u8, 8, 7, 255].repeat(1000);
+        assert_eq!(composite_over(&mut opaque, bg), 0, "an opaque photo needs no blending");
+        assert_eq!(opaque, [9u8, 8, 7, 255].repeat(1000));
     }
 
     #[test]
