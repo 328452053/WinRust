@@ -32,6 +32,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             let (y, m) = CAL.get();
             SELDAY.set((y, m, d));
         }
+        Act::RemTime(choice) => quick_time::activate(choice),
         Act::RemAdd => {
             REM_PAST.set(false);
             rem_commit();

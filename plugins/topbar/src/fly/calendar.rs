@@ -100,7 +100,7 @@ pub(super) fn pick_day() -> (i32, i32, i32) {
 }
 
 /// The input pill, its Add button, and the delete button of reminder row `i`.
-pub(super) fn rem_input(w: i32) -> RECT { r(16, CAL_H + 38, w - 72, CAL_H + 68) }
+pub(super) fn rem_input(w: i32) -> RECT { r(16, CAL_H + 38, w - 108, CAL_H + 68) }
 
 pub(super) fn rem_add(w: i32) -> RECT { r(w - 66, CAL_H + 38, w - 16, CAL_H + 68) }
 
@@ -239,6 +239,10 @@ pub(super) fn refresh_calendar() -> bool {
 }
 
 pub(super) fn calendar_hit(x: i32, y: i32) -> Option<(RECT, Act)> {
+    if !CAL_MINI.get() {
+        let preset = quick_time::hit(x, y);
+        if quick_time::open() || preset.is_some() { return preset; }
+    }
     HITS.with_borrow(|v| v.iter().rev().copied().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom))
 }
 

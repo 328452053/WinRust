@@ -6,6 +6,7 @@ mod start_pins_ui;
 mod radio;
 mod bt;
 mod calendar;
+mod quick_time;
 mod tiles;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
@@ -106,6 +107,7 @@ enum Act {
     CalToday,
     CalDay(i32), // a day of the shown month: the reminders below are for it
     RemAdd,
+    RemTime(Option<usize>), // clock button, or one of its presets
     RemDel(usize), // the picked day's reminder, by row
     Note(u32), // dismiss this notification
     NoteOpen(u32), // read it in full (#339)
