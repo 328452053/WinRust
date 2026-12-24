@@ -3,12 +3,12 @@ use super::{add_type, normalize_ext};
 use std::cell::RefCell;
 use windows_sys::Win32::{Graphics::Gdi::*, UI::{Input::KeyboardAndMouse::{EnableWindow, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN, VK_TAB}, Shell::{DefSubclassProc, SetWindowSubclass}}};
 
-const WM_DLG_KEY: u32 = WM_APP + 50;
-const WM_DLG_LEAVE: u32 = 0x02A3;
-const EN_CHANGE: usize = 0x0300;
+pub(super) const WM_DLG_KEY: u32 = WM_APP + 50;
+pub(super) const WM_DLG_LEAVE: u32 = 0x02A3;
+pub(super) const EN_CHANGE: usize = 0x0300;
 const ID_EXT: usize = 101;
 const ID_NAME: usize = 102;
-const ERROR_RED: u32 = 0x00C4_2B1C;
+pub(super) const ERROR_RED: u32 = 0x00C4_2B1C;
 
 struct Dlg {
     win: HWND,
@@ -39,6 +39,23 @@ fn dlg_lay(w: i32, h: i32) -> DlgLay {
     DlgLay { ext_pill, ext_edit: inset(&ext_pill), name_pill, name_edit: inset(&name_pill), add, cancel }
 }
 
+pub(super) fn cancel_label() -> &'static str { t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати") }
+
+/// A button of our dialogs: the accent for the main one, a step up from the background for the others.
+pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot: bool) {
+    let p = ui::pal();
+    let bg = if primary {
+        if is_hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
+    } else if is_hot {
+        winrust_common::style::mix(p.bg, p.text, 0.14)
+    } else {
+        winrust_common::style::mix(p.bg, p.text, 0.08)
+    };
+    ui::fill(dc, r, bg, ui::sc(16));
+    let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
+    ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+}
+
 unsafe fn dlg_paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(hw, &mut ps);
@@ -63,22 +80,9 @@ unsafe fn dlg_paint(hw: HWND) {
     }
     SelectObject(dc, f_btn);
     let hot = DLG.with_borrow(|d| d.as_ref().map(|d| d.hot).unwrap_or(0));
-    let draw = |r: RECT, label: &str, primary: bool, is_hot: bool| {
-        let bg = if primary {
-            if is_hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
-        } else if is_hot {
-            winrust_common::style::mix(p.bg, p.text, 0.14)
-        } else {
-            winrust_common::style::mix(p.bg, p.text, 0.08)
-        };
-        ui::fill(dc, r, bg, ui::sc(16));
-        let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
-        ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-    };
-    let cancel_lbl = t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати");
     let add_lbl = t!("Добавить", "Add", ja: "追加", pt: "Adicionar", zh: "添加", es: "Agregar", de: "Hinzufügen", fr: "Ajouter", tr: "Ekle", tw: "新增", uk: "Додати");
-    draw(l.cancel, cancel_lbl, false, hot == 1);
-    draw(l.add, add_lbl, true, hot == 2);
+    button(dc, l.cancel, cancel_label(), false, hot == 1);
+    button(dc, l.add, add_lbl, true, hot == 2);
     SelectObject(dc, old);
     DeleteObject(f_lbl as _);
     DeleteObject(f_btn as _);
@@ -106,7 +110,7 @@ unsafe fn dlg_submit() {
     if !ok { InvalidateRect(win, ptr::null(), 0); }
 }
 
-unsafe extern "system" fn dlg_edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id: usize, _data: usize) -> LRESULT {
+pub(super) unsafe extern "system" fn dlg_edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id: usize, _data: usize) -> LRESULT {
     match m {
         WM_KEYDOWN if matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_TAB) => {
             SendMessageW(GetParent(h), WM_DLG_KEY, wp, id as isize);

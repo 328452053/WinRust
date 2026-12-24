@@ -28,7 +28,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
 | `menus/` | the context menus and "open terminal here". |
 | `navigate/` | going to folders, the address bar, tabs and drive names. |
-| `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "New file type…". |
+| `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
 | `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. |
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |

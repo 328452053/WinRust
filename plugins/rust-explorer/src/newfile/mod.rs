@@ -93,6 +93,7 @@ pub(super) unsafe fn icon_bitmap(kind: &Kind) -> HBITMAP {
 
 // IDs high above the other menu items (layouts use 1000+) so the two ranges never overlap.
 const NEW_ID: i32 = 5000; // New folder, the registry's ShellNew types and the text file fallback
+const NEW_SHORTCUT_ID: i32 = 4998; // "Shortcut…", after New folder as in Explorer
 const NEW_TYPE_ID: i32 = 4999; // "New file type…" at the bottom of the New submenu
 
 fn menu_label_for(kind: &Kind, key: winrust_common::shortcuts::Shortcut) -> String {
@@ -119,6 +120,7 @@ pub(super) unsafe fn populate(new: HMENU) -> Choices {
             menu::item_icon(new, id, &label, bmp);
             new_icons.push(bmp);
         }
+        if i == 0 { menu::item(new, NEW_SHORTCUT_ID as usize, "\u{E71B}", t!("Ярлык…", "Shortcut…", ja: "ショートカット…", pt: "Atalho…", zh: "快捷方式…", es: "Acceso directo…", de: "Verknüpfung…", fr: "Raccourci…", tr: "Kısayol…", tw: "捷徑…", ko: "바로 가기…", uk: "Ярлик…"), false); }
     }
     menu::sep(new);
     menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", t!("Добавить тип файла…", "Add new file type…", ja: "ファイルの種類を追加…", pt: "Adicionar tipo de arquivo…", zh: "新建文件类型…", es: "Agregar tipo de archivo…", de: "Dateityp hinzufügen…", fr: "Ajouter un type de fichier…", tr: "Dosya türü ekle…", tw: "新增檔案類型…", uk: "Додати новий тип файлу…"), false);
@@ -138,8 +140,16 @@ impl Choices {
             unsafe { add_type_dialog(h); }
             return true;
         }
-        let Some(k) = self.kinds.get((id - NEW_ID) as usize) else { return false };
         let dir = cur_dir();
+        if id == NEW_SHORTCUT_ID {
+            if !can_create(&dir) { return true; }
+            if let Some(lnk) = unsafe { shortcut::ask(h, &dir) } {
+                reload(h);
+                if !desk() { unsafe { select_paths(&[lnk]); } }
+            }
+            return true;
+        }
+        let Some(k) = self.kinds.get((id - NEW_ID) as usize) else { return false };
         if !can_create(&dir) { return true; }
         let made = create_kind(&dir, k);
         if made.is_some() { reload(h); rename_new(made); }
@@ -176,6 +186,7 @@ fn try_create_kind(dir: &PathBuf, kind: &Kind) -> Result<String, String> {
 
 mod dialog;
 mod registry;
+mod shortcut; // "Shortcut…": the dialog for a new .lnk (#1888)
 pub(super) use dialog::add_type_dialog;
 pub(super) use registry::{add_type, normalize_ext};
 use registry::{scan_registry, template_path};

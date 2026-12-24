@@ -77,7 +77,11 @@ pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
 /// Creates a `.lnk` shortcut to `src` in folder `dest` and returns the file it made (#1017).
 pub fn create_shortcut(src: &Path, dest: &Path) -> std::result::Result<PathBuf, String> {
     let name = src.file_name().ok_or_else(|| "no file name".to_string())?.to_string_lossy();
-    let lnk = crate::jobs::free_name(dest, &format!("{name} - Shortcut.lnk"), false);
+    write_shortcut(src, "", crate::jobs::free_name(dest, &format!("{name} - Shortcut.lnk"), false))
+}
+
+/// Writes the shortcut file `lnk` to `src`, started with `args`, and returns it.
+pub fn write_shortcut(src: &Path, args: &str, lnk: PathBuf) -> std::result::Result<PathBuf, String> {
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
     let src_w = wide(src);
     let dir_w = src.parent().map(wide);
@@ -88,6 +92,7 @@ pub fn create_shortcut(src: &Path, dest: &Path) -> std::result::Result<PathBuf, 
         if let Some(d) = dir_w.as_ref() {
             let _ = link.SetWorkingDirectory(PCWSTR(d.as_ptr()));
         }
+        if !args.is_empty() { link.SetArguments(&HSTRING::from(args)).map_err(|e| e.message())?; }
         link.cast::<IPersistFile>().map_err(|e| e.message())?.Save(PCWSTR(lnk_w.as_ptr()), true).map_err(|e| e.message())?;
     }
     Ok(lnk)

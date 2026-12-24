@@ -189,7 +189,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
 }
 
 /// Where a window of this size goes to be centred on `owner` (the desktop without one), kept on its monitor.
-unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
+pub(super) unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
     let on = if owner.is_null() { GetDesktopWindow() } else { owner };
     let mut r: RECT = std::mem::zeroed();
     GetWindowRect(on, &mut r);
