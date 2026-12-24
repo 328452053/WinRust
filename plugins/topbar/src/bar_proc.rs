@@ -62,6 +62,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
         let t = tray()[0];
         if !t.is_null() && t != EXP_TRAY.get() {
+            reset_drift_gate();
             appbar_new(hwnd);
             hide_taskbar();
             place(hwnd);
