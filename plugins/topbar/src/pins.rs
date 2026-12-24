@@ -4,6 +4,8 @@
 use super::*;
 
 
+mod relaunch;
+pub(crate) use relaunch::{pin_relaunch, relaunch_of};
 mod load;
 mod store;
 pub(crate) use store::{pin_store_app, store_window_id};

@@ -94,8 +94,8 @@ pub(crate) unsafe fn lnk_aumid(lnk: &[u16]) -> String {
     .unwrap_or_default()
 }
 
-/// A text property of a window's property store (PKEY_AppUserModel_*: 3 icon, 4 name, 5 app id), "" if none.
-unsafe fn win_text_prop(h: HWND, pid: u32) -> String {
+/// A text property of a window's property store (PKEY_AppUserModel_*: 2 command, 3 icon, 4 name, 5 app id), "" if none.
+pub(crate) unsafe fn win_text_prop(h: HWND, pid: u32) -> String {
     use windows::{core::GUID, Win32::{Foundation::{HWND as WHWND, PROPERTYKEY}, System::Com::{CoTaskMemFree, StructuredStorage::PropVariantToStringAlloc}, UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow}}};
     (|| -> Option<String> {
         let ps: IPropertyStore = SHGetPropertyStoreForWindow(WHWND(h)).ok()?;
@@ -118,14 +118,19 @@ pub(crate) unsafe fn win_relaunch_name(h: HWND) -> String {
     win_text_prop(h, 4)
 }
 
-/// "C:\x\app.ico,0" or "app.exe,-101" rendered at `px` pixels; null if it cannot be loaded.
-pub(crate) unsafe fn relaunch_icon(res: &str, px: i32) -> HICON {
-    use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
+/// "C:\x\app.ico,0" or "app.exe,-101" as the file and the icon's index in it.
+pub(crate) fn icon_res(res: &str) -> (String, i32) {
     let (file, idx) = match res.rsplit_once(',') {
         Some((f, i)) if i.trim().parse::<i32>().is_ok() => (f, i.trim().parse::<i32>().unwrap_or(0)),
         _ => (res, 0),
     };
-    let file = expand_env(file.trim().trim_matches('"'));
+    (expand_env(file.trim().trim_matches('"')), idx)
+}
+
+/// An icon resource (see `icon_res`) rendered at `px` pixels; null if it cannot be loaded.
+pub(crate) unsafe fn relaunch_icon(res: &str, px: i32) -> HICON {
+    use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
+    let (file, idx) = icon_res(res);
     if file.is_empty() {
         return null_mut();
     }
