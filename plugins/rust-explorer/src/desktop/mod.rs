@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod app_menu;
 mod menu;
 pub(super) use menu::bg_menu;
 

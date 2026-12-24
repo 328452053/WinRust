@@ -2,9 +2,10 @@
 //! without replacing Shell command IDs or taking over extension-owned items and submenus.
 #![allow(unsafe_op_in_unsafe_fn)]
 use crate::ui::pal;
-use std::{cell::{Cell, RefCell}, ptr};
+use std::{cell::{Cell, RefCell}, path::PathBuf, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
+pub(crate) mod assets;
 mod chrome; // custom frame padding and rounded-region trim
 
 mod draw;
@@ -20,6 +21,8 @@ struct Entry {
     shell: bool,
     default: bool,
     bitmap: HBITMAP,
+    icon: Option<assets::Icon>,
+    width: Option<i32>,
     checkmarks: [HBITMAP; 2], // unchecked, checked: borrowed from the Shell menu
     sep: bool,
     sub: bool,
@@ -49,7 +52,7 @@ unsafe fn insert(m: HMENU, id: usize, label: &str, glyph: &'static str, checked:
 #[allow(clippy::too_many_arguments)]
 unsafe fn insert_as(m: HMENU, id: usize, label: &str, glyph: &'static str, checked: bool, sep: bool, sub: HMENU, off: bool) {
     let label: Vec<u16> = label.encode_utf16().chain([0]).collect();
-    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), checkmarks: [ptr::null_mut(); 2], sep, sub: !sub.is_null(), off });
+    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), icon: None, width: None, checkmarks: [ptr::null_mut(); 2], sep, sub: !sub.is_null(), off });
     e.msaa_text = e.label.as_ptr();
     let mut mi: MENUITEMINFOW = std::mem::zeroed();
     mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
@@ -79,6 +82,11 @@ pub unsafe fn item(m: HMENU, id: usize, glyph: &'static str, label: &str, checke
 pub unsafe fn item_icon(m: HMENU, id: usize, label: &str, bitmap: HBITMAP) {
     insert(m, id, label, "", false, false, std::ptr::null_mut());
     ITEMS.with_borrow_mut(|v| if let Some(e) = v.last_mut() { e.bitmap = bitmap; });
+}
+
+/// Appearance for the row just inserted. PNGs load on first paint, never during measurement.
+pub(crate) unsafe fn set_appearance(icon: Option<PathBuf>, width: Option<i32>) {
+    ITEMS.with_borrow_mut(|v| if let Some(e) = v.last_mut() { e.icon = icon.map(assets::Icon::new); e.width = width; });
 }
 
 /// An item that is there but greyed out, as Windows shows Paste with nothing to paste (#438).
@@ -198,7 +206,7 @@ pub unsafe fn init_shell_popup(m: HMENU) {
                 _ => "",
             },
             checked: false, shell: true, default: mi.fState & MFS_DEFAULT != 0,
-            bitmap: mi.hbmpItem,
+            bitmap: mi.hbmpItem, icon: None, width: None,
             checkmarks: [mi.hbmpUnchecked, mi.hbmpChecked],
             sep, sub: !mi.hSubMenu.is_null(),
         });

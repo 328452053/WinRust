@@ -96,6 +96,10 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
             (mi.itemWidth, mi.itemHeight) = (0, sc(9) as u32);
             return true;
         }
+        if let Some(width) = e.width {
+            (mi.itemWidth, mi.itemHeight) = (sc(width) as u32, sc(34) as u32);
+            return true;
+        }
         let dc = GetDC(h);
         let f = font(14, if e.default { 600 } else { 400 }, ui_face()) as HFONT;
         let old = SelectObject(dc, f);
@@ -135,13 +139,14 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let old = SelectObject(dc, f_glyph);
     let ink = if e.off { winrust_common::style::mix(pal().bg, pal().dim, 0.55) } else { pal().text };
     let icon = RECT { left: r.left + sc(12), right: r.left + sc(36), ..r };
-    if !e.bitmap.is_null() { bitmap_icon(dc, e.bitmap, icon); }
+    let bitmap = e.icon.as_ref().map_or(e.bitmap, super::assets::Icon::bitmap);
+    if !bitmap.is_null() { bitmap_icon(dc, bitmap, icon); }
     else { text(dc, e.glyph, icon, if e.off { ink } else { pal().dim }, DT_CENTER); }
     let right = RECT { left: r.right - sc(32), right: r.right - sc(8), ..r };
     let checked = e.checked || di.itemState & ODS_CHECKED != 0;
     let checkmark = e.checkmarks[checked as usize];
     if !checkmark.is_null() {
-        let r = if !e.bitmap.is_null() && !e.sub && shortcut.is_empty() { right } else { icon };
+        let r = if !bitmap.is_null() && !e.sub && shortcut.is_empty() { right } else { icon };
         bitmap_icon(dc, checkmark, r);
     } else if checked {
         text(dc, "\u{E73E}", if e.sub || !shortcut.is_empty() { icon } else { right }, pal().accent, DT_CENTER);
