@@ -38,6 +38,7 @@ mod tests {
     use super::*;
 
     pub(super) static ON_GPU: AtomicBool = AtomicBool::new(false); // which way the last recording went
+    pub(super) static CARD_FAILS_AT: AtomicI64 = AtomicI64::new(i64::MAX); // the picture from which the graphics card's encoder fails
 
     /// Records a window of its own for `secs` and reads the file back. The window has a red, a green, a blue and a white
     /// quarter and a black bar that moves; the small window with the time lies over it and must not be in the picture.
@@ -89,6 +90,7 @@ mod tests {
             DestroyWindow(w);
         }
         assert_eq!(result, Ok(None));
+        let gpu = gpu && CARD_FAILS_AT.load(Relaxed) == i64::MAX;
         assert_eq!(ON_GPU.load(Relaxed), gpu, "the other way was taken (is the computer locked?)");
 
         let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
@@ -160,6 +162,14 @@ mod tests {
     #[ignore]
     fn recording_through_gdi() {
         unsafe { record_a_window("gdi", false, 3.0) }
+    }
+
+    /// The graphics card's encoder takes three pictures and fails then: the recording is there all the same.
+    #[test]
+    #[ignore]
+    fn recording_goes_on_without_the_graphics_card() {
+        CARD_FAILS_AT.store(3, Relaxed);
+        unsafe { record_a_window("card-fails", true, 3.0) }
     }
 
     /// The whole main screen: how many pictures a second this computer manages.

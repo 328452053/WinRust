@@ -1,6 +1,9 @@
 use super::*;
 use super::pill::{windows};
 
+static CARD_REFUSED: AtomicBool = AtomicBool::new(false); // its encoder broke a recording off: not asked again until the bar restarts
+const EARLY: i64 = 30_000_000; // 100 ns: a recording that breaks off sooner is started again without the graphics card
+
 pub(crate) fn running() -> bool {
     RUNNING.load(Relaxed)
 }
@@ -175,6 +178,8 @@ enum Source {
 impl Source {
     unsafe fn send(&mut self, out: &mp4::Mp4, pointer: &mut Pointer, n: i64) -> windows::core::Result<()> {
         match self {
+            #[cfg(test)]
+            Source::Gpu(_) if n >= tests::CARD_FAILS_AT.load(Relaxed) => Err(windows::Win32::Foundation::E_FAIL.into()),
             Source::Gpu(g) => out.frame_on_gpu(&g.grab(pointer.now())?, n),
             Source::Gdi(s) => out.frame(s.grab(pointer), n),
         }
@@ -207,20 +212,32 @@ pub(super) unsafe fn capture(r: Rt, sound: bool, path: &Path, until: &AtomicBool
     let Some(mf) = mp4::Mf::load() else {
         return Err(t!("В этой Windows нет Media Foundation: установите Media Feature Pack", "This Windows has no Media Foundation: install the Media Feature Pack", ja: "この Windows には Media Foundation がありません。Media Feature Pack をインストールしてください", pt: "Este Windows não tem o Media Foundation: instale o Media Feature Pack", zh: "此 Windows 缺少 Media Foundation：请安装媒体功能包", es: "Este Windows no tiene Media Foundation: instala el Media Feature Pack", tw: "此 Windows 缺少 Media Foundation：請安裝媒體功能套件", uk: "У цій Windows немає Media Foundation: установіть Media Feature Pack").into());
     };
-    let result = open(&mf, r, sound, path, gpu).and_then(|(mut source, out)| {
-        #[cfg(test)]
-        tests::ON_GPU.store(matches!(source, Source::Gpu(_)), Relaxed);
-        let recorded = record(&mut source, &out, r, sound, until);
-        let closed = out.finish();
-        match (recorded, closed) {
-            (Err(why), Err(_)) | (Ok(()), Err(why)) => Err(why.message()),
-            (recorded, Ok(())) => Ok(recorded.err().map(|e| e.message())),
-        }
-    });
+    let gpu = gpu && !CARD_REFUSED.load(Relaxed);
+    let mut result = film(&mf, r, sound, path, until, gpu);
+    // `open` only notices a driver that refuses the first picture. Some take a few and fail then (seen with Intel's
+    // encoder: E_FAIL from the fourth on), so a recording that breaks off right away is made without the graphics card.
+    if gpu && !matches!(result, Ok(None)) && TIME.load(Relaxed) < EARLY && !until.load(Relaxed) {
+        TIME.store(0, Relaxed); // the small window says "Starting" again
+        result = film(&mf, r, sound, path, until, false);
+        CARD_REFUSED.store(matches!(result, Ok(None)), Relaxed); // not when both ways fail, as on a full disk
+    }
     if result.is_err() {
         let _ = std::fs::remove_file(path);
     }
     result
+}
+
+/// One try at the file, see `capture`.
+unsafe fn film(mf: &mp4::Mf, r: Rt, sound: bool, path: &Path, until: &AtomicBool, gpu: bool) -> Result<Option<String>, String> {
+    let (mut source, out) = open(mf, r, sound, path, gpu)?;
+    #[cfg(test)]
+    tests::ON_GPU.store(matches!(source, Source::Gpu(_)), Relaxed);
+    let recorded = record(&mut source, &out, r, sound, until);
+    let closed = out.finish();
+    match (recorded, closed) {
+        (Err(why), Err(_)) | (Ok(()), Err(why)) => Err(why.message()),
+        (recorded, Ok(())) => Ok(recorded.err().map(|e| e.message())),
+    }
 }
 
 unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: bool, until: &AtomicBool) -> windows::core::Result<()> {
