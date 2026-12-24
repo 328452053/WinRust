@@ -6,6 +6,11 @@ pub(crate) fn bar_rect([l, t, r, b]: [i32; 4], h: i32, top: bool) -> [i32; 4] {
     if top { [l, t, r, t + h] } else { [l, b - h, r, b] }
 }
 
+/// How much of the screen edge a bar of height `h` standing `gap` above it takes: nothing when windows may reach under it.
+pub(crate) fn strip(h: i32, gap: i32, over_windows: bool) -> i32 {
+    if over_windows { 0 } else { h + gap }
+}
+
 /// What stays for maximized windows when the bar takes `strip` pixels.
 pub(crate) fn work([l, t, r, b]: [i32; 4], strip: i32, top: bool) -> [i32; 4] {
     if top { [l, t + strip, r, b] } else { [l, t, r, b - strip] }
@@ -44,6 +49,13 @@ mod tests {
         assert_eq!(work(MAIN, 40, true), [0, 40, 1920, 1200]);
         assert_eq!(bar_rect(SIDE, 40, false), [1920, 1240, 3840, 1280]);
         assert_eq!(work(SIDE, 40, false), [1920, 0, 3840, 1240]);
+    }
+
+    #[test]
+    fn a_dock_that_keeps_its_space_leaves_windows_above_its_gap() {
+        assert_eq!(work(MAIN, strip(40, 8, false), false), [0, 0, 1920, 1152]);
+        assert_eq!(work(MAIN, strip(40, 8, true), false), MAIN); // floating over the windows
+        assert_eq!(strip(40, 0, false), 40); // a plain bar
     }
 
     #[test]
