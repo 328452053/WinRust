@@ -31,6 +31,15 @@ pub(crate) fn read_file(name: &str) -> Option<String> {
     read_file_in(data_dir().as_deref(), name)
 }
 
+/// The file's text, "" when there is no file. Any other error is returned: a caller that writes the file back must not
+/// take a file it could not read (saved as UTF-16, locked) for an empty one.
+pub(crate) fn read_or_missing(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
+    }
+}
+
 #[cfg(windows)]
 fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;

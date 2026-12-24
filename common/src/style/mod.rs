@@ -52,7 +52,7 @@ use cache::{Cached, CachedU8, Flag, now_ms, stale};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
 use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
-pub(crate) use storage::{read_file, write_atomic, write_file};
+pub(crate) use storage::{read_file, read_or_missing, write_atomic, write_file};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Style {
@@ -411,6 +411,22 @@ mod tests {
         assert_eq!(parse_font_substitute("segoe ui,0"), None);
         assert_eq!(parse_font_substitute("Pacifico"), Some("Pacifico"));
         assert_eq!(parse_font_substitute("  JetBrains Mono, 0 "), Some("JetBrains Mono"));
+    }
+
+    #[test]
+    fn a_font_change_leaves_an_unreadable_glass_file_alone() {
+        let dir = std::env::temp_dir().join(format!("winrust-style-glass-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = b"\xff\xfel\0"; // UTF-16
+        std::fs::write(dir.join("glass.txt"), other).unwrap();
+        let (font_cache, glass_cache) = (Cached::new("ui-font.txt", None), Cached::new("glass.txt", GLASS_DEFAULT));
+        let res = set_custom_ui_font_in(Some(&dir), &font_cache, &glass_cache, "JetBrains Mono");
+        let (left, font) = (std::fs::read(dir.join("glass.txt")).unwrap(), std::fs::read_to_string(dir.join("ui-font.txt")));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(left, other);
+        assert!(res.is_ok());
+        assert_eq!(font.unwrap(), "JetBrains Mono");
     }
 
     #[test]

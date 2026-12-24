@@ -1,5 +1,5 @@
 //! UI, sans, Oxid, and icon font selection and private font loading.
-use super::{Cached, GlassCfg, Style, broadcast, data_dir, glass::GLASS, glass_cfg, glass_text, parse_glass, storage::write_file_in, style};
+use super::{Cached, GlassCfg, Style, broadcast, data_dir, glass::GLASS, glass_cfg, glass_text, parse_glass, storage::{read_or_missing, write_file_in}, style};
 use std::{io, path::{Path, PathBuf}, sync::atomic::Ordering::Relaxed};
 
 
@@ -49,7 +49,8 @@ pub(super) fn set_custom_ui_font_in(
     face: &str,
 ) -> Result<(), String> {
     let clean = parse_font_substitute(face).map(str::to_string);
-    let mut g = glass_cache.get_in(dir, |t| parse_glass(t.unwrap_or_default()));
+    // Read now, not from the cache: after a failed read that holds the defaults, and writing them would lose the Oxid settings.
+    let glass = dir.and_then(|d| read_or_missing(&d.join("glass.txt")).ok()).map(|t| parse_glass(&t));
     match &clean {
         Some(name) => write_file_in(dir, "ui-font.txt", name).map_err(|e| e.to_string())?,
         None => {
@@ -62,12 +63,12 @@ pub(super) fn set_custom_ui_font_in(
             }
         }
     }
-    let next_font = match (&clean, g.font) {
-        (Some(_), f) if f != 3 => Some(3),
-        (None, 3) => Some(0),
+    let next_font = match (&clean, glass.map(|g| g.font)) {
+        (Some(_), Some(f)) if f != 3 => Some(3),
+        (None, Some(3)) => Some(0),
         _ => None,
     };
-    if let Some(f) = next_font {
+    if let (Some(mut g), Some(f)) = (glass, next_font) {
         g.font = f;
         if write_file_in(dir, "glass.txt", &glass_text(&g)).is_ok() {
             glass_cache.store(g);

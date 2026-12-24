@@ -176,7 +176,7 @@ impl Shortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::store::{migrate_legacy_launcher_hotkey, write_atomic};
+    use super::store::{migrate_legacy_launcher_hotkey, needs_seed, write_atomic};
     const A: u32 = MOD_ALT;
     const C: u32 = MOD_CONTROL;
     const S: u32 = MOD_SHIFT;
@@ -292,6 +292,35 @@ mod tests {
         assert_eq!(t[Action::SearchOpen as usize], sc(W, 0x51));
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migration_leaves_an_unreadable_shortcuts_file_alone() {
+        let base = std::env::temp_dir().join(format!("winrust-hotkey-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let (shortcuts, legacy) = (base.join("shortcuts.txt"), base.join("launcher-hotkey.txt"));
+        let other = b"\xff\xfe#\0"; // UTF-16, as Notepad can save it
+        std::fs::write(&shortcuts, other).unwrap();
+        std::fs::write(&legacy, "Ctrl+Alt+Space\n").unwrap();
+        migrate_legacy_launcher_hotkey(&shortcuts, &legacy);
+        let (left, legacy_left) = (std::fs::read(&shortcuts).unwrap(), legacy.exists());
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(left, other);
+        assert!(legacy_left, "tried again later");
+    }
+
+    #[test]
+    fn only_a_missing_or_blank_file_gets_the_template_not_an_unreadable_one() {
+        let f = std::env::temp_dir().join(format!("winrust-shortcuts-seed-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let missing = needs_seed(&f);
+        std::fs::write(&f, " \r\n").unwrap();
+        let blank = needs_seed(&f);
+        std::fs::write(&f, b"\xff\xfe#\0").unwrap(); // UTF-16
+        let unreadable = needs_seed(&f);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!((missing, blank, unreadable), (true, true, false));
     }
 
     #[test]

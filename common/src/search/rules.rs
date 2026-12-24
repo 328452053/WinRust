@@ -1,5 +1,5 @@
 use super::{REQUEST_MAX, sort_paths};
-use std::{fs, io, path::PathBuf};
+use std::{fs, io, path::{Path, PathBuf}};
 
 /// One line of `%APPDATA%\WinRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
 /// drive; a line without a drive (`node_modules`, `AppData\Local\Temp`) hides files or folders with that name wherever
@@ -111,10 +111,11 @@ pub fn pins_file() -> Option<PathBuf> {
 }
 
 pub fn pins() -> Vec<String> {
-    pins_file()
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default()
+    pins_file().and_then(|f| fs::read_to_string(f).ok()).map_or_else(Vec::new, |s| parse_pins(&s))
+}
+
+fn parse_pins(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
 pub fn is_pinned(pins: &[String], path: &str) -> bool {
@@ -123,8 +124,11 @@ pub fn is_pinned(pins: &[String], path: &str) -> bool {
 
 /// Pins `path` or, when it is pinned already, unpins it. Returns whether it is pinned now.
 pub fn toggle_pin(path: &str) -> io::Result<bool> {
-    let f = pins_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no APPDATA"))?;
-    let mut v = pins();
+    toggle_pin_at(&pins_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no APPDATA"))?, path)
+}
+
+fn toggle_pin_at(f: &Path, path: &str) -> io::Result<bool> {
+    let mut v = parse_pins(&crate::style::read_or_missing(f)?);
     let now = match v.iter().position(|x| x.eq_ignore_ascii_case(path)) {
         Some(i) => {
             v.remove(i);
@@ -135,10 +139,7 @@ pub fn toggle_pin(path: &str) -> io::Result<bool> {
             true
         }
     };
-    if let Some(dir) = f.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(f, v.join("\n"))?;
+    crate::style::write_atomic_bytes(f, v.join("\n").as_bytes())?;
     Ok(now)
 }
 
@@ -182,6 +183,24 @@ mod tests {
             assert_eq!(hidden(&rules, path), rules.iter().any(|r| r.hides('C', &comps)), "{path}");
         }
         assert!(!hidden(&rules, r"relative\.git"));
+    }
+
+    #[test]
+    fn pinning_does_not_overwrite_an_unreadable_file() {
+        let dir = std::env::temp_dir().join(format!("winrust-pins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let f = dir.join("search-pins.txt");
+        assert!(toggle_pin_at(&f, r"C:\a.txt").unwrap());
+        assert!(toggle_pin_at(&f, r"C:\b.txt").unwrap());
+        assert_eq!(fs::read_to_string(&f).unwrap(), "C:\\a.txt\nC:\\b.txt", "a missing file is created");
+
+        let other = b"\xff\xfeC\0:\0"; // UTF-16
+        fs::write(&f, other).unwrap();
+        let res = toggle_pin_at(&f, r"C:\c.txt");
+        let left = fs::read(&f).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(left, other);
+        assert!(res.is_err());
     }
 
     #[test]
