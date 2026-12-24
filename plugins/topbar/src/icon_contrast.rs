@@ -79,6 +79,7 @@ unsafe fn variant(icon: HICON, size: i32, bg: u32, text: u32) -> Variant {
 /// stale handle would otherwise be drawn for a new icon.
 pub(super) fn clear_cache() {
     ICONS.with_borrow_mut(|c| c.clear());
+    unsafe { crate::mac::forget_tray_icons() };
 }
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {

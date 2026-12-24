@@ -23,11 +23,61 @@ pub(crate) unsafe fn endpoint() -> Option<IAudioEndpointVolume> {
 }
 
 pub(crate) unsafe fn read_volume() {
+    read_volume_here();
+    TURN.fetch_add(1, Relaxed);
+}
+
+/// The volume into this thread's own `VOL` and `OUTPUT_NAME`.
+unsafe fn read_volume_here() {
     let v = endpoint().and_then(|e| Some(((e.GetMasterVolumeLevelScalar().ok()? * 100.0).round() as i32, e.GetMute().ok()?.as_bool())));
     if v.is_none() {
         EP.set(None); // device gone: look the endpoint up again next time
     }
     VOL.set(v.unwrap_or((-1, false)));
+}
+
+/// Moves on with every volume this thread read or set itself: an answer asked for before that is out of date.
+static TURN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+type Answer = (u32, (i32, bool), String); // the turn it was asked in, the volume, the output device
+static ANSWER: std::sync::Mutex<Option<Answer>> = std::sync::Mutex::new(None);
+
+/// Asks the sound device once a second on a thread that stays (its endpoint is kept like the bar's own): the answer takes
+/// about 5 ms, a dropped frame, and never comes while the audio service hangs. `take_volume` takes it.
+/// The first reading is waited for: the bar must not start with a crossed-out symbol.
+pub(crate) unsafe fn poll_volume() {
+    use std::sync::mpsc::{SyncSender, sync_channel};
+    thread_local!(static ASK: RefCell<Option<SyncSender<u32>>> = const { RefCell::new(None) });
+    if ASK.with_borrow(Option::is_none) {
+        read_volume();
+        let (tx, rx) = sync_channel::<u32>(1);
+        let started = crate::shared::spawn(move || {
+            _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let mut last = None;
+            while let Ok(turn) = rx.recv() {
+                read_volume_here();
+                let now = (turn, VOL.get(), OUTPUT_NAME.with_borrow(Clone::clone));
+                if last.as_ref() != Some(&now) {
+                    *ANSWER.lock().unwrap() = Some(now.clone());
+                    last = Some(now);
+                    PostMessageW(BAR.load(Relaxed) as HWND, VOLUME_READ, 0, 0);
+                }
+            }
+        });
+        if started {
+            ASK.set(Some(tx));
+        }
+        return;
+    }
+    ASK.with_borrow(|a| a.as_ref().map(|tx| tx.try_send(TURN.load(Relaxed)))); // full: still at the last question
+}
+
+pub(crate) fn take_volume() {
+    if let Some((turn, vol, name)) = ANSWER.lock().unwrap().take() {
+        if turn == TURN.load(Relaxed) {
+            VOL.set(vol);
+            OUTPUT_NAME.set(name);
+        }
+    }
 }
 
 pub(crate) unsafe fn set_volume(v: i32) {
@@ -43,6 +93,7 @@ pub(crate) unsafe fn set_volume(v: i32) {
         };
         if vol_ok && mute_ok {
             VOL.set((v, want_mute));
+            TURN.fetch_add(1, Relaxed);
         } else {
             read_volume();
         }

@@ -1,6 +1,6 @@
 use super::*;
-use super::capture::CACHE;
-use super::fade::fade_frame_with;
+use super::capture::{Area, CACHE, take_look};
+use super::fade::{Cache, fade_frame_with};
 
 /// The dock's frame over new glass: shown once more as it was, then on its way, then the new frame.
 #[test]
@@ -51,6 +51,41 @@ fn a_frame_over_new_glass_is_blended_in() {
         assert!(CACHE.with_borrow(|c| c.get(&(hwnd as isize)).is_some_and(|e| e.fade.is_none() && e.was.is_empty())));
     }
     forget(hwnd);
+}
+
+/// The copy made on a thread: the old one stays until it is there, and the same picture makes no new glass.
+#[test]
+fn a_copy_from_the_thread_replaces_the_old_one_only_when_it_differs() {
+    let at = Area { left: 0, top: 0, right: 2, bottom: 1 };
+    let mut e = Cache { cap: at, cap_px: vec![1, 2], serial: 7, ..Default::default() };
+    let (tx, got) = sync_channel(1);
+    e.look = Some((at, got));
+    take_look(&mut e);
+    assert!(e.look.is_some() && e.cap_px == [1, 2], "not there yet: still waited for");
+    tx.send(vec![1, 2]).unwrap();
+    take_look(&mut e);
+    assert!(e.look.is_none() && e.serial == 7);
+    let (tx, got) = sync_channel(1);
+    e.look = Some((at, got));
+    tx.send(vec![3, 4]).unwrap();
+    take_look(&mut e);
+    assert!(e.serial != 7 && e.cap_px == [3, 4]);
+}
+
+/// A window is left out of screen copies from another thread than its own (`look_again` does that).
+#[test]
+fn a_window_is_hidden_from_copies_by_another_thread() {
+    unsafe {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let w = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 8, 8, null_mut(), null_mut(), null_mut(), std::ptr::null());
+        assert!(!w.is_null());
+        let id = w as isize;
+        let ok = std::thread::spawn(move || SetWindowDisplayAffinity(id as HWND, 0x11)).join().unwrap();
+        let mut now = 0;
+        GetWindowDisplayAffinity(w, &mut now);
+        DestroyWindow(w);
+        assert!(ok != 0 && now == 0x11, "{ok} {now:#x}");
+    }
 }
 
 /// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`

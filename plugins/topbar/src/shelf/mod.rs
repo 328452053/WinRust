@@ -40,6 +40,7 @@ struct State {
     v: f32,        // how far out it is, 0..1
     at: u64,       // when v was last moved
     look: u64,     // when the glass last looked behind itself
+    glass: bool,   // new glass is there, or a step nearer
     drawn: (u8, i32), // the opacity and the place on screen now
     shown: bool,
     font: (HFONT, u32),
@@ -49,7 +50,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
+        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
     }) };
 }
 
@@ -103,26 +104,14 @@ pub(crate) unsafe fn under(pt: POINT) -> bool {
     })
 }
 
-/// The apps that run, in the dock's order: their icon and whether the window in front is theirs.
-unsafe fn running() -> Vec<(HICON, bool)> {
-    let fg = GetForegroundWindow();
-    BTNS.with_borrow(|b| {
-        b.iter()
-            .filter(|b| !b.wins.is_empty() && b.mon == 0)
-            .take(MAX_APPS)
-            .map(|b| {
-                let ic = match b.pin {
-                    Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
-                    None => b.icon,
-                };
-                let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
-                (ic, b.wins.contains(&fg))
-            })
-            .collect()
-    })
-}
-
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_PAINT {
+        // its glass came (liquid/capture.rs and gpu.rs ask for a paint then): drawn over it
+        ValidateRect(h, null());
+        ST.with_borrow_mut(|s| s.glass = true);
+        update();
+        return 0;
+    }
     if msg == WM_TIMER {
         if wp == 2 {
             fade_step(); // on its way to new glass
@@ -204,12 +193,13 @@ pub(crate) unsafe fn update() {
     // the glass looks behind itself again when more than the time changed, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
     let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && looks_again(s.still != still, v >= 1.0 && p <= 0.0, t.saturating_sub(s.look), look_ms())));
-    if fresh || look {
+    let glass = ST.with_borrow_mut(|s| std::mem::take(&mut s.glass));
+    if fresh || look || glass {
         if look {
             liquid::refresh(hwnd);
         }
-        // a look alone (the same icons and words over new glass): the picture on screen goes over to the new one
-        let old = ST.with_borrow(|s| if look && !fresh && s.shown && !s.bits.is_null() { std::slice::from_raw_parts(s.bits, (s.w * s.h) as usize).to_vec() } else { Vec::new() });
+        // new glass alone (the same icons and words over it): the picture on screen goes over to the new one
+        let old = ST.with_borrow(|s| if !fresh && s.shown && !s.bits.is_null() { std::slice::from_raw_parts(s.bits, (s.w * s.h) as usize).to_vec() } else { Vec::new() });
         render(hwnd, &apps, &words, p_.accent, p_.text);
         ST.with_borrow_mut(|s| {
             s.look = if look || s.sig == 0 { t } else { s.look }; // a new second over the same glass is not a look
@@ -232,7 +222,7 @@ pub(crate) unsafe fn update() {
         let e = 1.0 - (1.0 - v) * (1.0 - v) * (1.0 - v);
         let y = crate::barmon::top() + crate::barmon::height() - s.h + ((1.0 - e) * s.h as f32 * 0.8) as i32;
         let a = (v * 255.0) as u8;
-        if fresh || look || s.drawn != (a, y) || !s.shown {
+        if fresh || look || glass || s.drawn != (a, y) || !s.shown {
             let dst = POINT { x: crate::barmon::left() + (crate::barmon::width() - s.w) / 2, y };
             let (size, src) = (SIZE { cx: s.w, cy: s.h }, POINT { x: 0, y: 0 });
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: a, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -294,7 +284,7 @@ pub(crate) unsafe fn retop() {
 
 mod render;
 
-use render::render;
+use render::{render, running};
 #[cfg(test)]
 use render::foot_cover;
 

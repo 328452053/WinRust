@@ -28,7 +28,7 @@ pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
 unsafe fn hide_stub(w: HWND) {
     let mut r: RECT = zeroed();
     if IsIconic(w) != 0 && GetWindowRect(w, &mut r) != 0 && r.left > -30000 {
-        SetWindowPos(w, null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(w, null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 
@@ -66,7 +66,7 @@ pub(crate) fn refresh_status() {
         BAT.set(if ok { (p.BatteryLifePercent as i32, p.ACLineStatus == 1) } else { (-1, false) });
         CHARGING.store(ok && p.BatteryFlag & 8 != 0, Relaxed);
         SAVER.store(quick::energy_saver(), Relaxed);
-        read_volume();
+        poll_volume();
         let up = !find_other("Shell_TrayWnd").is_null();
         // asked again only for a new shell window: it walks the process list
         thread_local!(static SHELL: Cell<usize> = const { Cell::new(usize::MAX) });
@@ -80,8 +80,11 @@ pub(crate) fn refresh_status() {
             // The empty-tray check below misses this when some icons already reached the bar.
             announce();
         }
-        if !up && n % 4 == 1 && opt(Opt::NoToasts) == 0 {
-            notif::poll(); // Explorer shows the pop-ups itself when it is there (#223)
+        if n % 4 == 1 {
+            let pop = !up && opt(Opt::NoToasts) == 0; // Explorer shows the pop-ups itself when it is there (#223)
+            if pop || mac_dock() && i18n::style::glass_cfg().bell {
+                notif::poll(pop); // the dock's bell counts the list either way
+            }
         }
         // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {

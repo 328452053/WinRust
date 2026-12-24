@@ -111,7 +111,7 @@ pub(crate) unsafe fn fit_app(w: HWND) {
     let want = if fills(w) { sh } else { sh - bar_h() - dock_gap() } + frame;
     let bottom = crate::barmon::top() + want;
     if (r.bottom - bottom).abs() > 1 {
-        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(w, null_mut(), 0, 0, r.right - r.left, bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); // a busy app must not hold up the bar
     }
 }
 

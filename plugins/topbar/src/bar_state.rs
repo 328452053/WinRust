@@ -63,6 +63,7 @@ pub(crate) const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win
 pub(crate) const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front
 pub(crate) const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notifications wait in notif::FRESH
+pub(crate) const VOLUME_READ: u32 = WM_APP + 29; // posted by poll_volume's thread: a new volume or output device
 pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held: previous layout)
 pub(crate) const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 pub(crate) const DIM_TIMER: usize = 49; // idle taskbar dimming fade and hover poll

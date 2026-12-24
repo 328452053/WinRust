@@ -5,6 +5,7 @@ use super::*;
 const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x0026_200A;
 
 thread_local! {
+    static TRAY: RefCell<HashMap<isize, (usize, Vec<u8>)>> = RefCell::new(HashMap::new()); // the same for tray icons
     static BMPS: RefCell<HashMap<isize, (usize, Vec<u8>)>> = RefCell::new(HashMap::new()); // HICON -> GDI+ bitmap and its pixels
 }
 
@@ -150,6 +151,28 @@ pub(crate) unsafe fn draw_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32, dark:
         return;
     }
     DrawIconEx(dc, x as i32, y as i32, ic, s as i32, s as i32, 0, null_mut(), DI_NORMAL);
+}
+
+/// Draws a tray icon like `draw_icon_temp`, its bitmap kept between frames: a hover repaints the whole dock at the
+/// screen's rate. Apps replace these icons and their handles are reused: `forget_tray_icons` whenever one changes.
+pub(crate) unsafe fn draw_tray_icon(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) -> bool {
+    if ic.is_null() {
+        return false;
+    }
+    let b = TRAY.with_borrow_mut(|m| match m.get(&(ic as isize)) {
+        Some(b) => b.0,
+        None => {
+            let Some((b, px)) = load_bitmap(ic) else { return 0 };
+            m.insert(ic as isize, (b as usize, px));
+            b as usize
+        }
+    });
+    draw_bitmap(dc, b as *mut GpBitmap, x, y, s, 0.0)
+}
+
+/// Tray icons came, went or changed (see `draw_tray_icon`).
+pub(crate) unsafe fn forget_tray_icons() {
+    TRAY.with_borrow_mut(|m| forget_icons_in(m));
 }
 
 /// Draws `ic` smoothly at `s` px through a bitmap that is not kept in the handle-keyed cache: for icons that apps and

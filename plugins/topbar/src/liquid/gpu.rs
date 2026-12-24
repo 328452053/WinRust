@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) struct Job {
+    /// The surface it is for: painted again when the answer is there.
+    pub(super) hwnd: isize,
     pub(super) w: u32,
     pub(super) h: u32,
     pub(super) ppp: f32,
@@ -65,7 +67,11 @@ pub(crate) fn warm() {
         while let Ok((mut job, mut reply)) = rx.recv() {
             // only the newest is wanted: a surface whose render is dropped here asks again
             while let Ok(newer) = rx.try_recv() {
-                (job, reply) = newer;
+                let other = job.hwnd;
+                (job, reply) = newer; // the older one's reply goes: its surface finds that out and asks again
+                if other != job.hwnd {
+                    unsafe { InvalidateRect(other as HWND, std::ptr::null(), 0) };
+                }
             }
             hl.resize(job.w, job.h, job.ppp);
             scene.next = Some((job.w, job.h, job.bg));
@@ -76,6 +82,7 @@ pub(crate) fn warm() {
             scene.light = job.light;
             hl.step(&mut scene, 1.0 / 60.0, &[]);
             let _ = reply.send(hl.pixels());
+            unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
         }
     });
 }

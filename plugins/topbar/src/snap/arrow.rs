@@ -190,7 +190,7 @@ unsafe fn arrow(key: usize, shift: bool) {
             if state == State::Maximized {
                 ShowWindow(w, SW_RESTORE);
             } else if let Some((_, r)) = BEFORE_SNAP.with_borrow_mut(|v| v.iter().position(|&(x, _)| x == w).map(|i| v.swap_remove(i))) {
-                SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             }
         }
         Step::Minimize if style & WS_MINIMIZEBOX != 0 => {

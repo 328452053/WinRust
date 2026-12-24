@@ -4,6 +4,25 @@ pub(super) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
     ((dx * dx + dy * dy).sqrt() - foot + 0.5).clamp(0.0, 1.0)
 }
 
+/// The apps that run, in the dock's order: their icon and whether the window in front is theirs.
+pub(super) unsafe fn running() -> Vec<(HICON, bool)> {
+    let fg = GetForegroundWindow();
+    BTNS.with_borrow(|b| {
+        b.iter()
+            .filter(|b| !b.wins.is_empty() && b.mon == 0)
+            .take(MAX_APPS)
+            .map(|b| {
+                let ic = match b.pin {
+                    Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
+                    None => b.icon,
+                };
+                let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
+                (ic, b.wins.contains(&fg))
+            })
+            .collect()
+    })
+}
+
 /// Draws the notch into a bitmap of its own, kept in the state for update() to show.
 pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String, u32)], accent: u32, ink: u32) {
     let key = SCALE.get().to_bits();

@@ -84,6 +84,8 @@ pub(crate) fn aside(hwnd: HWND) {
 
 /// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the window set aside.
 pub(super) unsafe fn grab_for(hwnd: HWND, shown: bool, r: Area) -> Vec<u32> {
+    static ONE: Mutex<()> = Mutex::new(()); // two at once would put each other's windows back into the picture
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let aside = ASIDE.load(Relaxed) as HWND;
     let out = !aside.is_null() && aside != hwnd && IsWindowVisible(aside) != 0;
     if out {
@@ -107,6 +109,45 @@ unsafe fn grab_behind(hwnd: HWND, r: Area) -> Vec<u32> {
     let px = grab(r);
     SetWindowDisplayAffinity(hwnd, 0);
     px
+}
+
+/// Keeps a new copy. The same picture as before (nothing moved behind the glass): the glass made from it stands.
+pub(super) fn keep(e: &mut Cache, at: Area, px: Vec<u32>) {
+    if e.cap != at || e.cap_px != px {
+        e.cap = at;
+        e.cap_px = px;
+        e.serial = SERIAL.fetch_add(1, Relaxed);
+    }
+}
+
+/// The copy asked for by `look_again`, once it is there.
+pub(super) fn take_look(e: &mut Cache) {
+    let Some((at, got)) = e.look.take() else { return };
+    match got.try_recv() {
+        Ok(px) => keep(e, at, px),
+        Err(TryRecvError::Empty) => e.look = Some((at, got)),
+        Err(TryRecvError::Disconnected) => {}
+    }
+}
+
+/// Copies the screen behind a surface that is on screen on a thread of its own: the copy waits for the compositor and
+/// takes 10 to 20 ms, frames the bar would drop. The old glass stays meanwhile; the surface is painted again when the
+/// copy is there. False when Windows refuses the thread.
+pub(super) fn look_again(e: &mut Cache, hwnd: HWND, at: Area) -> bool {
+    let (tx, got) = sync_channel(1);
+    let id = hwnd as isize;
+    let started = crate::shared::spawn(move || unsafe {
+        let t0 = std::time::Instant::now();
+        let px = grab_for(id as HWND, true, at);
+        trace("look", t0, at.right - at.left, at.bottom - at.top);
+        if tx.send(px).is_ok() {
+            InvalidateRect(id as HWND, std::ptr::null(), 0);
+        }
+    });
+    if started {
+        e.look = Some((at, got));
+    }
+    started
 }
 
 /// Timings for tuning: set WINRUST_GLASS_TRACE to a file name and every capture and render is written there.

@@ -4,7 +4,9 @@
 //! the desktop, so each surface (the dock, Start, menus, panels) is made like this:
 //!
 //! 1. The screen behind the window is copied, once: when the surface appears, and for the dock again only when what is
-//!    behind it changed (the wallpaper, a window dragged under it). Never while painting a frame.
+//!    behind it changed (the wallpaper, a window dragged under it). The dock's new
+//!    copies and every render of a surface on screen come from other threads, which then have it painted again: the
+//!    bar's own thread waits only for a surface that has nothing to show yet.
 //! 2. A worker thread that owns the GPU draws that copy as the backdrop and a glass shape over it, off screen, and
 //!    hands back the pixels. The GPU starts in the background: until it is ready, surfaces are a plain fill.
 //! 3. The result is kept with its rounded corners cut in (soft edges, no rim, no shadow). A frame then costs one copy
@@ -15,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 

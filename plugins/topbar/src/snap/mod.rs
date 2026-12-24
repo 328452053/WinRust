@@ -106,7 +106,7 @@ pub(super) unsafe fn magnet_window(w: HWND, r: RECT) {
     if (dx, dy) != (0, 0) {
         let mut wr: RECT = zeroed();
         GetWindowRect(w, &mut wr);
-        SetWindowPos(w, null_mut(), wr.left + dx, wr.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(w, null_mut(), wr.left + dx, wr.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 

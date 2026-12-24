@@ -70,14 +70,8 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
         InvalidateRect(hwnd, null(), 0);
     }
     corner_place(hwnd);
-    // the bell's number: Windows is asked every few seconds (in a thread), the answer is counted here
+    // the bell's number: notif::poll asks Windows now and then (in a thread), the answer is counted here
     if i18n::style::glass_cfg().bell {
-        thread_local! { static N: Cell<u32> = const { Cell::new(0) }; }
-        let n = N.get();
-        N.set(n + 1);
-        if n % 5 == 1 {
-            notif::refresh();
-        }
         let count = notif::LIST.lock().map(|l| l.as_ref().map_or(0, |v| v.len())).unwrap_or(0);
         if NOTES.replace(count) != count {
             InvalidateRect(hwnd, null(), 0);

@@ -120,7 +120,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             if !ti.icon.is_null() {
                 let size = sc(tray::tray_px());
                 let (dx, dy) = (x + (sc(24) - size) / 2, mid - size / 2);
-                if !draw_icon_temp(dc, ti.icon, dx as f32, dy as f32, size as f32) {
+                if !draw_tray_icon(dc, ti.icon, dx as f32, dy as f32, size as f32) {
                     DrawIconEx(dc, dx, dy, ti.icon, size, size, 0, null_mut(), DI_NORMAL);
                 }
                 tray_attention(dc, ix, dx, dy, size);
