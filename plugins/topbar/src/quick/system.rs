@@ -1,33 +1,13 @@
 use super::*;
-
-const EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
-const BALANCED: GUID = GUID::from_u128(0);
-
-/// An export of powrprof.dll that its import library does not list, so it is looked up at run time.
-fn powrprof(name: &[u8]) -> Option<usize> {
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-    let dll: Vec<u16> = "powrprof.dll".encode_utf16().chain([0]).collect();
-    unsafe { GetProcAddress(LoadLibraryW(dll.as_ptr()), name.as_ptr()).map(|f| f as usize) }
-}
-
-/// The power mode in force (None where Windows has no such setting).
-fn overlay() -> Option<GUID> {
-    let f = powrprof(b"PowerGetActualOverlayScheme\0")?;
-    let mut g = BALANCED;
-    (unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(*mut GUID) -> u32>(f)(&mut g) } == 0).then_some(g)
-}
+use winrust_common::power_mode::{self, Mode};
 
 /// On while the power mode is "best power efficiency" or Windows' battery saver is on.
 pub fn energy_saver() -> bool {
-    let eco = overlay().is_some_and(|g| (g.data1, g.data2, g.data3, g.data4) == (EFFICIENCY.data1, EFFICIENCY.data2, EFFICIENCY.data3, EFFICIENCY.data4));
-    let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
-    eco || (unsafe { GetSystemPowerStatus(&mut s) } != 0 && s.SystemStatusFlag == 1)
+    power_mode::chosen() == Some(Mode::Efficiency) || power_mode::battery_saver()
 }
 
 pub fn set_energy_saver(on: bool) {
-    if let Some(f) = powrprof(b"PowerSetActiveOverlayScheme\0") {
-        unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(GUID) -> u32>(f)(if on { EFFICIENCY } else { BALANCED }) };
-    }
+    power_mode::set(if on { Mode::Efficiency } else { Mode::Balanced });
 }
 
 // ---- accessibility ----

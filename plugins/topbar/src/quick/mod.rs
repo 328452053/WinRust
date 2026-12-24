@@ -4,13 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI8, Ordering::Relaxed};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use winrust_common::radios::switch;
-use windows_sys::{
-    Win32::{
-        System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
-        UI::{Accessibility::*, WindowsAndMessaging::*},
-    },
-    core::GUID,
-};
+use windows_sys::Win32::UI::{Accessibility::*, WindowsAndMessaging::*};
 
 const PERSONALIZE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const THEME_KEYS: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];

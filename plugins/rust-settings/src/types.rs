@@ -65,6 +65,7 @@ pub(crate) enum Op {
     Lid { battery: bool, actions: power::LidActions },
     SaverAt, // the battery level at which Windows turns energy saver on
     Plan,
+    PowerMode,
     Radio,  // Wi-Fi on/off
     Hidden, // asks for the name of a hidden network
     Nop, // a live value that does nothing when clicked

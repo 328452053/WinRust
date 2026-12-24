@@ -104,6 +104,18 @@ pub fn set_plan(i: usize) {
     }
 }
 
+/// The kind of plan the active one is or was made from: 0 power saver, 1 high performance, 2 balanced.
+pub fn plan_personality() -> Option<u32> {
+    const NO_SUBGROUP: GUID = GUID::from_u128(0xfea3413e_7e05_4911_9a71_700331f1c294);
+    const PERSONALITY: GUID = GUID::from_u128(0x245d8541_3943_4422_b025_13a784f679b7);
+    read_value((&NO_SUBGROUP, &PERSONALITY), on_battery())
+}
+
+pub fn has_battery() -> bool {
+    let mut c: SYSTEM_POWER_CAPABILITIES = unsafe { std::mem::zeroed() };
+    unsafe { GetPwrCapabilities(&mut c) && c.SystemBatteriesPresent }
+}
+
 /// Screen-off and sleep timeouts of the active plan (seconds; 0 = never).
 #[derive(Clone, Copy)]
 pub enum Timeout {
