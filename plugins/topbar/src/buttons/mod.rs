@@ -21,7 +21,7 @@ pub(crate) use build::{refresh_buttons, in_seen_order, mon_id, primary_n};
 #[cfg(test)]
 pub(crate) use build::by_monitor;
 pub(crate) use status::{refresh, refresh_windows, refresh_status};
-use status::win_meta;
+pub(crate) use status::win_meta;
 #[cfg(test)]
 pub(crate) use status::announce_due;
 pub(crate) use drag::{slot_key, compute_widths, slide_x, button_key, key_for_button, save_button_order, reorder_buttons, drag_target};

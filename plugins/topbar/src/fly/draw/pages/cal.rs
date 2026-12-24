@@ -110,19 +110,28 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         text(dc, t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення"), r(20, NOTE_Y + 6, w - 120, NOTE_Y + 34), pal().text, DT_LEFT);
         let list = &page.notes;
         match list.as_deref() {
-            Some([_, ..]) => {
+            Some(notes @ [_, ..]) => {
                 let clear = r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34);
                 g(Act::NoteClear, clear, pal().bg, pal().hover, sc(8));
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити"), clear, pal().dim, DT_CENTER);
-                for (i, n) in list.iter().flatten().take(crate::notif::ROWS).enumerate() {
-                    let top = NOTE_Y + 40 + 56 * i as i32;
-                    g(Act::NoteOpen(n.id), r(14, top, w - 14, top + 50), card, mix(card, pal().text, 0.06), sc(10));
+                for (n, rect, x) in note_cards(notes, w) {
+                    g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
                     SelectObject(dc, f_label);
-                    text(dc, &n.app, r(24, top + 6, w - 56, top + 24), pal().text, DT_LEFT);
+                    let title = RECT { left: sc(24), top: rect.top + sc(6), right: sc(w - 56), bottom: rect.top + sc(24) };
+                    text(dc, &n.app, title, pal().text, DT_LEFT);
                     SelectObject(dc, f_small);
-                    text(dc, &n.text, r(24, top + 26, w - 56, top + 44), pal().dim, DT_LEFT);
-                    let x = note_x(w, i as i32);
+                    let area = RECT { left: title.left, top: rect.top + sc(26), right: title.right, bottom: rect.bottom - sc(6) };
+                    if READING.get() == Some(n.id) {
+                        let flags = DT_WORDBREAK | DT_NOPREFIX;
+                        let (_, h) = winrust_common::dwrite::measure_text(dc, &n.text, area.right - area.left, flags);
+                        let offset = NOTE_SCROLL.get().min((h - (area.bottom - area.top)).max(0));
+                        NOTE_SCROLL.set(offset);
+                        let body = RECT { top: area.top - offset, bottom: area.top + h - offset, ..area };
+                        winrust_common::dwrite::draw_text_clipped(dc, &n.text, body, area, pal().dim, flags);
+                    } else {
+                        text(dc, &n.text, area, pal().dim, DT_LEFT);
+                    }
                     g(Act::Note(n.id), x, card, mix(card, pal().text, 0.12), sc(14));
                     SelectObject(dc, f_gs);
                     text(dc, "\u{E711}", x, pal().dim, DT_CENTER);

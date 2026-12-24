@@ -3,6 +3,8 @@
 use super::*;
 
 thread_local! {
+    pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(super) static NOTE_SCROLL: Cell<i32> = const { Cell::new(0) };
     // real px a panel next to a bar of another monitor can take (`move_to_bar`); 0 = next to the main bar (`pop_room`)
     pub(super) static BAR_ROOM: Cell<i32> = const { Cell::new(0) };
     pub(super) static FLY: Cell<Option<Kind>> = const { Cell::new(None) };

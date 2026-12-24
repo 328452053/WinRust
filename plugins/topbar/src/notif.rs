@@ -9,6 +9,7 @@ use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNoti
 #[derive(Clone, PartialEq)]
 pub struct Note {
     pub id: u32,
+    pub aumid: String,
     pub app: String,
     pub text: String,
 }
@@ -29,7 +30,8 @@ fn note(n: &UserNotification) -> windows::core::Result<Note> {
     let texts = n.Notification()?.Visual()?.GetBinding(&KnownNotificationBindings::ToastGeneric()?)?.GetTextElements()?;
     let parts: Vec<String> = texts.into_iter().filter_map(|t| t.Text().ok().map(|s| s.to_string())).collect();
     let app = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()).map(|s| s.to_string()).unwrap_or_default();
-    Ok(Note { id: n.Id()?, app, text: one_line(&parts) })
+    let aumid = n.AppInfo().and_then(|a| a.AppUserModelId()).map(|s| s.to_string()).unwrap_or_default();
+    Ok(Note { id: n.Id()?, aumid, app, text: one_line(&parts) })
 }
 
 fn read() -> windows::core::Result<Option<Vec<Note>>> {
@@ -94,14 +96,33 @@ pub fn poll() {
     });
 }
 
-/// The row has room for one line: the whole text in a box (#339).
-pub fn open(id: u32) {
-    let Some(n) = LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).cloned() else { return };
-    std::thread::spawn(move || {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
-        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&n.text).as_ptr(), wide(&n.app).as_ptr(), MB_TOPMOST | MB_SETFOREGROUND) };
-    });
+// UserNotificationListener exposes the source app ID, not a toast activation callback.
+// Only a confirmed match to an existing taskbar window may take focus.
+fn same_app(source: &str, window: &str) -> bool {
+    !source.is_empty() && source.eq_ignore_ascii_case(window)
+}
+
+pub fn activate(id: u32) -> bool {
+    let source = LIST.lock().unwrap().iter().flatten().find(|n| n.id == id).map(|n| n.aumid.clone());
+    let Some(source) = source.filter(|s| !s.is_empty()) else { return false };
+    let wins: Vec<_> = crate::BTNS.with_borrow(|b| b.iter().flat_map(|b| b.wins.iter().copied()).collect());
+    for w in wins {
+        unsafe {
+            if windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(w) != 0
+                && same_app(&source, &crate::buttons::win_meta(w).0) {
+                winrust_common::fg::force_restore(w);
+                return windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == w;
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn only_an_exact_nonempty_app_id_can_route_a_toast() {
+    assert!(same_app("Mail!App", "mail!app"));
+    assert!(!same_app("", ""));
+    assert!(!same_app("Mail", "Mail!App"));
 }
 
 pub fn dismiss(id: u32) {
@@ -125,7 +146,7 @@ pub fn clear() {
 mod tests {
     #[test]
     fn only_what_came_since_the_last_look_is_fresh() {
-        let n = |id| super::Note { id, app: String::new(), text: String::new() };
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
         let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
         let mut seen = None;
         assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty()); // the bar just started

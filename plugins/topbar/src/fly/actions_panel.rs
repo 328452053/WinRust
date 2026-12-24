@@ -11,7 +11,17 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             CAL.set((y, m));
         }
         Act::Note(id) => crate::notif::dismiss(id),
-        Act::NoteOpen(id) => crate::notif::open(id),
+        Act::NoteOpen(id) => {
+            if READING.get() == Some(id) {
+                READING.set(None);
+            } else if crate::notif::activate(id) {
+                crate::notif::dismiss(id);
+                close();
+            } else {
+                NOTE_SCROLL.set(0);
+                READING.set(Some(id));
+            }
+        }
         Act::NoteClear => crate::notif::clear(),
         Act::CalToday => {
             let t = display_now();

@@ -59,7 +59,10 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
-            Kind::Cal => crate::notif::refresh(),
+            Kind::Cal => {
+                READING.set(None);
+                crate::notif::refresh();
+            }
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);

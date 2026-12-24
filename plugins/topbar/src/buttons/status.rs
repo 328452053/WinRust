@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) unsafe fn win_meta(w: HWND) -> (String, HICON) {
+pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
     let now = now_ms();

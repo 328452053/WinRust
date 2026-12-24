@@ -183,7 +183,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             }
         }
         WM_MOUSEWHEEL => {
-            if k == Kind::Start {
+            if k == Kind::Cal && READING.get().is_some() {
+                let delta = (wp >> 16) as i16 as i32;
+                NOTE_SCROLL.set((NOTE_SCROLL.get() - sc(36) * delta / 120).max(0));
+                InvalidateRect(hw, null(), 0);
+            } else if k == Kind::Start {
                 let up = (wp >> 16) as i16 > 0;
                 if crate::mac() {
                     let st = if grid() { GRID_COLS } else { 2 };

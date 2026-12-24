@@ -42,11 +42,16 @@ pub(super) fn weekday_initials() -> [&'static str; 7] {
     ]
 }
 
-/// The dismiss button of notification row `i`.
-pub(super) fn note_x(w: i32, i: i32) -> RECT {
-    r(w - 48, NOTE_Y + 48 + 56 * i, w - 20, NOTE_Y + 76 + 56 * i)
+/// Drawing and hit testing share the same rows. Expand into the existing notification area.
+pub(super) fn note_cards(list: &[crate::notif::Note], w: i32) -> impl Iterator<Item = (&crate::notif::Note, RECT, RECT)> {
+    let reading = READING.get().filter(|id| list.iter().any(|n| n.id == *id));
+    list.iter().filter(move |n| reading.is_none_or(|id| id == n.id))
+        .take(crate::notif::ROWS).enumerate().map(move |(i, n)| {
+            let top = NOTE_Y + 40 + 56 * i as i32;
+            let bottom = if reading.is_some() { NOTE_Y + NOTES_H - 10 } else { top + 50 };
+            (n, r(14, top, w - 14, bottom), r(w - 48, top + 8, w - 20, top + 36))
+        })
 }
-
 /// Monday-first column of the 1st, and the days in month `m` of year `y`.
 pub(super) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
     let t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
