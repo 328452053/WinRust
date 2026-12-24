@@ -13,10 +13,13 @@ thread_local! {
 
 mod detect;
 mod dock;
+mod rules;
 
 pub(crate) use detect::{fullscreen_now, quns_fullscreen, fullscreen_monitors, bare, covers_monitor};
 #[cfg(test)]
-pub(crate) use detect::{back_to_own_window, left_for_real, keeps_fullscreen};
+pub(crate) use detect::keeps_fullscreen;
+#[cfg(test)]
+pub(crate) use rules::{back_to_own_window, left_for_real};
 #[cfg(test)]
 use detect::quns_is_fullscreen;
 pub(crate) use dock::{tray_in_use, front_covers, fs_update, keep_in_place};
