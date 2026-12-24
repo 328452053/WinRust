@@ -136,21 +136,30 @@ pub(super) fn is_apps_folder(path: &str) -> bool {
     path.get(..17).is_some_and(|p| p.eq_ignore_ascii_case(r"shell:appsfolder\"))
 }
 
+fn load_icon_at_size<T>(px: i32, mut load: impl FnMut(i32) -> Option<T>) -> Option<T> {
+    load(px).or_else(|| if px > 48 { load(48) } else { None })
+}
+
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
-/// shell at exactly `px` pixels, the way Explorer gets its icons. Null if the shell has none.
+/// shell at the requested size, retrying at 48 pixels if a larger icon is unavailable. Null if the shell has none.
 pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
-    use windows::Win32::{
-        Foundation::SIZE,
-        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT},
-    };
+    use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
     if px <= 0 {
         return null_mut();
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
+    load_icon_at_size(px, |size| {
+        let icon = item_icon_at(&f, size, is_apps_folder(path));
+        (!icon.is_null()).then_some(icon)
+    }).unwrap_or(null_mut())
+}
+
+unsafe fn item_icon_at(f: &windows::Win32::UI::Shell::IShellItemImageFactory, px: i32, apps_folder: bool) -> HICON {
+    use windows::Win32::{Foundation::SIZE, UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT}};
     let size = SIZE { cx: px, cy: px };
     let img = f.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).or_else(|e| {
-        if is_apps_folder(path) { f.GetImage(size, SIIGBF_RESIZETOFIT) } else { Err(e) }
+        if apps_folder { f.GetImage(size, SIIGBF_RESIZETOFIT) } else { Err(e) }
     });
     let Ok(bmp) = img else { return null_mut() };
     let color = bmp.0 as HBITMAP;
@@ -233,4 +242,24 @@ unsafe fn reload_icons_now() {
     fly::clear_icons();
     second::clear_icons();
     refresh_buttons();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unavailable_large_icon_retries_at_48_only_once() {
+        for (requested, available, expected, sizes) in [
+            (96, 48, Some(48), &[96, 48][..]),
+            (96, 96, Some(96), &[96][..]),
+            (48, 32, None, &[48][..]),
+            (96, 32, None, &[96, 48][..]),
+        ] {
+            let mut asked = Vec::new();
+            let icon = load_icon_at_size(requested, |size| { asked.push(size); (size <= available).then_some(size) });
+            assert_eq!(icon, expected);
+            assert_eq!(asked, sizes);
+        }
+    }
 }
