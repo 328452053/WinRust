@@ -16,13 +16,13 @@ unsafe fn app_windows() -> Vec<HWND> {
     v
 }
 
-/// The work areas of all monitors and the one `w` is on.
-unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], Vec<[i32; 4]>)> {
+/// The work area and monitor bounds of all monitors and the one `w` is on.
+unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], [i32; 4], Vec<([i32; 4], [i32; 4])>)> {
     unsafe extern "system" fn each(m: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> i32 {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(m, &mut mi) != 0 {
-            (*(lp as *mut Vec<[i32; 4]>)).push(arr(mi.rcWork));
+            (*(lp as *mut Vec<([i32; 4], [i32; 4])>)).push((arr(mi.rcWork), arr(mi.rcMonitor)));
         }
         1
     }
@@ -31,9 +31,9 @@ unsafe fn work_areas_of(w: HWND) -> Option<([i32; 4], Vec<[i32; 4]>)> {
     if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
         return None;
     }
-    let mut all: Vec<[i32; 4]> = Vec::new();
+    let mut all: Vec<([i32; 4], [i32; 4])> = Vec::new();
     EnumDisplayMonitors(null_mut(), null(), Some(each), &mut all as *mut _ as LPARAM);
-    Some((arr(mi.rcWork), all))
+    Some((arr(mi.rcWork), arr(mi.rcMonitor), all))
 }
 
 /// Puts the visible frame of `w` at `target`. Twice: a move onto a monitor with another DPI makes the app resize itself
@@ -100,7 +100,7 @@ unsafe fn to_monitor(w: HWND, state: crate::winkeys::State, from: [i32; 4], to: 
     }
     if let State::Snapped(s) = state {
         // sent smaller by the scale, so that the app's own resize lands on the slot
-        let t = slot_rect(s, to);
+        let t = slot_rect(crate::winkeys::slot_for_monitor(s, crate::winkeys::is_portrait(to)), to);
         put(with_border([t[0], t[1], t[0] + unscaled(t[2] - t[0]), t[1] + unscaled(t[3] - t[1])], r, arr(frame(w))), 0);
         if arr(frame(w)) != t {
             put(with_border(t, window(), arr(frame(w))), 0);
@@ -146,24 +146,25 @@ pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
 }
 
 unsafe fn arrow(key: usize, shift: bool) {
-    use crate::winkeys::{Arrow, State, Step, neighbour, slot_rect, state_of};
+    use crate::winkeys::{Arrow, State, Step, is_portrait, neighbour, slot_for_monitor, slot_rect, state_of, step_for};
     let Some(key) = [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down].get(key).copied() else { return };
     let w = GetForegroundWindow();
     if w.is_null() || IsIconic(w) != 0 || !app_windows().contains(&w) {
         return;
     }
-    let Some((work, all)) = work_areas_of(w) else { return };
+    let Some((work, mon, all)) = work_areas_of(w) else { return };
+    let works: Vec<[i32; 4]> = all.iter().map(|&(wk, _)| wk).collect();
     let style = GetWindowLongW(w, GWL_STYLE) as u32;
     let sizable = style & WS_THICKFRAME != 0;
     let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(w).max(96) as i32;
     let state = state_of(IsZoomed(w) != 0, arr(frame(w)), work, 16 * dpi / 96);
     if shift {
         // Win+Shift+Left/Right: the same window on the next monitor, maximized stays maximized, a half stays that half
-        let Some(next) = crate::winkeys::cycle(work, &all, key).map(|i| all[i]) else { return };
+        let Some(next) = crate::winkeys::cycle(work, &works, key).map(|i| works[i]) else { return };
         to_monitor(w, state, work, next, sizable);
         return;
     }
-    match crate::winkeys::step(state, key) {
+    match step_for(state, key, is_portrait(mon)) {
         Step::Snap(s) if sizable => {
             if state == State::Maximized {
                 ShowWindow(w, SW_RESTORE); // its normal rectangle is the way back, unless an earlier snap left one
@@ -176,8 +177,8 @@ unsafe fn arrow(key: usize, shift: bool) {
             place_frame(w, slot_rect(s, work));
         }
         Step::SnapNext(s) if sizable => {
-            if let Some(next) = neighbour(work, &all, key).map(|i| all[i]) {
-                place_frame(w, slot_rect(s, next));
+            if let Some((next, next_mon)) = neighbour(work, &works, key).map(|i| all[i]) {
+                place_frame(w, slot_rect(slot_for_monitor(s, is_portrait(next_mon)), next));
             }
         }
         Step::Maximize if style & WS_MAXIMIZEBOX != 0 => {
