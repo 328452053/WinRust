@@ -21,11 +21,22 @@ pub(super) fn reload_wall() {
 }
 
 /// Repaints the desktop when the wallpaper was changed (#188). Without explorer a change is not always announced, so the
-/// desktop's 2 s timer asks too. The first call only remembers what is there.
+/// desktop's 2 s timer asks too. The first call only remembers what is there. The picture is converted in the background:
+/// a slideshow changes it all day long, and a big one takes a second.
 pub(super) fn follow_wallpaper(h: HWND) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // each conversion reads the choice anew, so the last one is right
+    static READY: AtomicBool = AtomicBool::new(false);
     let now = winrust_common::wallpaper::stamp();
     if WALL_STAMP.replace(Some(now.clone())).is_some_and(|old| old != now) {
-        winrust_common::wallpaper::bmp(true);
+        let hw = h as isize;
+        std::thread::spawn(move || {
+            let _one = ONE.lock();
+            winrust_common::wallpaper::bmp(true);
+            READY.store(true, Relaxed);
+            unsafe { PostMessageW(hw as HWND, WM_TIMER, 7, 0) }; // the desktop's timer: back here at once
+        });
+    }
+    if READY.swap(false, Relaxed) {
         reload_wall();
         unsafe { InvalidateRect(h, ptr::null(), 1) };
         let list = ST.with_borrow(|st| st.list);
