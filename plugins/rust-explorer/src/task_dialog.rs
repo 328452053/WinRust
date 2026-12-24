@@ -22,6 +22,11 @@ pub(super) fn choose(owner: HWND, title: &str, heading: &str, content: &str, lab
         cButtons: buttons.len() as u32, pButtons: buttons.as_ptr(), nDefaultButton: FIRST_ID,
         pszVerificationText: verify.as_ref().map_or(ptr::null(), |s| s.as_ptr()), pfCallback: callback, ..Default::default()
     };
+    show(&config)
+}
+
+/// Shows the box and waits: (the button that closed it, the checkbox).
+pub(super) fn show(config: &TASKDIALOGCONFIG) -> Result<(i32, bool), String> {
     type Dialog = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut i32) -> i32;
     unsafe {
         let lib = LoadLibraryW(w("comctl32.dll").as_ptr());
@@ -29,7 +34,7 @@ pub(super) fn choose(owner: HWND, title: &str, heading: &str, content: &str, lab
         let (mut id, mut checked) = (0, 0);
         let hr = GetProcAddress(lib, c"TaskDialogIndirect".as_ptr().cast()).map(|f| {
             let dialog: Dialog = std::mem::transmute(f);
-            dialog(&config, &mut id, ptr::null_mut(), &mut checked)
+            dialog(config, &mut id, ptr::null_mut(), &mut checked)
         });
         FreeLibrary(lib);
         let hr = hr.ok_or("TaskDialogIndirect is missing")?;

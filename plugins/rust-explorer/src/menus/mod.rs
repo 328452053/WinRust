@@ -100,6 +100,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         reuse(MENU_PIN, "\u{E718}");
         menu::sep(m);
         reuse(MENU_CALC_SIZE, "\u{E9D9}");
+        reuse(MENU_CHECKSUM, "\u{E928}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
         add(MENU_MORE, "\u{E712}", more_label());
         (menu::track_at(h, m, at) as u32, share_entries)
@@ -172,6 +173,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
+    if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
@@ -220,6 +222,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
             if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
         }
+        Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             let made = make_shortcuts(h, paths, dir);
             reload(h);

@@ -162,6 +162,7 @@ pub(crate) const MENU_OPEN_TAB: u32 = 0x901A;
 pub(crate) const MENU_RUNAS: u32 = 0x901C;
 pub(crate) const MENU_EDIT: u32 = 0x901D;
 pub(crate) const MENU_SHORTCUT: u32 = 0x901E;
+pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
 
 
 

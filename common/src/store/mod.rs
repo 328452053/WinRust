@@ -14,6 +14,7 @@ pub use index::{
 pub use install::{
     author_url, download, download_file_name, extract_zip, fetch_manifest, fetch_manifest_text,
     install_dir, install_project, is_installed, remove_project, safe_project_name, sha256_hex,
+    sha256_read,
 };
 
 /// The categories a project can belong to.
