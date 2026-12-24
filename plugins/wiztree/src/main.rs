@@ -71,7 +71,7 @@ fn take_note() -> Option<Vec<String>> {
 
 fn main() {
     unsafe {
-        let mut args: Vec<String> = std::env::args().skip(1).collect();
+        let mut args: Vec<String> = winrust_common::launch::args().skip(1).collect();
         if args.is_empty() {
             args = take_note().unwrap_or_default();
         }

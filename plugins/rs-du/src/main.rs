@@ -101,7 +101,7 @@ fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize
 
 fn main() {
     winrust_common::utf8_console();
-    let a: Vec<String> = env::args().skip(1).collect();
+    let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {
         eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge]");

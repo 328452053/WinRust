@@ -56,7 +56,7 @@ fn focus_existing(arg: &str) -> bool {
 }
 
 fn main() {
-    let arg = std::env::args().nth(1).unwrap_or_default();
+    let arg = winrust_common::launch::args().nth(1).unwrap_or_default();
     if focus_existing(&arg) {
         return;
     }

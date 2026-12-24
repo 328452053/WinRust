@@ -134,7 +134,7 @@ pub(crate) enum Group {
 
 impl Group {
     pub(crate) fn parse(s: &str) -> Option<Group> {
-        Some(match s {
+        Some(match s.to_ascii_lowercase().as_str() {
             "updaters" => Group::Updaters,
             "defender" => Group::Defender,
             "ntfs" => Group::Ntfs,
