@@ -62,9 +62,57 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 /// gives a blank one. Null if `exe` is not inside a package folder or no app id matches.
 pub(super) unsafe fn msix_exe_icon(exe: &str) -> HICON {
     let Some((family, _)) = msix_family(exe) else { return null_mut() };
-    let prefix = format!("{family}!");
-    let Some(id) = fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix)) else { return null_mut() };
+    let list = || fly::apps_folder().into_iter().map(|a| a.1).collect();
+    let Some(id) = APP_IDS.with(|ids| family_app_id(ids, &family, list)) else { return null_mut() };
     item_icon(&format!(r"shell:AppsFolder\{id}"), icon_px())
+}
+
+/// Apps folder ids (lower-case, as listed) shared by the icon loads of one `reload_icons` pass: None outside a pass,
+/// Some(None) until its first Store app asks. Listing the Apps folder enumerates every Start menu app through the shell.
+pub(super) type AppIds = RefCell<Option<Option<Vec<(String, String)>>>>;
+
+thread_local! {
+    static APP_IDS: AppIds = const { RefCell::new(None) };
+}
+
+/// The first Apps folder id of package `family` ("claude_pzs8"), in the order `list` gives them. Inside a pass
+/// (`with_app_ids`) the folder is listed once and shared; outside one it is listed on every call, as before.
+pub(super) fn family_app_id(ids: &AppIds, family: &str, list: impl FnOnce() -> Vec<String>) -> Option<String> {
+    let prefix = format!("{family}!");
+    let pass = match &*ids.borrow() {
+        Some(Some(v)) => return v.iter().find(|(l, _)| l.starts_with(&prefix)).map(|(_, id)| id.clone()),
+        Some(None) => true,
+        None => false,
+    };
+    // listing can pump COM messages (a re-entrant pass): no borrow is held across it
+    if !pass {
+        return list().into_iter().find(|id| id.to_lowercase().starts_with(&prefix));
+    }
+    let v: Vec<(String, String)> = list().into_iter().map(|id| (id.to_lowercase(), id)).collect();
+    let found = v.iter().find(|(l, _)| l.starts_with(&prefix)).map(|(_, id)| id.clone());
+    let mut m = ids.borrow_mut();
+    if matches!(*m, Some(None)) {
+        *m = Some(Some(v));
+    }
+    found
+}
+
+/// Runs `f` as one pass whose Store app icons share a single Apps folder listing; a nested pass joins the outer one.
+pub(super) fn with_app_ids<R>(ids: &AppIds, f: impl FnOnce() -> R) -> R {
+    struct End<'a>(&'a AppIds, bool);
+    impl Drop for End<'_> {
+        fn drop(&mut self) {
+            if !self.1 {
+                *self.0.borrow_mut() = None; // the next pass lists again: apps come and go
+            }
+        }
+    }
+    let outer = ids.borrow().is_some();
+    if !outer {
+        *ids.borrow_mut() = Some(None);
+    }
+    let _end = End(ids, outer);
+    f()
 }
 
 /// Size app icons are drawn at. Icons are loaded at exactly this size:
@@ -150,6 +198,11 @@ pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
 
 /// Recreate cached app icons after the size changes so they remain crisp.
 pub(crate) unsafe fn reload_icons() {
+    // pins and running windows of Store apps each look up their app id: one Apps folder listing serves them all
+    APP_IDS.with(|ids| with_app_ids(ids, || reload_icons_now()));
+}
+
+unsafe fn reload_icons_now() {
     // Shell icon resolution can pump COM messages. Keep the old icons alive until all calls have returned.
     let keys: Vec<_> = PINS.with_borrow(|pins| pins.iter().map(|p| (p.lnk.clone(), p.target.clone())).collect());
     let loaded: Vec<_> = keys.into_iter().map(|(lnk, target)| {

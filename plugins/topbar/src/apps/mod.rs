@@ -28,7 +28,7 @@ pub(crate) use msix::{msix_family, fix_msix_pin, package_dir, pin_order_file, sa
 #[cfg(test)]
 pub(crate) use exe::app_style;
 #[cfg(test)]
-use icons::{is_apps_folder};
+use icons::{is_apps_folder, family_app_id, with_app_ids, AppIds};
 #[cfg(test)]
 use process::{may_sweep_descendants};
 #[cfg(test)]
@@ -120,6 +120,45 @@ mod tests {
             m.remove(&(fail_key.to_string(), 24));
             m.remove(&(fail_key.to_string(), 36));
         });
+    }
+
+    /// One `reload_icons` pass asks the Apps folder for the app id of every Store app pin and window: it is listed once
+    /// for all of them, and each answer is what an unshared listing gives.
+    #[test]
+    fn one_icon_pass_lists_the_apps_folder_once() {
+        let listing = || vec!["Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".to_string(), "Claude_pzs8!Claude".to_string(), "claude_pzs8!Second".to_string()];
+        let families = ["claude_pzs8", "microsoft.windowscalculator_8wekyb3d8bbwe", "whatsapp_cv1g", "claude_pzs8"];
+        let ids: AppIds = RefCell::new(None);
+        let unshared: Vec<_> = families.iter().map(|f| family_app_id(&ids, f, listing)).collect();
+        assert_eq!(unshared, [Some("Claude_pzs8!Claude".to_string()), Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".to_string()), None, Some("Claude_pzs8!Claude".to_string())]);
+
+        let calls = Cell::new(0);
+        let shared = with_app_ids(&ids, || families.iter().map(|f| family_app_id(&ids, f, || { calls.set(calls.get() + 1); listing() })).collect::<Vec<_>>());
+        assert_eq!(shared, unshared);
+        assert_eq!(calls.get(), 1, "four lookups, one listing");
+        assert!(ids.borrow().is_none(), "the pass forgets the listing");
+        family_app_id(&ids, "claude_pzs8", || { calls.set(calls.get() + 1); listing() });
+        assert_eq!(calls.get(), 2, "after the pass a lookup lists again: apps are installed and removed");
+    }
+
+    /// The shell can pump messages while it lists or draws: a pass started inside one joins it, and a lookup made
+    /// while the listing is under way neither panics on the borrow nor ends the outer pass early.
+    #[test]
+    fn a_nested_icon_pass_joins_the_outer_one() {
+        let ids: AppIds = RefCell::new(None);
+        let calls = Cell::new(0);
+        let list = || { calls.set(calls.get() + 1); vec!["a_x!App".to_string()] };
+        with_app_ids(&ids, || {
+            let inner = family_app_id(&ids, "a_x", || {
+                assert_eq!(with_app_ids(&ids, || family_app_id(&ids, "a_x", list)), Some("a_x!App".to_string()));
+                list()
+            });
+            assert_eq!(inner, Some("a_x!App".to_string()));
+            assert!(ids.borrow().is_some(), "the inner pass must not end the outer one");
+            assert_eq!(family_app_id(&ids, "a_x", list), Some("a_x!App".to_string()));
+        });
+        assert_eq!(calls.get(), 2, "the re-entrant lookup and the outer one listed; later lookups shared");
+        assert!(ids.borrow().is_none());
     }
 
     #[test]
