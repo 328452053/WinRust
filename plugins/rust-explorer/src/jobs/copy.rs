@@ -1,5 +1,6 @@
 use super::*;
 use super::volume::{copy_file, io_threads, long_path};
+use super::under::Under;
 use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, walk_in};
 use std::{fs, path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
@@ -59,10 +60,10 @@ pub(super) fn changed_since_copy(src: &Path, copy: &Path) -> bool {
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
-fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
+fn remove_copied(root: &Path, dst: &Path, under: &Under, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
     // A skipped descendant splits a top-level move into smaller complete subtrees.
     // Match source paths, including when the destination got a free name.
-    for (src, _, size) in entries.iter().rev() {
+    for (src, _, size) in under.of(root).into_iter().map(|i| &entries[i]) {
         let Ok(relative) = src.strip_prefix(root) else { continue };
         let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
         let r = if size.is_some() && changed_since_copy(src, &copy) {
@@ -79,13 +80,14 @@ fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], left: &mut Vec<(Pat
 pub(super) fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress, mut wait: impl FnMut() -> bool) -> Result<Copied, String> {
     let mut left = Vec::new();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let under = Under::new(entries, tops.len());
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
             rollback_tops(&tops[i..]);
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
-        remove_copied(src, dst, entries, &mut left);
+        remove_copied(src, dst, &under, entries, &mut left);
         moved.push((src.clone(), dst.clone()));
     }
     if let Some((path, e)) = left.first() {

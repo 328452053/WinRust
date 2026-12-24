@@ -236,6 +236,7 @@ pub fn toggle_pause() -> bool {
 mod archive;
 mod copy;
 mod delete;
+mod under;
 mod volume;
 mod walk;
 pub use archive::{zip, is_archive, extract, extract_names};
@@ -247,6 +248,8 @@ pub use delete::{delete, recycle_delete};
 pub(crate) use delete::{recycle_modal};
 #[cfg(test)]
 use delete::{recycle_with};
+#[cfg(test)]
+use under::Under;
 pub use volume::{copy};
 pub(crate) use volume::{clear_seek_cache, seek_penalty, long_path};
 #[cfg(test)]
@@ -788,5 +791,52 @@ mod tests {
         assert!(seek_penalty(Path::new(r"D:\Games")));
         clear_seek_cache();
         assert_eq!(SEEK_CACHE[3].load(Relaxed), 0);
+    }
+
+    #[test]
+    fn the_sorted_index_finds_what_the_scan_finds() {
+        // `a b`, `a.txt` and `ab` sort between `a` and `a\x` as text, but not by components
+        let raw = [r"C:\m\a", r"C:\m\a\x", r"C:\m\a b", r"C:\m\a b\y", r"C:\m\a.txt", r"C:\m\ab", r"C:\m\a\x\z.bin",
+            r"C:\m\A\x", r"C:\m", r"C:\m\a\x", r"D:\m\a", r"C:\n\a", r"C:\m\a\x\deep\er"];
+        let entries: Vec<(PathBuf, PathBuf, Option<u64>)> = raw.iter().map(|s| (PathBuf::from(s), PathBuf::new(), None)).collect();
+        let (scan, index) = (Under::with_index(&entries, false), Under::with_index(&entries, true));
+        for root in raw.iter().copied().chain([r"C:\m\a\x\z", r"C:\", r"E:\m"]) {
+            let root = Path::new(root);
+            let naive: Vec<usize> = (0..entries.len()).rev().filter(|&i| entries[i].0.strip_prefix(root).is_ok()).collect();
+            assert_eq!(scan.of(root), naive, "{}", root.display());
+            assert_eq!(index.of(root), naive, "{}", root.display());
+        }
+        assert!(Under::new(&entries, 50).sorted.is_some() && Under::new(&entries, 1).sorted.is_none());
+    }
+
+    #[test]
+    fn a_move_of_many_tops_removes_each_source() {
+        let d = tmp("manytops");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        let mut tops = vec![];
+        for n in 0..40 {
+            let name = if n % 2 == 0 { format!("f{n}.txt") } else { format!("f{n}") };
+            if n % 2 == 0 {
+                fs::create_dir_all(&src).unwrap();
+                fs::write(src.join(&name), "x").unwrap();
+            } else {
+                fs::create_dir_all(src.join(&name).join("in")).unwrap();
+                fs::write(src.join(&name).join("in/a.txt"), "x").unwrap();
+            }
+            tops.push((src.join(&name), dst.join(&name)));
+        }
+        let from: Vec<PathBuf> = tops.iter().map(|t| t.0.clone()).collect();
+        fs::create_dir_all(&dst).unwrap();
+        copy_now(&from, &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        for (s, _) in &tops {
+            walk(s, s.file_name().unwrap().into(), &mut entries).unwrap();
+        }
+        fs::write(src.join("f1/in/late.txt"), "late").unwrap();
+        assert!(finish_move_with(&tops, &entries, &Progress::new(String::new()), || true).is_err(), "f1 keeps a late file");
+        assert!(src.join("f1/in/late.txt").is_file() && !src.join("f1/in/a.txt").exists());
+        assert_eq!(fs::read_dir(&src).unwrap().count(), 1, "every other source was removed");
+        assert!(dst.join("f0.txt").is_file() && dst.join("f39/in/a.txt").is_file());
+        let _ = fs::remove_dir_all(&d);
     }
 }
