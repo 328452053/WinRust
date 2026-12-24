@@ -5,6 +5,7 @@ pub(super) struct PinState {
     pub(super) bmp: HBITMAP,
     pub(super) src_w: i32,
     pub(super) src_h: i32,
+    pub(super) edit: Option<super::edit::Edit>,
     pub(super) full: Option<(i32, i32)>,
 }
 
@@ -54,7 +55,7 @@ fn spawn_view(bmp: HBITMAP, source: (i32, i32), view: Rect) {
             DeleteObject(bmp_raw as HBITMAP);
             return;
         }
-        let st = Box::new(PinState { bmp: bmp_raw as HBITMAP, src_w: source.0.max(1), src_h: source.1.max(1), full: None });
+        let st = Box::new(PinState { bmp: bmp_raw as HBITMAP, src_w: source.0.max(1), src_h: source.1.max(1), full: None, edit: None });
         SetWindowLongPtrW(hw, GWLP_USERDATA, Box::into_raw(st) as isize);
         // Draw the resize outline outside the bitmap, including when DWM draws a frame.
         use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED};
@@ -75,6 +76,7 @@ fn spawn_view(bmp: HBITMAP, source: (i32, i32), view: Rect) {
 
 unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     frame::event(hw, msg, wp);
+    if let Some(result) = super::edit::input(hw, msg, wp, lp) { return result; }
     match msg {
         PASS => { passthrough(hw, wp != 0); 0 }
         SHOW => { ShowWindow(hw, if wp == 0 { SW_HIDE } else { SW_SHOWNOACTIVATE }); 0 }
@@ -128,7 +130,7 @@ unsafe extern "system" fn pin_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             if !ptr.is_null() {
                 let st = &*ptr;
                 let mem = CreateCompatibleDC(dc);
-                let old = SelectObject(mem, st.bmp);
+                let old = SelectObject(mem, st.image());
                 SetStretchBltMode(dc, HALFTONE);
                 SetBrushOrgEx(dc, 0, 0, null_mut());
                 StretchBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, st.src_w, st.src_h, SRCCOPY);

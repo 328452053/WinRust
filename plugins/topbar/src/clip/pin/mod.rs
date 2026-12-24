@@ -9,6 +9,7 @@ const PASS: u32 = WM_APP + 2;
 
 
 mod actions;
+mod edit;
 mod window;
 
 pub(crate) use actions::{global};

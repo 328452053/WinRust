@@ -58,12 +58,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         if let (Some(tool), Some(sel)) = (s.tool, s.sel)
             && sel.contains(pt)
         {
-            s.active_stroke = Some(match tool {
-                Tool::Pen => Stroke::Pen(vec![pt]),
-                Tool::Rect => Stroke::Rect(pt, pt),
-                Tool::Arrow => Stroke::Arrow(pt, pt),
-                Tool::Blur => Stroke::Blur(pt, pt),
-            });
+            s.active_stroke = Some(Stroke::begin(tool, pt));
             need_capture = true;
             return;
         }
@@ -118,10 +113,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
         let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
         let clamped = (pt.0.clamp(0, s.w), pt.1.clamp(0, s.h));
         if let Some(st) = s.active_stroke.as_mut() {
-            match st {
-                Stroke::Pen(pts) => pts.push(clamped),
-                Stroke::Rect(_, b) | Stroke::Arrow(_, b) | Stroke::Blur(_, b) => *b = clamped,
-            }
+            st.extend(clamped);
             s.cursor = IDC_CROSS;
             changed = true;
             return;

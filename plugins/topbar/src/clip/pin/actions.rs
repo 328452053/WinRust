@@ -137,6 +137,8 @@ unsafe fn transform(h: HWND, op: usize) {
 pub(super) unsafe fn menu(h: HWND) {
     let menu = CreatePopupMenu();
     let thumb = (*(GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState)).full.is_some();
+    AppendMenuW(menu, MF_STRING, 17, wide(t!("Аннотации\tSpace", "Annotate\tSpace", zh: "标注\tSpace", tw: "標註\tSpace", ja: "注釈\tSpace", pt: "Anotar\tSpace", cs: "Anotovat\tSpace", es: "Anotar\tSpace", de: "Markieren\tSpace", fr: "Annoter\tSpace", tr: "Açıklama ekle\tSpace", ko: "주석 달기\tSpace", uk: "Анотувати\tSpace")).as_ptr());
+    AppendMenuW(menu, MF_SEPARATOR, 0, null());
     let lines = [
         t!("Копировать", "Copy image", ja: "画像をコピー", pt: "Copiar imagem", zh: "复制图片", cs: "Kopírovat obrázek", es: "Copiar imagen", de: "Bild kopieren", fr: "Copier l’image", tr: "Görüntüyü kopyala", tw: "複製圖片", ko: "이미지 복사"),
         t!("Сохранить как…", "Save as…", ja: "名前を付けて保存…", pt: "Salvar como…", zh: "另存为…", cs: "Uložit jako…", es: "Guardar como…", de: "Speichern unter…", fr: "Enregistrer sous…", tr: "Farklı kaydet…", tw: "另存新檔…", ko: "다른 이름으로 저장…"),
@@ -168,6 +170,7 @@ pub(super) unsafe fn menu(h: HWND) {
     DestroyMenu(menu);
     if GetWindowLongPtrW(h, GWLP_USERDATA) == 0 { return; }
     match id {
+        17 => super::edit::begin(h),
         1 => {
             let copy = CopyImage((*(GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState)).bmp, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
             if !copy.is_null() && crate::copy_bitmap(copy) { crate::shot::success(""); }
