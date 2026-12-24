@@ -96,6 +96,10 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             (1, t!("Мигание", "Blink", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", es: "Parpadeo", tw: "閃爍提醒", uk: "Блимання").to_string()),
             (2, t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
+        toggle(t!("Анимация батареи при зарядке", "Animate the battery while charging", ja: "充電中にバッテリーをアニメーション表示", pt: "Animar a bateria durante o carregamento", zh: "充电时显示电池动画", cs: "Animovat baterii při nabíjení", es: "Animar la batería durante la carga", de: "Akku beim Laden animieren", fr: "Animer la batterie pendant la charge", tr: "Şarj olurken pili canlandır", tw: "充電時顯示電池動畫", ko: "충전 중 배터리 애니메이션 표시", uk: "Анімація батареї під час заряджання"), crate::opt(Opt::NoChargeAnim) == 0, || {
+            flip(Opt::NoChargeAnim);
+            relook(false);
+        }),
         choice(t!("Метка запущенной программы", "Running app mark", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", es: "Marca de aplicación en ejecución", tw: "執行中應用程式的標記", uk: "Позначка запущеної програми"), &[
             (0, t!("Полоска", "Pill", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка").to_string()),
             (1, t!("Точка", "Dot", ja: "ドット", pt: "Ponto", zh: "圆点", es: "Punto", tw: "圓點", uk: "Крапка").to_string()),

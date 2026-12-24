@@ -1,4 +1,4 @@
-use super::icons::battery_color;
+use super::icons::{battery_color, charge_moves};
 use super::surface::{FrameBuf, frame_buffer, replace_dc_bitmap};
 use std::cell::Cell;
 use std::ptr::null_mut;
@@ -18,6 +18,16 @@ fn battery_colour_prefers_charging_and_low_over_the_power_saver() {
     assert_eq!(battery_color(80, false, true, normal), warn);
     // nothing on: the bar's text colour
     assert_eq!(battery_color(80, false, false, normal), normal);
+}
+
+#[test]
+fn the_battery_moves_only_while_charging_with_the_animation_on() {
+    assert!(charge_moves(0, true, true, false) && charge_moves(99, true, true, false));
+    assert!(!charge_moves(100, true, true, false)); // full
+    assert!(!charge_moves(80, true, false, false)); // held by a charge limit
+    assert!(!charge_moves(80, false, false, false)); // on battery
+    assert!(!charge_moves(-1, true, true, false)); // no battery
+    assert!((-1..=100).all(|pct| !charge_moves(pct, true, true, true))); // the animation is off
 }
 
 #[test]
