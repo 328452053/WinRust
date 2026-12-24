@@ -118,6 +118,21 @@ pub(crate) fn neighbour(cur: [i32; 4], all: &[[i32; 4]], key: Arrow) -> Option<u
     }
 }
 
+/// Win+Shift+Left/Right: the previous or next monitor, left to right then top to bottom, and round again as Windows does.
+/// `neighbour` alone finds nothing when the monitors are stacked one above the other.
+pub(crate) fn cycle(cur: [i32; 4], all: &[[i32; 4]], key: Arrow) -> Option<usize> {
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by_key(|&i| (all[i][0] + all[i][2], all[i][1] + all[i][3]));
+    let at = order.iter().position(|&i| all[i] == cur)?;
+    let n = order.len();
+    let to = match key {
+        Arrow::Left => (at + n - 1) % n,
+        Arrow::Right => (at + 1) % n,
+        Arrow::Up | Arrow::Down => return None,
+    };
+    (to != at).then(|| order[to])
+}
+
 /// The window rectangle that puts the visible frame at `target`: Windows 10/11 windows carry invisible resize borders
 /// (`window` is GetWindowRect, `frame` the DWM extended frame bounds).
 pub(crate) fn with_border(target: [i32; 4], window: [i32; 4], frame: [i32; 4]) -> [i32; 4] {
