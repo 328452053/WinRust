@@ -167,8 +167,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // a hairline between the app buttons and the tray side
     fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
 
-    // 98: the notification area is one sunken field
-    if win98 {
+    if win98 { // the notification area is one sunken field
         fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
     }
 
