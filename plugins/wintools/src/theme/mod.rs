@@ -120,13 +120,17 @@ pub fn mark_checkable_menu(menu: HMENU) {
 
 /// RichEdit takes its colours through messages of its own.
 pub fn colour(edit: HWND) {
+    send(edit, crate::richedit::EM_SETBKGNDCOLOR, 0, pal().bg as isize);
+    text_colour(edit, pal().text);
+}
+
+/// Recolours the text of a RichEdit; that alone does not make it "modified".
+pub fn text_colour(edit: HWND, colour: u32) {
     use crate::richedit::*;
-    let p = pal();
-    send(edit, EM_SETBKGNDCOLOR, 0, p.bg as isize);
     let mut f: CHARFORMATW = unsafe { std::mem::zeroed() };
     f.cbSize = size_of::<CHARFORMATW>() as u32;
     f.dwMask = CFM_COLOR;
-    f.crTextColor = p.text;
+    f.crTextColor = colour;
     let dirty = send(edit, EM_GETMODIFY, 0, 0);
     for scope in [SCF_DEFAULT, SCF_ALL] {
         send(edit, EM_SETCHARFORMAT, scope as usize, &f as *const _ as isize);
