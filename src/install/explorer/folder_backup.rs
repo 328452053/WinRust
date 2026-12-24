@@ -1,6 +1,63 @@
 //! Check that a registry export belongs to one folder verb before replaying it.
 const HEADER: &str = "Windows Registry Editor Version 5.00";
 
+pub(crate) fn export_sid(data: &[u8], verb: &str) -> Option<String> {
+    let bytes = data.strip_prefix(&[0xff, 0xfe])?;
+    let (pairs, extra) = bytes.as_chunks::<2>();
+    if !extra.is_empty() {
+        return None;
+    }
+    let words: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
+    let text = String::from_utf16(&words).ok()?;
+    let mut lines = text.lines();
+    if lines.next() != Some(HEADER) {
+        return None;
+    }
+    let hku = r"HKEY_USERS\";
+    let mut sid: Option<String> = None;
+    let mut found_root = false;
+    for line in lines {
+        let Some(section) = line.trim_start().strip_prefix('[') else { continue };
+        let section = section.trim_end().strip_suffix(']')?;
+        let head = section.get(..hku.len())?;
+        if !head.eq_ignore_ascii_case(hku) {
+            return None;
+        }
+        let rest = &section[hku.len()..];
+        let (key_sid, after_sid) = rest.split_once('\\')?;
+        if !winrust_common::reg::valid_sid(key_sid) {
+            return None;
+        }
+        let vhead = after_sid.get(..verb.len())?;
+        let tail = &after_sid[verb.len()..];
+        if !vhead.eq_ignore_ascii_case(verb) || (!tail.is_empty() && !tail.starts_with('\\')) {
+            return None;
+        }
+        match &sid {
+            Some(prev) if !prev.eq_ignore_ascii_case(key_sid) => return None,
+            Some(_) => {}
+            None => sid = Some(key_sid.to_string()),
+        }
+        found_root |= tail.is_empty();
+    }
+    found_root.then_some(sid?)
+}
+
+pub(crate) fn resolve_target_sid(saved: Option<&str>, export_sids: &[String], session: Option<&str>) -> Option<String> {
+    if let Some(s) = saved.filter(|s| winrust_common::reg::valid_sid(s)) {
+        return Some(s.to_string());
+    }
+    let mut unique: Option<&str> = None;
+    for s in export_sids.iter().map(String::as_str).filter(|s| winrust_common::reg::valid_sid(s)) {
+        match unique {
+            Some(prev) if !prev.eq_ignore_ascii_case(s) => return None,
+            Some(_) => {}
+            None => unique = Some(s),
+        }
+    }
+    unique.or_else(|| session.filter(|s| winrust_common::reg::valid_sid(s))).map(str::to_string)
+}
+
 pub(crate) fn retarget(data: &[u8], user: &str, verb: &str) -> Result<Vec<u8>, String> {
     let bytes = data.strip_prefix(&[0xff, 0xfe]).ok_or(winrust_common::t!("expected a UTF-16 registry export", "expected a UTF-16 registry export", tw: "登錄匯出檔必須使用 UTF-16 編碼", uk: "очікувався експорт реєстру у форматі UTF-16", es: "se esperaba una exportación del Registro en UTF-16"))?;
     let (pairs, extra) = bytes.as_chunks::<2>();
@@ -162,5 +219,35 @@ mod tests {
                 |_| { actions.borrow_mut().push("import"); result.clone() }), result);
         }
         assert_eq!(actions.into_inner(), ["stage", "clear", "import", "stage", "clear", "import"]);
+    }
+
+    #[test]
+    fn export_sid_accepts_single_valid_hku_sid_and_rejects_bad_exports() {
+        let ok = export(&format!("[HKEY_USERS\\{SID}\\{VERB}]\r\n\r\n[HKEY_USERS\\{SID}\\{VERB}\\command]\r\n@=\"custom\""));
+        assert_eq!(export_sid(&ok, VERB).as_deref(), Some(SID));
+        let hkcu = export(&format!("[HKEY_CURRENT_USER\\{VERB}]"));
+        assert_eq!(export_sid(&hkcu, VERB), None);
+        for bad in ["not-a-sid", "S-1-S", "S-1--", "S-1-5-21-1001-", &format!("{SID}_Classes")] {
+            let bad_export = export(&format!("[HKEY_USERS\\{bad}\\{VERB}]"));
+            assert_eq!(export_sid(&bad_export, VERB), None, "{bad}");
+        }
+        let wrong_verb = export(&format!("[HKEY_USERS\\{SID}\\{VERB}Extra]"));
+        assert_eq!(export_sid(&wrong_verb, VERB), None);
+        let no_root = export(&format!("[HKEY_USERS\\{SID}\\{VERB}\\command]"));
+        assert_eq!(export_sid(&no_root, VERB), None);
+        let mixed = export(&format!("[HKEY_USERS\\{SID}\\{VERB}]\r\n[HKEY_USERS\\S-1-5-21-999\\{VERB}\\command]"));
+        assert_eq!(export_sid(&mixed, VERB), None);
+    }
+
+    #[test]
+    fn resolve_target_sid_prefers_saved_then_export_then_session() {
+        let user_a = "S-1-5-21-1001".to_string();
+        let user_b = "S-1-5-21-1002";
+        assert_eq!(resolve_target_sid(Some("S-1-5-21-1000"), std::slice::from_ref(&user_a), Some(user_b)).as_deref(), Some("S-1-5-21-1000"));
+        assert_eq!(resolve_target_sid(Some("invalid"), std::slice::from_ref(&user_a), Some(user_b)).as_deref(), Some("S-1-5-21-1001"));
+        assert_eq!(resolve_target_sid(None, &[String::from("bad"), user_a.clone()], Some(user_b)).as_deref(), Some("S-1-5-21-1001"));
+        assert_eq!(resolve_target_sid(None, &[user_a, String::from("S-1-5-21-1003")], Some(user_b)), None);
+        assert_eq!(resolve_target_sid(None, &[], Some(user_b)).as_deref(), Some(user_b));
+        assert_eq!(resolve_target_sid(Some("bad"), &[String::from("bad")], Some("S-1-S")), None);
     }
 }

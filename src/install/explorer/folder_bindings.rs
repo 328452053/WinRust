@@ -129,9 +129,62 @@ fn restore_folder_binding(sid: &str, verb: &str, backup: &Path) -> Result<(), St
     result.map_err(|e| format!("{}: {e}", backup.display()))
 }
 
-pub(super) fn restore_folder_bindings() -> Result<(), String> {
-    let sid = &init()?.sid;
+pub(super) fn export_sids() -> Vec<String> {
+    RX_FOLDERS.iter().enumerate().filter_map(|(i, k)| {
+        let bytes = fs::read(rx_folders_bak(i)).ok()?;
+        let verb = k.strip_prefix("HKCU\\")?;
+        folder_backup::export_sid(&bytes, verb)
+    }).collect()
+}
+
+pub(super) fn clear_user_switches(sid: &str) {
+    let run_key = i18n::reg::for_user(RUN_KEY, sid);
+    let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
+    // Only undo the installer-owned switch. NativeDesktop is a user preference that must survive a reinstall.
+    let _ = winrust_common::reg::delete_value(&i18n::reg::for_user(RX_SWITCH, sid), "ReplaceExplorer");
+}
+
+pub(super) fn ensure_user_hive_loaded(sid: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::HKEY_USERS;
+    let mut handle = null_mut();
+    let code = unsafe { RegOpenKeyExW(HKEY_USERS, wide(sid).as_ptr(), 0, KEY_QUERY_VALUE, &mut handle) };
+    match code {
+        ERROR_SUCCESS => {
+            unsafe { RegCloseKey(handle) };
+            Ok(())
+        }
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Err(tf!(r"HKU\{sid}: куст пользователя не загружен; войдите в эту учётную запись и повторите операцию", r"HKU\{sid}: user hive is not loaded; sign in as that user and retry", ja: r"HKU\{sid}: ユーザー ハイブが読み込まれていません。そのアカウントでサインインして再試行してください", pt: r"HKU\{sid}: o hive do usuário não está carregado; entre nessa conta e tente novamente", zh: r"HKU\{sid}：用户配置单元未加载；请登录该帐户后重试", es: r"HKU\{sid}: el subárbol del usuario no está cargado; inicia sesión con esa cuenta y vuelve a intentarlo", de: r"HKU\{sid}: Benutzerstruktur ist nicht geladen; melde dich mit diesem Konto an und versuche es erneut", fr: "HKU\\{sid}\u{00a0}: la ruche utilisateur n’est pas chargée\u{00a0}; ouvrez une session avec ce compte puis réessayez", tr: r"HKU\{sid}: kullanıcı kovanı yüklü değil; bu hesapla oturum açıp yeniden deneyin", tw: r"HKU\{sid}：使用者登錄區未載入；請登入該帳戶後重試", uk: r"HKU\{sid}: кущ користувача не завантажено; увійдіть під цим обліковим записом і повторіть операцію", cs: r"HKU\{sid}: registr uživatele není načten; přihlaste se k tomuto účtu a zkuste to znovu", ko: r"HKU\{sid}: 사용자 하이브가 로드되지 않았습니다. 해당 계정으로 로그인한 뒤 다시 시도하세요")),
+        _ => Err(trim_registry_error(&format!(r"HKU\{sid}"), "(key)", code)),
+    }
+}
+
+pub(super) fn restore_folder_bindings(sid: &str) -> Result<(), String> {
+    ensure_user_hive_loaded(sid)?;
     let errors: Vec<_> = RX_FOLDERS.iter().enumerate()
         .filter_map(|(i, verb)| restore_folder_binding(sid, verb, &rx_folders_bak(i)).err()).collect();
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+}
+
+pub(super) fn clear_remaining_our_bindings(skip_sids: &[String]) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for sid in winrust_common::reg::subkeys("HKU") {
+        if !winrust_common::reg::valid_sid(&sid)
+            || matches!(sid.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20")
+            || skip_sids.iter().any(|s| s.eq_ignore_ascii_case(&sid))
+        {
+            continue;
+        }
+        for verb in RX_FOLDERS {
+            match our_folder_binding(&sid, verb) {
+                Ok(true) => {
+                    if let Err(e) = clear_folder_binding(&sid, verb) {
+                        errors.push(e);
+                    }
+                }
+                Ok(false) => {}
+                Err(e) => WARN.lock().unwrap().push(e),
+            }
+        }
+    }
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }

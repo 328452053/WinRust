@@ -23,6 +23,7 @@ pub(crate) fn rx_dir() -> PathBuf {
 // and the rust-explorer desktop are on screen. AutoRestartShell is set to 0 so Windows does not bring Explorer back.
 // Uninstall puts everything back and starts Explorer again. rs-shell itself hands the session back to Explorer if topbar dies.
 pub(crate) const RX_STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-explorer";
+const RX_USER_SID: &str = "UserSid";
 pub(crate) const WINLOGON_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const RX_SETUP_PENDING: Dword<'static> = (RX_STATE, "SetupPending");
 const AUTO_RESTART_SHELL: dword_snapshot::OptionalDwordBackup<'static> = dword_snapshot::OptionalDwordBackup {
@@ -45,7 +46,7 @@ mod folder_bindings;
 mod service_trim;
 
 pub(crate) use folder_bindings::rx_folders_bak;
-use folder_bindings::{export_folder_binding, folder_verb_exists, our_folder_binding, restore_folder_bindings};
+use folder_bindings::{clear_remaining_our_bindings, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings};
 use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
@@ -82,6 +83,10 @@ pub(crate) fn rx_installed() -> bool {
         || !matches!(AUTO_RESTART_SHELL.load(trim_read), Ok(None))
 }
 
+fn mismatched_exports_msg() -> String {
+    t!("копии привязок папок относятся к разным учётным записям", "folder backup exports belong to different user accounts", ja: "フォルダー関連付けのバックアップが異なるアカウントに属しています", pt: "os backups de associação de pastas pertencem a contas diferentes", zh: "文件夹关联备份属于不同的用户帐户", es: "las copias de asociaciones de carpetas pertenecen a distintas cuentas de usuario", de: "Ordnerzuordnungs-Sicherungen gehören zu verschiedenen Benutzerkonten", fr: "les sauvegardes d’associations de dossiers appartiennent à des comptes différents", tr: "klasör bağlama yedekleri farklı kullanıcı hesaplarına ait", tw: "資料夾關聯備份屬於不同的使用者帳戶", uk: "резервні копії прив’язок тек належать різним обліковим записам", cs: "zálohy přiřazení složek patří různým uživatelským účtům", ko: "폴더 연결 백업이 서로 다른 사용자 계정에 속해 있습니다").into()
+}
+
 pub(crate) fn rx_install() -> Result<(), String> {
     // Honor a GPO-pinned shell: do not replace Explorer when an administrator has set a custom user interface.
     if winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
@@ -98,6 +103,12 @@ pub(crate) fn rx_install() -> Result<(), String> {
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
     let first_setup = setup_pending || (!rx_dir().join("rust-explorer.exe").is_file() && !has_snapshot);
+    let session_sid = init()?.sid.as_str();
+    let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+    let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
+        .ok_or_else(mismatched_exports_msg)?;
+    let sid = sid.as_str();
+    ensure_user_hive_loaded(sid)?;
     let mut stopped = false;
     let r = with_payload(&["rust-explorer.exe", "rs-shell.exe"], |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
@@ -119,7 +130,6 @@ pub(crate) fn rx_install() -> Result<(), String> {
         // folders and drives opened by other programs, the desktop, Win+R: rust-explorer. DelegateExecute is emptied on purpose:
         // while it is set, Windows ignores the command and uses Explorer's built-in handler.
         // Another file manager's verbs (Directory Opus, Total Commander) are exported first, once, and imported back on uninstall.
-        let sid = &init()?.sid;
         for (i, k) in RX_FOLDERS.iter().enumerate() {
             let bak = rx_folders_bak(i);
             let exists = bak.try_exists().map_err(|e| format!("{}: {e}", bak.display()))?;
@@ -137,6 +147,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if first_setup && !has_snapshot {
             AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
         }
+        if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
+            return Err(tf!(r"{RX_STATE}\{RX_USER_SID}: не удалось сохранить SID пользователя", r"{RX_STATE}\{RX_USER_SID}: could not save the user SID", ja: r"{RX_STATE}\{RX_USER_SID}: ユーザー SID を保存できませんでした", pt: r"{RX_STATE}\{RX_USER_SID}: não foi possível salvar o SID do usuário", zh: r"{RX_STATE}\{RX_USER_SID}：无法保存用户 SID", es: r"{RX_STATE}\{RX_USER_SID}: no se pudo guardar el SID del usuario", de: r"{RX_STATE}\{RX_USER_SID}: Benutzer-SID konnte nicht gespeichert werden", fr: "{RX_STATE}\\{RX_USER_SID}\u{00a0}: impossible d’enregistrer le SID utilisateur", tr: r"{RX_STATE}\{RX_USER_SID}: kullanıcı SID değeri kaydedilemedi", tw: r"{RX_STATE}\{RX_USER_SID}：無法儲存使用者 SID", uk: r"{RX_STATE}\{RX_USER_SID}: не вдалося зберегти SID користувача", cs: r"{RX_STATE}\{RX_USER_SID}: nepodařilo se uložit SID uživatele", ko: r"{RX_STATE}\{RX_USER_SID}: 사용자 SID를 저장하지 못했습니다"));
+        }
         for k in RX_FOLDERS {
             let key = i18n::reg::for_user(k, sid);
             let c = format!(r"{key}\command");
@@ -145,16 +158,18 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         // A logon task starts the overlay right at sign-in; Explorer runs the Run key only after its own startup delay (~20 s of
         // plain Windows on screen). Limited run level: the shell side must never run elevated. Fallback: the Run key.
-        let task_ok = user_task("rs-overlay", &sh, "--overlay", false, crate::task::When::Logon).is_ok();
+        let run_key = i18n::reg::for_user(RUN_KEY, sid);
+        let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+        let task_ok = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
         if task_ok {
-            let _ = run("reg", &["delete", RUN_KEY, "/v", "rs-overlay", "/f"]);
+            let _ = run("reg", &["delete", &run_key, "/v", "rs-overlay", "/f"]);
         } else {
             WARN.lock().unwrap().push(t!("задача rs-overlay не создана: запуск через Run, с задержкой Windows", "rs-overlay task was not created: it starts via Run, with a Windows startup delay", ja: "rs-overlay タスクを作成できませんでした: Windows の起動遅延付きで Run 経由で起動します", pt: "a tarefa rs-overlay não foi criada: ela inicia pelo Run, com o atraso de inicialização do Windows", zh: "rs-overlay 计划任务未创建：它将通过 Run 启动，会有 Windows 启动延迟", es: "no se creó la tarea rs-overlay: se inicia mediante Run, con el retraso de inicio de Windows", de: "Aufgabe rs-overlay wurde nicht erstellt: Sie startet über Run, mit Windows-Startverzögerung", fr: "la tâche rs-overlay n’a pas été créée : elle démarre via Run, avec un délai au démarrage de Windows", tr: "rs-overlay görevi oluşturulmadı: Bu görev, “Çalıştır” üzerinden başlatılıyor ve Windows’un açılışında bir gecikme yaşanıyor", tw: "未建立 rs-overlay 排程工作：它將透過 Run 機碼啟動，並會有 Windows 啟動延遲", uk: "завдання rs-overlay не створено: запуск через Run, із затримкою Windows").into());
-            run("reg", &["add", RUN_KEY, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"])?;
+            run("reg", &["add", &run_key, "/v", "rs-overlay", "/t", "REG_SZ", "/d", &format!("\"{}\" --overlay", sh.display()), "/f"])?;
         }
         // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
-        if first_setup || winrust_common::reg::get_dword(RX_SWITCH, "ReplaceExplorer").is_none() {
-            run("reg", &["add", RX_SWITCH, "/v", "ReplaceExplorer", "/t", "REG_DWORD", "/d", "1", "/f"])?;
+        if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
+            run("reg", &["add", &switch_key, "/v", "ReplaceExplorer", "/t", "REG_DWORD", "/d", "1", "/f"])?;
         }
         if first_setup || has_snapshot {
             trim_write(AUTO_RESTART_SHELL.target, 0)?;
@@ -207,23 +222,53 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     if !AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword)? && rx_dir().join("rust-explorer.exe").is_file() {
         WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
     }
-    let _ = run("reg", &["delete", RUN_KEY, "/v", "rs-overlay", "/f"]);
+    let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
+    let exports = export_sids();
+    let mut has_backup = false;
+    for i in 0..RX_FOLDERS.len() {
+        let bak = rx_folders_bak(i);
+        has_backup |= bak.try_exists().map_err(|e| format!("{}: {e}", bak.display()))?;
+    }
+    let session_sid = init().ok().map(|s| s.sid.as_str());
+    let target_sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &exports, session_sid);
+    if let Some(ref sid) = target_sid {
+        clear_user_switches(sid);
+    }
     let _ = crate::task::delete("rs-overlay");
-    // Only undo the installer-owned switch. NativeDesktop is a user preference that must survive a reinstall.
-    let _ = winrust_common::reg::delete_value(RX_SWITCH, "ReplaceExplorer");
-    let folder_restore = restore_folder_bindings();
+    let mut skip_sids = exports;
+    let folder_restore = if target_sid.is_none() && skip_sids.is_empty() && has_backup {
+        // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.
+        Err(init().err().unwrap_or_else(mismatched_exports_msg))
+    } else {
+        let mut errs = Vec::new();
+        if let Some(sid) = target_sid.as_deref() {
+            skip_sids.push(sid.to_string());
+            if let Err(e) = restore_folder_bindings(sid) {
+                errs.push(e);
+            }
+        } else if !skip_sids.is_empty() {
+            errs.push(mismatched_exports_msg());
+        }
+        if let Err(e) = clear_remaining_our_bindings(&skip_sids) {
+            errs.push(e);
+        }
+        if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
+    };
     for n in ["rs-shell.exe", "rust-explorer.exe"] {
         let _ = run("taskkill", &["/f", "/im", n]);
     }
     winrust_common::settings::ensure_explorer_shell();
     // Hand back the shell even on a failed import. Keep the executable and every export for retry.
     folder_restore?;
+    if let Some(sid) = session_sid.filter(|s| target_sid.as_deref() != Some(*s)) {
+        clear_user_switches(sid);
+    }
     let _ = fs::remove_file(rx_lnk());
     // Complete the shell hand-off even if a service failed to return to its saved state.
     service_restore?;
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
     let remove_snapshot = run("reg", &["delete", RX_STATE, "/f"]);
-    if has_snapshot {
+    if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
     }
     let _ = fs::remove_dir_all(rx_dir());

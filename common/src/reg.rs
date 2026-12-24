@@ -201,7 +201,9 @@ pub fn dword(out: &str) -> Option<u32> {
 pub const SID_ENV: &str = "WINRUST_SID";
 
 pub fn valid_sid(s: &str) -> bool {
-    s.starts_with("S-1-") && s.len() > 4 && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S')
+    s.strip_prefix("S-1-").is_some_and(|rest| {
+        rest.split('-').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    })
 }
 
 /// A reg.exe key argument aimed at the user `sid`: `HKCU\x` becomes `HKU\<sid>\x`. Anything else (HKLM, values, flags) is unchanged.
@@ -239,6 +241,9 @@ mod tests {
         assert_eq!(for_user(r"HKCUX\a", "S-1-5-21-9"), r"HKCUX\a");
         assert_eq!(for_user("/v", "S-1-5-21-9"), "/v");
         assert!(valid_sid("S-1-5-21-1-2-3-1001") && !valid_sid("S-1-5-x; calc") && !valid_sid(""));
+        for bad in ["S-1-", "S-1-S", "S-1--", "S-1-5-", "S-1-5--21"] {
+            assert!(!valid_sid(bad), "{bad}");
+        }
     }
 
     #[test]
