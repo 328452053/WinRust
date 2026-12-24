@@ -167,14 +167,14 @@ pub(crate) fn net() -> Link {
     link(WIFI.get(), INET.get(), WIRED.get())
 }
 
-/// True when the interface that carries the default route is not Wi-Fi: a plugged-in cable outranks a
-/// Wi-Fi adapter that is still connected, like Windows' own tray icon (#555).
+/// True when a physical non-Wi-Fi adapter carries the default route; a VPN must not override the Wi-Fi reading.
+/// A cable in use still outranks connected Wi-Fi (#555).
 fn wired_in_use() -> bool {
-    use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry, IF_TYPE_IEEE80211, MIB_IFROW};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry2, IF_TYPE_IEEE80211, MIB_IF_ROW2};
     let mut idx = 0u32;
     // no route at all: keep the Wi-Fi reading rather than claim a cable
     if unsafe { GetBestInterface(0, &mut idx) } != 0 { return false; }
-    let mut row = MIB_IFROW { dwIndex: idx, ..Default::default() };
-    unsafe { GetIfEntry(&mut row) == 0 && row.dwType != IF_TYPE_IEEE80211 }
+    let mut row = MIB_IF_ROW2 { InterfaceIndex: idx, ..Default::default() };
+    unsafe { GetIfEntry2(&mut row) == 0 && wired_route(row.Type == IF_TYPE_IEEE80211, row.InterfaceAndOperStatusFlags._bitfield & 1 != 0) }
 }
 
