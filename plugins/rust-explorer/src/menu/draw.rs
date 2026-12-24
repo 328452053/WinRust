@@ -1,9 +1,11 @@
 //! Owner-draw menu measuring, painting, and native popup window framing.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::{bitmap_info, chrome, ours, parts};
-use crate::ui::{fill, font, pal, sc, text, ui_face};
+use super::{bitmap_info, chrome, ours, parts, sc};
+use crate::ui::{fill, pal, text, ui_face};
 use std::{cell::Cell, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
+
+fn font(px: i32, weight: i32, face: &str) -> isize { crate::ui::font_px(sc(px), weight, face) }
 
 unsafe fn bitmap_icon(dc: HDC, bitmap: HBITMAP, r: RECT) {
     let Some(b) = bitmap_info(bitmap) else { return };
