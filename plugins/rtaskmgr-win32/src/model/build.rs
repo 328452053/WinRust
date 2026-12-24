@@ -22,9 +22,12 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             for p in &d.procs {
                 groups.entry(group_key(&host_of(&by_pid, p).name)).or_default().push(p);
             }
+            // the suspicion labels are lowercased once per build, not once per process
+            let label_hit = [0, 1, 2, 3].map(|s| suspect::label(s).to_lowercase().contains(&q));
+            let sev_hit = |p: &Proc| label_hit.get(usize::from(p.reasons.iter().map(|r| r.sev).max().unwrap_or(0))).copied().unwrap_or(false);
             let mut out: Vec<(Row, Vec<Row>)> = vec![];
             for (key, mut members) in groups {
-                if !q.is_empty() && !members.iter().any(|p| matches(d, p, &q) || suspect::label(p.reasons.iter().map(|r| r.sev).max().unwrap_or(0)).to_lowercase().contains(&q)) {
+                if !q.is_empty() && !members.iter().any(|p| matches(d, p, &q) || sev_hit(p)) {
                     continue;
                 }
                 members.sort_by(|a, b| is_webview(a).cmp(&is_webview(b)).then(b.cpu.total_cmp(&a.cpu))); // the app names the group

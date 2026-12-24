@@ -274,6 +274,22 @@ mod tests {
     }
 
     #[test]
+    fn processes_search_finds_the_suspicion_label() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.refresh();
+        let me = std::process::id();
+        for p in d.procs.iter_mut() {
+            p.reasons = if p.pid == me { vec![crate::suspect::Reason { sev: 3, text: "x".into() }] } else { vec![] };
+        }
+        let exp = HashSet::new();
+        let q = crate::suspect::label(3).to_uppercase();
+        let rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: &q, expanded: &exp, sort: default_sort(Page::Processes) });
+        assert!(rows.iter().any(|r| !r.header && r.pids.contains(&me)), "the flagged process is found by its label");
+        let low = build_rows(&d, &BuildCtx { page: Page::Processes, search: crate::suspect::label(1), expanded: &exp, sort: default_sort(Page::Processes) });
+        assert!(low.iter().all(|r| !r.pids.contains(&me)), "another severity's label does not match it");
+    }
+
+    #[test]
     fn exe_extraction() {
         assert_eq!(exe_from_command(r#""C:\Program Files\X\x.exe" --silent"#).as_deref(), Some(r"C:\Program Files\X\x.exe"));
         assert_eq!(exe_from_command(r"C:\Tools\a.exe -k b").as_deref(), Some(r"C:\Tools\a.exe"));

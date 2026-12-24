@@ -1,4 +1,4 @@
-use crate::{data::*, suspect};
+use crate::{data::*, res::Res, suspect};
 use std::collections::HashMap;
 use super::{Row, dec, fmt_cpu, fmt_disk_ru, fmt_mem_ru, fmt_net_ru};
 
@@ -9,7 +9,11 @@ pub(super) fn friendly(d: &Data, p: &Proc) -> String {
             return r.desc;
         }
     }
-    p.name.strip_suffix(".exe").or_else(|| p.name.strip_suffix(".EXE")).unwrap_or(&p.name).to_string()
+    plain_name(p).to_string()
+}
+
+fn plain_name(p: &Proc) -> &str {
+    p.name.strip_suffix(".exe").or_else(|| p.name.strip_suffix(".EXE")).unwrap_or(&p.name)
 }
 
 pub(super) fn svc_display(d: &Data, pid: u32) -> Option<String> {
@@ -89,10 +93,19 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
 
 
 pub(super) fn matches(d: &Data, p: &Proc, q: &str) -> bool {
-    p.name.to_lowercase().contains(q)
-        || p.pid.to_string() == q
-        || friendly(d, p).to_lowercase().contains(q)
-        || p.exe.as_deref().and_then(|e| d.res.get(e)).is_some_and(|r| r.company.to_lowercase().contains(q))
+    matches_with(p, q, |e| d.res.get(e))
+}
+
+/// The search test of one process. `lookup` reads the exe's description and publisher (a lock and a copy in the
+/// cache): it runs at most once, and only when the name and PID did not match already.
+fn matches_with(p: &Proc, q: &str, lookup: impl FnOnce(&str) -> Option<Res>) -> bool {
+    if p.name.to_lowercase().contains(q) || p.pid.to_string() == q {
+        return true;
+    }
+    let res = p.exe.as_deref().and_then(lookup);
+    let shown = res.as_ref().map(|r| r.desc.as_str()).filter(|s| !s.is_empty()).unwrap_or_else(|| plain_name(p)); // as friendly()
+    shown.to_lowercase().contains(q)
+        || res.as_ref().is_some_and(|r| r.company.to_lowercase().contains(q))
         || p.title.as_deref().is_some_and(|t| t.to_lowercase().contains(q))
 }
 
@@ -187,6 +200,24 @@ pub fn keep_order(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_reads_the_exe_details_once_and_only_when_needed() {
+        let p = Proc {
+            pid: 42, ppid: 0, name: "app.exe".into(), exe: Some(r"C:\X\app.exe".into()), cpu: 0.0, avg: 0.0,
+            mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
+            reasons: vec![], title: Some("Отчёт".into()), user: String::new(),
+        };
+        let res = Res { icon: 0, desc: "Фоторедактор".into(), company: "Contoso".into() };
+        let calls = std::cell::Cell::new(0);
+        let found = |q: &str, res: Option<&Res>| matches_with(&p, q, |_| { calls.set(calls.get() + 1); res.cloned() });
+        assert!(found("app", Some(&res)) && found("42", Some(&res)));
+        assert_eq!(calls.get(), 0, "a name or PID match needs no lookup");
+        assert!(found("фото", Some(&res)) && found("contoso", Some(&res)) && found("отчёт", Some(&res)) && !found("zzz", Some(&res)));
+        assert_eq!(calls.get(), 4, "one lookup per process, not one per field");
+        // without a description the name without ".exe" is what is shown and searched, as before
+        assert!(found("app", None) && !found("фото", None) && !found("contoso", None) && !found("4", None));
+    }
 
     #[test]
     fn text_sort_preserves_ties_and_keeps_children_with_their_group() {
