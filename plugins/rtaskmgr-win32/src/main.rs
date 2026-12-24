@@ -180,7 +180,7 @@ fn main() {
         .flags(if hidden { nwg::WindowFlags::MAIN_WINDOW } else { nwg::WindowFlags::MAIN_WINDOW | nwg::WindowFlags::VISIBLE })
         .icon(Some(&icon_big))
         .size((cfg.size.0 as i32, cfg.size.1 as i32))
-        .position(cfg.pos)
+        .position(single::usable_position(cfg.pos, cfg.size.0 as i32, scale))
         .title(title)
         .build(&mut win)
         .unwrap();

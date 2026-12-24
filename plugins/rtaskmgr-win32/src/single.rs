@@ -9,7 +9,7 @@ use std::{
 use winapi::{
     shared::{
         minwindef::{BOOL, FALSE, LPARAM, TRUE},
-        windef::HWND,
+        windef::{HWND, RECT},
         winerror::ERROR_ALREADY_EXISTS,
     },
     um::{
@@ -123,6 +123,28 @@ pub fn activate_message() -> u32 {
     unsafe { RegisterWindowMessageW(wide(ACTIVATE).as_ptr()) }
 }
 
+/// Where to open a window saved at `pos` (logical pixels). A monitor left of or above the main one has negative coordinates;
+/// if no monitor shows the title bar there any more (unplugged), the window moves back to the main one.
+pub fn usable_position(pos: (i32, i32), width: i32, scale: f64) -> (i32, i32) {
+    let px = |v: i32| (f64::from(v) * scale) as i32;
+    let title = RECT { left: px(pos.0), top: px(pos.1), right: px(pos.0 + width), bottom: px(pos.1 + TITLE) };
+    let shown = unsafe {
+        let mut mi: MONITORINFO = mem::zeroed();
+        mi.cbSize = mem::size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONULL), &mut mi) != 0 && can_grab(&title, &mi.rcMonitor, scale)
+    };
+    if shown { pos } else { (pos.0.clamp(-200, 6000), pos.1.clamp(0, 4000)) }
+}
+
+const TITLE: i32 = 32; // height of a title bar, logical pixels
+
+/// Is enough of the title bar on this monitor to drag the window by it? The three buttons at its right end take about 140 pixels.
+fn can_grab(title: &RECT, monitor: &RECT, scale: f64) -> bool {
+    let w = title.right.min(monitor.right) - title.left.max(monitor.left);
+    let h = title.bottom.min(monitor.bottom) - title.top.max(monitor.top);
+    f64::from(w) >= 200.0 * scale && f64::from(h) >= f64::from(TITLE / 2) * scale
+}
+
 /// After a display change (e.g. RDP), we can find the normal window at the minimized coordinates
 /// (-32000, -32000). SW_RESTORE alone then succeeds without showing any pixels.
 /// Check the restored HWND against all monitors, including those left of the primary.
@@ -144,6 +166,22 @@ pub fn ensure_on_screen(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_position_needs_a_title_bar_to_grab() {
+        let left = RECT { left: -1920, top: 0, right: 0, bottom: 1080 };
+        let main = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let title = |x: i32, y: i32| RECT { left: x, top: y, right: x + 860, bottom: y + TITLE };
+        assert!(can_grab(&title(-1700, 100), &left, 1.0));
+        assert!(can_grab(&title(-200, 100), &main, 1.0));
+        assert!(!can_grab(&title(-1700, 100), &main, 1.0));
+        assert!(!can_grab(&title(-859, 100), &main, 1.0), "one column of pixels is not enough");
+        assert!(!can_grab(&title(100, -31), &main, 1.0), "nor is one row");
+        assert!(!can_grab(&title(-725, 100), &main, 1.0), "135 pixels on the right are only the window buttons");
+        // no monitor there: back to the main one
+        assert_eq!(usable_position((-15000, -15000), 860, 1.0), (-200, 0), "the title bar is on the screen again");
+        assert_eq!(usable_position((40, 40), 860, 1.0), (40, 40));
+    }
 
     #[test]
     fn recover_stranded_rdp_window_without_moving_usable_windows() {

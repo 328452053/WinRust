@@ -170,9 +170,10 @@ pub fn parse(text: &str) -> Settings {
             _ => {}
         }
     }
-    // защита от мусора в файле: окно не должно быть крошечным или улетать за экран
+    // защита от мусора в файле: окно не должно быть крошечным или улетать за экран. Монитор слева или сверху от
+    // главного — это отрицательные координаты; есть ли он сейчас, проверяет single::usable_position
     s.size = (s.size.0.clamp(640, 4000), s.size.1.clamp(480, 3000));
-    s.pos = (s.pos.0.clamp(-200, 6000), s.pos.1.clamp(-50, 4000));
+    s.pos = (s.pos.0.clamp(-16000, 16000), s.pos.1.clamp(-16000, 16000));
     s
 }
 
@@ -283,10 +284,16 @@ mod tests {
     }
 
     #[test]
+    fn a_position_left_of_and_above_the_main_monitor_survives() {
+        let s = Settings { pos: (-1700, -900), ..Default::default() };
+        assert_eq!(parse(&render(&s)), s);
+    }
+
+    #[test]
     fn garbage_is_clamped_and_ignored() {
         let s = parse("w=1\nh=99999\nx=-99999\nrule=bad\nnonsense\nview=abc");
         assert_eq!(s.size, (640, 3000));
-        assert_eq!(s.pos.0, -200);
+        assert_eq!(s.pos.0, -16000);
         assert!(s.rules.is_empty());
         assert_eq!(s.view, 0);
     }
