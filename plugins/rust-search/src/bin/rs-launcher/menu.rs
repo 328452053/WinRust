@@ -170,6 +170,28 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
     }
 }
 
+/// What "Copy as path" gives for a result: quoted, as Explorer writes it (#847). An app found by name gives its program;
+/// a Store app and an instant row (calculator, mods) have no path.
+pub(crate) fn path_text(row: &str) -> Option<String> {
+    if quick::split(row).is_some() { return None; }
+    let path = match winrust_common::apps::id_of(row) {
+        Some(id) => winrust_common::apps::program_path(id)?,
+        None => row.to_string(),
+    };
+    Some(format!("\"{path}\""))
+}
+
+/// Ctrl+Shift+C (configurable): copies the path of the selected result (#1775); the card stays open.
+/// False when the key is another one or the card shows no results to copy from: the key keeps its usual meaning.
+pub(crate) unsafe fn copy_path_key(vk: u32) -> bool {
+    use winrust_common::shortcuts::{Action, current_mods, get};
+    if !get(Action::SearchCopyPath).matches(current_mods(), vk) || st(|s| s.run || s.rename.is_some() || s.menu.is_some() || s.purge.is_some()) {
+        return false;
+    }
+    if let Some(text) = st(|s| s.results.get(s.sel).cloned()).and_then(|r| path_text(&r)) { set_clip(&text); }
+    true
+}
+
 /// Rename happens in the input box itself: it shows the current name, Enter applies, Esc cancels.
 pub(crate) unsafe fn begin_rename(h: HWND, p: &str) {
     if protected(p) {

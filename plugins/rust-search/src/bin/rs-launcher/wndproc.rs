@@ -74,6 +74,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             set_purge(h, Some(p));
             0
         }
+        WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
         WM_KEYDOWN => {
             // A held Enter must not open another prompt or retry a cancelled launch.
             if wp == VK_RETURN as usize && lp & (1 << 30) != 0 && st(|s| s.run) { return 0; }
