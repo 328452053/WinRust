@@ -8,7 +8,6 @@ thread_local! {
     pub(super) static DRAG_SIZE: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
 }
 
-/// Puts the open, not minimized windows side by side in the work area.
 /// A window dropped with the pointer on the screen edge snaps (Windows 11 style): left / right edge = that half of the monitor's
 /// work area, top edge = maximized. Only resizable windows; without Explorer nothing else does this. While the window is
 /// dragged, snapview shows where it will land (the same rule, snapview::edge_target).
@@ -130,19 +129,41 @@ pub(super) unsafe fn win_num(n: usize) {
     }
 }
 
+thread_local! {
+    static BEFORE_TILE: RefCell<Vec<(HWND, u32, WINDOWPLACEMENT)>> = const { RefCell::new(Vec::new()) };
+}
+
+unsafe fn restore_tiling() -> bool {
+    let mut restored = false;
+    for (hw, pid, placement) in BEFORE_TILE.take() {
+        let mut current = 0;
+        if GetWindowThreadProcessId(hw, &mut current) != 0 && current == pid {
+            restored |= SetWindowPlacement(hw, &placement) != 0;
+        }
+    }
+    restored
+}
+
+/// A second invocation restores the normal rectangle and the show state from before tiling.
 pub(super) unsafe fn tile_windows() {
-    let wins: Vec<HWND> = BTNS.with_borrow(|b| b.iter().flat_map(|b| b.wins.iter().copied()).filter(|&w| IsIconic(w) == 0).collect());
-    if wins.is_empty() {
-        return;
+    if restore_tiling() { return; }
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
+    if GetMonitorInfoW(crate::barmon::hmon(), &mut mi) == 0 { return; }
+    let saved: Vec<_> = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).filter_map(|&hw| {
+        let mut pid = 0;
+        let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..zeroed() };
+        (IsIconic(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
+            .then_some((hw, pid, place))
+    }).collect());
+    if saved.is_empty() { return; }
+    let wins: Vec<_> = saved.iter().map(|v| v.0).collect();
+    BEFORE_TILE.set(saved);
+    for &hw in &wins {
+        if IsZoomed(hw) != 0 { ShowWindow(hw, SW_RESTORE); }
     }
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(crate::barmon::hmon(), &mut mi);
-    let wa = mi.rcWork;
-    for &w in &wins {
-        ShowWindow(w, SW_RESTORE); // a maximized window ignores tiling
+    if TileWindows(null_mut(), MDITILE_VERTICAL, &mi.rcWork, wins.len() as u32, wins.as_ptr()) == 0 {
+        restore_tiling();
     }
-    TileWindows(null_mut(), MDITILE_VERTICAL, &wa, wins.len() as u32, wins.as_ptr());
 }
 
 /// The end of what was typed (the pill is narrow), with a caret.
