@@ -62,7 +62,11 @@ pub fn is_app_id(id: &str) -> bool {
 
 /// A shortcut in a Start Menu programs folder (not one in its Startup folder): how desktop apps are found by file name.
 pub fn is_start_menu_app(path: &str) -> bool {
-    let l = path.to_lowercase();
+    is_start_menu_lower(&path.to_lowercase())
+}
+
+/// [`is_start_menu_app`] for a path already in lower case.
+fn is_start_menu_lower(l: &str) -> bool {
     l.ends_with(".lnk") && l.contains(START_MENU) && !l.contains(START_MENU_STARTUP)
 }
 
@@ -83,7 +87,8 @@ pub fn own_start_menus() -> Vec<String> {
 /// other account on the PC (other people, service accounts), which are not this user's apps. Any Start Menu counts when
 /// `menus` is empty.
 fn is_own_start_menu_app(path: &str, menus: &[String]) -> bool {
-    is_start_menu_app(path) && (menus.is_empty() || menus.iter().any(|m| path.to_lowercase().starts_with(m.as_str())))
+    let l = path.to_lowercase(); // once, not once more for every Start Menu
+    is_start_menu_lower(&l) && (menus.is_empty() || menus.iter().any(|m| l.starts_with(m.as_str())))
 }
 
 /// How well a name matches the query, both lower-case: 0 the name starts with it, 1 a word does, 2 the word initials do
@@ -117,12 +122,27 @@ pub fn rank_level(score: u8) -> u8 {
     }
 }
 
+/// A lower-case query made ready once for [`score_query`]: its words joined by single spaces and every char count, so
+/// scoring each app of the catalog builds and counts nothing again.
+struct Query<'a> {
+    whole: String,
+    whole_chars: usize,
+    terms: Vec<(&'a str, usize)>,
+}
+
+impl<'a> Query<'a> {
+    fn new(lower_q: &'a str) -> Self {
+        let terms: Vec<(&str, usize)> = lower_q.split_whitespace().map(|t| (t, t.chars().count())).collect();
+        let whole = terms.iter().map(|t| t.0).collect::<Vec<_>>().join(" ");
+        Self { whole_chars: whole.chars().count(), whole, terms }
+    }
+}
+
 /// [`score_pre`] for the whole query; a query of several words that does not match as a whole still matches (as 3) when
 /// every word does on its own ("code visual").
-fn score_query(lower: &str, initials: &str, terms: &[&str]) -> Option<u8> {
-    let q = terms.join(" ");
-    score_pre(lower, initials, &q, q.chars().count())
-        .or_else(|| (terms.len() > 1 && terms.iter().all(|t| score_pre(lower, initials, t, t.chars().count()).is_some())).then_some(3))
+fn score_query(lower: &str, initials: &str, q: &Query) -> Option<u8> {
+    score_pre(lower, initials, &q.whole, q.whole_chars)
+        .or_else(|| (q.terms.len() > 1 && q.terms.iter().all(|&(t, n)| score_pre(lower, initials, t, n).is_some())).then_some(3))
 }
 
 /// The most Apps folder rows one query adds: one typed letter must not push every file off the card.
@@ -162,8 +182,8 @@ pub fn app_rows_by(found: &mut Vec<String>, apps: &[App], q: &str, uses: impl Fn
 fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String], uses: impl Fn(&str) -> u32) -> Vec<String> {
     use std::cmp::Reverse;
     let lower_q = q.to_lowercase();
-    let terms: Vec<&str> = lower_q.split_whitespace().collect();
-    if terms.is_empty() {
+    let query = Query::new(&lower_q);
+    if query.terms.is_empty() {
         return vec![];
     }
     let mut rows: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = vec![]; // (level, launches, score, name length, lower name, row)
@@ -176,14 +196,14 @@ fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String],
         let p = found.remove(i);
         let file = p.rsplit('\\').next().unwrap_or(&p);
         let stem = file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_lowercase();
-        let s = score_query(&stem, &initials(&stem), &terms).unwrap_or(3); // the service matched it: at least "inside"
+        let s = score_query(&stem, &initials(&stem), &query).unwrap_or(3); // the service matched it: at least "inside"
         rows.push((rank_level(s), Reverse(uses(&stem)), s, stem.chars().count(), stem, p));
     }
     let mut extra: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = apps
         .iter()
         .filter(|a| !rows.iter().any(|r| r.4 == a.lower || r.5.eq_ignore_ascii_case(&a.row)))
         .filter_map(|a| {
-            let s = score_query(&a.lower, &a.initials, &terms)?;
+            let s = score_query(&a.lower, &a.initials, &query)?;
             Some((rank_level(s), Reverse(uses(&a.lower)), s, a.lower.chars().count(), a.lower.clone(), a.row.clone()))
         })
         .collect();
@@ -376,6 +396,27 @@ mod tests {
         assert_eq!(app_rows(&mut vec![], &store_apps(), "code visual").len(), 1);
         assert!(app_rows(&mut vec![], &store_apps(), "   ").is_empty());
         assert!(app_rows(&mut vec![], &store_apps(), "zzz").is_empty());
+    }
+
+    #[test]
+    fn a_query_is_scored_as_its_words_joined_by_single_spaces() {
+        let q = Query::new("  vs \t code  ");
+        assert_eq!((q.whole.as_str(), q.whole_chars), ("vs code", 7));
+        assert_eq!(q.terms, vec![("vs", 2), ("code", 4)]);
+        assert_eq!(Query::new("ćma").terms, vec![("ćma", 3)], "chars, not bytes");
+        // the same rows however the words are spaced or cased
+        let rows = app_rows(&mut vec![], &store_apps(), "visual studio");
+        assert_eq!(app_rows(&mut vec![], &store_apps(), " Visual   STUDIO "), rows);
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn own_start_menu_shortcuts_match_whatever_the_case() {
+        let menus = alice();
+        assert!(is_own_start_menu_app(r"C:\USERS\ALICE\APPDATA\ROAMING\MICROSOFT\WINDOWS\START MENU\PROGRAMS\Tool.LNK", &menus));
+        assert!(!is_own_start_menu_app(r"C:\Users\Bob\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Tool.lnk", &menus));
+        assert!(!is_own_start_menu_app(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Tool.lnk", &menus));
+        assert!(is_own_start_menu_app(r"C:\Users\Bob\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Tool.lnk", &[]));
     }
 
     #[test]
