@@ -232,8 +232,8 @@ pub(super) fn run() {
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
         hide_taskbar();
-        lang::init(hwnd);
-        refresh_lang();
+        lang::init(hwnd); refresh_lang();
+        listen_unlock(hwnd);
         place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());

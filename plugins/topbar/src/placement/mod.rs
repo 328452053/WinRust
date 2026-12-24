@@ -183,8 +183,10 @@ pub(super) fn reset_drift_gate() {
 
 
 mod fit;
+mod unlock;
 
 use fit::fit_maximized;
+pub(crate) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
 pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_of_bar, workspace};
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};

@@ -69,6 +69,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward
         _ if wp == 46 => drop_target::drag_tick(), // a drag is over the bar: its picture stays above the bar, the cancel is polled
         _ if wp == HOST_TIMER => host_back(hwnd),
+        _ if wp == UNLOCK_TIMER => unlock_look(hwnd),
         _ if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
