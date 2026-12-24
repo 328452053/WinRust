@@ -9,6 +9,39 @@ use windows::{
     core::{PCSTR, PSTR},
 };
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LaunchVerb {
+    Admin,
+    DifferentUser,
+}
+
+impl LaunchVerb {
+    fn verb(self) -> PCWSTR {
+        match self {
+            Self::Admin => windows::core::w!("runas"),
+            Self::DifferentUser => windows::core::w!("runasuser"),
+        }
+    }
+}
+
+pub(crate) fn diff_user_label() -> &'static str {
+    t!(
+        "Запуск от имени другого пользователя",
+        "Run as different user",
+        ja: "別のユーザーとして実行",
+        pt: "Executar como outro usuário",
+        zh: "以其他用户身份运行",
+        cs: "Spustit jako jiný uživatel",
+        es: "Ejecutar como otro usuario",
+        de: "Als anderer Benutzer ausführen",
+        fr: "Exécuter en tant qu’autre utilisateur",
+        tr: "Farklı kullanıcı olarak çalıştır",
+        tw: "以其他使用者身分執行",
+        ko: "다른 사용자로 실행",
+        uk: "Запуск від імені іншого користувача"
+    )
+}
+
 pub(crate) enum Launcher {
     File(Vec<u16>),
     Terminal(&'static str, String),
@@ -31,6 +64,28 @@ fn terminal(id: &str, target: &str) -> Option<&'static str> {
 impl Launcher {
     pub(crate) fn terminal_pin(pin: &Pin) -> Option<Self> {
         terminal(&pin.aumid, &pin.target).map(|family| Self::Terminal(family, pin.args.clone()))
+    }
+
+    /// Returns a Win32 launcher suitable for the `runasuser` verb (excluding MSIX packages, aliases,
+    /// `ApplicationFrameHost.exe`, and extensions where Windows does not expose `runasuser`).
+    pub(crate) fn for_exe(path: &str) -> Option<Self> {
+        if path.is_empty() { return None; }
+        let lower = path.replace('/', "\\").to_lowercase();
+        if lower.contains(r"\windowsapps\")
+            || lower.ends_with(r"\applicationframehost.exe")
+            || lower == "applicationframehost.exe"
+        {
+            return None;
+        }
+        let ext = std::path::Path::new(&lower).extension().and_then(|e| e.to_str())?;
+        matches!(ext, "exe" | "bat" | "cmd" | "msc").then(|| Self::File(wide(path)))
+    }
+
+    pub(crate) fn for_different_user(&self) -> Option<Self> {
+        match self {
+            Self::File(path) => Some(Self::File(path.clone())),
+            Self::Terminal(..) | Self::Packaged(..) => None,
+        }
     }
 
     // Keep the shortcut (including its arguments and working directory), never a running window's host exe.
@@ -68,6 +123,14 @@ impl Launcher {
     }
 
     pub(crate) fn launch(self) {
+        self.launch_with(LaunchVerb::Admin);
+    }
+
+    pub(crate) fn launch_as_user(self) {
+        self.launch_with(LaunchVerb::DifferentUser);
+    }
+
+    fn launch_with(self, verb: LaunchVerb) {
         close();
         unsafe {
             match self {
@@ -75,13 +138,13 @@ impl Launcher {
                     if let Some(dir) = package_dir(family) {
                         let path = wide(&dir.join("wt.exe").to_string_lossy());
                         let args = wide(if args.is_empty() { "-w new" } else { &args });
-                        ShellExecuteW(null_mut(), windows::core::w!("runas").as_ptr(), path.as_ptr(), args.as_ptr(), null(), SW_SHOWNORMAL);
+                        ShellExecuteW(null_mut(), verb.verb().as_ptr(), path.as_ptr(), args.as_ptr(), null(), SW_SHOWNORMAL);
                     }
                 }
                 Self::File(path) => {
-                    ShellExecuteW(null_mut(), windows::core::w!("runas").as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL);
+                    ShellExecuteW(null_mut(), verb.verb().as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL);
                 }
-                Self::Packaged(menu, offset) => {
+                Self::Packaged(menu, offset) if verb == LaunchVerb::Admin => {
                     // Numeric command offsets belong to the same IContextMenu that supplied the verb.
                     let info = CMINVOKECOMMANDINFO {
                         cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
@@ -91,6 +154,7 @@ impl Launcher {
                     };
                     let _ = menu.InvokeCommand(&info);
                 }
+                Self::Packaged(..) => {}
             }
         }
     }
@@ -193,6 +257,29 @@ mod tests {
         assert!(Launcher::for_pin("", true, "").is_none());
         let manager = r"C:\WinRust\rust-explorer.exe";
         assert!(matches!(Launcher::for_pin(manager, true, ""), Some(Launcher::File(p)) if p == wide(manager)));
+    }
+
+    #[test]
+    fn for_exe_and_diff_user_filter_store_and_host_apps() {
+        let exe = r"C:\Tools\cmd.exe";
+        let file = Launcher::for_exe(exe).unwrap();
+        assert!(matches!(file.for_different_user(), Some(Launcher::File(p)) if p == wide(exe)));
+        assert!(Launcher::for_exe(r"C:\Scripts\run.cmd").is_some());
+        assert!(Launcher::for_exe(r"C:\Scripts\run.bat").is_some());
+        assert!(Launcher::for_exe(r"C:\Windows\System32\services.msc").is_some());
+        assert!(Launcher::for_exe(r"C:\Windows\System32\more.com").is_none());
+        assert!(Launcher::for_exe(r"C:\Windows\System32\app.cpl").is_none());
+        assert!(Launcher::for_exe(r"C:\Windows\System32\mystify.scr").is_none());
+        let term = r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.26.3133.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe";
+        assert!(Launcher::for_exe(term).is_none());
+        assert!(Launcher::for_exe(r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\python.exe").is_none());
+        assert!(Launcher::for_exe(r"C:\Program Files\WindowsApps\Some.StoreApp_1.0_x64__abc\app.exe").is_none());
+        assert!(Launcher::for_exe(r"C:\Windows\System32\ApplicationFrameHost.exe").is_none());
+        assert!(Launcher::for_exe("C:/Windows/System32/ApplicationFrameHost.exe").is_none());
+        assert!(Launcher::for_exe(r"C:\Docs\notes.txt").is_none());
+        assert!(Launcher::for_exe("").is_none());
+        assert!(!diff_user_label().is_empty());
+        assert_ne!(diff_user_label(), crate::fly::admin_label());
     }
 
     #[test]
