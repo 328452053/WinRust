@@ -108,6 +108,7 @@ mod bar_proc;
 mod bar_timer;
 mod bar_input;
 mod startup;
+mod start_program; // the program Start opens instead of ours
 #[cfg(test)]
 mod main_tests;
 use geometry::*;

@@ -105,7 +105,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                 ti.into_iter().for_each(|ti| tray_click(ti, left));
             }
         }
-        0 if left => fly::toggle_click(fly::Kind::Start),
+        0 if left => if !start_program::open_chosen() { fly::toggle_click(fly::Kind::Start) },
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
             if mid && opt(Opt::MidNew) == 2 { return; }
