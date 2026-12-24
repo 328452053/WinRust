@@ -15,6 +15,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `home/` (`mod`, `cube`, `render`), `glyphs.rs`, `scrollbar.rs` | home grid layout and `Fx` animations, 3D cube icon cache and GDI+ rendering; vector glyphs; scrollbar |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `prompts.rs` | formatted values, `ms-settings:` routing, and dropdown picker; text prompt and Wi-Fi dialogs |
+| `find.rs` | the search page: finds rows by the labels the pages have in memory, opens a result's page with the row in view |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |

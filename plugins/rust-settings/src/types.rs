@@ -159,6 +159,8 @@ pub(crate) enum Cmd {
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
+    /// A search result: opens this page at the row with this section and label (both empty: the page itself).
+    Found(usize, String, String),
 }
 
 

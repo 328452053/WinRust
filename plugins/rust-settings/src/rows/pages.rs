@@ -150,6 +150,7 @@ pub(crate) fn pages() -> Vec<Page> {
                 rows
             },
         },
+        Page { title: t!("Поиск", "Search", ja: "検索", pt: "Buscar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Rechercher", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук").into(), rows: vec![] }, // SEARCH_PAGE: what find.rs finds
     ]
 }
 

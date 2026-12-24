@@ -35,6 +35,7 @@ pub(super) unsafe fn paint_rows(
             };
             let top_row = (target / ROW_H) as usize;
             let n = pg.rows.len();
+            let found = a.found.as_ref().and_then(|(section, name)| find::place(&pg.rows, section, name));
             let is_head = |i: usize| matches!(pg.rows.get(i), Some(Row::Header(_)));
             let mut playing: Option<winrust_common::live_wallpaper::Live> = None;
             for (i, row) in pg.rows.iter().enumerate().skip(((scroll - p(8)) / p(ROW_H).max(1)).max(0) as usize) {
@@ -69,6 +70,7 @@ pub(super) unsafe fn paint_rows(
                 if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..)) {
                     shape(mem, RECT { left: r.left + p(16), top: r.top, right: r.right - p(16), bottom: r.top + 1 }, t.sep, 0);
                 }
+                if found == Some(i) { find::paint_mark(mem, t, r, a.dpi); }
                 if hover == Some(i) {
                     let k = home::FX.with_borrow_mut(|f| f.row_hover(hover));
                     shape(mem, inset(r, p(4) + ((1.0 - k) * p(6) as f32) as i32), mix(t.card, t.hover, k), rd(9) * 2);

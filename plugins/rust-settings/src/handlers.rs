@@ -51,7 +51,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
             let show_home = a.home && !list;
             let on_layout = (list || show_home) && PtInRect(&layout_toggle_rect(rc.right, a.dpi, list, if list { 0 } else { p(a.scroll) }), POINT { x, y }) != 0;
-            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())).flatten();
+            let nav = (list && x < p(SIDE) && !on_layout).then(|| nav_row_at(y, a.dpi, a.nav_scroll, SEARCH_PAGE)).flatten();
             let now = if show_home {
                 if on_layout { None } else { tile }
             } else if list && x < p(SIDE) {
@@ -69,7 +69,9 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
             let h_chg = std::mem::replace(&mut a.hover, now) != now;
             let n_chg = std::mem::replace(&mut a.nav_hover, nav) != nav;
             let l_chg = std::mem::replace(&mut a.layout_hover, on_layout) != on_layout;
-            (h_chg || n_chg || l_chg, back_visible && PtInRect(&b, POINT { x, y }) != 0)
+            let on_find = (list || show_home) && find::over_button(a, rc.right, list, x, y);
+            let f_chg = std::mem::replace(&mut a.find_hover, on_find) != on_find;
+            (h_chg || n_chg || l_chg || f_chg, back_visible && PtInRect(&b, POINT { x, y }) != 0)
         });
         let back = home::FX.with_borrow_mut(|f| std::mem::replace(&mut f.back_hover, on_back) != on_back);
         if changed || back {
@@ -214,12 +216,14 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 }
                 InvalidateRect(hwnd, null(), 0);
             }
-            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.page == APPS_PAGE) => {
+            k @ (VK_UP | VK_DOWN | VK_RETURN) if find::active() => find::key(hwnd, k),
+            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| a.pending == 0 && a.prompt.is_none() && (a.home || !matches!(a.page, APPS_PAGE | SEARCH_PAGE))) => goto(hwnd, SEARCH_PAGE),
+            VK_F if GetKeyState(VK_CONTROL as i32) < 0 && APP.with_borrow(|a| !a.home && matches!(a.page, APPS_PAGE | SEARCH_PAGE)) => {
                 let search = GetDlgItem(hwnd, APP_SEARCH);
                 SetFocus(search);
                 SendMessageW(search, EM_SETSEL, 0, -1);
             }
-            VK_ESCAPE if APP.with_borrow(|a| a.page == APPS_PAGE && !a.app_query.is_empty()) => {
+            VK_ESCAPE if APP.with_borrow(|a| matches!(a.page, APPS_PAGE | SEARCH_PAGE) && !a.app_query.is_empty()) => {
                 let search = GetDlgItem(hwnd, APP_SEARCH);
                 SetWindowTextW(search, wide("").as_ptr());
                 SetFocus(search);
@@ -228,10 +232,11 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 let mut rc: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut rc);
                 let open = APP.with_borrow_mut(|a| {
-                    let (n, cols) = (a.pages.len(), home::columns(rc.right, a.dpi));
+                    let (n, cols) = (SEARCH_PAGE, home::columns(rc.right, a.dpi));
+                    let page = a.page % n; // back from the search: the first tile
                     let Some(at) = a.focus else {
-                        a.focus = Some(a.page); // the first key only shows where the focus is
-                        return matches!(k, VK_RETURN | VK_SPACE).then_some(a.page);
+                        a.focus = Some(page); // the first key only shows where the focus is
+                        return matches!(k, VK_RETURN | VK_SPACE).then_some(page);
                     };
                     match k {
                         VK_LEFT => a.focus = Some(at.saturating_sub(1)),
@@ -274,7 +279,7 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
             }
             VK_RETURN if APP.with_borrow(|a| a.pending > 0) => finish_confirm(hwnd, true),
             k @ (VK_UP | VK_DOWN) => {
-                let to = APP.with_borrow(|a| if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(a.pages.len() - 1) });
+                let to = APP.with_borrow(|a| if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(SEARCH_PAGE - 1) });
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }

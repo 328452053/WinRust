@@ -47,7 +47,7 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
             DestroyWindow(search);
         }
         APP.with_borrow_mut(|a| {
-            (a.pick, a.armed, a.focus) = (None, None, None);
+            (a.pick, a.armed, a.focus, a.found) = (None, None, None, None);
             (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
             a.app_query.clear();
             if i == APPS_PAGE {
@@ -61,7 +61,7 @@ unsafe fn show_page(hwnd: HWND, i: usize, from_tile: bool) {
         // Reads below can pump messages: the first paint of the page must already know its transition.
         home::FX.with_borrow_mut(|f| f.enter(from_tile.then_some((i, true))));
         match i {
-            APPS_PAGE => open_app_search(hwnd),
+            APPS_PAGE | SEARCH_PAGE => open_app_search(hwnd),
             NET_PAGE => {
                 wifi::scan();
                 hotspot::refresh(ping);
@@ -101,7 +101,7 @@ pub(crate) fn tile_under(cw: i32, x: i32, y: i32) -> Option<usize> {
     if is_list_layout() {
         return None;
     }
-    APP.with_borrow(|a| if a.home { home::tile_at(a.pages.len(), cw, a.dpi, a.scroll, x, y) } else { None })
+    APP.with_borrow(|a| if a.home { home::tile_at(SEARCH_PAGE, cw, a.dpi, a.scroll, x, y) } else { None })
 }
 
 /// Switches between the home-grid layout and the left-sidebar list layout, persisting the choice.
@@ -179,7 +179,7 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
 /// client area `cw` x `ch` (device px).
 pub(crate) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
     if a.home {
-        home::home_max_scroll(a.pages.len(), cw, ch, a.dpi.max(1))
+        home::home_max_scroll(SEARCH_PAGE, cw, ch, a.dpi.max(1))
     } else if a.page == SECURITY_PAGE && security::is_home() {
         security::home_max_scroll(cw, ch, a.dpi.max(1))
     } else {
@@ -193,7 +193,7 @@ pub(crate) unsafe fn clamp_scroll(hwnd: HWND, by: i32) {
         GetClientRect(hwnd, &mut rc);
         APP.with_borrow_mut(|a| {
             a.scroll = (a.scroll + by).clamp(0, view_max(a, rc.right, rc.bottom));
-            a.nav_scroll = a.nav_scroll.clamp(0, nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1)));
+            a.nav_scroll = a.nav_scroll.clamp(0, nav_max_scroll(SEARCH_PAGE, rc.bottom * 96 / a.dpi.max(1)));
         });
     }
 }

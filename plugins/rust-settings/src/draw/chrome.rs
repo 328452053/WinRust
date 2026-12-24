@@ -21,9 +21,10 @@ pub(super) unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
             shape(mem, tgl, if a.layout_hover { mix(t.card, t.fg, 0.12) } else { t.card }, rd(18));
             text(mem, icon_s, "\u{E8FD}", tgl, if a.layout_hover { t.fg } else { t.dim }, DT_CENTER);
         }
+        find::paint_button(mem, a, t, cw, false, scroll);
         let d = rd(18) * 2;
         let mut items = Vec::with_capacity(a.pages.len());
-        for (i, (pg, r)) in a.pages.iter().zip(home::tiles(a.pages.len(), cw, a.dpi)).enumerate() {
+        for (i, (pg, r)) in a.pages.iter().zip(home::tiles(SEARCH_PAGE, cw, a.dpi)).enumerate() {
             let (ap, (lit, press)) = home::FX.with_borrow_mut(|f| (f.appear(i, 0.42), f.tile(i, a.hover == Some(i) || a.focus == Some(i))));
             let e = home::ease_out(ap);
             let dy = -scroll + ((1.0 - e) * p(40) as f32 - lit * p(6) as f32 + press * p(4) as f32) as i32;
@@ -83,15 +84,16 @@ pub(super) unsafe fn paint_sidebar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i3
         shape(mem, RECT { left: 0, top: 0, right: side, bottom: ch }, t.side, 0);
         shape(mem, RECT { left: side, top: 0, right: side + 1, bottom: ch }, t.sep, 0);
         let name = t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри");
-        text(mem, section, name, RECT { left: p(16), top: p(10), right: side - p(52), bottom: p(44) }, t.dim, DT_LEFT);
+        text(mem, section, name, RECT { left: p(16), top: p(10), right: side - p(92), bottom: p(44) }, t.dim, DT_LEFT);
         let tgl = layout_toggle_rect(cw, a.dpi, true, 0);
         shape(mem, tgl, if a.layout_hover { mix(t.card, t.fg, 0.12) } else { t.card }, rd(16));
         text(mem, icon_s, "\u{F0E2}", tgl, if a.layout_hover { t.fg } else { t.dim }, DT_CENTER);
+        find::paint_button(mem, a, t, cw, true, 0);
         let nav_top = p(NAV_TOP);
         if ch <= nav_top {
             return;
         }
-        let nav_scroll = p(a.nav_scroll.clamp(0, nav_max_scroll(a.pages.len(), ch * 96 / a.dpi.max(1))));
+        let nav_scroll = p(a.nav_scroll.clamp(0, nav_max_scroll(SEARCH_PAGE, ch * 96 / a.dpi.max(1))));
         let saved = SaveDC(mem);
         IntersectClipRect(mem, 0, nav_top, side, ch);
         let sel_bg = mix(t.side, t.fg, 0.08);
@@ -99,7 +101,7 @@ pub(super) unsafe fn paint_sidebar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i3
         let mut labels = Vec::with_capacity(a.pages.len());
         let body_px = (14.5 * a.dpi as f32 / 96.0).round() as i32;
         home::with_canvas(mem, |g| {
-            for (i, pg) in a.pages.iter().enumerate() {
+            for (i, pg) in a.pages.iter().enumerate().take(SEARCH_PAGE) {
                 let r = RECT {
                     left: p(10),
                     top: p(NAV_TOP + NAV_H * i as i32) - nav_scroll,

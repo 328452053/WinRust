@@ -160,7 +160,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     GetClientRect(hwnd, &mut rc);
                     let step = -((delta as i32) * NAV_H / 120);
                     APP.with_borrow_mut(|a| {
-                        let max = nav_max_scroll(a.pages.len(), rc.bottom * 96 / a.dpi.max(1));
+                        let max = nav_max_scroll(SEARCH_PAGE, rc.bottom * 96 / a.dpi.max(1));
                         a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
                         a.nav_hover = None;
                     });
@@ -245,7 +245,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     let h = a.hover.take().is_some();
                     let n = a.nav_hover.take().is_some();
                     let l = std::mem::take(&mut a.layout_hover);
-                    h || n || l
+                    let f = std::mem::take(&mut a.find_hover);
+                    h || n || l || f
                 });
                 if cleared || back {
                     InvalidateRect(hwnd, null(), 0);

@@ -30,10 +30,13 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             if x >= tgl.left && x < tgl.right && y >= tgl.top && y < tgl.bottom {
                 return Some(Act::ToggleLayout);
             }
+            if find::over_button(a, cw, list, x, y) {
+                return Some(Act::Page(SEARCH_PAGE));
+            }
         }
         if list {
             if x < p(SIDE) {
-                return nav_row_at(y, a.dpi, a.nav_scroll, a.pages.len())
+                return nav_row_at(y, a.dpi, a.nav_scroll, SEARCH_PAGE)
                     .filter(|&i| i != a.page || (i == SECURITY_PAGE && !security::is_home()))
                     .map(Act::Page);
             }

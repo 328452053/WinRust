@@ -135,6 +135,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
             let list = apps.get_or_insert_with(ext::programs);
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed))))
         }
+        SEARCH_PAGE => Some(APP.with_borrow(|a| find::results(&a.pages, &a.app_query))),
         WU_PAGE => Some(wu_rows()),
         DEFAULT_APPS_PAGE => Some(default_apps::rows()),
         MENU_PAGE => Some(menu_rows()),

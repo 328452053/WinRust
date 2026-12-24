@@ -121,6 +121,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::Engine => live::open_engine(),
+                    Cmd::Found(page, section, name) => return find::open(hwnd, page, section, name),
                     Cmd::LiveOff => {
                         if let Err(e) = live::play(None) {
                             say(e);

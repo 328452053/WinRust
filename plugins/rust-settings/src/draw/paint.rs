@@ -87,7 +87,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let (cl, cr) = col(cw, a.dpi);
             if shift.is_none() {
             let mut title_right = cr;
-            if a.page == APPS_PAGE && !GetDlgItem(hwnd, APP_SEARCH).is_null() {
+            if matches!(a.page, APPS_PAGE | SEARCH_PAGE) && !GetDlgItem(hwnd, APP_SEARCH).is_null() {
                 let (box_r, ed) = search_rect(cw, a.dpi);
                 title_right = box_r.left - p(12);
                 shape(mem, box_r, t.card, rd(12));
@@ -199,7 +199,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             // the cube of the tile breaks apart over its page, or flies back together on the grid
             if !list {
                 if let Some((i, k, opening)) = home::FX.with_borrow_mut(|f| f.morph()) {
-                    if let Some(&from) = home::tiles(a.pages.len(), cw, a.dpi).get(i) {
+                    if let Some(&from) = home::tiles(SEARCH_PAGE, cw, a.dpi).get(i) {
                         let (cx, cy) = ((from.left + from.right) as f32 / 2.0, (from.top + p(48)) as f32);
                         let apart = home::burst(if opening { k } else { 1.0 - k });
                         if opening {

@@ -111,7 +111,25 @@ pub(super) fn close_view() {
 }
 
 pub(super) fn page_title() -> String {
-    match VIEW.get() {
+    title_of(VIEW.get())
+}
+
+const VIEWS: [SecView; 5] = [SecView::Threats, SecView::Firewall, SecView::AppBrowser, SecView::Device, SecView::History];
+
+/// The titles of the sub-pages, for the search.
+pub(super) fn view_titles() -> Vec<String> {
+    VIEWS.into_iter().map(title_of).collect()
+}
+
+/// Opens the sub-page with this title (none has an empty one: the cards stay).
+pub(super) fn open_view(title: &str) {
+    if let Some(v) = VIEWS.into_iter().find(|&v| title_of(v) == title) {
+        VIEW.set(v);
+    }
+}
+
+fn title_of(view: SecView) -> String {
+    match view {
         SecView::Home => t!("Безопасность", "Security at a glance", ja: "セキュリティの概要", pt: "Segurança em detalhes", zh: "安全概览", es: "Seguridad de un vistazo", de: "Sicherheit auf einen Blick", fr: "Sécurité en un coup d’œil", tr: "Bir bakışta güvenlik", tw: "安全性概覽", ko: "한눈에 보는 보안", uk: "Огляд безпеки").into(),
         SecView::Threats => t!("Защита от вирусов и угроз", "Virus & threat protection", ja: "ウイルスと脅威の防止", pt: "Proteção contra vírus e ameaças", zh: "病毒和威胁防护", es: "Protección contra virus y amenazas", de: "Viren- & Bedrohungsschutz", fr: "Protection contre les virus et menaces", tr: "Virüs ve tehdit koruması", tw: "病毒與威脅防護", ko: "바이러스 및 위협 방지", uk: "Захист від вірусів і загроз").into(),
         SecView::Firewall => t!("Брандмауэр и защита сети", "Firewall & network protection", ja: "ファイアウォールとネットワーク保護", pt: "Firewall e proteção de rede", zh: "防火墙和网络保护", es: "Firewall y protección de red", de: "Firewall & Netzwerkschutz", fr: "Pare-feu et protection réseau", tr: "Güvenlik duvarı ve ağ koruması", tw: "防火牆與網路防護", ko: "방화벽 및 네트워크 보호", uk: "Брандмауер і захист мережі").into(),

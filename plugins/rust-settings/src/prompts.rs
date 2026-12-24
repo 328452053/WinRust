@@ -37,8 +37,8 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp
         if msg == WM_KEYDOWN && GetDlgCtrlID(h) == APP_SEARCH {
             match wp as u16 {
                 VK_ESCAPE if GetWindowTextLengthW(h) > 0 => { SetWindowTextW(h, wide("").as_ptr()); return 0; }
-                VK_RETURN => { SetFocus(GetParent(h)); return 0; }
-                VK_ESCAPE | VK_UP | VK_DOWN => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
+                VK_RETURN if !find::active() => { SetFocus(GetParent(h)); return 0; }
+                VK_ESCAPE | VK_UP | VK_DOWN | VK_RETURN => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
                 VK_F | VK_A if GetKeyState(VK_CONTROL as i32) < 0 => { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }
                 _ => {}
             }
