@@ -124,28 +124,10 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
                     let idx = SEL.get().min(n - 1);
                     pick_char(items[idx]);
                 }
-                VK_LEFT if n > 0 => {
-                    SEL.set(SEL.get().saturating_sub(1));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_RIGHT if n > 0 => {
-                    SEL.set((SEL.get() + 1).min(n - 1));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_UP if n > 0 => {
-                    let s = SEL.get().saturating_sub(COLS);
-                    SEL.set(s);
-                    SCROLL.set(SCROLL.get().min(s / COLS));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_DOWN if n > 0 => {
-                    let s = (SEL.get() + COLS).min(n - 1);
-                    SEL.set(s);
-                    let row = s / COLS;
-                    let vis = VISIBLE_ROWS.get();
-                    if row >= SCROLL.get() + vis {
-                        SCROLL.set(row + 1 - vis);
-                    }
+                VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if n > 0 => {
+                    let (sel, scroll) = arrow(wp as u16, SEL.get(), SCROLL.get(), VISIBLE_ROWS.get(), n);
+                    SEL.set(sel);
+                    SCROLL.set(scroll);
                     InvalidateRect(hw, null(), 0);
                 }
                 _ => {}

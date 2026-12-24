@@ -327,6 +327,21 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_key_keeps_the_selected_emoji_in_view() {
+        // seven to a row, five rows on screen: key, (selection, first row) before and after
+        for (key, from, to) in [
+            (VK_RIGHT, (34, 0), (35, 1)), // past the last visible row
+            (VK_RIGHT, (33, 0), (34, 0)),
+            (VK_LEFT, (7, 3), (6, 0)),    // the wheel had scrolled below the selection
+            (VK_UP, (42, 0), (35, 1)),    // the wheel had scrolled above it
+            (VK_DOWN, (14, 6), (21, 3)),
+            (VK_DOWN, (28, 0), (35, 1)),
+        ] {
+            assert_eq!(arrow(key, from.0, from.1, 5, 200), to, "key {key:#x} from {from:?}");
+        }
+    }
+
+    #[test]
     fn utf16_inputs_handles_surrogate_pairs() {
         let inputs = utf16_inputs("🦀"); // U+1F980 -> 2 UTF-16 code units -> 4 key events
         assert_eq!(inputs.len(), 4);

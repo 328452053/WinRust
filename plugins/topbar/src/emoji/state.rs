@@ -74,6 +74,19 @@ pub(super) fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'st
     EMOJIS.iter().filter(|e| e.cat == cat).map(|e| e.ch).collect()
 }
 
+/// Where an arrow key puts the selection among `n` items, and the first row the grid must then show.
+pub(super) fn arrow(key: u16, sel: usize, scroll: usize, visible: usize, n: usize) -> (usize, usize) {
+    let sel = match key {
+        VK_LEFT => sel.saturating_sub(1),
+        VK_UP => sel.saturating_sub(COLS),
+        VK_DOWN => (sel + COLS).min(n - 1),
+        _ => (sel + 1).min(n - 1),
+    };
+    let row = sel / COLS;
+    // the nearest first row that has the selection's row on screen: the wheel may have left it on either side
+    (sel, scroll.clamp(row.saturating_sub(visible.saturating_sub(1)), row))
+}
+
 pub(super) fn utf16_inputs(s: &str) -> Vec<INPUT> {
     let mut out = Vec::new();
     for code in s.encode_utf16() {
