@@ -76,9 +76,10 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // everything painting needs from the window state, copied out so nothing is borrowed while drawing
     let snap = ST.with(|c| c.try_borrow().ok().map(|s| (s.tabs.iter().map(|t| label(&t.dir)).collect::<Vec<_>>(), s.active, s.hist.pos > 0, s.hist.pos + 1 < s.hist.v.len(), s.thumbs, s.edit, s.dir.clone())));
     let Some((labels, active, can_back, can_fwd, thumbs, edit, dir)) = snap else { EndPaint(hwnd, &ps); return };
+    thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
-    let old = SelectObject(dc, bmp);
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
@@ -86,7 +87,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
     let hot = HOT.get();
-    let (f_txt, f_glyph, f_small, f_chip) = (font(13, 400, ui_face()) as HFONT, font(16, 400, winrust_common::style::icon_face()) as HFONT, font(12, 400, winrust_common::style::icon_face()) as HFONT, font(12, 400, ui_face()) as HFONT);
+    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
 
     // tabs
@@ -230,12 +231,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     CRUMBS.set(crumbs);
 
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
-    BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
-    for f in [f_txt, f_glyph, f_small, f_chip] { DeleteObject(f); }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
 }

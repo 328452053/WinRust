@@ -29,9 +29,7 @@ fn look_ms() -> u64 {
 
 struct State {
     hwnd: HWND,
-    dc: HDC,
-    bmp: HBITMAP,
-    old_bmp: HGDIOBJ,
+    dc: HDC, // belongs to render()
     bits: *mut u32, // the picture's pixels
     w: i32,
     h: i32,
@@ -50,7 +48,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), dc: null_mut(), bmp: null_mut(), old_bmp: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
+        hwnd: null_mut(), dc: null_mut(), bits: null_mut(), w: 0, h: 0, sig: 0, still: 0, v: 0.0, at: 0, look: 0, glass: false, drawn: (0, 0), shown: false, font: (null_mut(), 0), fade: None,
     }) };
 }
 
@@ -265,9 +263,7 @@ unsafe fn fade_step() {
             UpdateLayeredWindow(s.hwnd, null_mut(), null(), &size, s.dc, &src, 0, &blend, ULW_ALPHA);
         }
         if k >= 256 {
-            s.fade = None; KillTimer(s.hwnd, 2);
-        } else {
-            winrust_common::frames::next(s.hwnd, 2);
+            s.fade = None; KillTimer(s.hwnd, 2); // until then the timer goes on: a slow blend needs no more than its 30 ms steps, as the dock's
         }
     });
 }

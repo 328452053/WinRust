@@ -1,4 +1,11 @@
 use super::*;
+use crate::paint::{FrameBuf, frame_buffer};
+
+thread_local! {
+    // the glass with what stands on it, and the notch cut from it: kept, a clock with seconds draws them every second
+    static INNER: Cell<FrameBuf> = const { Cell::new(FrameBuf::EMPTY) };
+    static OUTER: Cell<FrameBuf> = const { Cell::new(FrameBuf::EMPTY) };
+}
 
 pub(super) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
     ((dx * dx + dy * dy).sqrt() - foot + 0.5).clamp(0.0, 1.0)
@@ -36,15 +43,11 @@ pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String
         s.font.0
     });
     let screen = GetDC(null_mut());
-    let dc = CreateCompatibleDC(screen);
-    if dc.is_null() {
-        if !screen.is_null() {
-            ReleaseDC(null_mut(), screen);
-        }
+    if screen.is_null() {
         return;
     }
     // every digit as wide as a 0: the notch keeps its width, and so its glass, from one second to the next
-    let widths: Vec<i32> = words.iter().map(|(w, _)| text_size(dc, font, &w.replace(|c: char| c.is_ascii_digit(), "0")).0).collect();
+    let widths: Vec<i32> = words.iter().map(|(w, _)| text_size(screen, font, &w.replace(|c: char| c.is_ascii_digit(), "0")).0).collect();
     let tw = widths.iter().sum::<i32>() + (words.len() as i32 - 1).max(0) * sc(WORD_GAP);
     let n = apps.len() as i32;
     let icons = n * sc(ICON) + (n - 1).max(0) * sc(GAP);
@@ -52,18 +55,16 @@ pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String
     let (wi, vis) = (sc(PAD) * 2 + icons + rule + tw, sc(H));
     let rad = mac::radius(vis).clamp(sc(4), sc(11));
     let hi = vis + rad; // the lower corners lie under the screen's edge
-    let (bmp, bits) = mac::dib(screen, wi, hi);
-    if bmp.is_null() || bits.is_null() {
-        if !bmp.is_null() {
-            DeleteObject(bmp);
-        }
-        DeleteDC(dc);
-        if !screen.is_null() {
-            ReleaseDC(null_mut(), screen);
-        }
+    let foot = sc(FOOT);
+    let w = wi + 2 * foot;
+    let (dc, bits) = INNER.with(|slot| frame_buffer(slot, screen, wi, hi, true));
+    // the second only when the first is there: the state's picture is the old one of OUTER, which goes with a new size
+    let (odc, obits) = if bits.is_null() { (null_mut(), null_mut()) } else { OUTER.with(|slot| frame_buffer(slot, screen, w, vis, true)) };
+    ReleaseDC(null_mut(), screen);
+    if obits.is_null() {
         return;
     }
-    let old = SelectObject(dc, bmp);
+    std::slice::from_raw_parts_mut(bits, (wi * hi) as usize).fill(0);
 
     // 1. the dock's glass, made for where the notch rests
     liquid::home(Some((crate::barmon::left() + (crate::barmon::width() - wi) / 2, crate::barmon::top() + crate::barmon::height() - vis)));
@@ -100,19 +101,6 @@ pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String
     let inner = std::slice::from_raw_parts(bits, (wi * hi) as usize);
 
     // 3. the part over the screen's edge, and a foot on each side: the glass's own colour beside it, row by row
-    let foot = sc(FOOT);
-    let w = wi + 2 * foot;
-    let (obmp, obits) = mac::dib(screen, w, vis);
-    ReleaseDC(null_mut(), screen);
-    if obmp.is_null() || obits.is_null() {
-        if !obmp.is_null() {
-            DeleteObject(obmp);
-        }
-        SelectObject(dc, old);
-        DeleteObject(bmp);
-        DeleteDC(dc);
-        return;
-    }
     let px = std::slice::from_raw_parts_mut(obits, (w * vis) as usize);
     px.fill(0);
     for y in 0..vis {
@@ -129,18 +117,5 @@ pub(super) unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String
             px[(y * w + w - 1 - fx) as usize] = tone(row[(wi - 2) as usize]);
         }
     }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    let old_bmp = SelectObject(dc, obmp);
-    ST.with_borrow_mut(|s| {
-        if !s.dc.is_null() {
-            if !s.old_bmp.is_null() {
-                SelectObject(s.dc, s.old_bmp);
-            }
-            DeleteDC(s.dc);
-            DeleteObject(s.bmp);
-        }
-        (s.dc, s.bmp, s.old_bmp, s.bits, s.w, s.h) = (dc, obmp, old_bmp, obits, w, vis);
-    });
+    ST.with_borrow_mut(|s| (s.dc, s.bits, s.w, s.h) = (odc, obits, w, vis));
 }
-

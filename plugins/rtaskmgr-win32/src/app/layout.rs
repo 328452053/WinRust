@@ -2,6 +2,9 @@ use std::ptr::null;
 use winapi::shared::windef::HWND;
 use super::*;
 
+/// Asks for the paint that found the state in use.
+pub const REPAINT_TIMER: usize = 78;
+
 impl App {
     // ================= раскладка =================
     pub fn compute_layout(&self, g: &G, ui: &Ui, d: &Data, w: i32, h: i32) -> Lay {
@@ -141,7 +144,11 @@ impl App {
     // ================= рисование =================
     pub fn paint(&self, hwnd: HWND) {
         let (Ok(d), Ok(mut ui)) = (self.data.try_borrow(), self.ui.try_borrow_mut()) else {
-            unsafe { InvalidateRect(hwnd, null(), 0) };
+            // the state is in use further up the stack: left invalid, the window would get WM_PAINT again at once, in a loop
+            unsafe {
+                ValidateRect(hwnd, null());
+                SetTimer(hwnd, REPAINT_TIMER, 15, None);
+            }
             return;
         };
         unsafe {

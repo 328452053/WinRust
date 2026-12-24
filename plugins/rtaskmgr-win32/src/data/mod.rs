@@ -13,6 +13,7 @@ mod assess;
 mod gather;
 mod hints;
 mod refresh;
+mod slow;
 mod warm;
 
 pub use gather::{Gathered, gather};
@@ -140,7 +141,6 @@ pub struct Data {
     acc: HistAcc,
     pub cfg: store::Settings,
     sig: suspect::SigCache,
-    susp_info: HashMap<u32, (u8, u32)>,
     assessed: assess::Assessed,
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
@@ -170,8 +170,6 @@ pub struct Data {
     pub gpus: Vec<GpuState>,
     pub disks: Vec<DiskState>,
     pub nics: Vec<NicState>,
-    nvml: Option<hw::Nvml>,
-    nvml_tried: bool,
     user_cache: HashMap<u32, String>,
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
@@ -221,6 +219,7 @@ impl Data {
                 nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
                 perf: None,
                 prev: Instant::now(),
+                slow: Default::default(),
             })),
             mem_used: 0,
             mem_total: 0,
@@ -239,7 +238,6 @@ impl Data {
             etw: if is_admin && cfg.etw { net::start() } else { None },
             cfg,
             sig: suspect::SigCache::new(),
-            susp_info: HashMap::new(),
             assessed: Default::default(),
             net: HashMap::new(),
             warm: None,
@@ -263,8 +261,6 @@ impl Data {
             gpus: vec![],
             disks: vec![],
             nics: vec![],
-            nvml: None,
-            nvml_tried: false,
             user_cache: HashMap::new(),
             want_gpu_temp: false,
             cpu_prev: vec![],

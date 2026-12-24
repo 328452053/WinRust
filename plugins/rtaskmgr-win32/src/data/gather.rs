@@ -1,6 +1,6 @@
 //! Медленная часть такта: опрос процессов, сети и счётчиков PDH, 15–45 мс (замер на этом ПК). В окне она идёт в своём
 //! потоке, иначе прокрутка и наведение замирали бы на каждом такте; `Data::apply` забирает готовое.
-use super::{Data, warm};
+use super::{Data, slow::{Slow, SlowSample}, warm};
 use crate::perf;
 use std::{sync::{Arc, Mutex, MutexGuard}, time::Instant};
 use sysinfo::{Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -11,12 +11,14 @@ pub struct Sources {
     pub(super) nets: Networks,
     pub(super) perf: Option<perf::Perf>,
     pub(super) prev: Instant,
+    pub(super) slow: Slow,
 }
 
 /// Что дал опрос, кроме того, что осталось в `Sources`.
 pub struct Gathered {
     pub(super) dt: f64,
     pub(super) sample: perf::Sample,
+    pub(super) slow: SlowSample,
 }
 
 pub(super) fn lock(src: &Mutex<Sources>) -> MutexGuard<'_, Sources> {
@@ -37,13 +39,16 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
         .with_cmd(UpdateKind::OnlyIfNotSet);
     s.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     s.nets.refresh(true);
-    Gathered { dt, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default() }
+    Gathered { dt, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
 }
 
 impl Data {
     /// Источники для опроса в другом потоке.
     pub fn sources(&mut self) -> Arc<Mutex<Sources>> {
         self.take_warm();
+        let temps = self.want_gpu_temp || self.cfg.gpu_temp_always;
+        let of = self.gpus.iter().filter(|_| temps).map(|g| (g.adapter.luid, g.adapter.vendor)).collect();
+        self.src().slow.temps_of = of;
         self.src.clone()
     }
 

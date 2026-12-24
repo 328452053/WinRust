@@ -274,6 +274,12 @@ mod tests {
     }
 
     #[test]
+    fn the_journal_is_waited_for_only_at_its_end() {
+        assert!(caught_up(5000, 5200, 65536));
+        assert!(!caught_up(5000, 5000 + 65536, 65536)); // a full buffer: more is there already
+    }
+
+    #[test]
     fn frn_sequence_bits_are_ignored_and_delete_rename_work() {
         let mut idx = sample();
         idx.insert((3 << 48) | 13, (9 << 48) | 6, "new.txt"); // real FRNs carry a sequence number up top

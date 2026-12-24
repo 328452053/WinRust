@@ -135,7 +135,7 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
             unsafe { CloseHandle(h) };
             return;
         }
-        let b = &buf[..n as usize];
+        let (b, from) = (&buf[..n as usize], usn);
         usn = i64::from_le_bytes(b[..8].try_into().unwrap());
         let mut g = lock(sh);
         if b.len() > 8 {
@@ -148,7 +148,21 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
             });
         }
         g.usn = usn;
+        drop(g);
+        if caught_up(from, usn, buf.len()) {
+            thread::sleep(GATHER);
+        }
     }
+}
+
+/// A busy disk writes its journal all the time and each record would wake this thread: what comes in this long is read at
+/// once. A new file is found that much later.
+const GATHER: Duration = Duration::from_millis(200);
+
+/// Less than a buffer of the journal (its positions are bytes) was read: its end is reached, there is time to wait. Not
+/// while the changes since the last start are replayed.
+pub(crate) fn caught_up(from: i64, to: i64, buf: usize) -> bool {
+    to - from < buf as i64
 }
 
 pub(crate) fn next_backoff(cur_secs: u64, ran: Duration) -> u64 {

@@ -40,12 +40,6 @@ pub(super) struct PaneLayout {
     pub(super) scroll: i32,
 }
 
-impl Drop for PaneLayout {
-    fn drop(&mut self) {
-        unsafe { for f in self.fonts { DeleteObject(f); } }
-    }
-}
-
 pub(super) struct Geo { pub(super) pad: i32, pub(super) right: i32, pub(super) btn: RECT, pub(super) content_top: i32, pub(super) content_bottom: i32, pub(super) icon_px: i32, pub(super) pic_w: i32, pub(super) pic_h: i32, pub(super) shown: Shown, pub(super) scroll: i32 }
 
 fn content_key(info: &Info) -> String {
@@ -146,7 +140,7 @@ unsafe fn wrap_limited(dc: HDC, font: HFONT, chars: &[char], max_w: i32, max_lin
 }
 
 pub(super) unsafe fn build_layout(dc: HDC, info: &Info, geo: &Geo) -> PaneLayout {
-    let fonts = [ui::font(15, 600, ui_face()) as HFONT, ui::font(11, 400, ui_face()) as HFONT, ui::font(13, 400, ui_face()) as HFONT];
+    let fonts = [ui::kept_font(15, 600, ui_face()) as HFONT, ui::kept_font(11, 400, ui_face()) as HFONT, ui::kept_font(13, 400, ui_face()) as HFONT];
     let max_w = (geo.right - geo.pad).max(1);
     let mut blocks: Vec<TextBlock> = Vec::new();
     let mut flat: Vec<char> = Vec::new();

@@ -12,6 +12,7 @@ mod i18n;
 pub mod audio;
 pub mod apps;
 pub mod assoc;
+pub mod backbuf;
 pub mod bar_displays;
 pub mod brightness;
 pub mod crash;

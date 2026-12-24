@@ -154,9 +154,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (cw, ch) = (rc.right, rc.bottom);
-        let mem = CreateCompatibleDC(dc);
-        let bmp = CreateCompatibleBitmap(dc, cw, ch);
-        let old = SelectObject(mem, bmp);
+        thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+        let mem = FRAME.with(|f| f.get(dc, cw, ch));
+        if mem.is_null() {
+            EndPaint(hwnd, &ps);
+            return;
+        }
         let b = CreateSolidBrush(BG[2] as u32 | (BG[1] as u32) << 8 | (BG[0] as u32) << 16);
         FillRect(mem, &rc, b);
         DeleteObject(b as _);
@@ -205,12 +208,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     }
                 }
             } else {
-                SelectObject(mem, a.font as _);
+                let old = SelectObject(mem, a.font as _);
                 SetBkMode(mem, TRANSPARENT as _);
                 SetTextColor(mem, 0x93_8e_8e);
                 let mut r = rc;
                 let t = wide(if a.files.is_empty() { winrust_common::t!("Откройте фото этой программой или перетащите его сюда", "Open a picture with this program, or drop one here", ja: "このプログラムで画像を開くか、ここにドロップしてください", pt: "Abra uma imagem com este programa ou solte uma aqui", zh: "用它打开一张图片，或把图片拖到这里", es: "Abre una imagen con este programa o suéltala aquí", de: "Öffnen Sie ein Bild mit diesem Programm oder ziehen Sie eines hierher", fr: "Ouvrez une image avec ce programme ou déposez-la ici", tr: "Bu programla bir resim aç veya buraya sürükle", tw: "使用此程式開啟圖片，或將圖片拖曳至此", uk: "Відкрийте фото цією програмою або перетягніть його сюди") } else { &a.note });
                 DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(mem, old); // the DC is kept, the font changes with the DPI
             }
         });
         if let Some((img, key)) = start_hq {
@@ -219,10 +223,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             SetTimer(hwnd, TIMER_HQ, HQ_DELAY_MS, None);
         }
         buttons::draw(mem, cw, ch);
-        BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
-        SelectObject(mem, old);
-        DeleteObject(bmp as _);
-        DeleteDC(mem);
+        FRAME.with(|f| f.show(dc, &rc));
         EndPaint(hwnd, &ps);
     }
 }
