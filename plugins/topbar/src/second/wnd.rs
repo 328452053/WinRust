@@ -128,13 +128,26 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                if (TAPP..TAPP + 64).contains(&now.1) {
-                    tray::hover::start(hwnd, icons(hwnd).get((now.1 - TAPP) as usize).copied(), NONE);
-                } else if matches!(now.1, CLOCK | CHEV) {
-                    tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK });
+                if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) {
+                    let mut cr = RECT::default();
+                    GetClientRect(hwnd, &mut cr);
+                    let (side, shown) = right(hwnd);
+                    if matches!(now.1, CLOCK | CHEV) {
+                        let cell = if now.1 == CLOCK {
+                            RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr }
+                        } else {
+                            let left = side.tray_x(cr.right, 0);
+                            RECT { left, right: left + side.cell, ..cr }
+                        };
+                        tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
+                    } else {
+                        let slot = (now.1 - TAPP) as usize;
+                        let cell = tray_icon_bounds(cr, &side, slot, sc(tray::tray_px()));
+                        tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
+                    }
                 }
                 InvalidateRect(hwnd, null(), 0);
-            }
+            } else { tray::hover::moved(hwnd); }
         }
         WM_MOUSELEAVE => {
             HOT.set((null_mut(), NONE));

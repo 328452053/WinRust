@@ -8,11 +8,19 @@ thread_local! {
 }
 
 
+pub(super) fn packed_position(pt: POINT) -> usize {
+    ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize
+}
+
 pub(super) unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) {
+    let mut pt = POINT::default();
+    if ver >= 4 { GetCursorPos(&mut pt); }
+    post_icon_at(hwnd, uid, cb, ver, ev, pt);
+}
+
+pub(super) unsafe fn post_icon_at(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32, pt: POINT) {
     if ver >= 4 {
-        let mut pt: POINT = zeroed();
-        GetCursorPos(&mut pt);
-        PostMessageW(hwnd, cb, ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize, (ev | (uid & 0xffff) << 16) as isize);
+        PostMessageW(hwnd, cb, packed_position(pt), (ev | (uid & 0xffff) << 16) as isize);
     } else {
         PostMessageW(hwnd, cb, uid as usize, ev as isize);
     }

@@ -449,7 +449,7 @@ mod tray_cases {
             SHOWN.set(Some(vec!["fixture".into()]));
             let client = client_bounds(bar).unwrap();
             let axis = if vert() { client.bottom } else { client.right };
-            let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24));
+        let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24) * tray_slot(0, chevron_shown()) as i32);
             let expected = screen_bounds(bar, pinned).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));
             assert_eq!(query(2), Some((pinned.right - pinned.left, pinned.bottom - pinned.top)));

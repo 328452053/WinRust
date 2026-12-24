@@ -124,7 +124,7 @@ pub(super) unsafe fn show_tip(s: String, cx: i32, buttons: bool) -> bool {
     show_tip_at(s, cx, buttons, None)
 }
 
-pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Option<POINT>) -> bool {
+pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Option<tray::hover::Anchor>) -> bool {
     let osd = anchor.is_none() && VOL_OSD_PENDING.load(Relaxed) && s == vol_tip() && !buttons;
     if osd {
         VOL_OSD_PENDING.store(false, Relaxed);
@@ -187,11 +187,12 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     let (w, h) = (tw_px + sc(16), th_px + sc(10));
     TIP.set(s);
     TIP_BTNS.set(Vec::new());
-    if let Some(pt) = anchor {
+    if let Some(anchor) = anchor {
+        let pt = anchor.center();
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as _;
         GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let (x, y) = tray::hover::position(mi.rcMonitor, pt, w, h, sc(22));
+        let (x, y) = anchor.position(mi.rcMonitor, w, h);
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
