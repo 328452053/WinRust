@@ -62,6 +62,7 @@ pub(crate) struct St {
     pub(crate) scale: f32,
     pub(crate) round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
     pub(crate) fonts: [isize; 5],
+    pub(crate) edit: editor::Edit,
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
@@ -164,11 +165,11 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
     let rows = s.results.len().clamp(1, MAX_ROWS) as i32;
-    let base = if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
+    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
-        p(INPUT_H + PAD + PANEL_H)
+        p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
-        base.max(p(INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
+        base.max(p(history_h(s)+INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
         base
     }

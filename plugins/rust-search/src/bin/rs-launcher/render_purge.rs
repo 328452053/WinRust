@@ -10,7 +10,10 @@ pub(crate) struct View {
     pub(crate) total: usize,
     pub(crate) sel_f: f32,
     pub(crate) caret: bool,
-    pub(crate) all: bool,
+    pub(crate) cursor: usize,
+    pub(crate) range: std::ops::Range<usize>,
+    pub(crate) history: Vec<String>,
+    pub(crate) offset: i32,
     pub(crate) renaming: bool,
     pub(crate) menu: Option<(i32, i32, usize, usize)>, // left, top, hot item, number of actions
     pub(crate) menu_items: Vec<usize>, // the actions, as indexes into menu_labels()
@@ -99,7 +102,7 @@ pub(crate) fn purge_view(s: &St) -> Option<PView> {
 pub(crate) unsafe fn draw_purge(dc: HDC, w: i32, v: &View, pv: &PView) {
     let s = v.scale;
     let p = |x: i32| (x as f32 * s).round() as i32;
-    let top = p(INPUT_H + PAD);
+    let top = p(if v.history.is_empty(){0}else{editor::HISTORY_H})+p(INPUT_H + PAD);
     let mut g: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);

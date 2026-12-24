@@ -182,7 +182,7 @@ pub(crate) unsafe fn close_purge(h: HWND) {
 /// Button rectangles of the panel (client px): [left one, right one]; the right one may be absent.
 pub(crate) fn purge_buttons(s: &St) -> Vec<(i32, i32, i32, i32)> {
     let p = |v: i32| (v as f32 * s.scale).round() as i32;
-    let (w, bottom) = (p(W), p(INPUT_H + PAD + PANEL_H));
+    let (w, bottom) = (p(W), p(history_h(s)+INPUT_H + PAD + PANEL_H));
     let (bw, bh) = (p(150), p(36));
     let (t, b) = (bottom - p(20) - bh, bottom - p(20));
     let right = (w - p(22) - bw, t, w - p(22), b);

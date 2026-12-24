@@ -33,13 +33,17 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
     winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
-        s.text.clear();
-        s.pending_input = None;
         s.pins = pins;
-        s.all = false;
         s.run = run;
+        s.restore_query();
         // Run mode opens on the recent history; search opens on the recently opened files
-        (s.results, s.run_src) = if run { run::suggest("", &run::history(), &[]).into_iter().unzip() } else { (recent::paths(), vec![]) };
+        (s.results, s.run_src) = if run {
+            run::suggest("", &run::history(), &[]).into_iter().unzip()
+        } else if s.text.is_empty() {
+            (recent::paths(), vec![])
+        } else {
+            (vec![], vec![])
+        };
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
         if matches!(s.purge, Some(Purge::Confirm { .. })) {
@@ -61,13 +65,17 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
-    if run { refresh_programs(h); }
+    if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
 }
 
 pub(crate) unsafe fn hide(h: HWND) {
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for
     content::release(); // the cache is hundreds of MB: not kept while the card is hidden
-    st(|s| s.ta = 0.0);
+    st(|s| {
+        if s.ta > 0.0 { s.remember(); }
+        s.ta = 0.0;
+        s.edit.drag = false;
+    });
     start_anim(h);
 }
 

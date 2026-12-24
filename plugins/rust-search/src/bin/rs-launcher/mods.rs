@@ -172,21 +172,30 @@ pub(crate) unsafe fn get_clip() -> String {
 }
 
 pub(crate) unsafe fn set_clip(text: &str) {
+    let _ = try_copy(GetActiveWindow(), text);
+}
+pub(crate) unsafe fn try_copy(h: HWND, text: &str) -> bool {
     use windows_sys::Win32::System::{DataExchange::*, Memory::*};
     let w = wide(text);
-    if OpenClipboard(null_mut()) == 0 {
-        return;
+    if OpenClipboard(h) == 0 {
+        return false;
     }
     EmptyClipboard();
+    let mut ok = false;
     let g = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2);
     if !g.is_null() {
-        std::ptr::copy_nonoverlapping(w.as_ptr(), GlobalLock(g) as *mut u16, w.len());
-        GlobalUnlock(g);
-        if SetClipboardData(13, g as _).is_null() {
-            GlobalFree(g); // CF_UNICODETEXT refused: the memory is still ours
+        let data = GlobalLock(g);
+        if !data.is_null() {
+            std::ptr::copy_nonoverlapping(w.as_ptr(), data as *mut u16, w.len());
+            GlobalUnlock(g);
+            ok = !SetClipboardData(13, g as _).is_null();
+        }
+        if !ok {
+            GlobalFree(g);
         }
     }
     CloseClipboard();
+    ok
 }
 
 // Mod hotkeys: ids from MOD_KEY0 up, re-registered on every open so an edited mod file takes effect without a restart.

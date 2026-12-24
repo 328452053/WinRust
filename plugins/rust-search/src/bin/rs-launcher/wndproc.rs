@@ -129,26 +129,36 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 VK_UP => move_sel(-1),
                 VK_NEXT => move_sel(MAX_ROWS as isize),
                 VK_PRIOR => move_sel(-(MAX_ROWS as isize)),
-                VK_BACK => backspace(h, ctrl),
-                // shortcut: no partial selection: copy/cut take the whole field (#289)
-                0x41 if ctrl => {
-                    st(|s| s.all = !s.text.is_empty());
-                    InvalidateRect(h, null(), 0);
-                }
-                VK_DELETE if st(|s| s.all) => backspace(h, false),
-                0x43 if ctrl => set_clip(&st(|s| String::from_utf16_lossy(&s.text))),
-                0x58 if ctrl => {
-                    set_clip(&st(|s| String::from_utf16_lossy(&std::mem::take(&mut s.text))));
+                key @ (VK_BACK | VK_DELETE) => {
+                    st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);
                 }
+                0x41 if ctrl => {
+                    st(|s| s.reset_edit(true));
+                    ime_follow(h);
+                    InvalidateRect(h, null(), 0);
+                }
+                0x43 | 0x58 if ctrl => {
+                    let part = st(|s| s.selected());
+                    if !part.is_empty() && try_copy(h, &part) && wp == 0x58 {
+                        st(|s| s.replace_edit(&[]));
+                        text_changed(h);
+                    }
+                }
                 0x56 if ctrl => {
-                    st(|s| s.pending_input = None);
-                    get_clip().lines().next().unwrap_or("").encode_utf16().for_each(|c| on_char(h, c));
+                    let text = get_clip();
+                    let line: Vec<_> = text.lines().next().unwrap_or("").encode_utf16().collect();
+                    if !line.is_empty() && st(|s| s.replace_edit(&line)) { text_changed(h); }
+                }
+                k @ (VK_LEFT | VK_RIGHT | VK_HOME | VK_END) => {
+                    st(|s| s.navigate(k, GetKeyState(VK_SHIFT as i32) < 0, ctrl));
+                    ime_follow(h);
+                    InvalidateRect(h, null(), 0);
                 }
                 VK_TAB if st(|s| s.run) => {
                     // completes the input with the selected row (a folder row ends in \, so its entries show next)
                     if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
-                        st(|s| (s.text, s.caret) = (r.encode_utf16().collect(), true));
+                        st(|s| { s.text = r.encode_utf16().collect(); s.reset_edit(false); });
                         text_changed(h);
                     }
                 }

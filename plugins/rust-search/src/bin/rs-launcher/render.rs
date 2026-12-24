@@ -16,7 +16,10 @@ pub(crate) unsafe fn paint(h: HWND) {
         total: s.results.len(),
         sel_f: s.sel_f,
         caret: s.caret,
-        all: s.all,
+            cursor: s.cursor(),
+            range: s.range(),
+            offset: s.edit.offset,
+            history: if s.run { Vec::new() } else { s.edit.history.clone() },
         renaming: s.rename.is_some(),
         menu: s.menu.as_ref().map(|m| {
             let (l, t, ..) = menu_rect(s, m);
@@ -82,13 +85,21 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     SetBkMode(dc, TRANSPARENT as i32);
     fill(dc, 0, 0, w, hgt, c_bg());
 
-    let (rows_top, row_h) = (p(INPUT_H + PAD), ROW_H as f32 * s);
+    let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
+    let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
     let mut g: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+    let outline = cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }));
+    round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, outline);
+    round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
+    for i in 0..v.history.len() {
+        let rc = chip(i, v.history.len(), s);
+        round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());
+    }
     if nrows > 0 && v.purge.is_none() {
         let y = rows_top as f32 + v.sel_f * row_h;
         round_rect(g, p(PAD) as f32, y + 2.0 * s, (w - 2 * p(PAD)) as f32, row_h - 4.0 * s, 10.0 * s, c_sel());
@@ -97,7 +108,12 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     GdipDeleteGraphics(g);
 
     // input row
-    let mid = p(INPUT_H) / 2;
+    for (i, item) in v.history.iter().enumerate() {
+        let mut rc = chip(i, v.history.len(), s);
+        InflateRect(&mut rc, -p(8), 0);
+        text(dc, v.fonts[F_PATH], c_text(), rc, item, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    }
+    let mid = top + p(INPUT_H) / 2;
     let (glyph, gc) = if v.run { ("\u{E756}", c_accent()) } else { ("\u{E721}", c_dim()) }; // Run mode: a prompt, not a magnifier
     text(dc, v.fonts[F_ICON], gc, RECT { left: p(22), top: mid - p(14), right: p(52), bottom: mid + p(14) }, glyph, DT_SINGLELINE | DT_VCENTER);
     let area = RECT { left: p(58), top: mid - p(18), right: w - p(24), bottom: mid + p(18) };
@@ -106,19 +122,24 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         let hint = if v.run { winrust_common::t!("Программа, папка, документ или сайт", "Type a program, folder, document or website", ja: "プログラム、フォルダー、ドキュメント、Web サイトを入力", pt: "Digite um programa, pasta, documento ou site", zh: "键入程序、文件夹、文档或网站", es: "Escribe un programa, carpeta, documento o sitio web", de: "Programm, Ordner, Dokument oder Website eingeben", fr: "Saisissez le nom d’un programme, dossier, document ou site web", tr: "Program, klasör, belge veya web sitesi yaz", tw: "輸入程式、資料夾、文件或網站", ko: "프로그램, 폴더, 문서 또는 웹사이트 입력", uk: "Програма, тека, документ або сайт") } else { winrust_common::t!("Файлы, приложения, команды  ·  mods — магазин модов", "Files, apps, commands  ·  mods opens the mod store", ja: "ファイル、アプリ、コマンド  ·  mods で MOD ストア", pt: "Arquivos, apps, comandos  ·  mods abre a loja de mods", zh: "文件、应用、命令  ·  输入 mods 打开模组商店", es: "Archivos, apps, comandos  ·  «mods» abre la tienda de mods", de: "Dateien, Apps, Befehle  ·  mods öffnet den Mod-Store", fr: "Fichiers, applications, commandes · « mods » ouvre la boutique de mods", tr: "Dosyalar, uygulamalar, komutlar · mod mağazası için mods yaz", tw: "檔案、應用程式、命令  ·  輸入 mods 開啟模組商店", ko: "파일, 앱, 명령어 · mods 입력 시 모드 스토어 열기", uk: "Файли, програми, команди  ·  mods — магазин модів") };
         text(dc, v.fonts[F_INPUT], c_faint(), area, hint, DT_SINGLELINE | DT_VCENTER);
     } else {
-        let mut size: SIZE = zeroed();
-        let old = SelectObject(dc, v.fonts[F_INPUT] as _);
-        GetTextExtentPoint32W(dc, v.text.as_ptr(), v.text.len() as i32, &mut size);
-        SelectObject(dc, old);
-        let overflow = (size.cx - (area.right - area.left - p(4))).max(0); // keep the end (caret) in view
+        let widths = editor::positions(dc, v.fonts[F_INPUT], &v.text);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
-        if v.all {
-            fill(dc, area.left - overflow, mid - p(13), area.left - overflow + size.cx, mid + p(13), c_border());
+        let origin = area.left - v.offset;
+        if !v.range.is_empty() {
+            fill(
+                dc,
+                origin + widths[v.range.start],
+                mid - p(14),
+                origin + widths[v.range.end],
+                mid + p(14),
+                cr(mixc(pal().bg, pal().accent, 0.36)),
+            );
         }
-        text(dc, v.fonts[F_INPUT], c_text(), RECT { left: area.left - overflow, ..area }, &shown, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
-        if v.caret {
-            fill(dc, area.left - overflow + size.cx + p(2), mid - p(13), area.left - overflow + size.cx + p(4), mid + p(13), c_accent());
+        text(dc, v.fonts[F_INPUT], c_text(), RECT { left: origin, ..area }, &shown, DT_SINGLELINE | DT_VCENTER | DT_NOCLIP);
+        let at = origin + widths[v.cursor];
+        if v.caret && v.range.is_empty() {
+            fill(dc, at, mid - p(13), at + p(2), mid + p(13), c_accent());
         }
         RestoreDC(dc, saved);
     }
@@ -127,7 +148,7 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     }
 
     if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), p(INPUT_H) - 1, w - p(PAD + 6), p(INPUT_H), c_border()); // separator
+        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
     }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);

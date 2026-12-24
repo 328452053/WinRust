@@ -31,6 +31,9 @@ mod script_host;
 mod mods_rt;
 #[path = "../../recent.rs"]
 mod recent;
+#[path = "../../launcher_edit.rs"]
+mod editor;
+use editor::{chip, history_h};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -151,7 +154,7 @@ fn main() {
         let hi = GetModuleHandleW(null());
         let cls = wide("rs_launcher");
         RegisterClassW(&WNDCLASSW {
-            style: 0,
+            style: CS_DROPSHADOW,
             lpfnWndProc: Some(wndproc),
             cbClsExtra: 0,
             cbWndExtra: 0,

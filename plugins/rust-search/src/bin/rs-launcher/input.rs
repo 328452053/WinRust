@@ -17,7 +17,7 @@ pub(crate) fn move_sel(delta: isize) {
 
 pub(crate) fn row_at(y: i32) -> Option<usize> {
     st(|s| {
-        let rel = y as f32 - (INPUT_H + PAD) as f32 * s.scale;
+        let rel = y as f32 - (history_h(s)+INPUT_H + PAD) as f32 * s.scale;
         let row = (rel / (ROW_H as f32 * s.scale)).floor();
         (s.purge.is_none() && rel >= 0.0 && (row as usize) < MAX_ROWS && s.top + (row as usize) < s.results.len()).then(|| s.top + row as usize)
     })
@@ -25,7 +25,6 @@ pub(crate) fn row_at(y: i32) -> Option<usize> {
 
 /// Win32 delivers a supplementary character as two WM_CHAR UTF-16 units. Insert both or neither.
 pub(crate) fn append_input(s: &mut St, c: u16) -> bool {
-    const MAX_UNITS: usize = 200;
     if (0xd800..0xdc00).contains(&c) {
         s.pending_input = Some(c);
         return false;
@@ -39,15 +38,7 @@ pub(crate) fn append_input(s: &mut St, c: u16) -> bool {
     } else {
         1
     };
-    let used = if s.all { 0 } else { s.text.len() };
-    if used + len > MAX_UNITS {
-        return false;
-    }
-    if std::mem::take(&mut s.all) {
-        s.text.clear();
-    }
-    s.text.extend_from_slice(&units[..len]);
-    true
+    s.replace_edit(&units[..len])
 }
 
 pub(crate) unsafe fn on_char(h: HWND, c: u16) {
@@ -56,32 +47,8 @@ pub(crate) unsafe fn on_char(h: HWND, c: u16) {
     }
 }
 
-pub(crate) unsafe fn backspace(h: HWND, word: bool) {
-    st(|s| {
-        let drop_one = |t: &mut Vec<u16>| {
-            if let Some(c) = t.pop() {
-                if (0xDC00..0xE000).contains(&c) {
-                    t.pop(); // second half of a surrogate pair
-                }
-            }
-        };
-        if std::mem::take(&mut s.all) {
-            s.text.clear();
-        } else {
-            drop_one(&mut s.text);
-        }
-        if word {
-            while s.text.last().is_some_and(|c| *c != 0x20) {
-                drop_one(&mut s.text);
-            }
-        }
-        s.caret = true;
-    });
-    text_changed(h);
-}
-
 pub(crate) unsafe fn text_changed(h: HWND) {
-    st(|s| { s.all = false; s.pending_input = None; });
+    st(|s| { s.pending_input = None; s.caret = true; });
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // any answer still in flight is for older text
     if st(|s| s.rename.is_some()) {
         // editing a file name: the results must stay put
@@ -128,11 +95,17 @@ pub(crate) unsafe fn apply_style(main: HWND) {
 
 pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     let res = match m {
+        WM_LBUTTONDOWN => {
+            editor::press(h, lp as i16 as i32, (lp >> 16) as i16 as i32, false);
+            0
+        }
+        WM_CAPTURECHANGED => { st(|s| s.edit.drag = false); 0 }
         WM_MOUSEMOVE => {
             // Windows also sends this when the content under a *still* cursor changes (window appears,
             // rows move), and a resting hand jitters: only a real movement (>= 8 px) may take the
             // selection away from the keyboard.
             let pos = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+            if st(|s| s.edit.drag) { editor::press(h, pos.0, pos.1, true); return Some(0); }
             if st(|s| s.purge.is_some()) {
                 if let Some(i) = purge_hit(pos.0, pos.1) {
                     let changed = st(|s| match s.purge.as_mut() {
@@ -191,6 +164,7 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             }
         }
         WM_LBUTTONUP => {
+            if st(|s| std::mem::take(&mut s.edit.drag)) { ReleaseCapture(); return Some(0); }
             if st(|s| s.purge.is_some()) {
                 if let Some(i) = purge_hit((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32) {
                     purge_press(h, i);
