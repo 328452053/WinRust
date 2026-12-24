@@ -243,6 +243,24 @@ mod tests {
         assert!(!console_dir(Path::new(r"Portable devices\Phone")) && !console_dir(&d.join(super::BIN)));
     }
 
+    /// rs-shell starts us with NUL as standard input: a console opened from here must not get it, or it closes at once (#1890).
+    #[test]
+    fn consoles_stay_open_when_our_own_input_is_nul() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::{Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle}, Threading::{TerminateProcess, WaitForSingleObject}};
+        let sys = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+        let nul = fs::File::open("NUL").unwrap();
+        let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
+        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
+        let p = started.unwrap();
+        let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
+        unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
+        assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
+        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
+    }
+
     #[test]
     fn copy_as_path_quotes_every_selection_and_joins_with_crlf() {
         assert_eq!(path_text(&[]), "");

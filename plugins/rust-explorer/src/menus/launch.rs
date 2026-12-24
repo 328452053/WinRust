@@ -4,7 +4,27 @@ use crate::*;
 /// Opens a command prompt in `dir`.
 pub(crate) fn open_cmd(dir: &Path) {
     let comspec = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    let _ = std::process::Command::new(comspec).current_dir(dir).spawn();
+    let _ = spawn_console(Path::new(&comspec), dir, SW_SHOWNORMAL);
+}
+
+/// Starts the console program `exe` in `dir`, in a console of its own and with that console's input and output.
+/// `Command` would hand it ours, and rs-shell starts us with NUL: cmd and PowerShell read its end and close at once (#1890).
+pub(crate) fn spawn_console(exe: &Path, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
+    let (mut cmd, cwd) = (w(&format!("\"{}\"", exe.display())), w(&dir.to_string_lossy()));
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = show as u16;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        if CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_NEW_CONSOLE, ptr::null(), cwd.as_ptr(), &si, &mut pi) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        CloseHandle(pi.hThread);
+        Ok(OwnedHandle::from_raw_handle(pi.hProcess as _))
+    }
 }
 
 /// A folder on disk a console can start in: not the Recycle Bin, a phone or the inside of an archive.
@@ -31,7 +51,7 @@ fn system32() -> Option<PathBuf> {
 /// Windows PowerShell in `dir`.
 pub(crate) fn open_ps(h: HWND, dir: &Path) {
     let Some(sys) = system32() else { return };
-    if let Err(e) = std::process::Command::new(sys.join(POWERSHELL)).current_dir(dir).spawn() { warn(h, &e.to_string()); }
+    if let Err(e) = spawn_console(&sys.join(POWERSHELL), dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
 }
 
 /// cmd or Windows PowerShell as administrator in `dir` (UAC asks), by full path from System32. An elevated System32
