@@ -81,6 +81,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
             if let Some(win_r) = ui::window_at(&s.windows, pt) {
                 s.sel = Some(win_r);
                 s.strokes.clear();
+                s.undone.clear();
                 s.tool = None;
                 s.sel_bar_at = Some(Instant::now());
                 start_anim = true;
@@ -91,6 +92,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         s.sel = Some(Rect::from_corners(pt, pt));
         s.sel_bar_at = None;
         s.strokes.clear();
+        s.undone.clear();
         s.tool = None;
         need_capture = true;
     });
@@ -200,6 +202,7 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
             changed = true;
         }
         if let Some(st) = s.active_stroke.take() {
+            s.undone.clear();
             s.strokes.push(st);
             changed = true;
             return;

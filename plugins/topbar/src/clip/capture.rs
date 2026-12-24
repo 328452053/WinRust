@@ -115,6 +115,7 @@ pub(crate) unsafe fn run(video: bool) {
         drag: None,
         tool: None,
         strokes: Vec::new(),
+        undone: Vec::new(),
         active_stroke: None,
         windows,
         handles,

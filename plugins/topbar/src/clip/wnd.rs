@@ -103,6 +103,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 lens::nudge(hw, wp as u16, ctrl, shift);
             } else if !ctrl && !shift && !alt && wp == b'C' as usize {
                 if lens::copy_color(hw) { DestroyWindow(hw); }
+            } else if selected && redo_key(wp as u16, ctrl, shift, alt) {
+                history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
                 handle_sel_action(hw, action);
             }
@@ -116,4 +118,18 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         _ => DefWindowProcW(hw, msg, wp, lp),
     }
+}
+
+fn redo_key(key: u16, ctrl: bool, shift: bool, alt: bool) -> bool {
+    ctrl && !alt && matches!((key, shift), (VK_Y, false) | (VK_Z, true))
+}
+
+#[test]
+fn redo_shortcuts_leave_undo_and_modified_keys_alone() {
+    assert!(redo_key(VK_Y, true, false, false));
+    assert!(redo_key(VK_Z, true, true, false));
+    assert!(!redo_key(VK_Z, true, false, false));
+    assert!(!redo_key(VK_Y, true, true, false));
+    assert!(!redo_key(VK_Y, true, false, true));
+    assert!(!redo_key(VK_Y, false, false, false));
 }

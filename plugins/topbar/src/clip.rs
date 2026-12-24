@@ -80,6 +80,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
     pub(in crate::clip) strokes: Vec<Stroke>,
+    undone: Vec<Stroke>,
     pub(in crate::clip) active_stroke: Option<Stroke>,
     pub(in crate::clip) windows: Vec<Rect>,
     pub(in crate::clip) handles: Vec<isize>, // of `windows`, in the same order
