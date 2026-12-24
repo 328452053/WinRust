@@ -311,3 +311,33 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
     }
     SCALE.set(old);
 }
+
+#[test]
+fn the_clock_is_measured_again_only_when_its_key_changes() {
+    use super::clock_width::{Cache, Key};
+    let face = |s: &str| {
+        let mut f = [0u16; 32];
+        s.encode_utf16().zip(f.iter_mut()).for_each(|(c, d)| *d = c);
+        f
+    };
+    let key = |scale: f32, px: i32, face_name: &str, tm: &str| Key {
+        scale: scale.to_bits(),
+        fonts: [(-px, 600, 0, face(face_name)), (-(px - 1), 400, 0, face(face_name))],
+        texts: (tm.to_string(), "24.12.2026".to_string()),
+    };
+    let mut cache = Cache::default();
+    let measured = Cell::new(0);
+    let width = |cache: &mut Cache, k: Key| cache.width(k, |k| { measured.set(measured.get() + 1); k.texts.0.len() as i32 * 10 + k.fonts[0].0.abs() });
+    // a hundred pointer moves within one minute: one measurement
+    for _ in 0..100 {
+        assert_eq!(width(&mut cache, key(1.5, 20, "Segoe UI Variable", "9:05")), 60);
+    }
+    assert_eq!(measured.get(), 1);
+    // each of the scale, a font's size, its face and the text measures again, and the new width is the one returned
+    assert_eq!(width(&mut cache, key(1.75, 20, "Segoe UI Variable", "9:05")), 60);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI Variable", "9:05")), 63);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "9:05")), 63);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "10:00")), 73);
+    assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "10:00")), 73);
+    assert_eq!(measured.get(), 5);
+}

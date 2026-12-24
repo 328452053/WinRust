@@ -175,6 +175,7 @@ pub(super) unsafe fn crisp_icon(b: &Btn, fallback: HICON) -> HICON {
 
 /// Drops the icons of the other scales (the size or the theme changed).
 pub(crate) unsafe fn clear_icons() {
+    clock_width::forget();
     for (_, m) in ICONS.take() {
         for (_, ic) in m {
             if !ic.is_null() {
@@ -184,6 +185,7 @@ pub(crate) unsafe fn clear_icons() {
     }
 }
 
+mod clock_width;
 mod draw;
 mod layout;
 mod monitors;

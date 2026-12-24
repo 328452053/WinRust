@@ -64,8 +64,9 @@ pub(super) const BTN_W: i32 = 36; // button width, logical px
 const BTN_GAP: i32 = 2; // gap between buttons, logical px
 
 pub(super) fn clock_w() -> i32 {
-    // Measure under at_monitor's scale. The paint rectangle also leaves a 6 px outer inset.
-    clock_width_for(false) + sc(6)
+    // Measure under at_monitor's scale (kept until a font, the scale or a text changes). The paint rectangle also leaves
+    // a 6 px outer inset.
+    super::clock_width::clock_cell() + sc(6)
 }
 
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
