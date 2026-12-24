@@ -26,7 +26,7 @@ pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub
 thread_local! { pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) }; }
 
 pub(crate) fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
     let mut drives = Vec::new();
     unsafe {
         let mask = GetLogicalDrives();
@@ -49,10 +49,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
                 ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0) != 0
             {
-                let (mut free, mut total) = (0u64, 0u64);
-                if GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut total, ptr::null_mut()) != 0 && total > 0 {
-                    cap = Some((free, total));
-                }
+                cap = capacity(&root);
             }
             let mut label = wstr(label.as_ptr());
             if icon == SIID_DRIVENET {
@@ -72,6 +69,40 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
         }
     }
     drives
+}
+
+/// (free, total) bytes of the drive with root `root`; None when Windows cannot tell.
+fn capacity(root: &str) -> Option<(u64, u64)> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let (mut free, mut total) = (0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(w(root).as_ptr(), &mut free, &mut total, ptr::null_mut()) };
+    (ok != 0 && total > 0).then_some((free, total))
+}
+
+/// Takes the new capacity of each drive that had one, true if any changed. A drive without one is not asked: a network
+/// share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps the old value.
+fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
+    let mut changed = false;
+    for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
+        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c)) {
+            d.cap = Some(cap);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Free space moves while the window is open (#1746): reads it again for the drive rows and the left pane.
+/// True if something changed, so that the caller repaints the list.
+pub(crate) fn refresh_capacity() -> bool {
+    if !DRIVES.with_borrow_mut(|drives| update_capacity(drives, capacity)) { return false; }
+    NAV.with_borrow_mut(|nav| {
+        for it in nav.iter_mut().filter(|it| it.cap.is_some()) {
+            if let Some((_, _, cap)) = it.path.to_str().and_then(drive_info) { it.cap = cap; }
+        }
+    });
+    nav_dirty();
+    true
 }
 
 /// `\\server\share` as Explorer names a mapped drive: `share (\\server)`.
@@ -174,5 +205,24 @@ mod share_title_tests {
     fn a_mapped_drive_is_named_like_in_explorer() {
         assert_eq!(super::share_title(r"\\nas\leo").as_deref(), Some(r"leo (\\nas)"));
         assert_eq!(super::share_title(r"\\nas"), None);
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::{Drive, update_capacity};
+
+    fn drive(root: &str, cap: Option<(u64, u64)>) -> Drive {
+        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1 }
+    }
+
+    #[test]
+    fn only_drives_with_a_capacity_are_read_again() {
+        let mut drives = vec![drive("C:\\", Some((50, 100))), drive("N:\\", None)];
+        assert!(update_capacity(&mut drives, |root| { assert_eq!(root, "C:\\"); Some((40, 100)) }));
+        assert_eq!((drives[0].cap, drives[1].cap), (Some((40, 100)), None));
+        assert!(!update_capacity(&mut drives, |_| Some((40, 100)))); // the same: nothing to repaint
+        assert!(!update_capacity(&mut drives, |_| None)); // a failed read keeps what is shown
+        assert_eq!(drives[0].cap, Some((40, 100)));
     }
 }

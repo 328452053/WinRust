@@ -195,6 +195,10 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     // folder from the UI thread meanwhile queues metadata calls behind saturated I/O and freezes the window
     if RENAMING.load(Relaxed) || jobs::busy() { return; }
     let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
+    if windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(h) == 0 && ui::refresh_capacity() && showing_drives() {
+        InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays
+        details::refresh();
+    }
     if ui::searching() || this_pc(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
     let root: PathBuf = dir.components().take(2).collect();
     if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
