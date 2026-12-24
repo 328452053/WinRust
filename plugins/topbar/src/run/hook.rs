@@ -16,11 +16,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             WIN_ALONE.store(false, Relaxed); // Win+something: letting Win go must not open Start
             return 1;
         }
-        // Auto-repeat must not flash a second state. The two locks are independent.
-        if matches!(k.vkCode as u16, VK_CAPITAL | VK_NUMLOCK) {
+        // Auto-repeat must not flash a second state. Each lock is independent.
+        if matches!(k.vkCode as u16, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) {
             static CAPS: AtomicBool = AtomicBool::new(false);
             static NUM: AtomicBool = AtomicBool::new(false);
-            let held = if k.vkCode == VK_NUMLOCK as u32 { &NUM } else { &CAPS };
+            static SCROLL: AtomicBool = AtomicBool::new(false);
+            let held = match k.vkCode as u16 { VK_NUMLOCK => &NUM, VK_SCROLL => &SCROLL, _ => &CAPS };
             if lock_pressed(held, down0) { island::keys(k.vkCode as usize); }
         } else if down0 && [VK_VOLUME_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE].iter().any(|&vk| k.vkCode == vk as u32) {
             island::keys(0);

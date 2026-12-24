@@ -270,6 +270,9 @@ fn lock_key_repeat_and_release_do_not_retrigger() {
     assert!(lock_pressed(&num, true));
     assert!(!lock_pressed(&num, true));
     assert!(lock_pressed(&caps, true));
+    let scroll = AtomicBool::new(false);
+    assert!(lock_pressed(&scroll, true));
+    assert!(!lock_pressed(&scroll, true));
     assert!(!lock_pressed(&num, false));
     assert!(lock_pressed(&num, true));
 }
