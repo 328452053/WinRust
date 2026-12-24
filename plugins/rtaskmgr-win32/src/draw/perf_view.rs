@@ -1,11 +1,11 @@
 use crate::{app::*, data::*, ui::*};
 use std::collections::VecDeque;
-use super::{PerfItem, device_width, graph::GraphBuffers, draw_vbar, graph_span, perf_items, perf_layout, split_header, tile_cols};
+use super::{PerfItem, device_width, graph::GraphBuffers, draw_vbar, graph_span, perf_items_for, perf_layout, split_header, tile_cols};
 
 impl App {
     pub fn draw_performance(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay) {
         let th = g.th;
-        let items = perf_items(d);
+        let items = perf_items_for(d, Some(ui.perf_sel)); // the other items need only what the list draws
         let mut buffers = GraphBuffers::default();
         let sel_idx = items.iter().position(|i| i.kind == ui.perf_sel).unwrap_or(0);
         // «Сводка графиков»: только графики, без списка слева и без чисел под ними
