@@ -36,6 +36,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     }
     let (wins, pin, bicon) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin, b.icon)).unwrap_or((vec![], None, null_mut())));
     let exe = wins.first().map(|&w| exe_of(w)).unwrap_or_default();
+    let store = wins.first().filter(|_| is_app_frame(&exe)).and_then(|&w| store_window_id(w));
     // Snapshot the pin before calling the shell. A pin can move or disappear while the menu is open.
     let (lnk, picon, manager_pin, pin_target, program, package, terminal) = pin.and_then(|p| PINS.with_borrow(|pins| {
         let x = pins.get(p)?;
@@ -113,7 +114,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     }
     if pin.is_some() {
         items.push((fly::MItem::new(t!("Открепить от панели", "Unpin from the bar", ja: "バーから固定を外す", pt: "Desafixar da barra", zh: "从任务栏取消固定", es: "Desanclar de la barra", de: "Von Leiste lösen", fr: "Désépingler de la barre", tr: "Çubuktan kaldır", tw: "從工作列取消釘選", uk: "Відкріпити від панелі")), A::Pin));
-    } else if !exe.is_empty() {
+    } else if !exe.is_empty() && (store.is_some() || !is_app_frame(&exe)) {
         items.push((fly::MItem::new(t!("Закрепить на панели", "Pin to the bar", ja: "バーに固定する", pt: "Fixar na barra", zh: "固定到任务栏", es: "Anclar a la barra", de: "An Leiste anheften", fr: "Épingler à la barre", tr: "Çubuğa sabitle", tw: "釘選到工作列", uk: "Закріпити на панелі")), A::Pin));
     }
     if let Some(p) = pin.filter(|_| !lnk.is_empty()) {
@@ -186,6 +187,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 match PINS.with_borrow(|p| p.iter().position(|x| !lnk.is_empty() && wstr_of(&x.lnk) == lnk)) {
                     Some(p) => unpin(p),
                     None if lnk.is_empty() && manager.is_some() => pin_exe(&launch, ""),
+                    None if lnk.is_empty() && store.is_some() => pin_store_app(store.as_deref().unwrap_or_default()),
                     None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid)),
                     None => {}
                 }

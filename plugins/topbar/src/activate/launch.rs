@@ -61,8 +61,11 @@ pub(crate) unsafe fn launch_instance(button: DragButton) {
     }
 }
 
-/// App id of the Store app a .lnk of a pin points into (its package folder), None for anything else.
+/// App id of the Store app a .lnk of a pin points into (its package folder) or names (no file target), None for anything else.
 unsafe fn msix_app_id(lnk: &str) -> Option<String> {
+    if lnk.to_lowercase().ends_with(".lnk") && file_manager::link_path(&wide(lnk)).is_some_and(|p| p.is_empty()) {
+        return Some(lnk_aumid(&wide(lnk))).filter(|id| packaged(id));
+    }
     let (family, _) = msix_family(&lnk_target(&wide(lnk)))?;
     let prefix = format!("{family}!").to_lowercase();
     fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix))
