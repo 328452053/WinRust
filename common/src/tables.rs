@@ -152,6 +152,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "Internet over a cable" => "Internet por cable",
             "Language and region" => "Idioma y región",
             "Lock" => "Bloquear",
+            "Microsoft Store" => "Microsoft Store",
             "Most recently used" => "Más usados recientemente",
             "Network Connections" => "Conexiones de red",
             "No more icons" => "No hay más iconos",
