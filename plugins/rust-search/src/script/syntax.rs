@@ -2,6 +2,9 @@
 
 const BLOCKS: &[&str] = &["hotkey", "command", "every", "at", "on", "widget", "search", "expand"];
 
+/// A line that ends in one of these words is not a whole statement yet.
+const UNFINISHED: &[&str] = &["let", "const", "if", "else", "switch", "for", "in", "while", "until"];
+
 /// Rewrites the block statements into Rhai calls, keeping every newline (so errors point at the right line):
 ///
 ///   hotkey "Win+D" { ... }        →  hotkey("Win+D", || { ... });
@@ -16,28 +19,31 @@ pub fn pre(src: &str) -> String {
     rewrite(&semicolons(src))
 }
 
-/// Puts `;` at the end of a line that finishes a statement: it ends in a name, a number, `)`, `]` or a string, it is
-/// not inside ( ) or [ ], and the next line does not carry on (`.x`, an operator, `else`, `{` ...).
+/// Puts `;` at the end of a line that finishes a statement: it ends in a name, a number, `)`, `]` or a string (a comment
+/// may follow), it is not directly inside ( ) or [ ], and it does not carry on: the next line starts with `.x`, an operator, `else`,
+/// `{` ..., or this one ends in a word like `else` or `in`.
 fn semicolons(src: &str) -> String {
     let c: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len() + 32);
-    let (mut i, mut depth, mut last) = (0, 0i32, ' ');
+    let mut open = vec![]; // the brackets around this place, the innermost last
+    let (mut i, mut last, mut end_of_last) = (0, ' ', 0); // the last character outside blanks and comments, its end in `out`
     while i < c.len() {
         if let Some(end) = skip_literal(&c, i) {
             out.extend(&c[i..end]);
             if c[i] != '/' {
                 last = '"';
+                end_of_last = out.len();
             }
             i = end;
             continue;
         }
         let ch = c[i];
         match ch {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
+            '(' | '[' | '{' => open.push(ch),
+            ')' | ']' | '}' => _ = open.pop(),
             _ => {}
         }
-        if ch == '\n' && depth <= 0 && (last.is_alphanumeric() || matches!(last, '_' | ')' | ']' | '"')) {
+        if ch == '\n' && matches!(open.last(), None | Some('{')) && (last.is_alphanumeric() || matches!(last, '_' | ')' | ']' | '"')) {
             // the next thing that is not blank or a comment
             let mut k = i + 1;
             loop {
@@ -48,15 +54,22 @@ fn semicolons(src: &str) -> String {
                 }
             }
             let rest: String = c[k..c.len().min(k + 5)].iter().collect();
-            let goes_on = k >= c.len() || ".)]}{,+-*/%=<>&|?:".contains(c[k]) || (rest.starts_with("else") && !rest[4..].starts_with(|x: char| x.is_alphanumeric() || x == '_'));
+            let in_word = |x: char| x.is_alphanumeric() || x == '_';
+            let goes_on = k >= c.len()
+                || ".)]}{,+-*/%=<>&|?:^".contains(c[k])
+                || rest.starts_with("!=")
+                || ["else", "in", "!in"].iter().any(|w| rest.strip_prefix(w).is_some_and(|r| !r.starts_with(in_word)))
+                || out[..end_of_last].rsplit(|x| !in_word(x)).next().is_some_and(|w| UNFINISHED.contains(&w));
             if !goes_on {
-                out.push(';');
+                out.insert(end_of_last, ';');
+                last = ';';
             }
         }
+        out.push(ch);
         if !ch.is_whitespace() {
             last = ch;
+            end_of_last = out.len();
         }
-        out.push(ch);
         i += 1;
     }
     out
