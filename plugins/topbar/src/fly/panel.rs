@@ -19,6 +19,7 @@ pub fn close() {
         cancel_pin_drag(true);
     }
     match FLY.replace(None) {
+        Some(Kind::Cal) => draw::release_month(),
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
         _ => {}

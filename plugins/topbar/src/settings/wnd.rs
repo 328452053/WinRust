@@ -210,6 +210,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             InvalidateRect(h, null(), 0);
         }
         WM_DESTROY => {
+            super::draw::CANVAS.take();
             autoscroll(h, false, 0, 0);
             KillTimer(h, SLIDE_TIMER);
             SLIDE_T.set(false);

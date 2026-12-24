@@ -2,22 +2,28 @@
 
 use super::*;
 
+thread_local! { pub(super) static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
 pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(h, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(h, &mut cr);
     let (cw, ch) = (cr.right, cr.bottom);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cw, ch));
-    let old = SelectObject(dc, bmp);
+    let mut canvas = CANVAS.take();
+    if !canvas.resize(wdc, cw, ch, false) {
+        EndPaint(h, &ps);
+        return;
+    }
+    let dc = canvas.dc;
+    winrust_common::dwrite::begin_text_frame(dc, cw, ch);
     SetBkMode(dc, TRANSPARENT as i32);
     let p = pal();
     let (card, side, line) = (card(), mix(p.bg, p.text, 0.03), mix(p.bg, p.text, 0.1));
     let hover_c = mix(card, p.text, 0.06);
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
-    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let (f_body, f_title, f_small, f_head, f_glyph, f_menu) = (font(&face, 14, 400), font(&face, 24, 600), font(&face, 12, 400), font(&face, 13, 600), font(&gface, 15, 400), font(&face, 13, 400));
-    let f_gs = font(&gface, 11, 400); // the menu rows' own glyph size (the flyout draws its × and chevrons at 11)
+    let (face, gface) = (ui_face(), winrust_common::style::icon_face());
+    let mut font = |f, px, wt| canvas.font(f, sc(px), wt);
+    let (f_body, f_title, f_small, f_head, f_glyph, f_menu) = (font(face, 14, 400), font(face, 24, 600), font(face, 12, 400), font(face, 13, 600), font(gface, 15, 400), font(face, 13, 400));
+    let f_gs = font(gface, 11, 400); // the menu rows' own glyph size (the flyout draws its × and chevrons at 11)
     let of = SelectObject(dc, f_body);
     let hov = HOVER.get();
     let keys = KEYS.get();
@@ -144,6 +150,7 @@ pub(super) unsafe fn paint(h: HWND) {
     let top = sc(TOP - 8); // rows scrolled under the title take no clicks
     hits.retain(|(r, h)| matches!(h, Hit::Side(_) | Hit::Search | Hit::Reset) || r.bottom > top);
     // the autoscroll's mark: where the middle click anchored, its chevrons light in the direction it moves
+    winrust_common::dwrite::finish_text_frame();
     if MID_ON.get() {
         let (ax, ay) = MIDS.get();
         let d = sc(16);
@@ -176,11 +183,6 @@ pub(super) unsafe fn paint(h: HWND) {
     }
     BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
-    for f in [f_body, f_title, f_small, f_head, f_glyph, f_menu, f_gs] {
-        DeleteObject(f);
-    }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    CANVAS.set(canvas);
     EndPaint(h, &ps);
 }
