@@ -1,7 +1,7 @@
 use super::*;
 use super::copy::{remove_entry};
 use super::volume::{io_threads};
-use super::walk::{JobError, JobProduct, begin, complete, spawn, walk_in};
+use super::walk::{JobError, JobProduct, begin, complete, outermost, spawn, walk_in};
 use std::{fs, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 use crate::undo::UndoAction;
@@ -12,6 +12,7 @@ use crate::undo::UndoAction;
 pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
     let what = t!("Удаление", "Deleting", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", uk: "Видалення").to_string();
     spawn(h, what, move |p| {
+        let from = outermost(&from); // else what is inside a chosen folder is listed twice and reported as not deleted
         let mut entries = vec![];
         for src in &from {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
@@ -103,10 +104,11 @@ fn recycle_queue(h: isize, from: &[PathBuf], p: &Arc<Progress>) -> Recycled {
 
 pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf) -> crate::sh::DeleteResult) -> Recycled {
     use crate::sh::Outcome;
+    let from = outermost(from); // the shell no longer finds an item that went with its folder, and that would end the queue
     p.total_files.store(from.len() as u64, Relaxed);
     let mut result = Recycled::empty(Outcome::Done);
     let mut missing = Vec::new();
-    'queue: for src in from {
+    'queue: for src in &from {
         p.set_current(src);
         loop {
             if !p.wait() { break 'queue; }

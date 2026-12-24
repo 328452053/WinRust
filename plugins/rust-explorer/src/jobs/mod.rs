@@ -257,7 +257,7 @@ use volume::{BIG, SEEK_CACHE, copy_file, drive_slot};
 pub use walk::{free_name, can_fast_copy, clashes, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
-use walk::{path_inside, walk};
+use walk::{outermost, path_inside, walk};
 
 #[cfg(test)]
 mod tests {
@@ -459,6 +459,33 @@ mod tests {
         assert_eq!(seen, paths);
         assert_eq!(result.outcome, Outcome::Cancelled);
         assert!(!p.cancelled());
+    }
+
+    #[test]
+    fn recycling_a_folder_and_a_file_inside_it_goes_on_with_the_rest() {
+        use crate::sh::{DeleteResult, Outcome};
+        let [folder, inside, other] = [r"C:\work\proj", r"C:\work\proj\proj.txt", r"D:\old\proj.zip"].map(PathBuf::from);
+        let p = Progress::new(String::new());
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let result = recycle_with(&[folder.clone(), inside.clone(), other.clone()], &p, |path| {
+            // the file went to the bin with its folder: the shell no longer finds it
+            let gone = path == &inside && seen.contains(&folder);
+            seen.push(path.clone());
+            let outcome = if gone { Outcome::Failed("not found".into()) } else { Outcome::Done };
+            DeleteResult { outcome, locked: None, deleted: Vec::new(), new_paths: Vec::new() }
+        });
+        assert_eq!(seen, [folder, other]);
+        assert_eq!(result.outcome, Outcome::Done);
+        assert_eq!((p.files.load(Relaxed), p.total_files.load(Relaxed)), (2, 2));
+    }
+
+    #[test]
+    fn outermost_drops_only_what_another_path_contains() {
+        let of = |paths: &[&str]| outermost(&paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+        let want = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(of(&[r"C:\a\x\y.txt", r"C:\A", r"C:\a\z"]), want(&[r"C:\A"]), "case is ignored, in any order and at any depth");
+        let apart = [r"C:\a", r"C:\a b", r"C:\a.txt", r"C:\ab\c", r"D:\a\x"];
+        assert_eq!(of(&apart), want(&apart), "a name that only begins the same is another item");
     }
 
     #[test]
