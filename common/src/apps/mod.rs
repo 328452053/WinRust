@@ -244,6 +244,9 @@ pub(crate) fn start_menu_bases() -> Vec<std::path::PathBuf> {
 #[cfg(feature = "apps")]
 mod shell;
 
+mod gone;
+pub use gone::is_gone;
+
 #[cfg(test)]
 mod tests {
     use super::*;

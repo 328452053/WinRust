@@ -224,6 +224,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
         // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
         let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
+        winrust_common::apps::drop_gone(&mut found);
         let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
         let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
         res.extend(pinned_apps);

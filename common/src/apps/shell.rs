@@ -1,12 +1,12 @@
 use super::App;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ};
 use windows::Win32::UI::Shell::{
-    ACTIVATEOPTIONS, ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, IApplicationActivationManager, IEnumShellItems, IShellItem,
-    KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+    ACTIVATEOPTIONS, ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, IApplicationActivationManager, IEnumShellItems, IShellItem, IShellLinkW,
+    KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellLink,
 };
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 
 // Shell objects belong to the thread that made them; the apartment is left on every return.
 struct Apartment(bool);
@@ -102,9 +102,39 @@ fn start_menu_shortcuts() -> Vec<String> {
     out
 }
 
-/// The apps worth searching for: the Start Menu shortcuts and the Apps folder (Store apps).
+/// The file a shortcut opens, as written in it: nothing is searched for. None when it names no file.
+fn shortcut_file(lnk: &str) -> Option<String> {
+    let path: Vec<u16> = lnk.encode_utf16().chain([0]).collect();
+    let mut b = [0u16; 520];
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        link.cast::<IPersistFile>().ok()?.Load(PCWSTR(path.as_ptr()), STGM_READ).ok()?;
+        link.GetPath(&mut b, std::ptr::null_mut(), 0).ok()?;
+    }
+    let file = String::from_utf16_lossy(&b[..b.iter().position(|&c| c == 0)?]);
+    (!file.is_empty()).then_some(file)
+}
+
+/// The Start Menu shortcuts [`load`] left out, lower case: the file search still finds them.
+static GONE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Takes the shortcuts of uninstalled programs out of the rows the file search `found`.
+pub fn drop_gone(found: &mut Vec<String>) {
+    let gone = GONE.lock().unwrap();
+    if !gone.is_empty() {
+        found.retain(|p| !gone.contains(&p.to_lowercase()));
+    }
+}
+
+/// The apps worth searching for: the Start Menu shortcuts and the Apps folder (Store apps), without the ones whose program
+/// was uninstalled.
 pub fn load() -> Vec<App> {
-    super::join(start_menu_shortcuts(), apps_folder())
+    let (gone, shortcuts): (Vec<_>, Vec<_>) = {
+        let _com = Apartment::new();
+        start_menu_shortcuts().into_iter().partition(|p| shortcut_file(p).is_some_and(|f| super::is_gone(&f)))
+    };
+    *GONE.lock().unwrap() = gone.iter().map(|p| p.to_lowercase()).collect();
+    super::join(shortcuts, apps_folder().into_iter().filter(|(_, id)| !program_path(id).is_some_and(|f| super::is_gone(&f))))
 }
 
 static CACHE: Mutex<Option<(Instant, Arc<Vec<App>>)>> = Mutex::new(None);
