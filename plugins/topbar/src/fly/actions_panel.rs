@@ -27,7 +27,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             rem_commit();
         }
         Act::RemDel(i) => {
-            if let Some(r) = crate::rem::on_day(pick_day()).get(i) {
+            if let Some(r) = calendar_page().reminders.get(i) {
                 crate::rem::remove(r);
             }
         }

@@ -6,7 +6,7 @@ use std::sync::{
 };
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Note {
     pub id: u32,
     pub app: String,

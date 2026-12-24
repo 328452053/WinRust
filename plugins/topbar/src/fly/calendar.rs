@@ -111,3 +111,59 @@ pub(super) fn lunar_today(y: i32, m: i32, traditional: bool) -> Option<String> {
     let l = crate::lunar::from_solar(n.0, n.1 as u32, n.2 as u32)?;
     Some(crate::lunar::full_label(&l, traditional))
 }
+
+// Match the buttons, reminder dots and notifications to the same visible page.
+// A mouse move only searches the prepared hit list, even during the opening slide.
+#[derive(Default, PartialEq)]
+pub(super) struct CalendarPage {
+    month: (i32, i32),
+    today: (i32, i32, i32),
+    picked: (i32, i32, i32),
+    mini: bool,
+    scale: i32,
+    pub(super) marks: u32,
+    pub(super) reminders: Vec<crate::rem::Rem>,
+    pub(super) notes: Option<Vec<crate::notif::Note>>,
+}
+
+thread_local! {
+    static PAGE: RefCell<std::rc::Rc<CalendarPage>> = RefCell::default();
+    static HITS: RefCell<Vec<(RECT, Act)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(super) fn calendar_page() -> std::rc::Rc<CalendarPage> {
+    PAGE.with_borrow(std::rc::Rc::clone)
+}
+
+pub(super) fn refresh_calendar() -> bool {
+    let n = crate::rem::now();
+    let picked = pick_day();
+    let month = CAL.get();
+    let mini = CAL_MINI.get();
+    let next = CalendarPage {
+        month, today: (n.0, n.1, n.2), picked, mini, scale: sc(96),
+        marks: crate::rem::marked_days(month),
+        reminders: if mini { Vec::new() } else { crate::rem::on_day(picked) },
+        notes: if mini { None } else {
+            crate::notif::LIST.lock().unwrap().as_ref().map(|v| v.iter().take(crate::notif::ROWS).cloned().collect())
+        },
+    };
+    if *calendar_page() == next { return false; }
+    PAGE.set(std::rc::Rc::new(next));
+    HITS.set(rects(Kind::Cal));
+    true
+}
+
+pub(super) fn calendar_hit(x: i32, y: i32) -> Option<(RECT, Act)> {
+    HITS.with_borrow(|v| v.iter().rev().copied().find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom))
+}
+
+pub(super) unsafe fn hover_calendar(hw: HWND) {
+    let mut pt = POINT::default();
+    if GetCursorPos(&mut pt) != 0 && ScreenToClient(hw, &mut pt) != 0 {
+        let item = calendar_hit(pt.x, pt.y).map(|hit| hit.1);
+        if OVER.replace(item) != item {
+            InvalidateRect(hw, null(), 0);
+        }
+    }
+}

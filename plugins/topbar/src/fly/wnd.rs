@@ -122,6 +122,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_TIMER => {
             if k == Kind::Cal {
                 crate::notif::refresh();
+                if !refresh_calendar() { return 0; }
+                hover_calendar(hw);
             }
             if k == Kind::Quick {
                 QUICK_READ.with_borrow_mut(ReadSlot::request);

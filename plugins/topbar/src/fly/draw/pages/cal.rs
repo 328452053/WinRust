@@ -29,6 +29,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let (first, dim) = cal_grid(y, m);
         let n = crate::rem::now();
         let picked = pick_day();
+        let page = calendar_page();
         let lunar_ui = lunar_ui();
         SelectObject(dc, f_txt);
         for d in 1..=dim {
@@ -54,7 +55,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             } else {
                 text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
             }
-            if !crate::rem::on_day((y, m, d)).is_empty() {
+            if page.marks & (1 << d) != 0 {
                 // a dot: something is set for this day; top-right when the lunar line uses the bottom
                 let (cx, cy) = if has_lunar {
                     (cell.right - sc(mz(9)), cell.top + sc(mz(9)))
@@ -71,7 +72,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         // reminders for the picked day
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
         SelectObject(dc, f_semi);
-        let rems = crate::rem::on_day(picked);
+        let rems = &page.reminders;
         text(dc, &format!("{} · {} {}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", tw: "提醒", uk: "Нагадування"), picked.2, month_title(picked.0, picked.1)), r(20, CAL_H + 6, w - 20, CAL_H + 34), pal().text, DT_LEFT);
         let (inp, add) = (rem_input(w), rem_add(w));
         fill(dc, inp, mix(card, pal().text, 0.06), sc(10));
@@ -107,7 +108,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         fill(dc, r(16, NOTE_Y - 2, w - 16, NOTE_Y - 1), pal().line, 0);
         SelectObject(dc, f_semi);
         text(dc, t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення"), r(20, NOTE_Y + 6, w - 120, NOTE_Y + 34), pal().text, DT_LEFT);
-        let list = crate::notif::LIST.lock().unwrap().clone();
+        let list = &page.notes;
         match list.as_deref() {
             Some([_, ..]) => {
                 let clear = r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34);

@@ -154,6 +154,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
             }
             FH.set(hw);
             FLY.set(Some(k));
+            if k == Kind::Cal { refresh_calendar(); }
             if k == Kind::Start {
                 start_changed();
             }
@@ -163,6 +164,7 @@ pub(super) fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) 
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
         ShowWindow(hw, SW_SHOW);
+        if k == Kind::Cal { hover_calendar(hw); }
         crate::liquid::note("open: shown");
         if let Some(job) = catalog {
             job.join().unwrap();

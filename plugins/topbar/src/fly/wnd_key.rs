@@ -87,7 +87,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 // typing in the calendar goes to the reminder field (the month alone has none)
                 REM_PAST.set(false);
                 match c {
-                    13 => rem_commit(),
+                    13 => {
+                        rem_commit();
+                        refresh_calendar();
+                    }
                     8 => _ = REM_TEXT.with_borrow_mut(|t| t.pop()),
                     _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) { REM_TEXT.with_borrow_mut(|t| if t.chars().count() < 80 { t.push(ch) }) },
                 }
