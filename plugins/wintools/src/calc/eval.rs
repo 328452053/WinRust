@@ -127,10 +127,14 @@ impl Parser {
         }
         Some(v)
     }
+    /// Brackets end a function's argument: in "sin(30)^2" the power belongs to the sine, not to the angle.
+    fn argument(&mut self) -> Option<f64> {
+        if self.s.get(self.i) == Some(&'(') { self.atom() } else { self.unary() }
+    }
     fn atom(&mut self) -> Option<f64> {
         for f in FUNCS {
             if self.eat(f) {
-                let x = self.unary()?;
+                let x = self.argument()?;
                 return Some(match f {
                     "sqrt" => x.sqrt(),
                     // whole multiples of 180 come out as exactly zero
@@ -148,10 +152,10 @@ impl Parser {
             }
         }
         if self.eat("√") {
-            return Some(self.unary()?.sqrt());
+            return Some(self.argument()?.sqrt());
         }
         if self.eat("exp") {
-            return Some(self.unary()?.exp());
+            return Some(self.argument()?.exp());
         }
         if self.eat("pi") || self.eat("π") {
             return Some(std::f64::consts::PI);
