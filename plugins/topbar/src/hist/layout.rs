@@ -97,21 +97,22 @@ pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
         .collect()
 }
 
-pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT) {
+pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT, RECT) {
     let t = HEAD_H + top - scroll;
     let b = HEAD_H + bottom - scroll;
     let card = rc(PAD_X, t, PANEL_W - PAD_X, b);
     let rx = PANEL_W - PAD_X - 8 - BTN_SZ;
     let rem = rc(rx, t + 8, rx + BTN_SZ, t + 8 + BTN_SZ);
     let pin = rc(rx, b - 8 - BTN_SZ, rx + BTN_SZ, b - 8);
-    (card, rem, pin)
+    let lock = rc(rx - BTN_SZ - 4, b - 8 - BTN_SZ, rx - 4, b - 8);
+    (card, rem, pin, lock)
 }
 
 pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
-    if v.iter().any(|e| !e.pinned) && pt_in(clear_btn_rect(), x, y) {
+    if v.iter().any(|e| !e.kept()) && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
     }
     let view_top = crate::sc(HEAD_H);
@@ -120,7 +121,7 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         return None;
     }
     for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-        let (card, rem, pin) = card_rects(top, bottom, scroll);
+        let (card, rem, pin, lock) = card_rects(top, bottom, scroll);
         if card.bottom <= view_top || card.top >= view_bot {
             continue;
         }
@@ -130,6 +131,7 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         if pt_in(pin, x, y) {
             return Some(Hit::Pin(i));
         }
+        if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
         if pt_in(card, x, y) {
             return Some(Hit::Card(i));
         }

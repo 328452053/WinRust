@@ -1,6 +1,6 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
 //! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned entries). In memory only: nothing is written to disk,
+//! individual remove, and clear all (preserving pinned and protected entries). In memory only: nothing is written to disk,
 //! and copies a password manager marks as private are not kept.
 use std::{
     cell::{Cell, RefCell},
@@ -43,9 +43,12 @@ pub enum Content {
 pub struct Entry {
     pub content: Content,
     pub pinned: bool,
+    protected: bool,
+    order: u64,
 }
 
 impl Entry {
+    fn kept(&self) -> bool { self.pinned || self.protected }
     pub(super) fn image_bytes(&self) -> usize {
         match &self.content {
             Content::Image { dib, .. } => dib.len(),
@@ -67,6 +70,7 @@ pub(super) enum Hit {
     Clear,
     Card(usize),
     Remove(usize),
+    Protect(usize),
     Pin(usize),
 }
 

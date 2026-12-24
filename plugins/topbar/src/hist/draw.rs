@@ -113,7 +113,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     HIST.with_borrow(|v| {
         if !v.is_empty() {
             let clr_rc = clear_btn_rect();
-            let has_unpinned = v.iter().any(|e| !e.pinned);
+            let has_unpinned = v.iter().any(|e| !e.kept());
             let clr_label = winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити все");
             let hot = has_unpinned && hover == Some(Hit::Clear);
             let cfill = if hot { crate::mix(card_bg, p.text, 0.08) } else { card_bg };
@@ -143,13 +143,13 @@ pub(super) unsafe fn paint(hw: HWND) {
         IntersectClipRect(dc, 0, view_top, w, view_bot);
 
         for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-            let (card, rem_rc, pin_rc) = card_rects(top, bottom, scroll);
+        let (card, rem_rc, pin_rc, lock_rc) = card_rects(top, bottom, scroll);
             if card.bottom <= view_top || card.top >= view_bot {
                 continue;
             }
             let entry = &v[i];
             let is_sel = i == sel;
-            let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j)) if j == i);
+            let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j)) if j == i);
             let bg_c = if is_hot { card_hover } else { card_bg };
             let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
             draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
@@ -157,7 +157,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             let content_r = RECT {
                 left: card.left + crate::sc(12),
                 top: card.top + crate::sc(9),
-                right: rem_rc.left - crate::sc(8),
+            right: lock_rc.left - crate::sc(8),
                 bottom: card.bottom - crate::sc(9),
             };
             match &entry.content {
@@ -191,6 +191,23 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
             // \u{E718} = Pin (angled), \u{E840} = Pinned (solid/upright) in Segoe MDL2 / Fluent Icons.
             crate::text(dc, if entry.pinned { "\u{E840}" } else { "\u{E718}" }, pin_rc, if entry.pinned { p.accent } else if pin_hot { p.text } else { p.dim }, DT_CENTER);
+        let lock_hot = hover == Some(Hit::Protect(i));
+        if entry.protected || lock_hot {
+            crate::fill(dc, lock_rc, crate::mix(bg_c, p.accent, if lock_hot { 0.28 } else { 0.16 }), crate::sc(6));
+        }
+        let lock = if entry.protected { "\u{E72E}" } else { "\u{E785}" };
+        crate::text(dc, lock, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
+        if lock_hot || pin_hot {
+            let label = if lock_hot {
+                winrust_common::t!("Защита от очистки", "Keep on clear", zh: "防清空，保留原位", tw: "清除時保留", ja: "クリア時に残す", pt: "Manter ao limpar", cs: "Ponechat při vymazání", es: "Conservar al borrar", de: "Beim Leeren behalten", fr: "Garder à l’effacement", tr: "Temizlerken koru", ko: "지울 때 유지", uk: "Захист від очищення")
+            } else {
+                winrust_common::t!("Закрепить вверху", "Pin to top", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі")
+            };
+            let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
+            crate::fill(dc, hint, p.text, crate::sc(6));
+            SelectObject(dc, f_small);
+            crate::text(dc, label, hint, bg_c, DT_CENTER);
+        }
         }
 
         // Subtle scrollbar thumb when content exceeds viewport.

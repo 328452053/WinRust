@@ -143,6 +143,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                     HIST.with_borrow_mut(|v| remove(v, i));
                     resize_and_repaint(hw);
                 }
+                Some(Hit::Protect(i)) => {
+                    HIST.with_borrow_mut(|v| toggle_protection(v, i));
+                    resize_and_repaint(hw);
+                }
                 Some(Hit::Pin(i)) => {
                     HIST.with_borrow_mut(|v| toggle_pin(v, i));
                     resize_and_repaint(hw);
@@ -153,14 +157,18 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_RBUTTONUP => {
-            if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = current_hit(x, y) {
+            let hit = current_hit(x, y);
+            if let Some(Hit::Protect(i)) = hit {
+                HIST.with_borrow_mut(|v| toggle_protection(v, i));
+                resize_and_repaint(hw);
+            } else if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = hit {
                 HIST.with_borrow_mut(|v| toggle_pin(v, i));
                 resize_and_repaint(hw);
             }
             0
         }
         WM_MBUTTONUP => {
-            if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i)) = current_hit(x, y) {
+            if let Some(Hit::Card(i) | Hit::Pin(i) | Hit::Remove(i) | Hit::Protect(i)) = current_hit(x, y) {
                 HIST.with_borrow_mut(|v| remove(v, i));
                 resize_and_repaint(hw);
             }

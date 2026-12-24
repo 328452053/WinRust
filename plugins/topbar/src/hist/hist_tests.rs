@@ -56,28 +56,45 @@ fn images_are_stored_deduplicated_and_parsed() {
 }
 
 #[test]
-fn pin_stays_in_place_and_clear_never_wipes_pinned_items() {
+    fn pin_sorts_first_without_overwriting_independent_protection() {
+        let mut v = vec![];
+        for s in ["a", "b", "c"] { push(&mut v, Content::Text(s.into())); }
+        toggle_protection(&mut v, 2);
+        toggle_pin(&mut v, 2);
+        assert!(v[0].pinned && v[0].protected);
+        push(&mut v, Content::Text("d".into()));
+        assert!(v[0].pinned);
+        toggle_pin(&mut v, 0);
+        assert!(v[3].protected && !v[3].pinned);
+        toggle_pin(&mut v, 1);
+        clear(&mut v);
+        assert_eq!(v.len(), 2);
+        assert!(v[0].pinned && v[1].protected);
+    }
+
+    #[test]
+    fn protection_stays_in_place_and_survives_clear() {
     let mut v = vec![];
     push(&mut v, Content::Text("one".into()));
     push(&mut v, Content::Text("two".into()));
     push(&mut v, Content::Text("three".into()));
-    // Order: three (0), two (1), one (2) -> pin "one" stays at index 2
-    toggle_pin(&mut v, 2);
-    assert!(v[2].pinned);
+        // Order: three (0), two (1), one (2) -> protect "one" stays at index 2
+        toggle_protection(&mut v, 2);
+        assert!(v[2].protected);
     assert_eq!(v[0].content, Content::Text("three".into()));
     assert_eq!(v[2].content, Content::Text("one".into()));
 
-    // New copy goes to index 0; pinned "one" shifts down naturally and stays pinned
+        // New copy goes to index 0; protected "one" shifts down naturally and stays protected
     push(&mut v, Content::Text("four".into()));
     assert_eq!(v[0].content, Content::Text("four".into()));
     assert_eq!(v[3].content, Content::Text("one".into()));
-    assert!(v[3].pinned);
+        assert!(v[3].protected);
 
     // Remove "four"
     remove(&mut v, 0);
     assert_eq!(v[0].content, Content::Text("three".into()));
 
-    // Clear removes unpinned items and NEVER wipes pinned items even if clicked again
+        // Repeated clears leave protected entries alone.
     clear(&mut v);
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].content, Content::Text("one".into()));
