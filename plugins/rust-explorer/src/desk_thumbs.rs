@@ -148,14 +148,33 @@ unsafe fn pad_pixels(src: *mut c_void, px: i32) -> Option<Box<[u32]>> {
         for y in oy.max(0)..(oy + h).min(px) {
             for x in ox.max(0)..(ox + w).min(px) { buf[(y * px + x) as usize] |= 0xFF00_0000; }
         }
+    } else {
+        for pixel in &mut buf { *pixel = pargb(*pixel); }
     }
     Some(buf)
 }
 
+// A Shell composite can mix straight-alpha edges with already premultiplied pixels.
+fn pargb(pixel: u32) -> u32 {
+    let [a, r, g, b] = pixel.to_be_bytes();
+    if a == 0 { return 0; }
+    if r <= a && g <= a && b <= a { return pixel; }
+    let scale = |c: u8| ((c as u16 * a as u16 + 127) / 255) as u8;
+    u32::from_be_bytes([a, scale(r), scale(g), scale(b)])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::thumb_path;
+    use super::{pargb, thumb_path};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn shell_edges_are_premultiplied_only_once() {
+        assert_eq!(pargb(0x00ff_00ff), 0);
+        assert_eq!(pargb(0x80ff_8040), 0x8080_4020);
+        assert_eq!(pargb(0x8080_4020), 0x8080_4020);
+        assert_eq!(pargb(0xfffe_aa11), 0xfffe_aa11);
+    }
 
     #[test]
     fn desktop_thumbnails_include_folders_but_skip_headings_bin_and_shortcuts() {
