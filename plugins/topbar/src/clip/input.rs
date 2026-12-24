@@ -5,6 +5,9 @@ use super::actions::*;
 use super::draw::*;
 
 pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
+    if ST.with_borrow_mut(|slot| slot.as_mut().and_then(|s| s.scroll_hint.take())).is_some() {
+        InvalidateRect(hw, null(), 0);
+    }
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let (in_top, top_hit) = ST.with_borrow(|slot| {
         slot.as_ref().map_or((false, None), |s| {

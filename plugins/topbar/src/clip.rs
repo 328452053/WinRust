@@ -11,6 +11,8 @@ mod actions;
 mod capture;
 mod draw;
 mod input;
+mod scroll;
+mod stitch;
 mod paint_view;
 mod wnd;
 
@@ -69,6 +71,7 @@ pub(in crate::clip) struct St {
     pub(in crate::clip) video: bool, // record the selection instead of taking a picture of it
     pub(in crate::clip) mon: Rect,   // the monitor the pointer was on: what Full records (all of them at once would be too much for a video)
     pub(in crate::clip) film: Option<(Rect, isize)>, // record this once the overlay is gone, with this window (0: none) brought forward
+    pub(in crate::clip) scroll_hint: Option<&'static str>,
     pub(in crate::clip) sel: Option<Rect>,
     pub(in crate::clip) drag: Option<DragKind>,
     pub(in crate::clip) tool: Option<Tool>,
@@ -147,6 +150,7 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", tw: "箭頭", zh: "箭头", uk: "Стрілка")),
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", tw: "模糊", zh: "模糊", uk: "Розмити")),
         SelAction::Undo => ("\u{E7A7}", ""),
+        SelAction::Scroll => ("\u{E74B}", scroll::label()),
         SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", tw: "釘選", zh: "贴图", uk: "Закріп.")),
         SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", tw: "編輯", zh: "编辑", uk: "Змін.")),
         SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", tw: "儲存", zh: "保存", uk: "Збер.")),

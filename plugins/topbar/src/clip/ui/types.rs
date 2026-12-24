@@ -28,6 +28,7 @@ pub(crate) enum TopAction {
 pub(crate) enum SelAction {
     Tool(Tool),
     Undo,
+    Scroll,
     Pin,
     Edit,
     Save,

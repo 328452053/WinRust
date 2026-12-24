@@ -11,6 +11,20 @@ pub(super) struct PinState {
 /// Spawns a lightweight always-on-top draggable and resizable preview window showing the captured snip.
 /// Drag edges/corners or scroll wheel to resize; right-click for actions; double-click, or Esc closes it and frees its bitmap.
 pub(in crate::clip) fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) {
+    spawn_view(bmp, (w, h), Rect::from_corners((x, y), (x + w, y + h)));
+}
+
+// Only the initial window is scaled. Copy and save retain the full image.
+pub(in crate::clip) fn spawn_long(bmp:HBITMAP, area:Rect, screen:Rect, height:i32) {
+    let ratio = (screen.h() as f64*0.88/height as f64).min(screen.w() as f64/area.w() as f64).min(1.);
+    let (w,h) = super::actions::scaled(area.w(),height,ratio);
+    let x = ((area.left+area.right-w)/2).clamp(screen.left,screen.right-w);
+    let y = (screen.top+screen.bottom-h)/2;
+    spawn_view(bmp,(area.w(),height),Rect::from_corners((x,y),(x+w,y+h)));
+}
+
+fn spawn_view(bmp: HBITMAP, source: (i32, i32), view: Rect) {
+    let (x, y, w, h) = (view.left, view.top, view.w(), view.h());
     let bmp_raw = bmp as isize;
     std::thread::spawn(move || unsafe {
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
@@ -40,7 +54,7 @@ pub(in crate::clip) fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32,
             DeleteObject(bmp_raw as HBITMAP);
             return;
         }
-        let st = Box::new(PinState { bmp: bmp_raw as HBITMAP, src_w: w.max(1), src_h: h.max(1), full: None });
+        let st = Box::new(PinState { bmp: bmp_raw as HBITMAP, src_w: source.0.max(1), src_h: source.1.max(1), full: None });
         SetWindowLongPtrW(hw, GWLP_USERDATA, Box::into_raw(st) as isize);
         SetWindowPos(hw, null_mut(), x, y, w + 4, h + 4, SWP_NOZORDER | SWP_FRAMECHANGED);
         SetLayeredWindowAttributes(hw, 0, 255, LWA_ALPHA);

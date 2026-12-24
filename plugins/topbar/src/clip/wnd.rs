@@ -6,6 +6,9 @@ use super::input::*;
 use super::paint_view::paint;
 
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg != WM_DESTROY && scroll::active() {
+        return scroll::dispatch(hw, msg, wp, lp);
+    }
     match msg {
         WM_ERASEBKGND => 1,
         WM_SETCURSOR => {
@@ -107,6 +110,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_DESTROY => {
+            scroll::clear();
             KillTimer(hw, ANIM_TIMER);
             PostQuitMessage(0);
             0

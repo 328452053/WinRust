@@ -107,6 +107,7 @@ pub(crate) unsafe fn run(video: bool) {
         scale,
         mode: Mode::Region,
         video,
+        scroll_hint: None,
         mon: pointer_monitor(vx, vy, bounds),
         film: None,
         sel: None,

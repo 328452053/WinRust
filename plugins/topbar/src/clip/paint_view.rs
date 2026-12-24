@@ -142,6 +142,19 @@ pub(super) unsafe fn paint(hw: HWND) {
             }
         }
         lens::paint(hdc, s);
+        if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {
+            let width = (410.0 * s.scale) as i32;
+            let (cx, cy) = ((sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2);
+            let half = (20.0 * s.scale) as i32;
+            let r = Rect::from_corners((cx - width / 2, cy - half), (cx + width / 2, cy + half))
+                .clamp_to(Rect { left: 0, top: 0, right: s.w, bottom: s.h });
+            draw_rrect(hdc, r, pal.bg, Some(pal.line), half / 2);
+            let prev = SelectObject(hdc, s.f_ui);
+            SetTextColor(hdc, pal.text);
+            SetBkMode(hdc, TRANSPARENT as i32);
+            DrawTextW(hdc, crate::wide(message).as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(hdc, prev);
+        }
     });
 
     BitBlt(wdc, p.left, p.top, pw, ph, hdc, p.left, p.top, SRCCOPY);

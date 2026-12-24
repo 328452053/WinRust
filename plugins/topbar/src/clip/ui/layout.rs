@@ -111,6 +111,7 @@ pub(crate) fn sel_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, video: bool
         if has_undo {
             specs.push((SelAction::Undo, px(32, scale), true));
         }
+        specs.push((SelAction::Scroll, px(100, scale), false));
         specs.push((SelAction::Pin, px(62, scale), false));
         specs.push((SelAction::Edit, px(64, scale), false));
         specs.push((SelAction::Save, px(70, scale), false));

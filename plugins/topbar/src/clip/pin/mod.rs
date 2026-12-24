@@ -11,6 +11,7 @@ mod actions;
 mod window;
 
 pub(crate) use actions::{global};
+pub(in crate::clip) use window::spawn_long;
 pub(in crate::clip) use window::{spawn_pinned_window};
 #[cfg(test)]
 use actions::{scaled};
