@@ -2,7 +2,8 @@
 
 use super::*;
 use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
-use super::preview_state::{HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, media_flags, step_hold};
+use super::preview_state::{HoldInput, HoldStep, PV, PV_AWAY, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, step_hold, strip_flags};
+use super::thumbbar::{self, TbButton};
 
 /// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
 /// False when it has no windows (the caller shows the tip).
@@ -52,11 +53,12 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
 }
 
 unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32) {
-    let media = media_flags(&cards);
-    layout_with_media(pv, cards, cx, media);
+    let tb = thumbbar::for_cards(&cards);
+    let media = strip_flags(&cards, &tb);
+    layout_with_media(pv, cards, cx, media, tb);
 }
 
-unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: Vec<bool>) {
+unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: Vec<bool>, tb: Vec<Vec<TbButton>>) {
     let group_n = cards.iter().filter(|c| c.is_group()).count();
     let win_n = cards.len() - group_n;
     let pad = sc(GAP);
@@ -78,7 +80,7 @@ unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: V
     }
     let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, &media);
     if PV_GEN.get() == epoch {
-        PV.set(PvState { cards, rects, thumbs, icons, sep_y, sel: None, media, media_hot: None, cx });
+        PV.set(PvState { cards, rects, thumbs, icons, sep_y, sel: None, media, media_hot: None, tb, cx });
         InvalidateRect(pv, null(), 0);
     } else {
         let mut stale = PvState { thumbs, icons, ..PvState::default() };
@@ -124,9 +126,10 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if IsWindowVisible(hwnd) == 0 { return 0; }
             let (cards, had_media, cx) = PV.with_borrow(|p| (p.cards.clone(), p.media.clone(), p.cx));
             if cards.is_empty() { return 0; }
-            let media = media_flags(&cards);
+            let tb = thumbbar::for_cards(&cards);
+            let media = strip_flags(&cards, &tb);
             if media != had_media {
-                layout_with_media(hwnd, cards, cx, media);
+                layout_with_media(hwnd, cards, cx, media, tb);
             } else if had_media.iter().any(|&b| b) {
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -134,7 +137,11 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MOUSEMOVE => {
             let changed = PV.with_borrow_mut(|p| {
                 let k = card_at(&p.rects, x, y);
-                let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| media_hit(&p.rects[idx], x, y).map(|b| (idx, b)));
+                let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| {
+                    let n = p.tb.get(idx).map_or(0, Vec::len); // the app's own buttons replace the media glyphs
+                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y) } else { media_hit(&p.rects[idx], x, y) };
+                    hit.map(|b| (idx, b))
+                });
                 let c = p.sel != k || p.media_hot != mh;
                 p.sel = k;
                 p.media_hot = mh;
@@ -156,9 +163,18 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             let Some((k, card, r, media)) = PV.with_borrow(|p| card_at(&p.rects, x, y).map(|k| (k, p.cards[k].clone(), p.rects[k], p.media.get(k).copied().unwrap_or(false)))) else { return 0 };
             if msg == WM_LBUTTONUP && media {
-                if let Some(j) = media_hit(&r, x, y) {
-                    crate::quick::media(j);
-                    InvalidateRect(hwnd, null(), 0);
+                let tb = PV.with_borrow(|p| p.tb.get(k).cloned().unwrap_or_default());
+                if tb.is_empty() {
+                    if let Some(j) = media_hit(&r, x, y) {
+                        crate::quick::media(j);
+                        InvalidateRect(hwnd, null(), 0);
+                        return 0;
+                    }
+                } else if let Some(j) = tb_hit(&r, tb.len(), x, y) {
+                    if let Some(w) = card.window_hwnd() {
+                        thumbbar::click(w, tb[j as usize].id);
+                    }
+                    hide_preview();
                     return 0;
                 }
             }

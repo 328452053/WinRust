@@ -30,7 +30,7 @@ pub(super) unsafe fn create_host() {
     HOST.set(host);
     HOST_HWND.store(host as isize, Relaxed);
     // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (icon data).
-    for m in [WM_COPYDATA, SET_OVERLAY, DESKTOP_SWIPE, SH_MSG.get()] {
+    for m in [WM_COPYDATA, SET_OVERLAY, THUMBBAR_ADD, THUMBBAR_UPDATE, DESKTOP_SWIPE, SH_MSG.get()] {
         ChangeWindowMessageFilterEx(host, m, MSGFLT_ALLOW, null_mut());
     }
     // ITaskbarList::HrInit reads the task band from this property of the first Shell_TrayWnd, which is ours: without it

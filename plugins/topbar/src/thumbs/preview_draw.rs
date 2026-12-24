@@ -139,31 +139,46 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                     DrawIconEx(mem, (a.left + a.right - s) / 2, (a.top + a.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
                 }
                 if p.media.get(k).copied().unwrap_or(false) {
-                    let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
                     let sep_y = c.bottom - sc(MEDIA_H);
                     fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
-                    let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
-                    SelectObject(mem, fg);
-                    for (j, br) in media_rects(c).into_iter().enumerate() {
-                        let hot_btn = p.media_hot == Some((k, j as u8));
-                        let bg = if hot_btn && j == 1 {
-                            Some(pal().accent)
-                        } else if hot_btn {
-                            Some(mix(pal().hover, pal().text, 0.14))
-                        } else if j == 1 {
-                            Some(mix(pal().hover, pal().text, 0.07))
-                        } else {
-                            None
-                        };
-                        if let Some(bg) = bg {
-                            fill(mem, br, bg, sc(6));
+                    let tb = p.tb.get(k).map_or(&[][..], Vec::as_slice);
+                    if tb.is_empty() {
+                        let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
+                        let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+                        SelectObject(mem, fg);
+                        for (j, br) in media_rects(c).into_iter().enumerate() {
+                            let hot_btn = p.media_hot == Some((k, j as u8));
+                            let bg = if hot_btn && j == 1 {
+                                Some(pal().accent)
+                            } else if hot_btn {
+                                Some(mix(pal().hover, pal().text, 0.14))
+                            } else if j == 1 {
+                                Some(mix(pal().hover, pal().text, 0.07))
+                            } else {
+                                None
+                            };
+                            if let Some(bg) = bg {
+                                fill(mem, br, bg, sc(6));
+                            }
+                            let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if playing => "\u{E769}", _ => "\u{E768}" };
+                            let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
+                            text(mem, glyph, br, ink, DT_CENTER);
                         }
-                        let glyph = match j { 0 => "\u{E892}", 2 => "\u{E893}", _ if playing => "\u{E769}", _ => "\u{E768}" };
-                        let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
-                        text(mem, glyph, br, ink, DT_CENTER);
+                        SelectObject(mem, f);
+                        DeleteObject(fg);
+                    } else {
+                        // the app's own thumbnail-toolbar buttons (#1813): its icons, as on the Windows taskbar
+                        for (j, br) in tb_rects(c, tb.len()).into_iter().enumerate() {
+                            if p.media_hot == Some((k, j as u8)) {
+                                fill(mem, br, mix(pal().hover, pal().text, 0.14), sc(6));
+                            }
+                            let ic = tb[j].icon as HICON;
+                            let s = sc(16);
+                            if !ic.is_null() {
+                                DrawIconEx(mem, (br.left + br.right - s) / 2, (br.top + br.bottom - s) / 2, ic, s, s, 0, null_mut(), DI_NORMAL);
+                            }
+                        }
                     }
-                    SelectObject(mem, f);
-                    DeleteObject(fg);
                 }
             }
             PreviewCard::Group { members, work, .. } => {

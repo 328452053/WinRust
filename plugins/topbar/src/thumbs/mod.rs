@@ -97,6 +97,22 @@ fn media_hit(r: &RECT, x: i32, y: i32) -> Option<u8> {
     media_rects(r).iter().position(|b| x >= b.left && x < b.right && y >= b.top && y < b.bottom).map(|i| i as u8)
 }
 
+/// Button rects for the app's own thumbnail-toolbar buttons in the bottom `MEDIA_H` strip of card `r` (#1813).
+fn tb_rects(r: &RECT, n: usize) -> Vec<RECT> {
+    let mh = sc(MEDIA_H);
+    let (cy, cx) = (r.bottom - mh / 2, (r.left + r.right) / 2);
+    let (bh, bw, step) = (sc(24), sc(30), sc(36));
+    let span = (n as i32 - 1).max(0) * step;
+    (0..n as i32).map(|i| {
+        let x = cx - span / 2 + i * step - bw / 2;
+        RECT { left: x, top: cy - bh / 2, right: x + bw, bottom: cy - bh / 2 + bh }
+    }).collect()
+}
+
+fn tb_hit(r: &RECT, n: usize, x: i32, y: i32) -> Option<u8> {
+    tb_rects(r, n).iter().position(|b| x >= b.left && x < b.right && y >= b.top && y < b.bottom).map(|i| i as u8)
+}
+
 pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
     rects.iter().position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
@@ -105,6 +121,7 @@ mod icons;
 mod preview_draw;
 mod preview_state;
 mod preview_wnd;
+pub(crate) mod thumbbar;
 
 pub(crate) use cards::paint;
 pub(crate) use icons::{Thumbnail, register, take_exe_icons, unregister};
