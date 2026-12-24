@@ -63,17 +63,34 @@ pub(super) unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
     });
 }
 
+/// A card icon the shell renders the same way for every window that names `key`: from `EXE_CARDS` when an earlier
+/// popup loaded it, else `load()` now, kept for the next popups. The card holds a copy too, so a cache flush while the
+/// popup is open still leaves it an icon. None (nothing kept) when `load` finds none, so the next popup asks again.
+pub(super) unsafe fn shared_card_icon(key: ExeIcon, load: impl FnOnce() -> HICON) -> Option<CardIcon> {
+    if let Some(ic) = EXE_CARDS.with_borrow(|m| m.get(&key).copied()) { return Some(CardIcon { exe: key.0, own: CopyIcon(ic) }); }
+    let ic = load();
+    if ic.is_null() { return None; }
+    let own = CopyIcon(ic);
+    let exe = key.0.clone();
+    keep_exe_icon(key, ic);
+    Some(CardIcon { exe, own })
+}
+
 pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     // A window that names its own icon (the tools of wintools share one exe) keeps it, as the bar button does.
+    // The key is no file path, so the icon worker is never asked for it.
     let res = win_relaunch_icon(w);
     if !res.is_empty() {
-        let ic = relaunch_icon(&res, sc(48));
-        if !ic.is_null() { return CardIcon { exe: String::new(), own: ic }; }
+        if let Some(c) = shared_card_icon((format!("relaunch:{res}"), sc(48)), || relaunch_icon(&res, sc(48))) { return c; }
     }
     let exe = exe_of(w);
     if is_app_frame(&exe) {
-        let ic = store_icon_at(w, &win_aumid(w), sc(48));
-        if !ic.is_null() { return CardIcon { exe: String::new(), own: ic }; }
+        // keyed by the shell item `store_icon_at` renders, the path the worker would load for it
+        let aumid = win_aumid(w);
+        if let Some(app) = store_frame_aumid(w, &aumid) {
+            let key = (format!(r"shell:AppsFolder\{app}"), sc(48));
+            if let Some(c) = shared_card_icon(key, || store_icon_at(w, &aumid, sc(48))) { return c; }
+        }
     }
     // Generic hosts represent many unrelated applications; preserve the window's icon.
     let exe = if is_host(&exe) { String::new() } else { exe };

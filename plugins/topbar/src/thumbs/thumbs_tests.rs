@@ -1,7 +1,7 @@
 //! Unit tests for thumbs layout, hold hysteresis, media matching, and snap-group geometry.
 
 use super::*;
-use super::icons::{CARD_ICONS, CardIcon, EXE_CARDS, card_icon, fit_thumbnail, keep_exe_icon};
+use super::icons::{CARD_ICONS, CardIcon, EXE_CARDS, card_icon, fit_thumbnail, keep_exe_icon, resolve_icon, shared_card_icon};
 use super::preview_state::{
     HoldInput, HoldStep, PreviewHold, app_label, layout_pv_rects,
     narrow_by_title, step_hold,
@@ -57,6 +57,37 @@ fn a_programs_card_icon_outlives_the_popup_and_wins_over_the_window_icon() {
         let mut info: ICONINFO = zeroed();
         assert_eq!(GetIconInfo(own, &mut info), 0);
         assert_eq!(EXE_CARDS.with_borrow(|m| m.get(&(r"c:\a.exe".to_string(), sc(48))).copied()), Some(crisp));
+    }
+}
+
+#[test]
+fn a_store_or_relaunch_card_icon_is_rendered_once_for_every_popup() {
+    unsafe {
+        use super::*;
+        let key = || (r"shell:AppsFolder\Thumbs.Shared!App".to_string(), sc(48));
+        let loads = Cell::new(0);
+        let load = || {
+            loads.set(loads.get() + 1);
+            CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION))
+        };
+        // five popups showing the same app: the shell renders it for the first one only
+        let cards: Vec<CardIcon> = (0..5).map(|_| shared_card_icon(key(), load).expect("an icon")).collect();
+        assert_eq!(loads.get(), 1);
+        let kept = EXE_CARDS.with_borrow(|m| m.get(&key()).copied()).expect("kept for the next popup");
+        assert!(cards.iter().all(|c| resolve_icon(c) == kept));
+        // each card keeps a copy of its own, so a cache flush while it is open still leaves it an icon
+        EXE_CARDS.with_borrow_mut(|m| { m.remove(&key()); });
+        assert!(cards.iter().all(|c| !c.own.is_null() && c.own != kept && resolve_icon(c) == c.own));
+        DestroyIcon(kept);
+        for c in cards { if !c.own.is_null() { DestroyIcon(c.own); } }
+        // an icon the shell does not have is not kept: the next popup asks again
+        let misses = Cell::new(0);
+        let key = || ("relaunch:test-thumbs-missing.ico,0".to_string(), sc(48));
+        for _ in 0..2 {
+            assert!(shared_card_icon(key(), || { misses.set(misses.get() + 1); null_mut() }).is_none());
+        }
+        assert_eq!(misses.get(), 2);
+        assert!(EXE_CARDS.with_borrow(|m| !m.contains_key(&key())));
     }
 }
 
