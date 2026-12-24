@@ -26,8 +26,12 @@ pub(super) fn zip_name(rel: &Path) -> String {
 pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
     use crate::zipx::{self, Prepared, Writer};
     let mut entries = vec![];
+    let mut taken = std::collections::HashSet::new(); // lowercased: Windows unpacks names that differ in case onto one file
     for src in from {
-        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?;
+        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy();
+        // search results and the desktop can hold same-named items from different folders: "x.txt", "x (2).txt"...
+        let is_dir = src.is_dir();
+        let name = (1..).map(|n| crate::new_entry_name(&name, is_dir, n)).find(|n| taken.insert(n.to_lowercase())).unwrap();
         walk(src, PathBuf::from(name), &mut entries).map_err(|e| format!("{}: {e}", src.display()))?;
     }
     entries.retain(|e| e.0 != dest); // packing the folder the archive is written into

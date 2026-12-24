@@ -708,6 +708,25 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn zip_keeps_same_named_sources_apart() {
+        let d = tmp("zipsame");
+        for (dir, file, text) in [("a", "x.txt", "one"), ("b", "X.TXT", "two"), ("a/sub.d", "1.txt", "in a"), ("b/sub.d", "2.txt", "in b")] {
+            fs::create_dir_all(d.join(dir)).unwrap();
+            fs::write(d.join(dir).join(file), text).unwrap();
+        }
+        let z = d.join("out.zip");
+        let from = ["a/x.txt", "b/X.TXT", "a/sub.d", "b/sub.d"].map(|p| d.join(p));
+        zip_now(&from, &z, &Progress::new(String::new())).unwrap();
+        let names: Vec<String> = crate::zipx::list_dir(&z, "").unwrap().into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["X (2).TXT", "sub.d", "sub.d (2)", "x.txt"], "every source has its own name in the archive");
+        extract_one(&z, &d.join("back")).unwrap();
+        for (path, text) in [("x.txt", "one"), ("X (2).TXT", "two"), ("sub.d/1.txt", "in a"), ("sub.d (2)/2.txt", "in b")] {
+            assert_eq!(fs::read_to_string(d.join("back").join(path)).unwrap(), text, "{path}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Our ZIP against an independent implementation, both ways, and against Windows' own tar.
     #[test]
     fn zip_agrees_with_other_implementations() {
