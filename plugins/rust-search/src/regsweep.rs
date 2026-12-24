@@ -29,12 +29,20 @@ pub struct Hit {
     pub value: Option<String>,
 }
 impl Hit {
-    /// One line for the UI: HKCU\Software\Foo  ·  Name   (or the key alone for a whole entry).
+    /// One line for the UI: HKCU\Software\Foo  ·  Name   (or an explicit label for the entire key).
     pub fn describe(&self) -> String {
         let r = if self.root == Root::Hkcu { "HKCU" } else { "HKLM" };
-        match &self.value {
-            Some(v) => format!("{r}\\{}  \u{00B7}  {}", self.key, if v.is_empty() { "(Default)" } else { v }),
-            None => format!("{r}\\{}  (whole entry)", self.key),
+        match self.value.as_deref() {
+            Some(name) => {
+                let name = if name.is_empty() {
+                    winrust_common::t!("(По умолчанию)", "(Default)", zh: "（默认值）", tw: "（預設值）", ja: "（既定）", pt: "(Padrão)", cs: "(Výchozí)", es: "(Predeterminado)", de: "(Standard)", fr: "(Par défaut)", tr: "(Varsayılan)", ko: "(기본값)", uk: "(За замовчуванням)")
+                } else { name };
+                format!("{r}\\{}  \u{00B7}  {name}", self.key)
+            }
+            None => {
+                let label = winrust_common::t!("(весь раздел)", "(whole entry)", zh: "（整个项）", tw: "（整個機碼）", ja: "（キー全体）", pt: "(chave inteira)", cs: "(celý klíč)", es: "(clave completa)", de: "(gesamter Schlüssel)", fr: "(clé entière)", tr: "(anahtarın tamamı)", ko: "(키 전체)", uk: "(увесь розділ)");
+                format!("{r}\\{}  {label}", self.key)
+            }
         }
     }
 }
@@ -266,6 +274,16 @@ pub fn delete(hits: &[Hit]) -> Report {
 mod tests {
     use super::*;
     use std::os::windows::process::CommandExt; // no console window per reg.exe
+
+    #[test]
+    fn preview_distinguishes_default_named_and_whole_key() {
+        let mut hit = Hit { root: Root::Hkcu, key: "Example".into(), value: Some("Settings".into()) };
+        assert_eq!(hit.describe(), "HKCU\\Example  ·  Settings");
+        hit.value = Some(String::new());
+        assert_eq!(hit.describe(), "HKCU\\Example  ·  (По умолчанию)");
+        hit.value = None;
+        assert_eq!(hit.describe(), "HKCU\\Example  (весь раздел)");
+    }
 
     #[test]
     #[ignore = "writes to the Windows registry; run only in a disposable Windows VM"]
