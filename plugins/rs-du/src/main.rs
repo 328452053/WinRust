@@ -70,11 +70,13 @@ fn older(p: &Path, age: std::time::Duration) -> bool {
 /// `path_of(recs, id, _).1`, capped at `cap`, without building the path: stops walking once `cap` parts are counted.
 fn depth_of(recs: &HashMap<u32, Rec>, mut id: u32, cap: usize) -> usize {
     let mut d = 0;
-    while d < cap.min(128) && id != ROOT {
+    while d < cap.min(MAX_CHAIN) && id != ROOT {
         d += 1;
         let Some(r) = recs.get(&id) else { break };
         id = r.parent;
     }
+    // path_of adds a "?" for a chain it had to cut off
+    if d == MAX_CHAIN && id != ROOT && d < cap { d += 1; }
     d
 }
 

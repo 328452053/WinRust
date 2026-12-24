@@ -8,7 +8,7 @@ pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
 pub const ROOT: u32 = 5;
 // Windows extended paths are at most 32767 UTF-16 units; the shortest component plus a separator is two units, so
 // 32768 parents cover every representable path and still break parent cycles in damaged metadata.
-const MAX_CHAIN: usize = 32768;
+pub const MAX_CHAIN: usize = 32768;
 const EXT_PATH_MAX: usize = 32768; // 32767 UTF-16 path units plus the terminating NUL
 
 pub struct Rec { pub parent: u32, pub name: String, pub dir: bool, pub alloc: u64, pub logical: u64 }

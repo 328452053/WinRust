@@ -51,7 +51,7 @@ pub(crate) fn show_recent(h: HWND) {
 pub(crate) fn recent_answered(h: HWND, r: Recent) {
     if !wm::NETWORK_NAV.is_live(r.request) || !ui::recent() { return; }
     let (mut rows, picked) = (r.rows, selected().2);
-    sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), false);
+    sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed), None);
     show_rows(h, rows, !r.done);
     unsafe { select_paths(&picked) };
 }

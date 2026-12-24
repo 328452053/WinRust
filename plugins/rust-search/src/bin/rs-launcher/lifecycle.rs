@@ -137,7 +137,6 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
     mods_rt::search_card(!run);
 }
-
 pub(crate) unsafe fn hide(h: HWND) {
     KillTimer(h, T_DEACTIVATE); // the card closes on its own now: a pending re-check must not hide it again
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for
