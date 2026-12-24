@@ -13,7 +13,7 @@ pub struct Exclude {
 impl Exclude {
     /// `comps`: a path's names below the drive's root, outermost first, as stored (any case).
     pub fn hides(&self, drive: char, comps: &[&str]) -> bool {
-        let same = |c: &&str, p: &String| c.eq_ignore_ascii_case(p) || (!c.is_ascii() && c.to_lowercase() == *p);
+        let same = |c: &&str, p: &String| c.eq_ignore_ascii_case(p) || (!c.is_ascii() && lower_eq(c, p));
         match self.drive {
             Some(d) => d == drive.to_ascii_uppercase() && comps.len() >= self.parts.len() && comps.iter().zip(&self.parts).all(|(c, p)| same(c, p)),
             None => comps.windows(self.parts.len()).any(|w| w.iter().zip(&self.parts).all(|(c, p)| same(c, p))),
@@ -30,6 +30,16 @@ impl Exclude {
         let rest = self.parts.join("\\");
         self.drive.map_or_else(|| format!("\\{rest}"), |d| format!("{d}:\\{rest}"))
     }
+}
+
+/// `name.to_lowercase() == lower` without building the lowered name: the service asks this for every hit, rule and
+/// window, and a mismatch shows at the first character. `str::to_lowercase` writes a word-final `Σ` as `ς`, which
+/// `char::to_lowercase` does not, so names with a `Σ` take the full path.
+fn lower_eq(name: &str, lower: &str) -> bool {
+    if name.contains('\u{3a3}') {
+        return name.to_lowercase() == lower;
+    }
+    name.chars().flat_map(char::to_lowercase).eq(lower.chars())
 }
 
 pub fn parse_excludes(text: &str) -> Vec<Exclude> {
@@ -172,5 +182,18 @@ mod tests {
             assert_eq!(hidden(&rules, path), rules.iter().any(|r| r.hides('C', &comps)), "{path}");
         }
         assert!(!hidden(&rules, r"relative\.git"));
+    }
+
+    #[test]
+    fn lazy_lowercase_agrees_with_str_to_lowercase() {
+        let names = ["\u{c4}RGER", "\u{e4}rger", "\u{212a}", "\u{130}stanbul", "\u{3a3}", "O\u{3a3}", "\u{3a3}A", "\u{39f}\u{3a3}\u{39f}", "文档", "Zdj\u{118}cia", ""];
+        for name in names {
+            for other in names.iter().map(|n| n.to_lowercase()).chain(["k".into(), "i\u{307}stanbul".into(), "o\u{3c3}".into(), "o\u{3c2}".into()]) {
+                assert_eq!(lower_eq(name, &other), name.to_lowercase() == other, "{name} vs {other}");
+            }
+        }
+        let rule = &parse_excludes("\u{e4}rger\\zdj\u{119}cia")[0];
+        assert!(rule.hides('C', &["Daten", "\u{c4}RGER", "ZDJ\u{118}CIA", "x.txt"]));
+        assert!(!rule.hides('C', &["\u{c4}RGER", "Zdjecia"]));
     }
 }
