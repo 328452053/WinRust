@@ -9,6 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, 
 mod backdrop;
 mod bar;
 mod cache;
+mod corners;
 mod fonts;
 mod glass;
 mod palette;
@@ -27,6 +28,7 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font,
     system_font_substitute, ui_face,
@@ -49,6 +51,7 @@ pub use windows_looks::{
 
 use bar::{clear_tray_all, invalidate_all as invalidate_bar, invalidate_opacity};
 use cache::{Cached, CachedU8, Flag, now_ms, stale};
+use corners::{invalidate_corners, square_with};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
 use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
@@ -110,10 +113,10 @@ impl Style {
         }
         ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
     }
-    /// Square corners everywhere.
+    /// Square corners everywhere: the user's choice, else the style's own.
     // only the terminal keeps the monospace, square look; tiling uses the same sans and rounded shapes as the rest
     pub fn square(self) -> bool {
-        matches!(self, Style::Terminal | Style::Win98)
+        square_with(self, corners())
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
@@ -146,6 +149,7 @@ pub fn reload() {
     invalidate_glass();
     invalidate_colors();
     invalidate_fonts();
+    invalidate_corners();
     reload_manual_style();
     if windows_looks::reload() {
         invalidate_colors();
@@ -260,7 +264,7 @@ mod tests {
         assert_eq!(Style::parse("win11-dark"), Style::Win11Dark);
         assert!(Style::Win11Light.light());
         assert!(!Style::Win11Dark.light());
-        assert!(!Style::Win11Light.square() && !Style::Win11Dark.square());
+        assert!(!square_with(Style::Win11Light, Corners::Style) && !square_with(Style::Win11Dark, Corners::Style));
         assert!(!Style::Win11Light.beta() && !Style::Win11Dark.beta());
         assert_eq!(PALS[8].bg, rgb(243, 243, 243));
         assert_eq!(PALS[9].bg, rgb(32, 32, 32));

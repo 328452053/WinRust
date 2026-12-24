@@ -1,8 +1,8 @@
 //! Saved look templates (themes.txt), shareable look codes, and bar settings reset.
 use super::{
-    AutoHide, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
+    AutoHide, Corners, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
     save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, style, windows_looks,
-    set_bar_size, set_floating, set_icon_size, reset_side, set_start_left, set_style, write_file,
+    set_bar_size, set_floating, set_icon_size, reset_side, set_start_left, set_style, try_set_corners, write_file,
 };
 
 /// A saved look (a "template"): the style, the user's colours and the bar's opacity. One per line of
@@ -136,6 +136,7 @@ pub fn reset_all() {
     clear_tray_all();
     set_start_left(false);
     set_alttab_per_monitor(false);
+    let _ = try_set_corners(Corners::Style);
     Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
 }
 
