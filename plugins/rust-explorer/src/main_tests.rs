@@ -36,6 +36,21 @@ mod tests {
     }
 
     #[test]
+    fn a_zip_on_the_command_line_opens_the_archive_itself() {
+        let d = std::env::temp_dir().join(format!("rx-startzip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let z = d.join("a.zip");
+        std::fs::write(&z, b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        let parse = |args: &[String]| super::parse_start_target(args.iter().cloned());
+        // a double click on the desktop starts us with the archive: open it, not the folder holding it (#1788)
+        assert_eq!(parse(&[z.to_string_lossy().into_owned()]), (z.clone(), None));
+        // /select still means "show this file in its folder"
+        assert_eq!(parse(&[format!("/select,{}", z.display())]), (d.clone(), Some("a.zip".into())));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn new_window_keeps_the_default_folder_and_file_selection() {
         use std::path::PathBuf;
         let parse = |args: &[&str]| super::parse_start_target(args.iter().map(|a| (*a).to_string()));

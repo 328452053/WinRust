@@ -72,6 +72,10 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
         }
         return (p, None);
     }
+    // a .zip is an archive, opened like a folder: the archive itself, not its folder with the file selected (#1788)
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file() {
+        return (p, None);
+    }
     match (p.is_file(), p.parent()) {
         (true, Some(d)) => (d.to_path_buf(), p.file_name().map(|n| n.to_string_lossy().into_owned())),
         _ => (p, None),

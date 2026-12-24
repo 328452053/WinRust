@@ -202,6 +202,15 @@ pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     }
 }
 
+/// What activating a .zip file does (#1788): the user's default program when the folder menu's "Open .zip files with
+/// the default app" option is on, its own window on the desktop, or the built-in viewer in a folder window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ZipOpen { Shell, NewWindow, Viewer }
+
+pub(super) fn zip_open(desktop: bool, default_app: bool) -> ZipOpen {
+    if default_app { ZipOpen::Shell } else if desktop { ZipOpen::NewWindow } else { ZipOpen::Viewer }
+}
+
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a file inside a zip: a real copy in the temp folder first
@@ -212,39 +221,43 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
-    let zip = !is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file();
+    let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
-    else if (is_dir || zip) && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if is_dir && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
     else if is_dir { load(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
-    else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
+    else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
-    else {
-        // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
-        // server, a phone or a slow network file), and the window's messages (right click, keys) must keep
-        // running meanwhile. "open" first: on Media Player's file types the default verb is "play", a COM
-        // delegate that hands the file over through COM. Our Player only gets the file as the argument of
-        // "open", so the default verb opened an empty Player and left the menu loop stuck.
-        let hw = h as usize; // HWND is not Send
-        let path = p;
-        std::thread::spawn(move || unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-            // like Explorer: the program starts in the file's folder (games look for files next to it)
-            let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
-            let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
-            let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            // declined UAC prompt: no means no
-            if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
-                // a type that has no "open" verb keeps the default one
-                ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            }
-            // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
-            // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
-            sh::keep_on_screen(sh::top_windows());
-        });
-    }
+    else { shell_open(h, p); }
 }
 
+/// Opens a file with the user's default program through `ShellExecuteW("open")` on a worker thread (a zip too, when
+/// the folder menu's option is on, #1788).
+fn shell_open(h: HWND, p: PathBuf) {
+    // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
+    // server, a phone or a slow network file), and the window's messages (right click, keys) must keep
+    // running meanwhile. "open" first: on Media Player's file types the default verb is "play", a COM
+    // delegate that hands the file over through COM. Our Player only gets the file as the argument of
+    // "open", so the default verb opened an empty Player and left the menu loop stuck.
+    let hw = h as usize; // HWND is not Send
+    let path = p;
+    std::thread::spawn(move || unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        // like Explorer: the program starts in the file's folder (games look for files next to it)
+        let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
+        let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+        let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
+        // declined UAC prompt: no means no
+        if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
+            // a type that has no "open" verb keeps the default one
+            ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
+        }
+        // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
+        // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
+        sh::keep_on_screen(sh::top_windows());
+    });
+}
 
 #[cfg(test)]
 mod new_entry_tests {
@@ -280,6 +293,14 @@ mod new_entry_tests {
         fs::write(d.join("New text document (2).txt"), "").unwrap();
         assert_eq!(new_entry(&d, "New text document.txt", false).unwrap(), "New text document (3).txt");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_zip_opens_with_the_default_app_only_when_the_option_is_on() {
+        assert_eq!(zip_open(false, false), ZipOpen::Viewer); // a folder window: the built-in viewer
+        assert_eq!(zip_open(true, false), ZipOpen::NewWindow); // the desktop: in its own window (#738)
+        assert_eq!(zip_open(false, true), ZipOpen::Shell); // "Open .zip files with the default app"
+        assert_eq!(zip_open(true, true), ZipOpen::Shell);
     }
 
     #[test]

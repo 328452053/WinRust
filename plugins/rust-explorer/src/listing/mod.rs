@@ -105,6 +105,11 @@ pub(super) fn auto_sizes_marker() -> PathBuf { mixed_marker().with_file_name("au
 
 pub(super) fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer").join("folders-mixed") }
 
+/// "Open .zip files with the default app" (the folder menu switch, #1788): the marker is absent by default, so a .zip opens like a folder.
+pub(super) fn zip_default_marker() -> PathBuf { mixed_marker().with_file_name("zip-default-app") }
+
+pub(super) fn zip_default_app() -> bool { zip_default_marker().exists() }
+
 pub(super) fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
 
 /// The user turned date grouping off in Downloads (the menu switch there): without this Downloads is grouped like Explorer's.
