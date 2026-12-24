@@ -6,7 +6,7 @@ use crate::autostart::{
 };
 use crate::restarts::{PAUSE, Restarts};
 use crate::schedule;
-use crate::shell::{bar_up, dir, find_exe, hotkey_loop, log, watch_stray_windows, wide};
+use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -98,7 +98,7 @@ pub(crate) fn overlay() {
     let hk = find_exe("reshell.exe");
     if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
     let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
-    let desktop = dir().join("rust-explorer.exe");
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     if policy.custom_desktop && desktop.exists() && !up() { log(&format!("desktop spawn -> {:?}", quiet(&desktop).arg("--desktop").spawn().map(|_| ()))); }
     if replace {

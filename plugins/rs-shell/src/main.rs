@@ -79,7 +79,43 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use crate::{autostart::*, lnk::*, overlay::*};
+    use crate::{autostart::*, lnk::*, overlay::*, shell::find_explorer};
+
+    #[test]
+    fn finds_rust_explorer_next_to_shell_then_program_files_folders() {
+        let base = std::env::temp_dir().join(format!("winrust-find-explorer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (own, pf) = (base.join("own"), base.join("pf"));
+        let (rx_dir, top_dir) = (pf.join("rust-explorer"), pf.join("topbar"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&rx_dir).unwrap();
+        std::fs::create_dir_all(&top_dir).unwrap();
+
+        // Missing everywhere: None.
+        assert_eq!(find_explorer(&own, &pf), None);
+
+        // Directory named rust-explorer.exe is ignored.
+        let own_exe = own.join("rust-explorer.exe");
+        std::fs::create_dir(&own_exe).unwrap();
+        assert_eq!(find_explorer(&own, &pf), None);
+        std::fs::remove_dir(&own_exe).unwrap();
+
+        // Fallback to topbar's folder.
+        let top_exe = top_dir.join("rust-explorer.exe");
+        std::fs::write(&top_exe, b"top").unwrap();
+        assert_eq!(find_explorer(&own, &pf), Some(top_exe));
+
+        // Program Files\rust-explorer takes precedence over topbar.
+        let rx_exe = rx_dir.join("rust-explorer.exe");
+        std::fs::write(&rx_exe, b"rx").unwrap();
+        assert_eq!(find_explorer(&own, &pf), Some(rx_exe));
+
+        // Next to rs-shell.exe takes precedence over Program Files folders.
+        std::fs::write(&own_exe, b"own").unwrap();
+        assert_eq!(find_explorer(&own, &pf), Some(own_exe));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
     #[test]
     fn native_desktop_overrides_replacement_and_prevents_desktop_respawn() {
         for replace in [false, true] {

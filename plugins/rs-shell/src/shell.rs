@@ -2,7 +2,7 @@ use crate::autostart::{autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
 use crate::restarts::Restarts;
 use crate::{NO_WINDOW, quiet};
-use std::{os::windows::process::CommandExt, path::PathBuf, ptr, thread, time::{Duration, Instant}};
+use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{
     core::BOOL,
     Win32::{
@@ -15,11 +15,30 @@ pub(crate) fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() 
 
 pub(crate) fn dir() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 
+fn program_files() -> PathBuf {
+    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
+}
+
 /// An exe next to us, else the one the topbar plugin installed (the rust-explorer plugin keeps only its own files in its folder).
 pub(crate) fn find_exe(name: &str) -> PathBuf {
     let own = dir().join(name);
     if own.exists() { return own; }
-    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("topbar").join(name)
+    program_files().join("topbar").join(name)
+}
+
+/// Finds `rust-explorer.exe` next to `rs-shell.exe`, else in its Program Files folder, else in topbar's folder.
+pub(crate) fn find_explorer(own_dir: &Path, program_files: &Path) -> Option<PathBuf> {
+    [
+        own_dir.join("rust-explorer.exe"),
+        program_files.join("rust-explorer").join("rust-explorer.exe"),
+        program_files.join("topbar").join("rust-explorer.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
+    find_explorer(&dir(), &program_files())
 }
 
 pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
@@ -108,7 +127,7 @@ pub(crate) fn run_shell() {
     // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
     thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
     // the desktop first: with no explorer the screen stays black until it is up
-    let desktop = dir().join("rust-explorer.exe");
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     // the rust-explorer desktop: class "Progman" (so Wallpaper Engine finds it), title "rs-desktop" (explorer's is "Program Manager")
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
@@ -168,7 +187,10 @@ pub(crate) fn hotkey_loop() {
         while winrust_common::msg::next(&mut m) {
             match (m.message == WM_HOTKEY).then_some(m.wParam) {
                 Some(1) => winrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
-                Some(2) => { let fm = dir().join("rust-explorer.exe"); let _ = quiet(if fm.exists() { fm } else { "explorer.exe".into() }).spawn(); }
+                Some(2) => {
+                    let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
+                    let _ = quiet(fm).spawn();
+                }
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }
         }
