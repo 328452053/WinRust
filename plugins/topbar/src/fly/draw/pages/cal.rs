@@ -23,12 +23,17 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         text(dc, "\u{E70E}", rm(CAL_W - 84, 10, CAL_W - 52, 42), pal().text, DT_CENTER);
         text(dc, "\u{E70D}", rm(CAL_W - 48, 10, CAL_W - 16, 42), pal().text, DT_CENTER);
         SelectObject(dc, f_small);
+        let n = crate::rem::now();
+        let picked = pick_day();
+        if (picked.0, picked.1) == (y, m) {
+            if let Some(label) = day_distance((n.0, n.1, n.2), picked) {
+                text(dc, &label, rm(18, 37, CAL_W - 18, 55), pal().accent, DT_LEFT);
+            }
+        }
         for (i, d) in weekday_initials().iter().enumerate() {
             text(dc, d, rm(18 + 42 * i as i32, 54, 60 + 42 * i as i32, 78), pal().dim, DT_CENTER);
         }
         let (first, dim) = cal_grid(y, m);
-        let n = crate::rem::now();
-        let picked = pick_day();
         let page = calendar_page();
         let lunar_ui = lunar_ui();
         SelectObject(dc, f_txt);

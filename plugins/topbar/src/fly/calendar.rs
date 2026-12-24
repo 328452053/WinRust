@@ -65,6 +65,34 @@ pub(super) fn cal_grid(y: i32, m: i32) -> (i32, i32) {
     (first, dim)
 }
 
+/// Compare local calendar dates, not elapsed hours across a clock change.
+pub(super) fn day_distance(today: (i32, i32, i32), picked: (i32, i32, i32)) -> Option<String> {
+    let serial = |(y, m, d)| crate::lunar::days_from_civil(y, m as u32, d as u32);
+    let delta = serial(picked) - serial(today);
+    let n = delta.abs();
+    match delta.cmp(&0) {
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some(tf!("Дней до даты: {n}", "Days ahead: {n}",
+            ja: "あと{n}日", pt: "Dias restantes: {n}", zh: "距今天还有 {n} 天", tw: "距今天還有 {n} 天",
+            cs: "Zbývá dní: {n}", es: "Días restantes: {n}", de: "Tage bis dahin: {n}", fr: "Jours restants : {n}",
+            tr: "Kalan gün: {n}", ko: "오늘부터 {n}일 후", uk: "Днів до дати: {n}")),
+        std::cmp::Ordering::Less => Some(tf!("Дней назад: {n}", "Days ago: {n}",
+            ja: "{n}日前", pt: "Dias atrás: {n}", zh: "距今天已过 {n} 天", tw: "距今天已過 {n} 天",
+            cs: "Uplynulo dní: {n}", es: "Días transcurridos: {n}", de: "Tage zuvor: {n}", fr: "Jours écoulés : {n}",
+            tr: "Geçen gün: {n}", ko: "오늘부터 {n}일 전", uk: "Днів тому: {n}")),
+    }
+}
+
+#[test]
+fn calendar_distance_counts_civil_days_in_both_directions() {
+    let leap = (2024, 2, 29);
+    assert_eq!(day_distance(leap, leap), None);
+    assert_eq!(day_distance((2024, 2, 28), (2024, 3, 1)).as_deref(), Some("Дней до даты: 2"));
+    assert_eq!(day_distance((2024, 3, 1), leap).as_deref(), Some("Дней назад: 1"));
+    assert_eq!(day_distance((2025, 1, 1), (2024, 12, 31)).as_deref(), Some("Дней назад: 1"));
+    assert_eq!(day_distance((2023, 12, 31), (2024, 12, 31)).as_deref(), Some("Дней до даты: 366"));
+}
+
 /// The day the reminders are for: the one clicked in the month, else today.
 pub(super) fn pick_day() -> (i32, i32, i32) {
     let p = SELDAY.get();
