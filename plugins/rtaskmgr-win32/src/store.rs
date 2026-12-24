@@ -132,7 +132,7 @@ pub fn parse(text: &str) -> Settings {
                 // «страница:ширина,ширина,...»
                 if let Some((p, ws)) = v.split_once(':') {
                     if let Ok(p) = p.parse::<usize>() {
-                        let w: Vec<f64> = ws.split(',').filter_map(|x| x.parse::<f64>().ok()).collect();
+                        let w: Vec<f64> = ws.split(',').map(|x| x.parse().ok().filter(|w| (0.0..=10_000.0).contains(w)).unwrap_or(0.0)).collect();
                         if w.iter().any(|w| *w > 0.0) {
                             s.colw.insert(p, w);
                         }
@@ -143,7 +143,10 @@ pub fn parse(text: &str) -> Settings {
                 let p: Vec<&str> = v.split('|').collect();
                 if let [name, cpu, secs, act, hits, ref rest @ ..] = p[..] {
                     if rest.len() <= 1 {
-                        if let (Ok(cpu), Ok(secs)) = (cpu.parse(), secs.parse()) {
+                        if let (Ok(cpu), Ok(secs)) = (cpu.parse::<f32>(), secs.parse()) {
+                            if !cpu.is_finite() || cpu < 0.0 {
+                                continue; // a rule that never holds, or always
+                            }
                             let act = match act {
                                 "lower" => RuleAct::Lower,
                                 "notify" => RuleAct::Notify,
@@ -296,5 +299,8 @@ mod tests {
         assert_eq!(s.pos.0, -16000);
         assert!(s.rules.is_empty());
         assert_eq!(s.view, 0);
+        let s = parse("rule=a|NaN|5|lower|0\nrule=b|-1|5|lower|0\nrule=c|inf|5|lower|0\nrule=d|0|5|lower|0\ncolw=1:80,NaN,inf,-5,90");
+        assert_eq!(s.rules.iter().map(|r| r.proc.as_str()).collect::<Vec<_>>(), ["d"]);
+        assert_eq!(s.colw[&1], [80.0, 0.0, 0.0, 0.0, 90.0]);
     }
 }

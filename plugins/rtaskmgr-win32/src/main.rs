@@ -93,12 +93,12 @@ fn bring_running_forward(hidden: bool) -> bool {
 }
 
 fn main() {
-    if let Some(i) = std::env::args().position(|a| a == "--net-selftest") {
-        if let Some(out) = std::env::args().nth(i + 1) {
+    if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
+        if let Some(out) = winrust_common::launch::args().nth(i + 1) {
             return net_selftest(&out);
         }
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     // установщик при удалении: вернуть всё, что включили на странице «Ускорение» (код выхода 1 = что-то не вернулось)
     if args.first().is_some_and(|a| a == "--undo-speed") {
         let errs = boost::undo_all();

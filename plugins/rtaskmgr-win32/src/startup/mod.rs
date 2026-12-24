@@ -187,6 +187,8 @@ mod tests {
         let xml = r#"<?xml version="1.0" encoding="UTF-16"?><Task><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>
             <Settings><Enabled>false</Enabled></Settings><Actions Context="Author"><Exec><Command>C:\Program Files\App\up.exe</Command><Arguments>/silent &amp; /x</Arguments></Exec></Actions></Task>"#;
         assert_eq!(parse_task(xml), Some((r#""C:\Program Files\App\up.exe" /silent & /x"#.to_string(), false)));
+        let two = xml.replace("<Exec>", r#"<Exec id="a">"#).replace("</Actions>", r#"<Exec/><Exec  id="b"><Command>b.exe</Command></Exec></Actions>"#);
+        assert_eq!(parse_task(&two).unwrap().0, r#""C:\Program Files\App\up.exe" /silent & /x ; b.exe"#, "видны оба действия");
         assert_eq!(parse_task(&xml.replace("LogonTrigger", "TimeTrigger")), None, "по расписанию — не автозагрузка");
         assert!(parse_task(&xml.replace("<Settings><Enabled>false</Enabled></Settings>", "<Settings></Settings>")).unwrap().1);
         let mut bytes = vec![0xFF, 0xFE];

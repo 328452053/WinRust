@@ -11,25 +11,41 @@ pub(super) fn xml_unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-/// Текст первого элемента `<tag>` внутри `xml`.
-pub(super) fn tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let rest = &xml[xml.find(&open)? + open.len()..];
-    Some(&rest[..rest.find(&format!("</{tag}>"))?])
+/// Текст первого элемента `<tag>` (возможно, с атрибутами) внутри `xml`.
+pub(super) fn tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> { tags(xml, tag).next() }
+
+fn tags<'a>(xml: &'a str, tag: &str) -> impl Iterator<Item = &'a str> {
+    let (open, close) = (format!("<{tag}"), format!("</{tag}>"));
+    let mut rest = xml;
+    std::iter::from_fn(move || loop {
+        rest = &rest[rest.find(&open)? + open.len()..];
+        if !rest.starts_with(|c: char| c == '>' || c.is_whitespace()) {
+            continue; // <ExecX>, <Exec/>
+        }
+        let (head, body) = rest.split_once('>')?;
+        rest = body;
+        if !head.ends_with('/') {
+            let (text, after) = body.split_once(&close)?;
+            rest = after;
+            return Some(text);
+        }
+    })
 }
 
-/// (команда, включена) из XML задачи; None — задача не запускается при входе или загрузке, или не запускает программу.
+/// (команда, включена) из XML задачи, несколько действий — через «;»; None — задача не запускается при входе или загрузке, или не запускает программу.
 pub fn parse_task(xml: &str) -> Option<(String, bool)> {
     let triggers = tag(xml, "Triggers")?;
     if !triggers.contains("<LogonTrigger") && !triggers.contains("<BootTrigger") {
         return None;
     }
-    let exec = tag(xml, "Exec")?;
-    let cmd = xml_unescape(tag(exec, "Command")?.trim());
-    let args = tag(exec, "Arguments").map(|a| xml_unescape(a.trim())).unwrap_or_default();
-    let quoted = if cmd.contains(' ') && !cmd.starts_with('"') { format!("\"{cmd}\"") } else { cmd };
+    let commands: Vec<String> = tags(xml, "Exec").filter_map(|exec| {
+        let cmd = xml_unescape(tag(exec, "Command")?.trim());
+        let args = tag(exec, "Arguments").map(|a| xml_unescape(a.trim())).unwrap_or_default();
+        let quoted = if cmd.contains(' ') && !cmd.starts_with('"') { format!("\"{cmd}\"") } else { cmd };
+        Some(if args.is_empty() { quoted } else { format!("{quoted} {args}") })
+    }).collect();
     let enabled = !tag(xml, "Settings").is_some_and(|s| s.contains("<Enabled>false</Enabled>"));
-    Some((if args.is_empty() { quoted } else { format!("{quoted} {args}") }, enabled))
+    (!commands.is_empty()).then(|| (commands.join(" ; "), enabled))
 }
 
 pub(super) fn decode_task_file(b: &[u8]) -> String {
