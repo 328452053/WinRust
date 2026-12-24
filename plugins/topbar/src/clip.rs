@@ -6,6 +6,7 @@ mod text;
 mod ui;
 pub(crate) mod pin;
 mod lens;
+mod frame;
 pub(crate) mod hint;
 mod actions;
 mod capture;

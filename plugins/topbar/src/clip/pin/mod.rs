@@ -1,6 +1,7 @@
 //! Each pin owns its bitmap on its own message loop. Global actions send messages only.
 use super::*;
 use crate::wide;
+use super::frame;
 
 static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 const SHOW: u32 = WM_APP + 1;
