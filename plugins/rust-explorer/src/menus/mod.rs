@@ -107,6 +107,11 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
     }
 }
 
+/// The switch in the folder menu and in the desktop's View menu (#1425).
+pub(super) fn full_menu_label() -> &'static str {
+    t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням")
+}
+
 /// (offers "Run as administrator", offers "Edit"), by extension: the types Windows registers those verbs for.
 fn script_verbs(path: &Path) -> (bool, bool) {
     let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -182,8 +187,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Some(pt)
     });
     // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
-    // (a phone, a running job) or with Shift, which asks for its extended verbs.
-    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 {
+    // (a phone, a running job), with Shift, which asks for its extended verbs, or when the user prefers it (#1425).
+    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, extra, at, true)
     } else {
         let (id, share_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);

@@ -68,7 +68,8 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Some((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive", uk: "Показати OneDrive у швидкому доступі")))
     } else { None };
     // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs.
-    let picked = if unsafe { GetKeyState(0x10) } < 0 {
+    // The full menu at once (#1425) is for real folders: the Shell may have none for the other rows.
+    let picked = if unsafe { GetKeyState(0x10) } < 0 || (path.is_absolute() && full_menu_marker().exists()) {
         shell_nav_menu(h, &path, pinned_row, onedrive, at)
     } else {
         match quick_nav_menu(h, &path, pinned_row, onedrive, at) {
