@@ -2,82 +2,72 @@ import os, sys, glob, re
 
 CATEGORIES = {"Apps","Themes","Wallpapers","Mods","Tools","Games","Fun","Productivity"}
 
+# Mirrors Manifest::parse and validate in common/src/store/mod.rs: CI must accept exactly what the Store accepts.
+STRINGS = ("name", "description", "category", "version", "download", "sha256", "icon", "video")
+ARRAYS = ("screenshots", "permissions")
+
+def parse_string(value):
+    v = value.strip()
+    if len(v) < 2 or not (v.startswith('"') and v.endswith('"')):
+        raise ValueError(f"expected a quoted string, got: {v}")
+    escapes = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+    return re.sub(r"\\(.)", lambda e: escapes.get(e[1], e[0]), v[1:-1], flags=re.S)
+
+def parse_array(value):
+    if not (value.startswith("[") and value.endswith("]")):
+        raise ValueError(f"expected an array, got: {value}")
+    # split on commas that are outside quotes; a backslash keeps the next character as it is
+    items, cur, in_str = [], "", False
+    for tok in re.findall(r'\\.|.', value[1:-1], flags=re.S):
+        if tok == '"':
+            in_str = not in_str
+        if tok == "," and not in_str:
+            items.append(cur)
+            cur = ""
+        else:
+            cur += tok
+    items.append(cur)
+    return [parse_string(i) for i in items if i.strip()]
+
 def parse(text):
     m = {}
-    arrays = {}
-    for raw in text.splitlines():
+    for raw in text.split("\n"):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
         if "=" not in line:
             raise ValueError(f"bad line: {line}")
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if value.startswith("[") and value.endswith("]"):
-            inner = value[1:-1].strip()
-            items = []
-            parsed = []
-            if inner:
-                # simple split on commas inside quotes
-                cur = ""
-                in_str = False
-                for ch in inner:
-                    if ch == '"':
-                        in_str = not in_str
-                        cur += ch
-                    elif ch == "," and not in_str:
-                        items.append(cur.strip())
-                        cur = ""
-                    else:
-                        cur += ch
-                if cur.strip():
-                    items.append(cur.strip())
-                parsed = []
-                for it in items:
-                    it = it.strip()
-                    if not (it.startswith('"') and it.endswith('"')):
-                        raise ValueError(f"bad array item: {it}")
-                    parsed.append(it[1:-1])
-                arrays[key] = parsed
-                m[key] = parsed
-            else:
-                m[key] = parsed
-        else:
-            if not (value.startswith('"') and value.endswith('"')):
-                raise ValueError(f"expected quoted string: {value}")
-            m[key] = value[1:-1]
+        key, value = (x.strip() for x in line.split("=", 1))
+        if key in STRINGS:
+            m[key] = parse_string(value)
+        elif key in ARRAYS:
+            m[key] = parse_array(value)
+        # unknown keys are ignored, as the Store ignores them
     return m
 
 def validate(m):
     errs = []
-    if not m.get("name"):
-        errs.append("name is required")
-    elif len(m["name"]) > 64:
-        errs.append("name too long")
-    if not m.get("description"):
-        errs.append("description is required")
-    elif len(m["description"]) > 280:
-        errs.append("description too long")
-    if m.get("category") not in CATEGORIES:
+    blank = lambda s: not s.strip()
+    for key, limit in (("name", 64), ("description", 280)):
+        if blank(m.get(key, "")):
+            errs.append(f"{key} is required")
+        elif len(m[key]) > limit:
+            errs.append(f"{key} too long")
+    if m.get("category", "").lower() not in {c.lower() for c in CATEGORIES}:
         errs.append(f"unknown category: {m.get('category')}")
-    if not m.get("version"):
-        errs.append("version is required")
-    if not str(m.get("download","")).startswith("https://"):
+    for key in ("version", "icon"):
+        if blank(m.get(key, "")):
+            errs.append(f"{key} is required")
+    if not m.get("download", "").startswith("https://"):
         errs.append("download must be https")
-    sha = m.get("sha256","")
-    if len(sha) != 64 or not re.fullmatch(r"[0-9a-fA-F]+", sha):
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", m.get("sha256", "")):
         errs.append("sha256 must be 64 hex")
-    if not m.get("icon"):
-        errs.append("icon is required")
-    for s in m.get("screenshots", []):
-        if not s:
-            errs.append("empty screenshot path")
-    if m.get("video") and not str(m.get("video")).startswith("https://"):
+    if any(map(blank, m.get("screenshots", []))):
+        errs.append("empty screenshot path")
+    if "video" in m and not m["video"].startswith("https://"):
         errs.append("video must be https")
-    for p in m.get("permissions", []):
-        if not p:
-            errs.append("empty permission")
+    if any(map(blank, m.get("permissions", []))):
+        errs.append("empty permission")
     return errs
 
 def main():
