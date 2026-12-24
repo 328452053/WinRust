@@ -86,6 +86,7 @@ pub(crate) fn refresh_status() {
                 notif::poll(pop); // the dock's bell counts the list either way
             }
         }
+        lowbat::check(up);
         // Back off during startup, then retry once a minute only if the tray is empty.
         if announce_due(n, TAPPS.with_borrow(|t| t.len())) {
             announce();

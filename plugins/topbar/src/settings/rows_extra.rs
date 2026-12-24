@@ -92,6 +92,9 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення")),
     toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", es: "Aparecen junto al reloj (sin el Explorador)", de: "Erscheinen an der Uhr (ohne Explorer)", fr: "Afficher près de l’horloge (sans l’Explorateur)", tr: "Saatin yanında bildirim aç (Explorer olmadan)", tw: "在時鐘旁彈出（無檔案總管時）", ko: "Explorer 없이 시계 옆에 알림 표시", uk: "Спливають біля годинника (без Провідника)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
     ]);
+    if crate::opt(Opt::NoToasts) == 0 && crate::BAT.get().0 >= 0 {
+        v.push(toggle(t!("Предупреждать о низком заряде батареи", "Warn when the battery is low", ja: "バッテリー残量が少ないときに警告", pt: "Avisar quando a bateria estiver fraca", zh: "电池电量不足时提醒", cs: "Upozornit na slabou baterii", es: "Avisar cuando la batería esté baja", de: "Bei niedrigem Akkustand warnen", fr: "Avertir lorsque la batterie est faible", tr: "Pil düşükken uyar", tw: "電池電量不足時提醒", ko: "배터리가 부족하면 알림", uk: "Попереджати про низький заряд батареї"), crate::opt(Opt::NoLowBattery) == 0, || flip(Opt::NoLowBattery)).hint(t!("при 15 % и 10 %, без Проводника", "at 15% and 10%, without Explorer", ja: "15% と 10% で (エクスプローラーなし)", pt: "em 15% e 10%, sem o Explorer", zh: "15% 和 10% 时（无资源管理器时）", cs: "při 15 % a 10 %, bez Průzkumníka", es: "al 15 % y al 10 %, sin el Explorador", de: "bei 15 % und 10 %, ohne Explorer", fr: "à 15 % et 10 %, sans l’Explorateur", tr: "%15 ve %10’da, Explorer olmadan", tw: "15% 和 10% 時（無檔案總管時）", ko: "15% 및 10%에서, Explorer 없이", uk: "за 15 % і 10 %, без Провідника")));
+    }
     v
 }
 

@@ -137,6 +137,12 @@ fn fresh(seen: &mut Option<Seen>, now: &[Note]) -> Vec<Note> {
     }
 }
 
+/// Whether a pop-up may show now: not over a game, a presentation, in quiet hours or under "Do not disturb".
+pub fn welcome() -> bool {
+    let mut quns = 0;
+    !crate::quiet::on() && unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
+}
+
 /// How long to wait before reading the toast list again while nothing changes (#2027): four seconds for the first
 /// idle reads, then doubling up to half a minute. Every read makes Windows write the whole history to the
 /// WpnUserService database, so a bar asking every four seconds all day keeps that service busy for nothing. Anything
@@ -172,9 +178,7 @@ pub fn poll(pop: bool) {
             let idle = if new.is_empty() { IDLE.load(Relaxed).saturating_add(1) } else { 0 };
             IDLE.store(idle, Relaxed);
             NEXT.store(unsafe { crate::anim::now_ms() } + idle_gap(idle), Relaxed);
-            let mut quns = 0;
-            let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
-            if pop && !new.is_empty() && free && !crate::quiet::on() {
+            if pop && !new.is_empty() && welcome() {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
             }
