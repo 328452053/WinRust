@@ -57,7 +57,6 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             Kind::Wifi => {
                 // Until the first reply, do not offer an adapter/network from a previous opening.
                 NETS.set(Vec::new());
-                CONN.set(None);
                 NO_ACCESS.set(false);
                 NET_READY.set(false);
                 // drop any stale radio refusal from before this panel opened

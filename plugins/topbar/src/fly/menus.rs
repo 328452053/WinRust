@@ -3,22 +3,31 @@
 
 use super::*;
 
-/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks).
-pub(super) fn ctx_items(ssid: &str) -> Vec<(&'static str, u8)> {
+/// The right-click menu's items for a network: (label, what it does: 0 connect, 1 disconnect, 2 forget, 3 known networks,
+/// `CTX_WAY` + k connect with adapter k of its `ways`, when there is a choice).
+pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
-        let Some(n) = n.iter().find(|n| n.ssid == ssid) else { return vec![] };
-        let mut v = vec![if n.connected { (t!("Отключиться", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися"), 1) } else { (t!("Подключиться", "Connect", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися"), 0) }];
-        if n.profile.is_some() {
-            v.push((t!("Забыть сеть", "Forget network", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу"), 2));
+        let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
+        let off = t!("Отключиться", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися");
+        let on = t!("Подключиться", "Connect", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися");
+        let mut v = if n.connected { vec![(off.to_string(), 1)] } else if n.ways.len() > 1 { vec![] } else { vec![(on.to_string(), 0)] };
+        if n.connected || n.ways.len() > 1 {
+            v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
-        v.push((t!("Известные сети…", "Known networks…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…"), 3));
+        if n.profile.is_some() {
+            v.push((t!("Забыть сеть", "Forget network", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу").into(), 2));
+        }
+        v.push((t!("Известные сети…", "Known networks…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…").into(), 3));
         v
     })
 }
 
 pub(super) fn ctx_rects() -> Vec<(RECT, Act)> {
     CTX.with_borrow(|c| match c {
-        Some((ssid, x, y, _)) => (0..ctx_items(ssid).len() as i32).map(|j| (RECT { left: x + sc(6), top: y + sc(6 + CTX_ROW * j), right: x + sc(CTX_W - 6), bottom: y + sc(6 + CTX_ROW * (j + 1)) }, Act::Ctx(j as u8))).collect(),
+        Some((ssid, g, x, y, _)) => {
+            let items = ctx_items(ssid, g);
+            (0..items.len() as i32).map(|j| (RECT { left: x + sc(6), top: y + sc(6 + CTX_ROW * j), right: x + sc(ctx_w(&items) - 6), bottom: y + sc(6 + CTX_ROW * (j + 1)) }, Act::Ctx(j as u8))).collect()
+        }
         None => vec![],
     })
 }

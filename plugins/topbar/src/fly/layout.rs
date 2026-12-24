@@ -74,10 +74,11 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         Kind::Wifi => {
             let rows = wifi_rows().0;
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
-            if let Some(i) = NETS.with_borrow(|n| n.iter().position(|n| n.connected)) {
-                let (t, b) = rows[i];
-                v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
-            }
+            NETS.with_borrow(|n| {
+                for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
+                    v.push((r(w - 12 - 108, t + 14, w - 24, b - 14), Act::NetOff(i)));
+                }
+            });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
             if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
                 v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));

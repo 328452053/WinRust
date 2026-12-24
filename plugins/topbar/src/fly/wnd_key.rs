@@ -101,8 +101,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 handle_group_rename_char(hw, c);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
                 if c == 13 {
-                    if let Some((i, p)) = PASS.take() {
-                        NETS.with_borrow(|n| wifi_join(&n[i], &p));
+                    if let Some((i, p, g)) = PASS.take() {
+                        NETS.with_borrow(|n| wifi_join(&n[i], &p, &g));
                     }
                 } else if let Some(p) = PASS.with_borrow_mut(|p| p.as_mut().map(|p| &mut p.1 as *mut String)) {
                     let p = &mut *p;

@@ -443,7 +443,7 @@ mod disconnect_tests {
     use super::*;
 
     fn net(ssid: &str, connected: bool, g: u128) -> Net {
-        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g) }
+        Net { ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), q: 3, secure: true, profile: Some(ssid.into()), connected, auth: 8, g: windows_sys::core::GUID::from_u128(g), adapter: String::new(), ways: vec![], conn: None }
     }
 
     #[test]

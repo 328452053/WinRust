@@ -79,7 +79,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         fill(dc, RECT { left: kx - kr, top: ky - kr, right: kx + kr, bottom: ky + kr }, rgb(255, 255, 255), 2 * kr);
         let rs = rects(k);
         let pass = PASS.with_borrow(|p| p.clone());
-        if let Some((i, p)) = pass {
+        if let Some((i, p, _)) = pass {
             let name = NETS.with_borrow(|n| n.get(i).map(|n| n.ssid.clone()).unwrap_or_default());
             SelectObject(dc, f_txt);
             text(dc, &tf!("Пароль для «{name}»", "Password for “{name}”", ja: "「{name}」のパスワード", pt: "Senha de “{name}”", zh: "“{name}”的密码", es: "Contraseña para «{name}»", de: "Kennwort für „{name}“", fr: "Mot de passe de « {name} »", tr: "\"{name}\" parolası", tw: "「{name}」的密碼", uk: "Пароль для «{name}»"), r(18, 62, w - 18, 84), pal().text, DT_LEFT);
@@ -100,7 +100,6 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, t!("Enter — подключиться · Esc — отмена", "Enter — connect · Esc — cancel", ja: "Enter — 接続 · Esc — キャンセル", pt: "Enter — conectar · Esc — cancelar", zh: "Enter — 连接 · Esc — 取消", es: "Enter — conectar · Esc — cancelar", de: "Enter — verbinden · Esc — abbrechen", fr: "Entrée — connecter · Échap — annuler", tr: "Enter - bağlan · Esc - iptal", tw: "Enter — 連線 · Esc — 取消", uk: "Enter — підключитися · Esc — скасувати"), r(18, 136, w - 18, 156), pal().dim, DT_LEFT);
         } else {
             let (rows, label, _) = wifi_rows();
-            let conn = CONN.with_borrow(|c| c.as_ref().map(|c| (c.q, c.phy, c.rx, c.tx)));
             let joining = CONNECTING.with_borrow(|c| c.as_ref().map(|c| c.0.clone()));
             let age = now_ms().saturating_sub(T0.get()) as f32;
             let now = now_ms();
@@ -147,11 +146,15 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                     let arc = if n.connected || busy { pal().accent } else { pal().text };
                     wifi_glyph(dc, rc.left + sc(26), cy - sc(1), sc(16), lit, ink(arc), ink(mix(pal().dim, card, 0.55)), if n.connected && !online { 2 } else { 0 });
                     let saved = n.profile.is_some();
+                    let named = !n.adapter.is_empty() && !open;
                     let (sub, sub_c) = if busy {
                         (format!("{}{}", t!("Подключение", "Connecting", ja: "接続中", pt: "Conectando", zh: "正在连接", es: "Conectando", de: "Verbindung wird hergestellt", fr: "Connexion en cours", tr: "Bağlanıyor", tw: "正在連線", uk: "Підключення"), &"...."[..(now / 400 % 4) as usize]), pal().accent)
                     } else if n.connected {
+                        let conn = n.conn.as_ref().map(|c| (c.q, c.phy, c.rx, c.tx));
                         let q = conn.map(|c| c.0).unwrap_or(n.q);
                         match conn {
+                            // several Wi-Fi adapters: the line names the one that is connected (#1572)
+                            _ if named => (n.adapter.clone(), if online { pal().dim } else { WARN }),
                             _ if !online => (t!("Подключено, без интернета", "Connected, no internet", ja: "接続済み、インターネットなし", pt: "Conectado, sem internet", zh: "已连接，无 Internet", es: "Conectado, sin internet", de: "Verbunden, kein Internet", fr: "Connecté, sans accès à Internet", tr: "Bağlı, internet yok", tw: "已連線，沒有網際網路", uk: "Підключено, без інтернету").into(), WARN),
                             // under the pointer the line shows the link details instead
                             Some((_, _, rx, tx)) if open => (format!("↓{rx} ↑{tx} {} · {}", t!("Мбит/с", "Mbps", ja: "Mbps", pt: "Mbps", zh: "Mbps", es: "Mbps", de: "Mbit/s", fr: "Mbit/s", tw: "Mbps", uk: "Мбіт/с"), auth_name(n.auth)), pal().dim),
@@ -165,7 +168,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                     } else {
                         (String::new(), pal().dim)
                     };
-                    let right = rc.right - sc(118);
+                    let right = rc.right - sc(if named { 48 } else { 118 });
                     SelectObject(dc, if n.connected { f_semi } else { f_txt });
                     if sub.is_empty() {
                         text(dc, &n.ssid, RECT { left: rc.left + sc(48), right, ..rc }, ink(pal().text), DT_LEFT);
@@ -186,7 +189,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                     }
                     if n.connected {
                         if open {
-                            if let Some(&(ob, _)) = rs.iter().find(|(_, a)| matches!(a, Act::NetOff(_))) {
+                            if let Some(&(ob, _)) = rs.iter().find(|(_, a)| *a == Act::NetOff(i)) {
                                 g(Act::NetOff(i), ob, card, mix(card, BAD, 0.14), ob.bottom - ob.top);
                                 SelectObject(dc, f_semi);
                                 text(dc, t!("Отключиться", "Disconnect", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися"), ob, if hot(Act::NetOff(i)) { BAD } else { pal().dim }, DT_CENTER);
@@ -219,14 +222,14 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, "VPN", vr, pal().accent, DT_CENTER);
         }
         // the right-click menu unfolds downward from where it was opened (drawn whole with animation effects off)
-        if let Some((ssid, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
-            let items = ctx_items(&ssid);
+        if let Some((ssid, ag, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
+            let items = ctx_items(&ssid, &ag);
             let t = if winrust_common::motion::enabled() { ease((now_ms().saturating_sub(t0) as f32 / 150.0).min(1.0)) } else { 1.0 };
             if t < 1.0 {
                 BUSY.set(true);
             }
             let full = sc(12 + CTX_ROW * items.len() as i32);
-            let mr = RECT { left: mx, top: my, right: mx + sc(CTX_W), bottom: my + (full as f32 * (0.4 + 0.6 * t)) as i32 };
+            let mr = RECT { left: mx, top: my, right: mx + sc(ctx_w(&items)), bottom: my + (full as f32 * (0.4 + 0.6 * t)) as i32 };
             fill(dc, RECT { left: mr.left - 1, top: mr.top + sc(2), right: mr.right + 1, bottom: mr.bottom + sc(4) }, mix(pal().bg, 0, if style().light() { 0.12 } else { 0.5 }), sc(14));
             surface(dc, mr, card, sc(12));
             for ((ir, a), (label, what)) in ctx_rects().iter().zip(&items) {

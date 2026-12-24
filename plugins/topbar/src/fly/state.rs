@@ -1,6 +1,7 @@
 //! topbar flyouts: shared thread-local state, menu item type, and quick-state helpers.
 
 use super::*;
+use windows_sys::core::GUID;
 
 thread_local! {
     pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
@@ -16,14 +17,13 @@ thread_local! {
     pub(super) static REM_TEXT: RefCell<String> = const { RefCell::new(String::new()) }; // the reminder being typed
     pub(super) static REM_PAST: Cell<bool> = const { Cell::new(false) }; // the last Add was refused: that time has passed
     pub(super) static NETS: RefCell<Vec<Net>> = const { RefCell::new(Vec::new()) };
-    pub(super) static CONN: RefCell<Option<Conn>> = const { RefCell::new(None) };
     pub(super) static NO_ACCESS: Cell<bool> = const { Cell::new(false) };
     pub(super) static NET_READY: Cell<bool> = const { Cell::new(false) };
     pub(super) static BRIGHT: Cell<i32> = const { Cell::new(-1) }; // -1 = no controllable display
-    pub(super) static PASS: RefCell<Option<(usize, String)>> = const { RefCell::new(None) };
+    pub(super) static PASS: RefCell<Option<(usize, String, GUID)>> = const { RefCell::new(None) }; // the password being typed: network, text, adapter to join with
     pub(super) static NOTE: RefCell<String> = const { RefCell::new(String::new()) };
-    pub(super) static CONNECTING: RefCell<Option<(String, u64)>> = const { RefCell::new(None) }; // the network being joined and since when: its row animates
-    pub(super) static CTX: RefCell<Option<(String, i32, i32, u64)>> = const { RefCell::new(None) }; // Wi-Fi right-click menu: network (by name: the list reorders), x, y (px), opened at
+    pub(super) static CONNECTING: RefCell<Option<(String, u64, GUID)>> = const { RefCell::new(None) }; // the network being joined, since when and by which adapter: its row animates
+    pub(super) static CTX: RefCell<Option<(String, GUID, i32, i32, u64)>> = const { RefCell::new(None) }; // Wi-Fi right-click menu: network (by name and adapter: the list reorders), x, y (px), opened at
     pub(super) static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
     pub(super) static QUERY_GEN: Cell<u64> = const { Cell::new(0) };
     pub(super) static PINNED_GEN: Cell<u64> = const { Cell::new(0) };
@@ -69,7 +69,6 @@ pub(super) static LOOSE_WORK: OnceLock<(Mutex<Option<(u64, String, isize)>>, Con
 
 pub(super) struct NetworkSnapshot {
     pub(super) nets: Vec<Net>,
-    pub(super) conn: Option<Conn>,
     pub(super) denied: bool,
 }
 

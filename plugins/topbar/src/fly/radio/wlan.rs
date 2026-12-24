@@ -1,4 +1,5 @@
 use super::*;
+use super::adapters::{adapter_name, merge};
 
 unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     let (mut h, mut ver) = (null_mut(), 0u32);
@@ -27,8 +28,8 @@ pub(in crate::fly) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl 
     Some(r)
 }
 
-/// The visible networks, current connection and location permission of one adapter (#279).
-unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<Conn>, bool) {
+/// The visible networks (the current one with its connection) and location permission of one adapter (#279).
+unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
     {
         let mut out: Vec<Net> = Vec::new();
         let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
@@ -43,7 +44,7 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<
                     continue;
                 }
                 let pn = String::from_utf16_lossy(&n.strProfileName[..n.strProfileName.iter().position(|&c| c == 0).unwrap_or(0)]);
-                let net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g };
+                let net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
                 match out.iter_mut().find(|o| o.ssid == net.ssid) {
                     Some(o) if o.q < net.q => *o = net,
                     Some(_) => {}
@@ -64,53 +65,42 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, Option<
             c
         });
         // the network we are on can be missing from the scan list (hidden / not rescanned yet): show it anyway
-        if let Some(c) = &conn {
+        if let Some(c) = conn {
             match out.iter().position(|n| n.ssid == c.ssid) {
                 Some(i) => {
                     out[i].connected = true;
+                    out[i].conn = Some(c);
                     out.swap(0, i);
                 }
-                None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g }),
+                None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g, adapter: String::new(), ways: vec![], conn: Some(c) }),
             }
         }
-        (out, conn, err == ERROR_ACCESS_DENIED)
+        (out, err == ERROR_ACCESS_DENIED)
     }
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
-    let mut nets: Vec<Net> = vec![];
-    let mut conn: Option<Conn> = None;
+    let mut lists: Vec<(windows_sys::core::GUID, Vec<Net>)> = vec![];
     let mut denied = false;
     for_each_wlan(|h, g| {
         if scan { WlanScan(h, g, null(), null(), null()); }
-        let (o, c, blocked) = read_one(h, g);
+        let (o, blocked) = read_one(h, g);
         denied |= blocked;
-        for n in o {
-            // one entry per network: the adapter that is connected to it, else the one with the better signal
-            match nets.iter_mut().find(|x| x.ssid == n.ssid) {
-                Some(x) if (n.connected && !x.connected) || (!x.connected && x.q < n.q) => *x = n,
-                Some(_) => {}
-                None => nets.push(n),
-            }
-        }
-        if conn.is_none() {
-            conn = c;
-        }
+        lists.push((*g, o));
     });
-    nets.sort_by_key(|n| (!n.connected, -n.q));
+    let several = lists.len() > 1;
+    let mut nets = merge(lists.into_iter().map(|(g, o)| (if several { adapter_name(&g) } else { String::new() }, o)).collect());
     nets.truncate(7);
-    NetworkSnapshot { nets, conn, denied }
+    NetworkSnapshot { nets, denied }
 }
 
 pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     NETS.set(n.nets);
-    CONN.set(n.conn);
     NO_ACCESS.set(n.denied);
     NET_READY.set(true);
     // the joining animation ends when the network shows up as connected, or gives up after 25 s
-    let on = NETS.with_borrow(|n| n.iter().find(|n| n.connected).map(|n| n.ssid.clone()));
-    if let Some((ssid, t0)) = CONNECTING.with_borrow(|c| c.clone()) {
-        if on.as_deref() == Some(ssid.as_str()) {
+    if let Some((ssid, t0, g)) = CONNECTING.with_borrow(|c| c.clone()) {
+        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid && same_adapter(&n.g, &g))) {
             CONNECTING.set(None);
             NOTE.set(String::new());
         } else if now_ms().saturating_sub(t0) > 25_000 {
@@ -120,8 +110,8 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     }
 }
 
-pub(in crate::fly) unsafe fn start_connecting(ssid: &str) {
-    CONNECTING.set(Some((ssid.to_string(), now_ms())));
+pub(in crate::fly) unsafe fn start_connecting(ssid: &str, g: &windows_sys::core::GUID) {
+    CONNECTING.set(Some((ssid.to_string(), now_ms(), *g)));
     NOTE.set(String::new());
     networks_changed();
 }
@@ -161,8 +151,8 @@ pub(super) fn join_auth(auth: i32) -> Option<&'static str> {
     }
 }
 
-/// Saves a profile for a new network and connects. shortcut: only open and WPA/WPA2/WPA3 personal (password) networks; enterprise ones go to Windows settings.
-pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
+/// Saves a profile for a new network on the adapter `g` and connects. shortcut: only open and WPA/WPA2/WPA3 personal (password) networks; enterprise ones go to Windows settings.
+pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::core::GUID) {
     let Some(auth) = join_auth(n.auth) else { return }; // enterprise: only Windows' own settings can join it
     let key = if auth == "open" { String::new() } else { pass.into() };
     let sec = if auth == "open" {
@@ -176,11 +166,11 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str) {
     let xml = format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{name}</name><SSIDConfig><SSID>{ssid_xml}</SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto</connectionMode><MSM><security>{sec}</security></MSM></WLANProfile>");
     let x = wide(&xml);
     let mut reason = 0u32;
-    let ok = with_iface(&n.g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), 1, null_mut(), &mut reason) == 0).unwrap_or(false);
+    let ok = with_iface(g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), 1, null_mut(), &mut reason) == 0).unwrap_or(false);
     if ok {
-        wifi_connect(&n.ssid, &n.g);
-        start_connecting(&n.ssid);
-        drop_if_never_connects(n.ssid.clone(), n.g);
+        wifi_connect(&n.ssid, g);
+        start_connecting(&n.ssid, g);
+        drop_if_never_connects(n.ssid.clone(), *g);
     } else {
         NOTE.set(t!("Не удалось сохранить сеть (неверный формат пароля?)", "Could not save the network (wrong password format?)", ja: "ネットワークを保存できませんでした (パスワードの形式が違いませんか?)", pt: "Não foi possível salvar a rede (formato de senha errado?)", zh: "无法保存网络（密码格式有误？）", es: "No se pudo guardar la red (¿formato de contraseña incorrecto?)", de: "Das Netzwerk konnte nicht gespeichert werden (falsches Kennwortformat?)", fr: "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)", tr: "Ağ kaydedilemedi (parola biçimi yanlış olabilir mi?)", tw: "無法儲存網路（密碼格式錯誤？）", uk: "Не вдалося зберегти мережу (неправильний формат пароля?)").into());
     }
