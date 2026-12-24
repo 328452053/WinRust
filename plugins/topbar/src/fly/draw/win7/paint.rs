@@ -88,7 +88,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
 
     // ---- Bottom right: shut-down split button, or the confirmation's two buttons in its place ----
     if asks_power() {
-        let pv = CONFIRM.get().clamp(0, 4) as u8;
+        let pv = CONFIRM.get().clamp(0, 5) as u8;
         let (cancel, go) = confirm_rects(w, h);
         let rest = mix(p.bg, p.hover, 0.75);
         fill(dc, cancel, rest, sc(8));
@@ -227,7 +227,7 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
         crate::power_verb(power).to_string()
     } else if let Some(Act::PowerGo(power)) = over {
         crate::power_verb(power).to_string()
-    } else if let pv @ 0..=4 = CONFIRM.get() {
+    } else if let pv @ 0..=5 = CONFIRM.get() {
         crate::power_question(pv as u8).to_string()
     } else {
         let note = NOTE.with_borrow(|n| n.clone());

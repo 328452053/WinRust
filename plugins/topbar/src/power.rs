@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn every_power_action_has_its_own_question() {
-        let qs: Vec<&str> = (0..=4).map(power_question).collect();
+        let qs: Vec<&str> = (0..=5).map(power_question).collect();
         assert!(qs.iter().all(|q| q.ends_with('?') || q.ends_with('？') || q.ends_with(" ?")), "{qs:?}");
         for (i, a) in qs.iter().enumerate() {
             assert!(qs.iter().skip(i + 1).all(|b| a != b), "two actions share a question: {qs:?}");

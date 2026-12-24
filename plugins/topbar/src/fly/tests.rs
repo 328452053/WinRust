@@ -343,6 +343,19 @@ mod tile_tests {
     }
 
     #[test]
+    fn sign_out_is_offered_with_its_own_labels_and_glyph() {
+        use super::{power_face, power_order};
+        assert!(power_order().contains(&5));
+        let (glyph, label) = power_face(5);
+        assert!(!glyph.is_empty() && !label.is_empty());
+        for p in 0..=4u8 {
+            assert_ne!(power_face(p).1, label);
+            assert_ne!(crate::power_question(p), crate::power_question(5));
+            assert_ne!(crate::power_verb(p), crate::power_verb(5));
+        }
+    }
+
+    #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };

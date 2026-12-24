@@ -155,7 +155,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             OVER.set(None);
         }
         Act::Power(p) | Act::PowerGo(p) => {
-            if a == Act::Power(p) && matches!(p, 2 | 3) && CONFIRM.get() != p as i32 {
+            if a == Act::Power(p) && matches!(p, 2 | 3 | 5) && CONFIRM.get() != p as i32 {
                 CONFIRM.set(p as i32); // the macOS style: the first click only arms it
                 return;
             }
@@ -177,6 +177,9 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 }
                 4 => {
                     let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
+                }
+                5 => {
+                    let _ = winrust_common::power::Action::SignOut.run();
                 }
                 _ => {
                     let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);

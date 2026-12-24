@@ -181,6 +181,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         3 if update => t!("Нажмите ещё раз: обновить и выключить", "Click again to update and shut down", tw: "再按一下即可更新並關機", zh: "再次点击以更新并关机", es: "Haz clic de nuevo para actualizar y apagar", uk: "Натисніть ще раз: оновити та вимкнути").to_string(),
         2 => t!("Нажмите ещё раз для перезагрузки", "Click again to restart", ja: "もう一度クリックで再起動", pt: "Clique de novo para reiniciar", zh: "再次点击以重启", es: "Haz clic de nuevo para reiniciar", tw: "再按一下即可重新啟動", uk: "Натисніть ще раз для перезавантаження").to_string(),
         3 => t!("Нажмите ещё раз для выключения", "Click again to shut down", ja: "もう一度クリックでシャットダウン", pt: "Clique de novo para desligar", zh: "再次点击以关机", es: "Haz clic de nuevo para apagar", tw: "再按一下即可關機", uk: "Натисніть ще раз для вимкнення").to_string(),
+        5 => t!("Нажмите ещё раз для выхода", "Click again to sign out", ja: "もう一度クリックでサインアウト", pt: "Clique de novo para sair", zh: "再次点击以注销", es: "Haz clic de nuevo para cerrar sesión", tw: "再按一下即可登出", uk: "Натисніть ще раз для виходу").to_string(),
         _ if !note.is_empty() => note,
         // the buttons are bare icons: the one under the pointer says what it does
         _ => match rs.iter().find_map(|(_, a)| if let Act::Power(p) = *a { hot(*a).then_some(p) } else { None }) {
@@ -192,20 +193,23 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     };
     // who is signed in: the account's picture (a plain disc without one) and its name; a click opens the account's
     // page. A hint (what a power button does, a note) takes the name's place while there is one.
-    let me = rs.iter().copied().find(|(_, a)| matches!(a, Act::Settings(_)));
-    if let Some((rc, a)) = me {
-        crate::mac::wash(dc, rc, if hot(a) && hint.is_empty() { 0.08 } else { 0.0 }, sc(12));
-    }
-    let (ax, ay, d) = (sc(20), sc(h - 32) - sc(14), sc(28));
-    if !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
-        crate::mac::fill_round(dc, ax as f32, ay as f32, d as f32, d as f32, d as f32 / 2.0, pal().text, 0.12);
-        SelectObject(dc, f_gs);
-        text(dc, "\u{E77B}", RECT { left: ax, top: ay, right: ax + d, bottom: ay + d }, pal().dim, DT_CENTER);
-    }
     let named = hint.is_empty();
+    let me = rs.iter().copied().find(|(_, a)| matches!(a, Act::Settings(_)));
+    if named {
+        if let Some((rc, a)) = me {
+            crate::mac::wash(dc, rc, if hot(a) { 0.08 } else { 0.0 }, sc(12));
+        }
+        let (ax, ay, d) = (sc(20), sc(h - 32) - sc(14), sc(28));
+        if !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
+            crate::mac::fill_round(dc, ax as f32, ay as f32, d as f32, d as f32, d as f32 / 2.0, pal().text, 0.12);
+            SelectObject(dc, f_gs);
+            text(dc, "\u{E77B}", RECT { left: ax, top: ay, right: ax + d, bottom: ay + d }, pal().dim, DT_CENTER);
+        }
+    }
     SelectObject(dc, if named { f_txt } else { f_small });
     let who = if named { crate::mac::user_name() } else { hint };
-    text(dc, &who, r(58, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
+    // Hide the avatar while a power hint or confirmation is shown so long translations fit without truncation.
+    text(dc, &who, r(if named { 58 } else { 20 }, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
 }
 
 /// The menu rows of the macOS style: plain text on the glass; the row under the pointer filled in the system blue with
