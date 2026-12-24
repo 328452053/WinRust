@@ -76,17 +76,18 @@ pub(crate) fn open(hwnd: HWND, path: &Path) {
 
 pub(crate) fn load(hwnd: HWND) {
     render::cancel_hq(hwnd);
-    let Some(_) = APP.with_borrow_mut(|a| {
+    let found = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
         a.small.clear();
         a.immediate_hq = true;
         a.note = "...".into();
-        a.files.get(a.idx).cloned()
-    }) else {
-        return;
-    };
-    GEN.fetch_add(1, Relaxed);
-    start_decode(hwnd);
+        a.files.get(a.idx).is_some()
+    });
+    GEN.fetch_add(1, Relaxed); // also drops a decode still running for a picture that is gone
+    if found {
+        start_decode(hwnd);
+    }
+    // also with no picture left (the last one was deleted): the window and its title must not keep showing it
     unsafe { InvalidateRect(hwnd, null(), 0) };
     title(hwnd);
 }
@@ -182,6 +183,25 @@ mod tests {
     use std::ptr::null_mut;
     use windows_sys::Win32::{Graphics::Gdi::*, UI::Input::KeyboardAndMouse::*};
     use winrust_common::shortcuts::{defaults, Action, Shortcut};
+
+    #[test]
+    fn a_folder_without_pictures_gets_the_plain_title() {
+        use std::sync::atomic::Ordering::Relaxed;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let (class, old) = (crate::wide("STATIC"), "old.jpg  (1/1)");
+        // never shown; a window is needed because load() writes its title
+        let hwnd = unsafe { CreateWindowExW(0, class.as_ptr(), crate::wide(old).as_ptr(), WS_OVERLAPPED, 0, 0, 100, 100, null_mut(), null_mut(), null_mut(), std::ptr::null()) };
+        assert!(!hwnd.is_null());
+        // as delete_current leaves it after the last file has gone
+        crate::APP.with_borrow_mut(|a| a.last_title = old.into());
+        let running = crate::GEN.load(Relaxed);
+        crate::load(hwnd);
+        let mut text = [0u16; 128];
+        let n = unsafe { GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32) } as usize;
+        unsafe { DestroyWindow(hwnd) };
+        assert_eq!(String::from_utf16_lossy(&text[..n]), "Просмотр фото");
+        assert_ne!(crate::GEN.load(Relaxed), running, "a decode still running would bring the deleted picture back");
+    }
 
     #[test]
     fn navigation_alternatives_ignore_other_tools_shortcuts() {
