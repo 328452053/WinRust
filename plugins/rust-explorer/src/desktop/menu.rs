@@ -73,6 +73,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         let sort = CreatePopupMenu();
         menu::item(sort, 8, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", es: "Ordenar íconos por nombre", de: "Symbole nach Name sortieren", fr: "Trier les icônes par nom", tr: "Simgeleri ada göre sırala", tw: "依名稱排列圖示", uk: "Упорядкувати значки за назвою"), false);
         menu::item(sort, 9, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示", uk: "Упорядкувати значки за датою"), false);
+        menu::item(sort, 12, "\u{E7C3}", t!("Упорядочить значки по типу", "Sort icons by type", ja: "種類順にアイコンを並べ替え", pt: "Classificar ícones por tipo", zh: "按类型排列图标", cs: "Seřadit ikony podle typu", es: "Ordenar íconos por tipo", de: "Symbole nach Typ sortieren", fr: "Trier les icônes par type", tr: "Simgeleri türe göre sırala", tw: "依類型排列圖示", ko: "종류별로 아이콘 정렬", uk: "Упорядкувати значки за типом"), false);
         menu::item(sort, 10, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示", uk: "Упорядкувати значки за розміром"), false);
         menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування"), sort);
         let view = CreatePopupMenu();
@@ -132,11 +133,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         19 => open_code(h, std::slice::from_ref(&dir)),
         32 => flip_marker(&single_marker()),
         40..=43 => set_desktop_scale(DESKTOP_SIZES[id as usize - 40]), // keep saved icon positions, mapped to the new grid
-        8..=11 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
+        8..=12 => { // the saved cells are dropped: reload lays every icon out again, down the columns in sort order
             let list = ST.with_borrow(|st| st.list);
             let before = desk::snapshot(list).0;
             if !layouts::before_arrange(h) { return; }
-            if id != 11 { SORT_COL.store([0, 1, 3][id as usize - 8], Relaxed); SORT_ASC.store(true, Relaxed); }
+            if let Some(col) = listing::desk_sort_col(id) { SORT_COL.store(col, Relaxed); SORT_ASC.store(true, Relaxed); }
             reload(h);
             let after = desk::snapshot(list).0;
             super::undo::record_layout(before, after);

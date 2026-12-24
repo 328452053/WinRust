@@ -85,7 +85,7 @@ pub(crate) struct State { pub(crate) list: HWND, pub(crate) main_list: HWND, pub
 thread_local! {
     pub(crate) static ST: RefCell<State> = const { RefCell::new(State { list: 0 as _, main_list: 0 as _, glist: 0 as _, grouped_icons: false, collapsed: 0, hidden: [const { Vec::new() }; 8], tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], labels: vec![], thumbs: false, himl: 0, ghiml: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } }) };
 }
-pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 size, 2 modified
+pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
