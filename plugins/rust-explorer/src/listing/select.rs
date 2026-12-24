@@ -67,8 +67,14 @@ pub(crate) unsafe fn select_paths(paths: &[PathBuf]) {
 
 /// Tab restoration is exact even if no selected path survives; ordinary refresh keeps its fallback.
 pub(crate) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
+    let (list, first) = unsafe { set_selection(paths, clear_on_miss) };
+    if let Some(first) = first { put(list, LVM_ENSUREVISIBLE, first, 0); }
+}
+
+/// The selection alone, without scrolling to it: (list, first selected row).
+pub(crate) unsafe fn set_selection(paths: &[PathBuf], clear_on_miss: bool) -> (HWND, Option<usize>) {
     let (list, hits) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, paths)));
-    if hits.is_empty() && !clear_on_miss { return; }
+    if hits.is_empty() && !clear_on_miss { return (list, None); }
     unsafe {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -79,8 +85,8 @@ pub(crate) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
             it.state = LVIS_SELECTED | if n == 0 { LVIS_FOCUSED } else { 0 };
             put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         }
-        if let Some(&first) = hits.first() { put(list, LVM_ENSUREVISIBLE, first, 0); }
     }
+    (list, hits.first().copied())
 }
 
 #[test]

@@ -26,7 +26,7 @@ pub(super) use rows::{
     maybe_auto_calc_folder_sizes, resort_by_size, size_text,
     type_text,
 };
-pub(super) use select::{apply_selection, list_view, reload, select_paths, selected};
+pub(super) use select::{apply_selection, list_view, reload, select_paths, selected, set_selection};
 pub(crate) use select::small_columns;
 pub(super) use winrust_common::files::name_key;
 

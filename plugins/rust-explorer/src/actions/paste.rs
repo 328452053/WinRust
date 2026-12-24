@@ -74,7 +74,7 @@ pub(crate) fn finish_move(h: HWND) {
         Err(_) => record_unsupported(),
     }
     if job.close { unsafe { PostMessageW(h, WM_CLOSE, 0, 0) }; }
-    else if cur_dir() == job.dest { reload(h); }
+    else if cur_dir() == job.dest { after_job(h); }
 }
 
 /// Pastes that arrived while a job was running: one job at a time (see `paste`).
