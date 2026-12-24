@@ -81,6 +81,32 @@ fn matches_chars(n: &[char], p: &[char]) -> bool {
     pi == p.len()
 }
 
+/// The name of the entry a walk is on, in buffers kept across entries: a file that matches nothing costs no allocation
+/// when its name is ASCII, and one (the lowered copy) otherwise.
+#[derive(Default)]
+struct EntryName {
+    name: String,
+    lower: String,
+}
+
+impl EntryName {
+    /// Decodes `raw` (UTF-16, no terminator) like `String::from_utf16_lossy`.
+    fn set(&mut self, raw: &[u16]) {
+        self.name.clear();
+        self.name.extend(char::decode_utf16(raw.iter().copied()).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    }
+
+    /// The name as `str::to_lowercase` gives it. Only ASCII is lowered in place: other scripts keep the full rules
+    /// (a final Greek sigma, a dotted capital I).
+    fn lowered(&mut self) -> std::borrow::Cow<'_, str> {
+        if !self.name.is_ascii() { return self.name.to_lowercase().into(); }
+        self.lower.clear();
+        self.lower.push_str(&self.name);
+        self.lower.make_ascii_lowercase();
+        self.lower.as_str().into()
+    }
+}
+
 /// Breadth-first search using `FindFirstFileExW` (`FindExInfoBasic`, `FIND_FIRST_EX_LARGE_FETCH` with fallback to `0`)
 /// so deep trees and SMB network shares need zero extra `fs::metadata` round-trips per hit.
 /// Streams primary hits through `on_batch` and returns `(layout_flipped_fallback_if_primary_empty, cut, used_flipped)`.
@@ -109,6 +135,7 @@ pub(super) fn walk_local_search(
     let mut cut = false;
     let mut queue = std::collections::VecDeque::from([dir.to_path_buf()]);
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
+    let mut entry = EntryName::default();
     'walk: while let Some(d) = queue.pop_front() {
         if cancelled() { break; }
         if in_recycle_bin(&d.to_string_lossy()) { continue; }
@@ -128,29 +155,29 @@ pub(super) fn walk_local_search(
             }
             let raw_name = data.cFileName.split(|&c| c == 0).next().unwrap_or(&[]);
             if raw_name != [b'.' as u16] && raw_name != [b'.' as u16, b'.' as u16] && !raw_name.is_empty() {
-                let name = String::from_utf16_lossy(raw_name);
-                let full = d.join(&name);
+                entry.set(raw_name);
                 let is_dir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                let recycle = is_dir && name.eq_ignore_ascii_case("$Recycle.Bin");
+                let recycle = is_dir && entry.name.eq_ignore_ascii_case("$Recycle.Bin");
                 if is_dir && !recycle && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
-                    queue.push_back(full.clone());
+                    queue.push_back(d.join(&entry.name));
                 }
                 if recycle {
                     if unsafe { FindNextFileW(search.0, &mut data) } == 0 { break; }
                     continue;
                 }
                 let (matched, fallback) = if let Some(pattern) = &mut wildcard {
-                    (pattern.matches(&name), false)
+                    (pattern.matches(&entry.name), false)
                 } else {
-                    let lower = name.to_lowercase();
+                    let lower = entry.lowered();
                     let primary = lower.contains(&q_low);
                     let flipped = !primary && hits == 0 && alt != q_low && other.len() < max_hits && lower.contains(&alt);
                     (primary, flipped)
                 };
+                // the full path is built for hits only: most entries of a walk match nothing
                 let make_row = || {
                     let size = if is_dir { 0 } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
-                    Row { name: full.to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { name: d.join(&entry.name).to_string_lossy().into_owned(), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());
@@ -253,3 +280,27 @@ pub(super) fn scan_dir(dir: &[u16], budget: &mut usize, stale: &impl Fn() -> boo
 }
 
 // Separate from GEN so same-folder refreshes do not abort and restart active walks.
+
+#[cfg(test)]
+mod entry_name_tests {
+    use super::*;
+
+    #[test]
+    fn entry_name_decodes_and_lowers_like_the_owned_conversions() {
+        let mut entry = EntryName::default();
+        let names: [&[u16]; 6] = [
+            &[0x52, 0x65, 0x70, 0x6f, 0x72, 0x74, 0x2e, 0x50, 0x44, 0x46], // Report.PDF
+            &[0x41],                                                       // a short name after a long one reuses the buffer
+            &[0x39f, 0x394, 0x39f, 0x3a3, 0x2e, 0x54, 0x58, 0x54],         // ΟΔΟΣ.TXT: the sigma lowers to its final form
+            &[0x130, 0x53, 0x54],                                          // İST: the dotted I lowers to two characters
+            &[0x424, 0x43e, 0x442, 0x43e, 0x20, 0x31],                     // Фото 1
+            &[0xd800, 0x41, 0xdc00],                                       // unpaired surrogates become U+FFFD
+        ];
+        for raw in names {
+            let owned = String::from_utf16_lossy(raw);
+            entry.set(raw);
+            assert_eq!(entry.name, owned);
+            assert_eq!(entry.lowered(), owned.to_lowercase());
+        }
+    }
+}
