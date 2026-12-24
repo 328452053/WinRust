@@ -111,3 +111,60 @@ fn empty_hint_follows_snip_shortcut() {
     let off = empty_hint(NONE);
     assert!(!off.contains("Win+Shift+S") && !off.contains("none"), "{off}");
 }
+
+/// The cut-early preview must be the one the full collapse gave: first four non-blank lines, single spaces, 240 chars.
+fn preview_text_full(s: &str) -> String {
+    let mut lines = Vec::new();
+    for line in s.lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() {
+            lines.push(trimmed.split_whitespace().collect::<Vec<_>>().join(" "));
+            if lines.len() == 4 {
+                break;
+            }
+        }
+    }
+    let joined = if lines.is_empty() { s.split_whitespace().collect::<Vec<_>>().join(" ") } else { lines.join("\n") };
+    if joined.chars().count() > 240 { format!("{}…", joined.chars().take(240).collect::<String>()) } else { joined }
+}
+
+#[test]
+fn preview_text_matches_the_full_collapse() {
+    let mut cases: Vec<String> = ["", " ", "\n\n", "a", " a ", "a\r\nb", "a\rb", "\u{3000}x\u{a0}y\u{2028}z", "1\n2\n3\n4\n5", "\n \t\n a  b \n\n c"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for n in 236..=244 {
+        cases.push("й".repeat(n));
+        cases.push(format!("{}\nb", "a".repeat(n)));
+        cases.push(format!("{} b", "a".repeat(n)));
+        cases.push(format!("x\n{}", "😀".repeat(n - 2)));
+    }
+    let atoms = ["w", "й", "😀", " ", "  ", "\t", "\n", "\r\n", "\u{a0}", "\u{3000}"];
+    let mut seed = 0x2545_f491_u32;
+    for _ in 0..3000 {
+        let mut s = String::new();
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        for _ in 0..seed % 400 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            s.push_str(atoms[seed as usize % atoms.len()]);
+        }
+        cases.push(s);
+    }
+    for s in &cases {
+        assert_eq!(preview_text(s), preview_text_full(s), "{s:?}");
+    }
+}
+
+#[test]
+fn preview_text_of_a_huge_copy_stays_short() {
+    let one_line = "word ".repeat(200_000);
+    let p = preview_text(&one_line);
+    assert_eq!(p.chars().count(), PREVIEW_CHARS + 1);
+    assert!(p.ends_with('…'));
+    assert_eq!(p, preview_text_full(&one_line));
+}

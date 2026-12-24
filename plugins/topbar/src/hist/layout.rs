@@ -2,28 +2,35 @@
 
 use super::*;
 
-/// Text preview formatted cleanly for multi-line card display (collapses excessive blank lines/tabs).
+pub(super) const PREVIEW_CHARS: usize = 240;
+
+/// Text preview formatted cleanly for multi-line card display (collapses excessive blank lines/tabs): the first four
+/// non-blank lines, words joined by one space, cut at `PREVIEW_CHARS` with an ellipsis. Every paint runs this for each
+/// visible card and a copy may be a megabyte long, so it stops reading as soon as the card has one character too many.
 pub(super) fn preview_text(s: &str) -> String {
-    let mut lines = Vec::new();
-    for line in s.lines() {
-        let trimmed = line.trim();
-        if !trimmed.is_empty() {
-            lines.push(trimmed.split_whitespace().collect::<Vec<_>>().join(" "));
-            if lines.len() == 4 {
-                break;
+    let mut out = String::new();
+    let mut n = 0;
+    let mut lines = 0;
+    let mut pending = None;
+    for c in s.chars() {
+        if c == '\n' {
+            if lines == 4 { break; }
+            if lines > 0 { pending = Some('\n'); }
+        } else if c.is_whitespace() {
+            if lines > 0 && pending.is_none() { pending = Some(' '); }
+        } else {
+            if lines == 0 || pending == Some('\n') { lines += 1; }
+            for ch in pending.take().into_iter().chain([c]) {
+                if n == PREVIEW_CHARS {
+                    out.push('\u{2026}');
+                    return out;
+                }
+                out.push(ch);
+                n += 1;
             }
         }
     }
-    let joined = if lines.is_empty() {
-        s.split_whitespace().collect::<Vec<_>>().join(" ")
-    } else {
-        lines.join("\n")
-    };
-    if joined.chars().count() > 240 {
-        format!("{}…", joined.chars().take(240).collect::<String>())
-    } else {
-        joined
-    }
+    out
 }
 
 /// Scales `(w, h)` proportionally to fit inside `(max_w, max_h)`.
