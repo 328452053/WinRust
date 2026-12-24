@@ -67,7 +67,7 @@ pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
         let open = ut(std::ffi::OsStr::new("open"));
         let hw = HWND(hw as *mut c_void);
         let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        if (r.0 as isize) <= 32 {
+        if crate::actions::try_default_verb(r.0 as isize, GetLastError().0) {
             ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
         }
     });

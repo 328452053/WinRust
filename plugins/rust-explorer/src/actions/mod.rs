@@ -232,6 +232,20 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else { shell_open(h, p); }
 }
 
+/// Whether to run the default verb after "open" returned `r`, with the thread's last `error`.
+pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
+    r <= 32 && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
+}
+
+#[cfg(test)]
+#[test]
+fn a_declined_uac_prompt_is_not_asked_again() {
+    use windows_sys::Win32::Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION};
+    assert!(!try_default_verb(5, ERROR_CANCELLED)); // SE_ERR_ACCESSDENIED: the user said no
+    assert!(try_default_verb(31, ERROR_NO_ASSOCIATION)); // SE_ERR_NOASSOC: the type has no "open"
+    assert!(!try_default_verb(42, ERROR_NO_ASSOCIATION)); // it started
+}
+
 /// Opens a file with the user's default program through `ShellExecuteW("open")` on a worker thread (a zip too, when
 /// the folder menu's option is on, #1788).
 fn shell_open(h: HWND, p: PathBuf) {
@@ -248,8 +262,7 @@ fn shell_open(h: HWND, p: PathBuf) {
         let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
         let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
         let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-        // declined UAC prompt: no means no
-        if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
+        if try_default_verb(r as isize, windows_sys::Win32::Foundation::GetLastError()) {
             // a type that has no "open" verb keeps the default one
             ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
         }
