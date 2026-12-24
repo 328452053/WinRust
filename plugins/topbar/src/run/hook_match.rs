@@ -69,3 +69,33 @@ pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u
         && vk == VK_OEM_1 as u32
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, VK_OEM_1 as u32))
 }
+
+/// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
+pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
+    down && held.swap(vk, Relaxed) != vk
+}
+
+/// The key in `WIN_HELD` after this event. Pressing Win clears it too: a release on the UAC or lock screen never gets here.
+pub(super) fn held_after(held: u32, vk: u32, down: bool) -> u32 {
+    let win = matches!(vk as u16, VK_LWIN | VK_RWIN);
+    let over = if down { win } else { held == vk };
+    if over { 0 } else { held }
+}
+
+#[test]
+fn a_held_win_shortcut_acts_once_per_press() {
+    const WIN: u32 = VK_LWIN as u32;
+    let presses = |keys: &[(u32, bool)]| {
+        let held = AtomicU32::new(0);
+        keys.iter().filter(|&&(vk, down)| {
+            held.store(held_after(held.load(Relaxed), vk, down), Relaxed);
+            vk != WIN && first_press(&held, vk, down)
+        }).count()
+    };
+    let (win, one, one_up, two) = ((WIN, true), (0x31, true), (0x31, false), (0x32, true));
+    assert_eq!(presses(&[win, one, one, one, one_up]), 1, "auto-repeat");
+    assert_eq!(presses(&[win, one, one_up, one, one_up]), 2, "pressed twice while Win stays down");
+    assert_eq!(presses(&[win, one, two, two]), 2, "another key");
+    // UAC or the lock screen took the releases: the next Win press starts over
+    assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
+}
