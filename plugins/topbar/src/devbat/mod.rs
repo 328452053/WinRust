@@ -32,8 +32,23 @@ pub(crate) struct Dev {
 static DEVS: Mutex<Vec<Dev>> = Mutex::new(Vec::new());
 
 const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 }; // DEVPKEY_Bluetooth_Battery
+const BATTERY_UPDATED: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 7 }; // FILETIME of last battery update
 const CONNECTED: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 15 }; // a paired device's node stays "present" while it is off
+const BT_ADDR: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x2bd67d8b_8beb_48d5_87e0_6cda3428040a), pid: 1 }; // DEVPKEY_Bluetooth_DeviceAddress
 const CLASS: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x2bd67d8b_8beb_48d5_87e0_6cda3428040a), pid: 10 }; // DEVPKEY_Bluetooth_ClassOfDevice
+const CLASS_ALT: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x2bd67d8b_8beb_48d5_87e0_6cda3428040a), pid: 4 }; // ClassOfDevice on HFP/BTHENUM nodes
+const CONTAINER: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c), pid: 2 }; // DEVPKEY_Device_ContainerId
+const LOCAL_CONTAINER: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+
+#[derive(Clone, Debug)]
+struct BtNode {
+    container: Option<[u8; 16]>,
+    name: String,
+    pct: Option<u8>,
+    updated: u64,
+    connected: Option<bool>,
+    cod: u32,
+}
 
 /// The devices last seen with a battery level, in a stable order.
 pub(crate) fn list() -> Vec<Dev> {
@@ -66,31 +81,110 @@ unsafe fn prop(set: HDEVINFO, info: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Optio
     ok.then(|| buf[..n as usize].to_vec())
 }
 
+fn read_u32(b: Option<Vec<u8>>) -> u32 {
+    b.and_then(|c| c.get(..4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))).unwrap_or(0)
+}
+
+fn read_u64(b: Option<Vec<u8>>) -> u64 {
+    b.and_then(|c| c.get(..8).map(|x| u64::from_le_bytes([x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]]))).unwrap_or(0)
+}
+
+fn valid_container(b: Option<Vec<u8>>) -> Option<[u8; 16]> {
+    let raw = b?;
+    let arr: [u8; 16] = raw.get(..16)?.try_into().ok()?;
+    (arr != [0; 16] && arr != LOCAL_CONTAINER).then_some(arr)
+}
+
 unsafe fn bluetooth() -> Vec<Dev> {
-    let mut out: Vec<Dev> = Vec::new();
+    let mut nodes: Vec<BtNode> = Vec::new();
     unsafe {
         let set = SetupDiGetClassDevsW(null(), null(), null_mut(), DIGCF_ALLCLASSES | DIGCF_PRESENT);
         if set == INVALID_HANDLE_VALUE as HDEVINFO {
-            return out;
+            return Vec::new();
         }
         let mut info: SP_DEVINFO_DATA = zeroed();
         info.cbSize = size_of::<SP_DEVINFO_DATA>() as u32;
         let mut i = 0;
         while SetupDiEnumDeviceInfo(set, i, &mut info) != 0 {
             i += 1;
-            let Some(&pct) = prop(set, &info, &BATTERY).as_deref().and_then(<[u8]>::first) else { continue };
-            // DEVPROP_TYPE_BOOLEAN: 0 = false; no such property = a device that does not say, taken as connected
-            if pct > 100 || prop(set, &info, &CONNECTED).is_some_and(|c| c.first() == Some(&0)) {
+            let pct = prop(set, &info, &BATTERY).and_then(|b| b.first().copied()).filter(|&p| p <= 100);
+            if pct.is_none() && prop(set, &info, &BT_ADDR).is_none() {
                 continue;
             }
+            let container = valid_container(prop(set, &info, &CONTAINER));
+            let connected = prop(set, &info, &CONNECTED).and_then(|c| c.first().map(|&v| v != 0));
+            let updated = if pct.is_some() { read_u64(prop(set, &info, &BATTERY_UPDATED)) } else { 0 };
             let name = prop(set, &info, &DEVPKEY_Device_FriendlyName).map(|b| utf16(&b)).unwrap_or_default();
-            if name.is_empty() || out.iter().any(|d| d.name == name) {
-                continue; // one device can carry the level on several of its nodes
-            }
-            let cod = prop(set, &info, &CLASS).and_then(|c| c.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))).unwrap_or(0);
-            out.push(Dev { glyph: glyph(cod, &name), name, pct });
+            let cod = match read_u32(prop(set, &info, &CLASS)) {
+                0 => read_u32(prop(set, &info, &CLASS_ALT)),
+                c => c,
+            };
+            nodes.push(BtNode { container, name, pct, updated, connected, cod });
         }
         SetupDiDestroyDeviceInfoList(set);
+    }
+    resolve_bt_nodes(&nodes)
+}
+
+/// Strips profile suffixes Windows appends to child service nodes (e.g. "Hands-Free AG").
+fn clean_bt_name(name: &str) -> String {
+    let trimmed = name.trim();
+    for suffix in [" Hands-Free AG", " Hands-Free"] {
+        if let Some(base) = trimmed.strip_suffix(suffix) {
+            if !base.trim().is_empty() {
+                return base.trim().to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Resolves raw Bluetooth PnP nodes into connected devices with their freshest battery reading.
+/// Windows often marks `IsConnected = true` on the parent `BTHENUM\DEV_*` node while reporting
+/// `DEVPKEY_Bluetooth_Battery` on a child HFP AG node whose own `IsConnected` is `false`.
+/// Grouping by `DEVPKEY_Device_ContainerId` connects both and picks the newest battery reading.
+fn resolve_bt_nodes(nodes: &[BtNode]) -> Vec<Dev> {
+    let mut groups: Vec<(Option<[u8; 16]>, Vec<&BtNode>)> = Vec::new();
+    for node in nodes {
+        if let Some(cid) = node.container {
+            if let Some(g) = groups.iter_mut().find(|(k, _)| *k == Some(cid)) {
+                g.1.push(node);
+                continue;
+            }
+        }
+        groups.push((node.container, vec![node]));
+    }
+    let mut out: Vec<Dev> = Vec::new();
+    for (_, group) in groups {
+        let best = group
+            .iter()
+            .copied()
+            .filter_map(|n| n.pct.map(|p| (n, p)))
+            .max_by_key(|(n, _)| (n.updated, n.connected == Some(true)));
+        let Some((bat_node, pct)) = best else { continue };
+        // Connected if any node in the container says connected, or if no node reports connection state at all.
+        let connected = group.iter().any(|n| n.connected == Some(true)) || group.iter().all(|n| n.connected.is_none());
+        if !connected {
+            continue;
+        }
+        let mut name = clean_bt_name(&bat_node.name);
+        if name.is_empty() {
+            name = group
+                .iter()
+                .filter(|n| !n.name.trim().is_empty())
+                .max_by_key(|n| n.connected == Some(true))
+                .map(|n| clean_bt_name(&n.name))
+                .unwrap_or_default();
+        }
+        if name.is_empty() || out.iter().any(|d| d.name == name) {
+            continue;
+        }
+        let cod = if bat_node.cod != 0 {
+            bat_node.cod
+        } else {
+            group.iter().map(|n| n.cod).find(|&c| c != 0).unwrap_or(0)
+        };
+        out.push(Dev { glyph: glyph(cod, &name), name, pct });
     }
     out
 }
@@ -119,7 +213,7 @@ fn glyph(cod: u32, name: &str) -> &'static str {
         keyboard
     } else if has(&["controller", "manette", "gamepad", "dualsense", "xbox"]) {
         pad
-    } else if has(&["head", "casque", "buds", "airpods", "ear", "audio", "speaker", "wh-", "wf-"]) {
+    } else if has(&["head", "casque", "buds", "airpods", "beats", "ear", "audio", "speaker", "wh-", "wf-"]) {
         audio
     } else {
         "\u{E702}" // Bluetooth
@@ -143,7 +237,39 @@ mod tests {
         assert_eq!(glyph(0x0580, "x"), "\u{E962}"); // peripheral, pointing
         assert_eq!(glyph(0x240404, "x"), "\u{E7F6}"); // audio, headset
         assert_eq!(glyph(0, "MX Master 3S"), "\u{E962}");
+        assert_eq!(glyph(0, "LE-Will's Beats"), "\u{E7F6}");
         assert_eq!(glyph(0, "Galaxy S25+"), "\u{E702}");
+    }
+
+    #[test]
+    fn bluetooth_container_links_connected_parent_and_freshest_battery() {
+        let beats = Some([1u8; 16]);
+        let off = Some([2u8; 16]);
+        let nodes = vec![
+            // Connected parent Classic BT node (no BATTERY property on itself)
+            BtNode { container: beats, name: "LE-Will's Beats".into(), pct: None, updated: 0, connected: Some(true), cod: 0x240404 },
+            // Stale BLE battery node in the same container
+            BtNode { container: beats, name: "LE-Will's Beats".into(), pct: Some(19), updated: 100, connected: Some(false), cod: 0 },
+            // Fresh HFP AG battery node in the same container whose own IsConnected is false
+            BtNode { container: beats, name: "LE-Will's Beats Hands-Free AG".into(), pct: Some(10), updated: 200, connected: Some(false), cod: 0x240404 },
+            // Disconnected headset: every node in its container has IsConnected = false
+            BtNode { container: off, name: "onn On-Ear".into(), pct: None, updated: 0, connected: Some(false), cod: 0x240404 },
+            BtNode { container: off, name: "onn On-Ear Hands-Free AG".into(), pct: Some(60), updated: 150, connected: Some(false), cod: 0x240404 },
+            // Legacy device with no container and no IsConnected property
+            BtNode { container: None, name: "MX Master 3S".into(), pct: Some(85), updated: 0, connected: None, cod: 0 },
+        ];
+        let devs = resolve_bt_nodes(&nodes);
+        assert_eq!(devs, vec![
+            Dev { name: "LE-Will's Beats".into(), pct: 10, glyph: "\u{E7F6}" },
+            Dev { name: "MX Master 3S".into(), pct: 85, glyph: "\u{E962}" },
+        ]);
+    }
+
+    #[test]
+    #[ignore = "reads live Bluetooth hardware"]
+    fn live_bluetooth_battery_devices() {
+        let devs = unsafe { bluetooth() };
+        println!("live devbat bluetooth: {devs:?}");
     }
 
     #[test]

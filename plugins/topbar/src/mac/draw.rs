@@ -133,8 +133,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let (st, vink) = status();
     wash(dc, cell(tb.left, st.lang), lit(LANG, hot == LANG), sc(8));
     let grp = RECT { left: tb.left + st.pill, top, right: tb.right, bottom: bot };
-    let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I) || fly::is_open(fly::Kind::Quick));
-    wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)) * 0.07, sc(8));
+    let tg = hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick));
+    wash(dc, grp, tg * 0.1 + press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)).max(press_t(DEV_I)) * 0.07, sc(8));
     SelectObject(dc, f_small);
     paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3));
     net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph);
@@ -175,6 +175,15 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
         SelectObject(dc, f_small);
         text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
+    }
+    if st.dev_n > 0 {
+        let devs = crate::devbat::list();
+        for (slot, d) in st.devs[..st.dev_n].iter().zip(&devs) {
+            SelectObject(dc, f_glyph);
+            text(dc, d.glyph, RECT { left: tb.left + slot.glyph, top, right: tb.left + slot.glyph + slot.glyph_w, bottom: bot }, ink, DT_CENTER);
+            SelectObject(dc, f_small);
+            text(dc, &format!("{}%", d.pct), RECT { left: tb.left + slot.pct, top, right: tb.right + sc(40), bottom: bot }, if d.pct <= 15 { BAD } else { ink }, DT_LEFT | DT_NOCLIP);
+        }
     }
     // the bell: lit in the accent with their number when notifications wait
     let bw = bell_w();

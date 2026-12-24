@@ -72,9 +72,18 @@ pub(crate) fn side() -> (f32, f32) {
     i18n::style::dock_side(sizes().1)
 }
 
+/// One connected device's battery slot inside the dock's status pill.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct DevSlot {
+    pub glyph: i32,
+    pub glyph_w: i32,
+    pub pct: i32,
+}
+
+pub(crate) const MAX_DEVS: usize = 4;
+
 /// The dock's status group, px from its left edge: the language's slot, then one pill with the network symbol, the
-/// volume and the battery with its percentage. The three symbols are one height, and the air between their ink is
-/// the same as at the pill's two ends.
+/// volume, the laptop battery, and any connected Bluetooth/HID devices' batteries.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct Status {
     pub lang: i32,      // the language slot's width
@@ -84,12 +93,20 @@ pub(crate) struct Status {
     pub bat: (i32, i32, i32), // the battery: its left edge (-1: none), width and height
     pub pct: i32,       // the percentage's left edge
     pub cuts: (i32, i32), // where the volume's and the battery's parts of the pill start, for the pointer
+    pub dev_cut: i32,   // where the connected devices' batteries start (i32::MAX when none)
+    pub devs: [DevSlot; MAX_DEVS],
+    pub dev_n: usize,
     pub w: i32,         // the whole group
 }
 
 /// `u`: px per unit (a symbol's box is 16 units); `vol_w`: the volume glyph's ink; `pct_w`: the percentage's text,
 /// None without a battery.
+#[cfg(test)]
 pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
+    status_layout_devs(u, vol_w, pct_w, &[])
+}
+
+pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct_ws: &[i32]) -> Status {
     let r = |v: f32| (v * u).round() as i32;
     let (pad, gap) = (r(9.0), r(9.0));
     let (lang, size) = (r(36.0), r(13.5)); // as tall as the volume glyph's ink
@@ -97,7 +114,7 @@ pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
     let pill = lang + r(2.0);
     let x0 = pill + pad;
     let vol = x0 + wifi_w + gap;
-    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (vol - gap / 2, i32::MAX), ..Default::default() };
+    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (vol - gap / 2, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
     let mut end = vol + vol_w;
     if let Some(pw) = pct_w {
         st.bat.0 = end + gap;
@@ -105,21 +122,33 @@ pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
         st.pct = st.bat.0 + st.bat.1 + r(2.5) + r(5.5); // after the battery's nub
         end = st.pct + pw;
     }
+    let (dev_gw, dev_gap) = (r(16.0), r(3.5));
+    for (i, &dw) in dev_pct_ws.iter().take(MAX_DEVS).enumerate() {
+        let gx = end + gap;
+        if i == 0 {
+            st.dev_cut = gx - gap / 2;
+        }
+        let px = gx + dev_gw + dev_gap;
+        st.devs[i] = DevSlot { glyph: gx, glyph_w: dev_gw, pct: px };
+        st.dev_n = i + 1;
+        end = px + dw;
+    }
     st.w = end + pad;
     st
 }
 
 thread_local! {
-    static STATUS: Cell<(u64, Status, [i32; 4])> = const { Cell::new((0, Status { lang: 0, pill: 0, wifi: (0, 0), vol: 0, bat: (0, 0, 0), pct: 0, cuts: (0, 0), w: 0 }, [0; 4])) };
+    static STATUS: Cell<(u64, Status, [i32; 4])> = const { Cell::new((0, Status { lang: 0, pill: 0, wifi: (0, 0), vol: 0, bat: (0, 0, 0), pct: 0, cuts: (0, 0), dev_cut: i32::MAX, devs: [DevSlot { glyph: 0, glyph_w: 0, pct: 0 }; MAX_DEVS], dev_n: 0, w: 0 }, [0; 4])) };
 }
 
 /// The status group as it stands now, and the volume glyph's ink in its font: where it starts in the glyph's cell
-/// (x, then y from the cell's top) and its size. Measured again only when the fonts or the percentage change.
+/// (x, then y from the cell's top) and its size. Measured again only when the fonts, battery or devices change.
 pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let [_, f_small, f_glyph, _] = bar_fonts();
     let pct = BAT.get().0;
+    let devs = crate::devbat::list();
     let u = side().1 * crate::SCALE.get();
-    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits())) | 1;
+    let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits(), &devs)) | 1;
     let (k, st, ink) = STATUS.get();
     if k == key {
         return (st, ink);
@@ -139,9 +168,10 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
         [0, em, em / 8, em * 3 / 4]
     };
     let pw = (pct >= 0).then(|| text_size(dc, f_small, &format!("{pct}%")).0);
+    let dev_ws: Vec<i32> = devs.iter().take(MAX_DEVS).map(|d| text_size(dc, f_small, &format!("{}%", d.pct)).0).collect();
     SelectObject(dc, old);
     DeleteDC(dc);
-    let st = status_layout(u, ink[1], pw);
+    let st = status_layout_devs(u, ink[1], pw, &dev_ws);
     STATUS.set((key, st, ink));
     (st, ink)
 }

@@ -64,6 +64,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                 fly::speaker_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), VOL_I));
             }
         }
+        DEV_I if !left => fly::toggle_click(fly::Kind::Bt),
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)

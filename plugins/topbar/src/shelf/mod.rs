@@ -356,6 +356,17 @@ mod tests {
         assert!(s.cuts.0 > wifi.1 && s.cuts.0 < s.vol && s.cuts.1 > s.vol + 45 && s.cuts.1 < s.bat.0);
         let none = crate::mac::status_layout(3.0, 45, None);
         assert_eq!((none.bat.0, none.w), (-1, none.vol + 45 + pad)); // no battery: the pill ends after the volume
+        assert_eq!((none.dev_n, none.dev_cut), (0, i32::MAX));
+        let with_devs = crate::mac::status_layout_devs(3.0, 45, Some(66), &[54, 60]);
+        assert_eq!(with_devs.dev_n, 2);
+        assert_eq!(with_devs.devs[0].glyph - (with_devs.pct + 66), pad);
+        assert!(with_devs.dev_cut > with_devs.pct + 66 && with_devs.dev_cut < with_devs.devs[0].glyph);
+        assert_eq!(with_devs.devs[1].glyph - (with_devs.devs[0].pct + 54), pad);
+        assert_eq!(with_devs.w - (with_devs.devs[1].pct + 60), pad);
+        let desk_dev = crate::mac::status_layout_devs(3.0, 45, None, &[54]);
+        assert_eq!((desk_dev.bat.0, desk_dev.dev_n), (-1, 1));
+        assert_eq!(desk_dev.devs[0].glyph - (desk_dev.vol + 45), pad);
+        assert!(desk_dev.dev_cut > desk_dev.vol + 45 && desk_dev.dev_cut < desk_dev.devs[0].glyph);
     }
 
     #[test]

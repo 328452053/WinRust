@@ -158,7 +158,17 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let d = x - l.sys.0;
         if mac_dock() {
             let st = mac::status().0;
-            return if d < st.lang { LANG } else if d < st.cuts.0 { WIFI_I } else if d < st.cuts.1 || BAT.get().0 < 0 { VOL_I } else { BAT_I };
+            return if d < st.lang {
+                LANG
+            } else if d < st.cuts.0 {
+                WIFI_I
+            } else if d >= st.dev_cut {
+                DEV_I
+            } else if d < st.cuts.1 || BAT.get().0 < 0 {
+                VOL_I
+            } else {
+                BAT_I
+            };
         }
         let (lw, ww) = (sc(lang_slot()), sc(SYS_WIFI));
         let vol_end = lw + ww + sc(SYS_VOL);
