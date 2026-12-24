@@ -209,7 +209,7 @@ fn display_label(name: &str, desktop: bool, search: bool) -> String {
     if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").to_string(); }
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name };
-    strip_link_ext(shown).to_string()
+    if desktop { strip_link_ext(shown) } else { shown }.to_string()
 }
 
 /// Whether `name`, lowercased, begins with `lower` (already lowercase). Only as much of `name` is lowercased as `lower`
@@ -384,9 +384,9 @@ mod name_tests {
     }
 
     #[test]
-    fn labels_cut_the_shortcut_extension_of_the_file_name() {
-        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", false, true), "Steam");
-        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam");
+    fn only_desktop_labels_hide_the_shortcut_extension() {
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false), "Steam");
+        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam.lnk");
         assert_eq!(display_label(r"C:\", true, false), r"C:\"); // no file name: the whole text
         assert_eq!(display_label(r"C:\x\.lnk", true, false), ".lnk");
     }
@@ -395,7 +395,7 @@ mod name_tests {
     fn search_results_show_the_file_name_not_the_whole_path() {
         // search rows carry absolute paths (finding.rs): the column shows the last part
         assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true), "report.txt");
-        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool");
+        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool.lnk");
         // a folder listing keeps its own row names
         assert_eq!(display_label("report.txt", false, false), "report.txt");
         // the desktop shortens too

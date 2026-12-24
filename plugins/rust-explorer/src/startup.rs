@@ -3,10 +3,24 @@
 
 use super::*;
 
+const FORWARDED: &str = "--wr-session-child";
+
+/// Keep ordinary folder windows at the session user's integrity level. A process launched
+/// from an elevated shell may otherwise start chat clients with elevated rights as well.
+pub(super) fn forward_file_window() -> bool {
+    if !winrust_common::proc::elevated() { return false; }
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args.last().is_some_and(|a| a == FORWARDED) { return false; }
+    let Ok(exe) = env::current_exe() else { return false };
+    let mut refs: Vec<_> = args.iter().map(String::as_str).collect();
+    refs.push(FORWARDED);
+    winrust_common::launch::executable_args(&exe, &refs)
+}
+
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
 /// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
 pub(super) fn start_target() -> (PathBuf, Option<String>) {
-    parse_start_target(env::args().skip(1))
+    parse_start_target(env::args().skip(1).filter(|a| a != FORWARDED))
 }
 
 pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {

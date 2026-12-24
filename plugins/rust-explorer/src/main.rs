@@ -101,7 +101,6 @@ mod sh;
 /// icon moves it into the folder, and a host window for Wallpaper Engine (it draws behind the icons).
 mod desk;
 
-
 fn main() {
     winrust_common::crash::log_panics("rust-explorer");
     if env::args().nth(1).as_deref() == Some("--settings") {
@@ -128,6 +127,7 @@ fn main() {
         return;
     }
     let desktop = env::args().nth(1).as_deref() == Some("--desktop");
+    if !desktop && !bin && startup::forward_file_window() { return; }
     let _desktop_guard = if desktop {
         match claim_desktop_instance() {
             Some(g) => Some(g),

@@ -7,7 +7,7 @@ use super::clip::ui;
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
     unsafe {
         let hwnd = HWND(h);
-        let data: IDataObject = ui(hwnd, paths)?;
+        let data = drag_data(hwnd, paths)?;
         if !list.is_null() {
             if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
                 let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
@@ -91,4 +91,65 @@ pub fn create_shortcut(src: &Path, dest: &Path) -> std::result::Result<PathBuf, 
         link.cast::<IPersistFile>().map_err(|e| e.message())?.Save(PCWSTR(lnk_w.as_ptr()), true).map_err(|e| e.message())?;
     }
     Ok(lnk)
+}
+
+fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
+    let data: IDataObject = ui(hwnd, paths)?;
+    // A preference, not a restriction. Shell targets can still negotiate a move or an explicit link.
+    if !paths.is_empty() && paths.iter().all(|p| p.is_absolute()) {
+        // A read-only shell provider can reject SetData. Keep its original drag usable.
+        let _ = super::clip::set_preference(&data, DROPEFFECT_COPY.0);
+    }
+    Ok(data)
+}
+#[cfg(test)]
+use super::{clip::preferred_drop_effect, fileop::{drop_onto_folder, item}};
+#[test]
+fn chat_drag_real_paths_and_copy_preference() {
+    unsafe { OleInitialize(None).unwrap() };
+    let root = std::env::temp_dir().join(format!("wr-drag-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let paths = [root.join("照片 測試.txt"), root.join("second.txt")];
+    for p in &paths { std::fs::write(p, b"drag fixture").unwrap(); }
+    let (actual, effect) = {
+        let data = drag_data(HWND::default(), &paths).unwrap();
+        (hdrop_paths(&data).unwrap(), preferred_drop_effect(&data))
+    };
+    let same = actual.len() == paths.len() && actual.iter().zip(&paths).all(|(a,b)| a.canonicalize().unwrap() == b.canonicalize().unwrap());
+    for p in &paths { std::fs::remove_file(p).unwrap(); }
+    std::fs::remove_dir(root).unwrap();
+    unsafe { OleUninitialize() };
+    assert!(same);
+    assert_eq!(effect, Some(DROPEFFECT_COPY.0));
+}
+
+#[test]
+fn chat_drag_shell_receiver_keeps_sources_and_copies_exact_files() {
+    unsafe { OleInitialize(None).unwrap() };
+    let root = std::env::temp_dir().join(format!("wr-chat-copy-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let dest = root.join("收件區");
+    std::fs::create_dir(&dest).unwrap();
+    let paths = [root.join("測試 中文.txt"), root.join("second.bin")];
+    for (i, p) in paths.iter().enumerate() { std::fs::write(p, [i as u8, 0, 255]).unwrap(); }
+    {
+        let data = drag_data(HWND::default(), &paths).unwrap();
+        let folder = item(&dest).unwrap();
+        drop_onto_folder(HWND::default(), &data, &folder).unwrap();
+    }
+    for _ in 0..100 {
+        if paths.iter().all(|p| dest.join(p.file_name().unwrap()).is_file()) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 2);
+    for (i, p) in paths.iter().enumerate() {
+        let copy = dest.join(p.file_name().unwrap());
+        assert_eq!(std::fs::read(p).unwrap(), [i as u8, 0, 255]);
+        assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(p).unwrap());
+        std::fs::remove_file(copy).unwrap();
+        std::fs::remove_file(p).unwrap();
+    }
+    std::fs::remove_dir(dest).unwrap();
+    std::fs::remove_dir(root).unwrap();
+    unsafe { OleUninitialize() };
 }

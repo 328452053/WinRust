@@ -57,7 +57,7 @@ pub(super) fn paste_data_object(h: HWND, data: &IDataObject, to: &PathBuf) -> Re
 
 /// Delegates a virtual clipboard data object (e.g. `FileGroupDescriptorW` + `FileContents` from RDP)
 /// to the destination folder's own shell `IDropTarget`, matching Explorer's Paste path.
-fn drop_onto_folder(h: HWND, data: &IDataObject, dest: &IShellItem) -> Result<()> {
+pub(super) fn drop_onto_folder(h: HWND, data: &IDataObject, dest: &IShellItem) -> Result<()> {
     unsafe {
         let folder: IShellFolder = dest.BindToHandler(None, &BHID_SFObject)?;
         let target: IDropTarget = folder.CreateViewObject(h)?;

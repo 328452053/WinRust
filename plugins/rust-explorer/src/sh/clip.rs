@@ -105,13 +105,26 @@ pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
 pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
     unsafe {
         let data: IDataObject = ui(HWND(h), paths)?;
+        set_preference(&data, if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 })?;
+        OleSetClipboard(&data)
+    }
+}
+
+pub(super) fn set_preference(data: &IDataObject, effect: u32) -> Result<()> {
+    unsafe {
         let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Preferred DropEffect")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
         let hg = GlobalAlloc(GMEM_MOVEABLE, 4)?;
-        *(GlobalLock(hg) as *mut u32) = if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 };
+        let mut med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
+        let ptr = GlobalLock(hg) as *mut u32;
+        if ptr.is_null() {
+            ReleaseStgMedium(&mut med);
+            return Err(E_OUTOFMEMORY.into());
+        }
+        *ptr = effect;
         let _ = GlobalUnlock(hg);
-        let med = STGMEDIUM { tymed: TYMED_HGLOBAL.0 as u32, u: STGMEDIUM_0 { hGlobal: hg }, pUnkForRelease: std::mem::ManuallyDrop::new(None) };
-        data.SetData(&fmt, &med, true)?; // the data object owns the memory from here
-        OleSetClipboard(&data)
+        let result = data.SetData(&fmt, &med, true);
+        if result.is_err() { ReleaseStgMedium(&mut med); }
+        result
     }
 }
 
