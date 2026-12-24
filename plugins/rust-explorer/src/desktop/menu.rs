@@ -106,6 +106,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             de: "WinRust-Design für Symbolmenüs verwenden", fr: "Utiliser le thème WinRust pour les menus d’icônes",
             tr: "Simge menüleri için WinRust temasını kullan", tw: "圖示選單使用 WinRust 佈景主題",
             ko: "아이콘 메뉴에 WinRust 테마 사용", uk: "Стиль WinRust для меню значків"), desktop_menu_theme().exists());
+        let program = folder_program();
+        menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
         menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
         menu::submenu(m, "\u{E890}", t!("Просмотр", "View", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", uk: "Перегляд"), view);
         layouts_menu.append(m, layouts::Store::local());
@@ -139,6 +141,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         44 => return flip_marker(&desktop_menu_theme()),
         49 => return flip_marker(&zip_default_marker()),
         57 => return flip_marker(&full_menu_marker()),
+        64 => return switch_folder_program(h),
         16 => toggle_show_hidden(), // the reload below lists them
         17 => open_cmd(&dir),
         33 | 34 => return open_admin(h, &dir, id == 34),

@@ -137,6 +137,8 @@ pub(super) fn rename_new(name: Option<String>) {
 // A same-drive move can merge two trees one file at a time. Keep the shell's conflict
 // dialogs and undo, but never wait for PerformOperations in the browser's message loop.
 
+mod folder;
+pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod paste;
 pub(super) use paste::*;
 
@@ -223,7 +225,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     };
     let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
-    else if is_dir && desk() { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
+    else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it

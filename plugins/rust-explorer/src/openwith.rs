@@ -136,13 +136,18 @@ pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> window
 /// "Choose another app on this PC…": a program picked in a file dialog gets the file as its argument. A program that asks for more
 /// rights shows the usual UAC prompt (ShellExecute), nothing here elevates by itself.
 pub(super) unsafe fn run_other(h: HWND, file: &Path) {
-    let label = t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)", uk: "Програми (*.exe)");
-    let Some(path) = winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_file(h, label, "*.exe", t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式", uk: "Оберіть програму"))) else { return };
+    let Some(path) = pick_program(h) else { return };
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
         run_exe(h, &path.to_string_lossy(), file);
     } else {
         cant_start(h, &path.to_string_lossy());
     }
+}
+
+/// The file dialog for a program.
+pub(super) unsafe fn pick_program(h: HWND) -> Option<std::path::PathBuf> {
+    let label = t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)", uk: "Програми (*.exe)");
+    winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_file(h, label, "*.exe", t!("Выберите приложение", "Choose an app", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式", uk: "Оберіть програму")))
 }
 
 /// Windows' own Open dialog, for files of type `spec`.
