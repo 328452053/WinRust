@@ -83,6 +83,9 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
             InvalidateRect(hwnd, null(), 0);
         }
     }
+    if IsWindowVisible(hwnd) == 0 {
+        return; // away, not moved off the window: bar_step has the glass look again when the dock comes back
+    }
     let (was, was_at) = UNDER.replace((over, at));
     if over != was || (over && at != was_at) {
         liquid::refresh(hwnd);

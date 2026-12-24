@@ -21,6 +21,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
         warm();
     }
     let id = hwnd as isize;
+    let sliding = id == crate::BAR.load(Relaxed) && crate::bar_sliding();
     let mut wr: RECT = std::mem::zeroed();
     GetWindowRect(hwnd, &mut wr);
     if let Some((x, y)) = HOME.get() {
@@ -131,11 +132,12 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
             if use_gpu {
                 // The whole bar waits here. On screen already: two frames at most, then the old glass stays until the new one
                 // is there. A surface that has nothing to show yet waits a little longer, or it would open plain.
+                // The dock on its way in or out never waits: its steps come first.
                 let old = e.shown && e.baked.len() == frame.len();
                 let wait = std::time::Instant::now();
                 if let Some((of, got)) = asked {
                     made = of;
-                    match got.recv_timeout(Duration::from_millis(if old { 30 } else { 150 })) {
+                    match got.recv_timeout(Duration::from_millis(if old && sliding { 0 } else if old { 30 } else { 150 })) {
                         Ok(px) => glass = Some(px).filter(|px| px.len() == (lw * lh * 4) as usize),
                         Err(RecvTimeoutError::Timeout) => e.asked = Some((of, got)),
                         Err(RecvTimeoutError::Disconnected) => {}
@@ -250,7 +252,9 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
         (t.w, t.h) = (w, h);
         t.k
     });
-    fade_frame(hwnd, frame, w, h, lean > 0.0);
+    // new glass that comes while the dock slides is simply there: no going over to it
+    let sliding = hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding();
+    fade_frame(hwnd, frame, w, h, lean > 0.0 || sliding);
     if lean > 0.0 {
         show_tilted(hwnd);
         trace("present", t0, w, h);

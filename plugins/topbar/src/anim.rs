@@ -267,10 +267,12 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if shown && !FULLSCREEN.load(Relaxed) { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }
-    if shown && mac_dock() && !SLID_ONCE.replace(true) {
-        // the first time it has no frame to slide in with: drawn before it moves
+    if shown && mac_dock() {
+        // It comes back over something else than it left: the glass looks at what is behind it now, while the dock can
+        // hardly be seen. Looked at once it stood, the glass went over to its new look for a second: a shimmer.
         liquid::refresh(hwnd);
-        RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
+        // the first time it has no frame to slide in with: drawn before it moves
+        RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | if SLID_ONCE.replace(true) { 0 } else { RDW_UPDATENOW });
     }
     shelf::update(); // the notch comes as the dock goes
     if mac_dock() && (shown || p == target) {
@@ -278,11 +280,6 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
     }
     if p == target {
         finish_bar_slide(hwnd);
-        if p == 1.0 && mac_dock() {
-            // It came back over something else than it left: the glass looks at what is behind it again. Only now:
-            // looking and bending take 50 ms, which the slide used to wait for before its first step.
-            liquid::refresh(hwnd);
-        }
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
             ShowWindow(hwnd, SW_HIDE); // not just moved away: a hidden bar cannot cover a game
