@@ -89,6 +89,7 @@ pub(super) unsafe fn alt_tab(back: bool) {
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
         sw_layout(sw);
+        outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
         force_fg(sw);
     } else {
@@ -181,15 +182,13 @@ pub(super) unsafe fn toggle_task_grid() {
     } else {
         SWITCHING.store(true, Relaxed);
         alt_tab(false);
-        // no Alt to release here, so an outside click has to close it (#863)
-        SetTimer(SWWND.get(), SW_OUTSIDE_TIMER, 30, None);
     }
 }
 
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
-    KillTimer(sw, SW_OUTSIDE_TIMER);
+    outside_click::unwatch();
     let previous = ORIGIN.take();
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
     let target = if cancel || selected.is_none() {
@@ -278,17 +277,6 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
-        // shortcut: polled, so a touchpad tap under 30 ms can be missed; use a mouse hook if that shows up
-        WM_TIMER if wp == SW_OUTSIDE_TIMER => {
-            let (p, mut r) = (cursor(), zeroed::<RECT>());
-            GetWindowRect(hwnd, &mut r);
-            let outside = p.0 < r.left || p.0 >= r.right || p.1 < r.top || p.1 >= r.bottom;
-            // the Task View button closes it itself: closing here too would let its release open the grid again
-            if outside && HOT.get() != TASKVIEW && thumbs::mouse_down() {
-                SWITCHING.store(false, Relaxed);
-                alt_done(true);
-            }
-        }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

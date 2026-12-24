@@ -4,7 +4,6 @@
 use super::*;
 
 pub(crate) const SW_CLIP_TIMER: usize = 9;
-pub(crate) const SW_OUTSIDE_TIMER: usize = 10; // Task View grid: a click elsewhere closes it (#863)
 
 
 pub(crate) struct WorkFit {

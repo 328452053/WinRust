@@ -72,6 +72,7 @@ mod discord; // Discord's unread count from its window title
 mod geometry;
 mod options;
 mod popups;
+mod outside_click;
 mod switcher;
 mod taskbar;
 mod placement;
