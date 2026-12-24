@@ -6,6 +6,7 @@ use super::*;
 pub(super) enum FieldMode {
     Import,
     Rename(usize),
+    ShotPrefix,
 }
 
 /// The one text box open in the settings window, drawn in its row (no pop-up window).
@@ -145,6 +146,7 @@ unsafe fn field_commit(h: HWND) {
     let Some(fl) = FIELD.with(|f| f.borrow().clone()) else { return };
     let res = match fl.mode {
         FieldMode::Import => import_code(&fl.text),
+        FieldMode::ShotPrefix => screenshots::save_prefix(&fl.text),
         FieldMode::Rename(k) => rename_look(k, &fl.text),
     };
     match res {
@@ -202,7 +204,7 @@ pub(super) unsafe fn field_key(h: HWND, vk: u16) {
         _ if ctrl && vk == b'V' as u16 => {
             if let Some(pasted) = super::hist::get_text_capped(h, 2048) {
                 let add = match FIELD.with(|f| f.borrow().as_ref().map(|fl| fl.mode.clone())) {
-                    Some(FieldMode::Rename(_)) => pasted.replace(['\t', '\r', '\n'], " "),
+                    Some(FieldMode::Rename(_) | FieldMode::ShotPrefix) => pasted.replace(['\t', '\r', '\n'], " "),
                     _ => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
                 };
                 field_edit(h, |fl| field_insert(fl, &add));
