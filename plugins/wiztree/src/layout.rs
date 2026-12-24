@@ -102,6 +102,23 @@ impl App {
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
         self.cells.iter().position(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
+
+    /// The heights of the path bar above the map and the hint bar below it.
+    pub(crate) fn bars(&self) -> (i32, i32) {
+        let k = self.dpi as f64 / 96.0;
+        ((44.0 * k) as i32, (30.0 * k) as i32)
+    }
+
+    /// Moves the hover to the cell under `lp`. When it changes, returns what to repaint in the client rect `rc`:
+    /// the cell it left, the cell it entered and the hint bar, not the whole map.
+    pub(crate) fn hover(&mut self, lp: LPARAM, rc: RECT) -> Vec<RECT> {
+        let n = self.hit(lp);
+        let old = std::mem::replace(&mut self.hot, n);
+        if old == n { return vec![]; }
+        let mut dirty: Vec<RECT> = [old, n].into_iter().flatten().filter_map(|i| self.cells.get(i)).map(|c| c.0).collect();
+        dirty.push(RECT { top: rc.bottom - self.bars().1, ..rc });
+        dirty
+    }
 }
 
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App { drive: 'C', cur: ROOT, dpi: 96, ..Default::default() }) }
@@ -181,5 +198,32 @@ mod tests {
         assert_eq!(first.items[0], (OTHER, 20));
         assert!(first.items[1..].iter().copied().eq((100..399).map(|id| (id, 10))));
         assert_eq!(page(&tree, ROOT, MAX_CELLS - 1).items, [(399, 10), (400, 10)]);
+    }
+
+    #[test]
+    fn hover_repaints_two_cells_and_the_hint_bar() {
+        let mut a = App { dpi: 96, ..Default::default() };
+        let rc = RECT { left: 0, top: 0, right: 1280, bottom: 800 };
+        let (top, bot) = a.bars();
+        let items: Vec<_> = (1..=MAX_CELLS as u32).map(|id| (id, u64::from(1000 - id))).collect();
+        for (id, r) in squarify(&items, (8.0, top as f64, 1264.0, (800 - top - bot) as f64 - 8.0)) {
+            a.cells.push((RECT { left: r[0] as i32, top: r[1] as i32, right: r[2] as i32, bottom: r[3] as i32 }, id));
+        }
+        let at = |n: usize| ((a.cells[n].0.top as isize + 1) << 16) | (a.cells[n].0.left as isize + 1);
+        let (c0, c1) = (at(0), at(1));
+        // the cells a paint of these rects draws (paint skips a cell RectVisible says lies outside them)
+        let drawn = |a: &App, dirty: &[RECT]| a.cells.iter().filter(|(c, _)| dirty.iter().any(|d| {
+            c.left < d.right && d.left < c.right && c.top < d.bottom && d.top < c.bottom
+        })).count();
+        let xy = |d: &[RECT]| d.iter().map(|r| (r.left, r.top, r.right, r.bottom)).collect::<Vec<_>>();
+        let hint = RECT { left: 0, top: 800 - bot, right: 1280, bottom: 800 };
+        let d = a.hover(c0, rc);
+        assert_eq!((a.hot, drawn(&a, &d)), (Some(0), 1));
+        assert!(a.hover(c0, rc).is_empty());
+        let d = a.hover(c1, rc);
+        assert_eq!(xy(&d), xy(&[a.cells[0].0, a.cells[1].0, hint]));
+        assert_eq!((a.hot, drawn(&a, &d), a.cells.len()), (Some(1), 2, MAX_CELLS));
+        let d = a.hover((5 << 16) | 5, rc); // the path bar
+        assert_eq!((a.hot, xy(&d)), (None, xy(&[a.cells[1].0, hint])));
     }
 }

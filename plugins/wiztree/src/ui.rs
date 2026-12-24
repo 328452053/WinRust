@@ -53,7 +53,7 @@ unsafe fn paint(hwnd: HWND) {
         let old = SelectObject(mem, bmp);
         APP.with_borrow_mut(|a| {
             let k = a.dpi as f64 / 96.0;
-            let (top, bot) = ((44.0 * k) as i32, (30.0 * k) as i32);
+            let (top, bot) = a.bars();
             let fill = |r: &RECT, c: u32| {
                 let b = CreateSolidBrush(c);
                 FillRect(mem, r, b);
@@ -81,6 +81,9 @@ unsafe fn paint(hwnd: HWND) {
                     a.cells.push((RECT { left: r[0] as i32, top: r[1] as i32, right: r[2] as i32, bottom: r[3] as i32 }, id));
                 }
                 for (n, (c, id)) in a.cells.iter().enumerate() {
+                    if RectVisible(dc, c) == 0 {
+                        continue; // outside the update region: a hover repaints two cells, not the whole map
+                    }
                     let (name, size, tint) = if *id == OTHER {
                         (&label, view.rest, rgb(86, 99, 121))
                     } else {
@@ -186,12 +189,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_MOUSEMOVE => {
-                let changed = APP.with_borrow_mut(|a| {
-                    let n = a.hit(lp);
-                    std::mem::replace(&mut a.hot, n) != n
-                });
-                if changed {
-                    InvalidateRect(hwnd, null(), 0);
+                let mut rc: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut rc);
+                for r in APP.with_borrow_mut(|a| a.hover(lp, rc)) {
+                    InvalidateRect(hwnd, &r, 0);
                 }
                 0
             }
