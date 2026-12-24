@@ -103,20 +103,12 @@ pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
 
 /// A click on a colour circle: Windows' colour dialog, starting at the colour shown.
 pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
-    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
     let Some(i) = column(x, left, right, SWATCHES) else { return };
     if !st::is_writable("colors.txt") {
         write_denied_note();
         return;
     }
-    let mut own = [0x00FF_FFFFu32; 16];
-    let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
-    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-    cc.hwndOwner = hwnd;
-    cc.rgbResult = shown()[i];
-    cc.lpCustColors = own.as_mut_ptr();
-    cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-    if unsafe { ChooseColorW(&mut cc) } != 0 && st::try_set_custom_color(i, Some(cc.rgbResult)).is_err() {
+    if sys::pick_color(hwnd, shown()[i]).is_some_and(|c| st::try_set_custom_color(i, Some(c)).is_err()) {
         write_denied_note();
     }
 }

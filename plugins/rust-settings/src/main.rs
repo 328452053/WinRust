@@ -10,7 +10,7 @@
 // anything unknown opens the first page. Esc goes back to the grid and closes from it, Up/Down change the page.
 // A new resolution or refresh rate is temporary until confirmed: Enter keeps it, Esc or 15 s without a key goes back.
 // Safety: only documented Win32/WinRT calls (the one undocumented piece is the default-device switch of the sound panel, see audio.rs);
-// written are the HKCU values in `pages()`, the proxy values, the display mode and layout, the audio volume/mute/default device,
+// written are the HKCU values in `pages()`, the desktop color and a picture of it in Pictures\Wallpapers, the proxy values, the display mode and layout, the audio volume/mute/default device,
 // Wi-Fi profiles through the WLAN API (a password typed here goes only into the profile Windows stores), the night-light setting;
 // started: a program's own uninstaller after a second click, this exe again for the night-light filter, and on the Security page
 // Defender's MpCmdRun.exe and wevtutil.exe with fixed arguments (plus the folder picked for a scan). No shell, no strings run as commands.
@@ -35,6 +35,7 @@ mod menu;
 mod net;
 mod power;
 mod sys;
+mod wall;
 mod wifi;
 mod wu;
 mod labels;

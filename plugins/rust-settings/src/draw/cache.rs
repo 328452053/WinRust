@@ -40,7 +40,7 @@ thread_local! {
 }
 
 /// The picture scaled to `w`x`h`; the desktop colour where there is none (or GDI+ cannot read it).
-unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i32) -> HBITMAP {
+pub(crate) unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i32) -> HBITMAP {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     unsafe {
         let (mem, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
@@ -68,7 +68,12 @@ unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i
                 if GdipCreateFromHDC(mem, &mut g) == Ok {
                     let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(iw as i32, ih as i32, w, h);
                     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
-                    GdipDrawImageRectRectI(g, img, 0, 0, w, h, x, y, cw, ch, UnitPixel, null(), 0, null_mut());
+                    // mirrored at its edges: past them is nothing, and scaling a small picture up (a solid color) mixes that in as stripes
+                    let mut attrs = null_mut();
+                    GdipCreateImageAttributes(&mut attrs);
+                    GdipSetImageAttributesWrapMode(attrs, WrapModeTileFlipXY, 0, 0);
+                    GdipDrawImageRectRectI(g, img, 0, 0, w, h, x, y, cw, ch, UnitPixel, attrs, 0, null_mut());
+                    GdipDisposeImageAttributes(attrs);
                     GdipDeleteGraphics(g);
                 }
                 GdipDisposeImage(img); // releases the file

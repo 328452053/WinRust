@@ -118,6 +118,19 @@ pub fn pick_wallpaper(owner: HWND) -> Result<(), ()> {
     if ok != 0 { Ok(()) } else { Err(()) }
 }
 
+/// Windows' color dialog, starting at `start`. None when cancelled.
+pub fn pick_color(owner: HWND, start: u32) -> Option<u32> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
+    let mut own = [0x00FF_FFFFu32; 16];
+    let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
+    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
+    cc.hwndOwner = owner;
+    cc.rgbResult = start;
+    cc.lpCustColors = own.as_mut_ptr();
+    cc.Flags = CC_RGBINIT | CC_FULLOPEN;
+    (unsafe { ChooseColorW(&mut cc) } != 0).then_some(cc.rgbResult)
+}
+
 /// Windows' folder dialog. None when cancelled or what was picked is not a folder on disk.
 pub fn pick_folder(owner: HWND) -> Option<String> {
     use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListW};
