@@ -197,7 +197,8 @@ fn slot(t: &[u8], len: usize) -> (usize, u8) {
 }
 
 const BLOOM_MAX: usize = 4 << 10;
-const MAGIC: &[u8; 8] = b"RSTXT001";
+// A new number when `extract` finds text in files it used to take for empty: the old cache would go on hiding them.
+const MAGIC: &[u8; 8] = b"RSTXT002";
 // shortcut: entries of deleted files stay; the whole cache starts over past this size.
 const CACHE_MAX: u64 = 512 << 20;
 
@@ -315,6 +316,16 @@ mod tests {
         assert_eq!(back.may_hold(b, stamp(b), "hay"), Some(true));
         assert!(Cache::from_bytes(&c.to_bytes()[..20]).files.is_empty());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_cache_that_took_utf16_be_files_for_empty_starts_over() {
+        let mut c = Cache::default();
+        c.files.insert(r"C:\be.txt".into(), ((1, 2), vec![]));
+        let mut saved = c.to_bytes();
+        assert_eq!(Cache::from_bytes(&saved).files.len(), 1);
+        saved[..8].copy_from_slice(b"RSTXT001");
+        assert!(Cache::from_bytes(&saved).files.is_empty());
     }
 
     #[test]
