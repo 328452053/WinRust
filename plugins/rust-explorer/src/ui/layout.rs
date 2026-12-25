@@ -33,9 +33,11 @@ pub(crate) fn new_button_w() -> i32 {
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
     let (ty0, ty1) = (sc(8), sc(36));
-    let tw = ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(90), sc(220));
+    let tw = ((cw - sc(12) * 2 - sc(36)) / n.max(1) as i32 - sc(4)).clamp(sc(44), sc(220));
     let tabs: Vec<RECT> = (0..n as i32).map(|i| { let l = sc(12) + i * (tw + sc(4)); rc(l, ty0, l + tw, ty1) }).collect();
-    let close = tabs.iter().map(|t| rc(t.right - sc(26), (t.top + t.bottom) / 2 - sc(10), t.right - sc(6), (t.top + t.bottom) / 2 + sc(10))).collect();
+    // a tab too narrow for a name beside the cross has one only while it is the active one, as in browsers
+    let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
+    let close = tabs.iter().enumerate().map(|(i, t)| if tw < sc(72) && i != active { rc(0, 0, 0, 0) } else { rc(t.right - sc(26), (t.top + t.bottom) / 2 - sc(10), t.right - sc(6), (t.top + t.bottom) / 2 + sc(10)) }).collect();
     let px = tabs.last().map_or(sc(12), |t| t.right + sc(4));
     let plus = rc(px, ty0 + sc(2), px + sc(26), ty1 - sc(2));
     let (by0, by1, bs) = (sc(44), sc(80), sc(36));
