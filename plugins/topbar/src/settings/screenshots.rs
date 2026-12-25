@@ -127,10 +127,10 @@ name = Screenshot %Y-%m-%d %H-%M-%S
 # link = attachments.0.url
 ";
 
-/// None when the file exists but cannot be read: writing the template over it would lose the user's settings.
+/// The text to change and write back. None when the file exists but cannot be read exactly: writing would lose the user's settings.
 fn shot_text() -> Option<String> {
-    match std::fs::read_to_string(shot::cfg_file()) {
-        Ok(s) => Some(s),
+    match std::fs::read(shot::cfg_file()) {
+        Ok(b) => shotcfg::exact(&b),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(SHOT_TEMPLATE.replace('\n', "\r\n")),
         Err(_) => None,
     }

@@ -74,7 +74,15 @@ pub(crate) fn cfg_file() -> PathBuf {
 }
 
 pub(crate) fn cfg() -> shotcfg::Cfg {
-    shotcfg::parse(&std::fs::read_to_string(cfg_file()).unwrap_or_default())
+    shotcfg::parse(&shotcfg::decode(&std::fs::read(cfg_file()).unwrap_or_default(), ansi))
+}
+
+/// Text in the system's ANSI code page.
+fn ansi(data: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{CP_ACP, MultiByteToWideChar};
+    let mut wide = vec![0u16; data.len()]; // one unit per byte at most
+    let n = unsafe { MultiByteToWideChar(CP_ACP, 0, data.as_ptr(), data.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+    String::from_utf16_lossy(&wide[..n.max(0) as usize])
 }
 
 /// The folder screenshots go to.
