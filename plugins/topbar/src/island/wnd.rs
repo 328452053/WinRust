@@ -63,7 +63,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
-            let fs = fullscreen_app();
+            let screen = screen();
+            let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
             let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
             let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
@@ -78,8 +79,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             GetCursorPos(&mut pt);
             let (changed, waiting, open) = ST.with_borrow_mut(|s| {
                 if fs {
-                    // a game or a video has the screen: shut, and not open again when it ends
-                    (s.hover, s.pinned, s.hud) = (false, false, None);
+                    // a game or a video has the screen: shut, and not open again when it ends. The answer to a
+                    // key stays up over a video; over a game that owns the screen nothing does
+                    (s.hover, s.pinned) = (false, false);
+                    if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) {
+                        s.hud = None;
+                    }
                 }
                 if let Some(hud) = &mut s.hud { hud.hold(t, holding); }
                 match over {
@@ -125,7 +130,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);
             }
-            let moving = step(fs) || changed;
+            let moving = step(screen) || changed;
             // full frame rate only while the shape moves; the equalizer alone gets 20 fps; at rest ten looks a second
             let (hover, alpha, burst) = ST.with_borrow(|s| (s.hover, s.alpha, t < s.burst));
             let shape_moves = ST.with_borrow(|s| s.vw.abs() > 1.0 || s.vh.abs() > 1.0 || (s.alpha > 0.0 && s.alpha < 1.0 && s.alpha != NUB_ALPHA));
@@ -202,7 +207,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено"),
                     (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено"),
                 };
-                ST.with_borrow_mut(|s| s.flash(G_KEYS, msg.to_string(), -1, 1500));
+                ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
                 SetTimer(h, TIMER, FRAME_MS, None);
             }
             0

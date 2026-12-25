@@ -44,9 +44,9 @@ pub(super) unsafe fn watch(t: u64) {
                 s.out = name;
             } else if s.vol.is_some_and(|old| old != v) && !open {
                 if v.1 {
-                    s.flash(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").to_string(), -1, 1600);
+                    s.answer(G_MUTE, t!("Без звука", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").to_string(), -1, 1600);
                 } else {
-                    s.flash(vol_glyph(v.0), String::new(), v.0, 1600);
+                    s.answer(vol_glyph(v.0), String::new(), v.0, 1600);
                 }
             }
             s.vol = Some(v);
@@ -65,7 +65,7 @@ pub(super) unsafe fn watch(t: u64) {
                 // the panel has one brightness on the charger and one on the battery: plugging in is not a change of it
                 Some(b) => {
                     if s.bright.is_some_and(|old| old != b) && !open && !plugged {
-                        s.flash(G_SUN, String::new(), b, 1600);
+                        s.answer(G_SUN, String::new(), b, 1600);
                     }
                     s.bright = Some(b);
                 }
@@ -80,7 +80,7 @@ pub(super) unsafe fn watch(t: u64) {
 }
 
 /// One frame: the spring, the fade, the window's place, the drawing; returns whether anything still moves.
-pub(super) unsafe fn step(fs: bool) -> bool {
+pub(super) unsafe fn step(screen: Screen) -> bool {
     let m = media();
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
@@ -116,7 +116,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
         let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
         let ta = match size {
-            _ if fs => 0.0,
+            _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,

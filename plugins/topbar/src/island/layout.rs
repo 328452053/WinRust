@@ -4,8 +4,16 @@ use super::*;
 
 impl State {
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });
         self.dirty = true;
+    }
+    /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
+    /// itself (a new track, the charger, a reminder) it is shown over a fullscreen app as well: see `stays_away`.
+    pub(super) fn answer(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
+        self.flash(glyph, text, level, ms);
+        if let Some(hud) = &mut self.hud {
+            hud.key = true;
+        }
     }
 }
 
@@ -61,10 +69,7 @@ pub(super) fn now() -> u64 {
 /// A fullscreen game, video or presentation, as Windows itself reports it (QUNS_BUSY / D3D fullscreen / presentation).
 /// Not the bar's own rule: a maximized app must never hide the island.
 /// Asked at most twice a second (it is not free, and every animation frame wants it).
-pub(super) unsafe fn fullscreen_app() -> bool {
-    if crate::opt(Opt::IslandFullscreen) != 0 {
-        return false; // asked to stay over games and videos too
-    }
+unsafe fn fullscreen_app() -> bool {
     // the bar's own look at the window in front comes first: Windows' answer below needs Explorer's taskbar, which is
     // not there under WinRust (it then says nothing at all, and the island stood over videos and games)
     if FULLSCREEN.load(Relaxed) {
@@ -78,6 +83,48 @@ pub(super) unsafe fn fullscreen_app() -> bool {
     let v = crate::quns_fullscreen();
     FS.set((now(), v));
     v
+}
+
+/// Who has the screen now. `everywhere`: the island was asked to stay over games and videos too (IslandFullscreen).
+/// `exclusive` only tells a fullscreen app that owns the screen from one that does not: by itself it hides nothing.
+pub(super) fn screen_of(everywhere: bool, full: bool, exclusive: bool) -> Screen {
+    if everywhere || !full {
+        Screen::Free
+    } else if exclusive {
+        Screen::Exclusive
+    } else {
+        Screen::Full
+    }
+}
+/// Asked at most twice a second, like `fullscreen_app`.
+unsafe fn exclusive_app() -> bool {
+    thread_local! { static EX: Cell<(u64, bool)> = const { Cell::new((0, false)) }; }
+    let (at, v) = EX.get();
+    if at != 0 && now().saturating_sub(at) < 500 {
+        return v;
+    }
+    let v = crate::exclusive_fullscreen();
+    EX.set((now(), v));
+    v
+}
+pub(super) unsafe fn screen() -> Screen {
+    if crate::opt(Opt::IslandFullscreen) != 0 {
+        return Screen::Free; // asked to stay over games and videos too
+    }
+    let full = fullscreen_app();
+    screen_of(false, full, full && exclusive_app())
+}
+
+/// Does the island stay away now? Over a fullscreen app it does, but for the answer to a key the user just pressed
+/// (`key`: the volume, the brightness, a lock key), which said nothing at all over a video. Over a game that owns the
+/// screen nothing is shown, whatever it is: a window raised there throws the game out of full screen and minimizes
+/// it (#723).
+pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
+    match screen {
+        Screen::Free => false,
+        Screen::Full => !key,
+        Screen::Exclusive => true,
+    }
 }
 
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
