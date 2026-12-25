@@ -278,6 +278,7 @@ mod tests {
         assert_eq!(order_rank(&order, &(r"c:\apps\chrome.exe".into(), String::new()), "Chrome (2).lnk"), 0);
         // the old file-name format still works
         assert_eq!(order_rank(&order, &(r"c:\apps\oc.exe".into(), String::new()), "OpenCode.lnk"), 1);
+        assert_eq!(order_rank(&["яндекс.lnk".to_string()], &Default::default(), "Яндекс.lnk"), 0);
         // unlisted pins go after the listed ones
         assert_eq!(order_rank(&order, &(r"c:\apps\x.exe".into(), String::new()), "x.lnk"), usize::MAX);
     }
