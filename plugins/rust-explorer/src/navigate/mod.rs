@@ -288,7 +288,7 @@ pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
     RefCell::new(State {
         list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, groups: vec![], collapsed: Default::default(), hidden: vec![], ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
         dir: PathBuf::from(dir), labels: vec![],
-        rows: names.iter().map(|&n| Row { name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
+        rows: names.iter().map(|&n| Row { display_date: None, name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
         thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
     })
 }

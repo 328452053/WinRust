@@ -291,7 +291,7 @@ fn details_tab_restores_scroll_and_selection_by_path() {
             assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
         }
         let dir = PathBuf::from(r"C:\fixture");
-        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         ST.with_borrow_mut(|st| {
             st.list = list; st.tabs.push(Tab::new(dir.clone())); st.dir = dir.clone(); st.rows = rows(["a", "b", "c"]);
         });

@@ -236,7 +236,7 @@ fn came_from_names_the_child_we_left() {
 #[cfg(test)]
 #[test]
 fn identical_desktop_rows_do_not_need_a_reload() {
-    let row = |name: &str, time: u64| Row { name: name.into(), dir: false, size: 10, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    let row = |name: &str, time: u64| Row { display_date: None, name: name.into(), dir: false, size: 10, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
     let old = [row("one.txt", 5), row("two.txt", 6)];
     let same = [row("one.txt", 5), row("two.txt", 6)];
     let shown: Vec<&Row> = old.iter().collect();
@@ -250,7 +250,7 @@ fn identical_desktop_rows_do_not_need_a_reload() {
 #[test]
 fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
     let dir = PathBuf::from(r"C:\__rx_test_dir__");
-    let row = |name: &str, size: u64, time: u64| Row { name: name.into(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+    let row = |name: &str, size: u64, time: u64| Row { display_date: None, name: name.into(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
     let old = ST.with_borrow_mut(|st| {
         (std::mem::replace(&mut st.dir, dir.clone()), std::mem::replace(&mut st.rows, vec![row("a.txt", 10, 5)]))
     });
@@ -264,8 +264,8 @@ fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
 #[test]
 fn rows_changed_from_includes_folded_group_rows() {
     let dir = PathBuf::from(r"C:\__rx_folded_dir__");
-    let file = |name: &str, grp: i32| Row { name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
-    let hdr = |grp: i32| Row { name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
+    let file = |name: &str, grp: i32| Row { display_date: None, name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
+    let hdr = |grp: i32| Row { display_date: None, name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
     let hidden = vec![vec![], vec![file("folded.txt", 1)]];
     let old = ST.with_borrow_mut(|st| (
         std::mem::replace(&mut st.dir, dir.clone()),
@@ -282,9 +282,9 @@ fn rows_changed_from_includes_folded_group_rows() {
 fn folder_names_for_selects_only_matching_folders() {
     let dir = Path::new(r"C:\work");
     let rows = vec![
-        Row { name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-        Row { name: "readme.md".into(), dir: false, size: 42, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-        Row { name: "target".into(), dir: true, size: 100, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+        Row { display_date: None, name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+        Row { display_date: None, name: "readme.md".into(), dir: false, size: 42, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+        Row { display_date: None, name: "target".into(), dir: true, size: 100, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
     ];
     let picked = vec![PathBuf::from(r"C:\work\src"), PathBuf::from(r"C:\work\readme.md")];
     assert_eq!(folder_names_for(dir, &rows, &picked), vec![("src".to_string(), 0)]);

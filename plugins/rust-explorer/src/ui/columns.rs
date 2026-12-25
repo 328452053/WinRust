@@ -186,7 +186,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(1, &drive_text(&r.name, 2), 18);
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {
-                fit(0, &friendly_date_in(date_text(r.time), &days), 18);
+                fit(0, &friendly_date_in(date_text(r.shown_time()), &days), 18);
                 fit(1, &type_text(&r.name, r.dir), 18);
                 if r.size != SIZE_UNKNOWN { fit(2, &size_text(r.size), 24); }
             }

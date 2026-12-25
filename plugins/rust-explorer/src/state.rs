@@ -55,7 +55,12 @@ pub(crate) const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 pub(crate) static BIN_FULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 thread_local! { pub(crate) static BIN_SHOWN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
 pub(crate) const SIZE_UNKNOWN: u64 = u64::MAX; // a folder whose size the background walk has not found yet
-pub(crate) struct Row { pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
+pub(crate) struct Row { pub(crate) display_date: Option<u64>, pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
+
+impl Row {
+    // The disk time remains the identity used by the folder size cache and rename handling.
+    pub(crate) fn shown_time(&self) -> u64 { self.display_date.unwrap_or(self.time) }
+}
 
 /// Back / forward trail of visited folders (one for the whole window, not per tab).
 #[derive(Default)]
@@ -139,7 +144,7 @@ pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData fo
 
 pub(crate) fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());
-    Row { name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false, grp: -1 }
+    Row { display_date: None, name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false, grp: -1 }
 }
 
 // ---------- grouping by date ("Group by date" in the folder's menu): Today, Yesterday, Earlier this week, ... ----------

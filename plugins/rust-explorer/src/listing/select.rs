@@ -103,7 +103,7 @@ pub(crate) unsafe fn set_selection(paths: &[PathBuf], clear_on_miss: bool) -> (H
 #[test]
 fn restoring_selection_uses_row_order_and_ignores_headers_and_missing_paths() {
     let dir = Path::new(r"C:\folder");
-    let row = |name: &str, hdr| Row { name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr, grp: 0 };
+    let row = |name: &str, hdr| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr, grp: 0 };
     let rows = [row("a", true), row("b", false), row("a", false), row("c", false)];
     let paths = ["a", "gone", "a", "b"].map(|name| dir.join(name));
     assert_eq!(selection_indices(dir, &rows, &paths), vec![1, 2]);

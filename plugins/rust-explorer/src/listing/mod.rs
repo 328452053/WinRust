@@ -67,7 +67,7 @@ pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Grou
     // by name first: each later sort keeps the order of the rows that are equal for it
     sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r)));
     match col {
-        1 => sort_by(rows, asc, |r| r.time),
+        1 => sort_by(rows, asc, |r| r.shown_time()),
         2 => sort_by(rows, asc, |r| type_key(&r.name, r.dir)),
         3 => sort_by(rows, asc, |r| if r.size == SIZE_UNKNOWN { 0 } else { r.size }),
         _ => {}
@@ -78,8 +78,8 @@ pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Grou
     match by {
         Some(Group::Date) => {
             bucket_refresh();
-            rows.sort_by(|a, b| bucket(a.time).cmp(&bucket(b.time)));
-            for r in rows { r.grp = bucket(r.time); }
+            rows.sort_by(|a, b| bucket(a.shown_time()).cmp(&bucket(b.shown_time())));
+            for r in rows { r.grp = bucket(r.shown_time()); }
         }
         Some(Group::Type) => {
             rows.sort_by_cached_key(|r| (!mixed && !r.dir, type_text(&r.name, r.dir)));

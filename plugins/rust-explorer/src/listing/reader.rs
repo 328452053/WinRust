@@ -114,6 +114,10 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let root: PathBuf = dir.components().take(2).collect();
     if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
     if BUSY.swap(true, Relaxed) { return; }
+    if folder_dates::tick(&dir) {
+        ABSORB_POLLS.set(0);
+        SEEN_CHANGE.set(None);
+    }
     let (hw, era, seen, sort) = (h as isize, wm::LISTING.current(), SEEN_CHANGE.get(), sorted_by());
     let started = std::thread::Builder::new().spawn(move || {
         let now = changed_at(&dir);

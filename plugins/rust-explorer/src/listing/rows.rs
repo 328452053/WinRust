@@ -96,19 +96,19 @@ pub(super) fn rows_sorted(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row
 pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Result<Vec<Row>, Option<i32>> {
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { display_date: None, name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if !desk() {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
@@ -117,7 +117,7 @@ pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Resul
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
     // the desktop shows the Recycle Bin like Explorer's (#219): a row named by its shell address, opened by Explorer;
     // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
-    let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
+    let mut rows = if desk() && !bin_hidden() { vec![Row { display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
     for (n, d) in dirs.iter().enumerate() {
         let rd = match exact::read_dir(d) {
             Ok(rd) => rd,
@@ -136,6 +136,7 @@ pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Resul
             rows.push(row(name, m.as_ref()));
         }
     }
+    if !desk() { folder_dates::apply(dir, &mut rows); }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
     sort_rows(&mut rows, col, asc, by);
     Ok(rows)
@@ -150,7 +151,7 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
 
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
     shown.len() != fresh.len()
-        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.grp != b.grp)
+        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.display_date != b.display_date || a.grp != b.grp)
 }
 
 pub(super) fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {

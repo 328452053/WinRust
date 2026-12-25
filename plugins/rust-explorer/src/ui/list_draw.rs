@@ -165,7 +165,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
                 let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
-                Some((r.name.clone(), r.dir, r.time, r.size, r.icon, r.hdr, fetch))
+                Some((r.name.clone(), r.dir, r.shown_time(), r.size, r.icon, r.hdr, fetch))
             });
             let Some((name, is_dir, time, size, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
             if let Some((dir, fname, fdir)) = fetch {

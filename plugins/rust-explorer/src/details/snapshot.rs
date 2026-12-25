@@ -50,7 +50,7 @@ impl SelectedRows {
     fn include(&mut self, row: &Row, drive_view: bool) {
         if row.hdr { return; }
         if self.first.is_none() {
-            self.first = Some((row.name.clone(), row.dir, row.size, row.time, row.icon));
+            self.first = Some((row.name.clone(), row.dir, row.size, row.shown_time(), row.icon));
         }
         self.count += 1;
         if !drive_view && !row.dir { self.file_bytes += row.size; }
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn selection_skips_headers_keeps_first_item_and_totals_only_files() {
         let mut sel = SelectedRows::default();
-        let mut row = Row { name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
+        let mut row = Row { display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
         sel.include(&row, false);
         assert!(sel.first.is_none());
         row.hdr = false;
