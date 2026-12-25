@@ -177,6 +177,26 @@ fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
     image::save_buffer(file, &host.pixels(), pw, ph, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
 }
 
+/// Brings the window that is already open to the front. A second one would write its own copy of all the settings over
+/// what was changed in the first.
+fn show_open_window() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    unsafe {
+        let h = FindWindowW(w("Window Class").as_ptr(), w(TITLE).as_ptr()); // winit's own class name
+        if h.is_null() {
+            return false;
+        }
+        if IsIconic(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        SetForegroundWindow(h);
+        true
+    }
+}
+
+const TITLE: &str = "Oxid";
+
 fn main() -> Result<(), String> {
     if winrust_common::vulkan::crashed() {
         rust_glass::avoid_vulkan();
@@ -192,7 +212,10 @@ fn main() -> Result<(), String> {
         app.page = arg("--page").map_or(0, |n| n as usize).min(2);
         return shot(file, &mut app, (size.0, arg("--tall").unwrap_or(size.1)));
     }
-    let options = Options { title: "Oxid".into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
+    if show_open_window() {
+        return Ok(());
+    }
+    let options = Options { title: TITLE.into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
     run(options, app)
 }
 
