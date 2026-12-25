@@ -20,6 +20,8 @@ pub(super) struct Job {
 pub(super) static TX: Mutex<Option<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = Mutex::new(None);
 /// Which worker the statics below speak for: `stop` moves it on, so that a retiring one leaves them alone.
 static EPOCH: AtomicU32 = AtomicU32::new(0);
+/// Set once a GPU device has been created: lets a lost-device failure pause and retry instead of giving up.
+static HAD_GPU: AtomicBool = AtomicBool::new(false);
 pub(super) static READY: AtomicBool = AtomicBool::new(false);
 /// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
 pub(super) static STATE: AtomicU8 = AtomicU8::new(0);
@@ -28,6 +30,9 @@ pub(super) static PAUSED: AtomicU64 = AtomicU64::new(0); // plain surfaces until
 
 /// Starts the GPU worker in the background (it takes seconds on a cold start). Safe to call often.
 pub(crate) fn warm() {
+    if unsafe { crate::now_ms() } < PAUSED.load(Relaxed) {
+        return;
+    }
     if STATE.compare_exchange(0, 1, Relaxed, Relaxed).is_err() {
         return;
     }
@@ -38,16 +43,24 @@ pub(crate) fn warm() {
         EPOCH.load(Relaxed)
     };
     std::thread::spawn(move || {
-        struct Reset(u32);
+        // Bound before `reset` so `reset` clears `TX` and updates `STATE` before `rx` closes.
+        let rx = rx;
+        struct Reset(u32, bool);
         impl Drop for Reset {
             fn drop(&mut self) {
-                if_current(self.0, || {
+                if_current(self.0, |slot| {
+                    *slot = None;
                     READY.store(false, Relaxed);
-                    STATE.store(3, Relaxed);
+                    if self.1 {
+                        PAUSED.store(unsafe { crate::now_ms() } + 30_000, Relaxed);
+                        STATE.store(0, Relaxed);
+                    } else {
+                        STATE.store(3, Relaxed);
+                    }
                 });
             }
         }
-        let _reset = Reset(mine);
+        let mut reset = Reset(mine, HAD_GPU.load(Relaxed));
         if winrust_common::vulkan::crashed() {
             rust_glass::avoid_vulkan();
         }
@@ -57,11 +70,23 @@ pub(crate) fn warm() {
         let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
             return;
         };
+        HAD_GPU.store(true, Relaxed);
+        reset.1 = true;
         hl.set_full_redraw(true);
         let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
         // one frame first: shaders and pipelines are built before the first surface needs them
         hl.step(&mut scene, 1.0 / 60.0, &[]);
-        if_current(mine, || {
+        if hl.is_lost() {
+            scene.img = None;
+            if hl.recover().is_err() {
+                return;
+            }
+            hl.step(&mut scene, 1.0 / 60.0, &[]);
+            if hl.is_lost() {
+                return;
+            }
+        }
+        if_current(mine, |_| {
             READY.store(true, Relaxed);
             STATE.store(2, Relaxed);
         });
@@ -76,6 +101,18 @@ pub(crate) fn warm() {
                     unsafe { InvalidateRect(other as HWND, std::ptr::null(), 0) };
                 }
             }
+            if hl.is_lost() {
+                scene.img = None;
+                if hl.recover().is_err() {
+                    if_current(mine, |slot| {
+                        *slot = None;
+                        READY.store(false, Relaxed);
+                    });
+                    let _ = reply.send(Vec::new());
+                    unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
+                    break;
+                }
+            }
             hl.resize(job.w, job.h, job.ppp);
             scene.next = Some((job.w, job.h, job.bg));
             scene.shape = job.shape;
@@ -84,7 +121,24 @@ pub(crate) fn warm() {
             scene.clarity = job.clarity;
             scene.light = job.light;
             hl.step(&mut scene, 1.0 / 60.0, &[]);
-            let _ = reply.send(hl.pixels());
+            let px = if hl.is_lost() { Vec::new() } else { hl.pixels() };
+            if hl.is_lost() {
+                scene.img = None;
+                let recovered = hl.recover().is_ok();
+                if !recovered {
+                    if_current(mine, |slot| {
+                        *slot = None;
+                        READY.store(false, Relaxed);
+                    });
+                }
+                let _ = reply.send(Vec::new());
+                unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
+                if !recovered {
+                    break;
+                }
+                continue;
+            }
+            let _ = reply.send(px);
             unsafe { InvalidateRect(job.hwnd as HWND, std::ptr::null(), 0) };
         }
     });
@@ -112,10 +166,10 @@ pub(crate) fn stop() {
     PAUSED.store(0, Relaxed);
 }
 
-fn if_current(mine: u32, set: impl FnOnce()) {
-    let _slot = TX.lock().unwrap_or_else(|e| e.into_inner());
+fn if_current(mine: u32, set: impl FnOnce(&mut Option<SyncSender<(Job, SyncSender<Vec<u8>>)>>)) {
+    let mut slot = TX.lock().unwrap_or_else(|e| e.into_inner());
     if EPOCH.load(Relaxed) == mine {
-        set();
+        set(&mut slot);
     }
 }
 
