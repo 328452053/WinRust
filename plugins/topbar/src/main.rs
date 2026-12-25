@@ -102,7 +102,9 @@ mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
 mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
-mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
+mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
+mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
+mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar_state;
 mod layout_state;
 mod bar_click;

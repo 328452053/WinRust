@@ -3,8 +3,8 @@
 use super::*;
 
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
-pub(super) fn touchpad_search_tap(win: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
-    win && ctrl && shift && !alt
+pub(super) fn touchpad_search_tap(mods: u32) -> bool {
+    mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

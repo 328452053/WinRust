@@ -2,6 +2,7 @@
 
 use super::*;
 use super::desktops::switch_desktop;
+use super::hook::held_mods;
 use super::hook_match::{ShellHook, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
@@ -22,10 +23,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         return true;
     }
     // the shortcuts are the configurable ones (rust-shortcuts); only the lock-free cached table is read here
-    let cur = (if held(VK_MENU) || k.flags & LLKHF_ALTDOWN != 0 { sc::MOD_ALT } else { 0 })
-        | (if held(VK_CONTROL) { sc::MOD_CONTROL } else { 0 })
-        | (if held(VK_SHIFT) { sc::MOD_SHIFT } else { 0 })
-        | (if held_win() { sc::MOD_WIN } else { 0 });
+    let cur = held_mods(k);
     let is = |a: Action| sc::cached(a).matches(cur, k.vkCode);
     // a key between Win/Alt down and up: no Start menu or window menu bar on release
     let eat_win = || {
@@ -177,8 +175,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         if !h.is_null() {
             if first_press(&WIN_HELD, k.vkCode, down0) {
                 eat_win();
-                allow_fg(h);
-                PostMessageW(h, WM_HOTKEY, 1, 0); // id 1: search mode, like Win+S
+                show_launcher(h, LAUNCHER_SEARCH);
             }
             return true;
         }

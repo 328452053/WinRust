@@ -6,11 +6,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
 
 #[test]
 fn touchpad_search_tap_is_win_ctrl_shift_only() {
-    assert!(touchpad_search_tap(true, true, true, false));
-    assert!(!touchpad_search_tap(true, true, true, true));
-    assert!(!touchpad_search_tap(false, true, true, false));
-    assert!(!touchpad_search_tap(true, false, true, false));
-    assert!(!touchpad_search_tap(true, true, false, false));
+    use super::sc::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+    assert!(touchpad_search_tap(MOD_WIN | MOD_CONTROL | MOD_SHIFT));
+    assert!(!touchpad_search_tap(MOD_WIN | MOD_CONTROL | MOD_SHIFT | MOD_ALT));
+    assert!(!touchpad_search_tap(MOD_CONTROL | MOD_SHIFT));
+    assert!(!touchpad_search_tap(MOD_WIN | MOD_SHIFT));
+    assert!(!touchpad_search_tap(MOD_WIN | MOD_CONTROL));
 }
 
 #[test]

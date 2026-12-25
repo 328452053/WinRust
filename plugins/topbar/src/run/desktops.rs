@@ -88,8 +88,7 @@ pub(crate) unsafe fn run_box() {
     if h.is_null() {
         return run_dialog();
     }
-    allow_fg(h); // the card must take the keyboard, or the typing goes to the window below
-    PostMessageW(h, WM_HOTKEY, 2, 0); // id 2: Run mode (1 is its Alt+Space)
+    show_launcher(h, LAUNCHER_RUN);
 }
 
 pub(super) fn lock_pressed(held: &AtomicBool, down: bool) -> bool {

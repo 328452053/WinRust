@@ -22,6 +22,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     }
     if msg == WM_SETTINGCHANGE {
         clear_clock_date(); // regional formats can change during the day
+        touchpad::setting_changed(hwnd, lp); // the touchpad swipes changed in Settings
         // Send the usual style notification once, so open plugins also rebuild their text fonts.
         if wp == SPI_SETNONCLIENTMETRICS as usize && BAR.load(Relaxed) == hwnd as isize {
             i18n::style::broadcast();
@@ -90,6 +91,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             touchpad::input(lp);
             return DefWindowProcW(hwnd, msg, wp, lp);
         }
+        WM_INPUT_DEVICE_CHANGE => touchpad::device_change(wp, lp),
         msg if msg == winrust_common::fg::WM_FORCE => {
             winrust_common::fg::take_foreground(hwnd);
             return 0;
@@ -262,6 +264,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
             second::release();
             release_host(hwnd);
+            touchpad::give_back();
             show_taskbar(OLD_STATE.get());
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
