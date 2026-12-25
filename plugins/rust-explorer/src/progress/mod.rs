@@ -71,6 +71,7 @@ unsafe fn bring_to_front(h: HWND) {
 pub(super) unsafe fn show(what: &str) -> bool {
     let old_snap = SNAP.replace(Some(Snap { what: what.to_string(), current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None, panel: None }));
     HOVER.set(Action::None);
+    TRACKING.set(false); // the last window may have closed under the pointer, without a WM_MOUSELEAVE
     DONE_AT.set(None);
     let old = WINDOW.load(Ordering::Relaxed) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
