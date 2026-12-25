@@ -82,7 +82,7 @@
 
 *Görev Yöneticisi — Performans sayfasında işlemci grafiği, bellek, diskler, Ethernet ve GPU (Normal teması)*
 
-![Ayarlar — Ekran, ses, güç, depolama ve ağ seçenekleri](docs/screenshots/settings.webp)
+![WinRust Ayarları — kenar çubuğu ve Ekran ve Sistem genel görünümü](docs/screenshots/settings.webp)
 
 *Ayarlar — Ekran, ses, güç, depolama ve ağ seçenekleri (Normal teması)*
 
@@ -105,7 +105,9 @@ Windows Search isteğe bağlıdır. Bu hizmetin çıkarıldığı sadeleştirilm
 
 Kullanıcı Hesabı Denetimi (UAC) **başka bir yöneticinin** parolasını isterse kullanıcıya özel ayarlar yine oturum açmış kullanıcıya uygulanır. Bunlara başlangıç girdileri, zamanlanmış görevler, PowerShell profili ve arama izinleri dahildir. Kurulum programı oturum açan kullanıcıyı belirleyemezse hiçbir değişiklik yapmadan durur.
 
-**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve günde bir kez son sürümü denetler. Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
+**Otomatik güncellemeler.** İlk kurulumdan sonra `WinRust-update` adlı zamanlanmış görev, SYSTEM hesabıyla UAC istemi göstermeden sistem açılışında ve çevrimiçiyken her saat başı son sürümü denetler (`rs-du`’nun 30 günlük karantina temizliğini de arka planda başlatır). Yeni `WinRust.exe` dosyasını ve sürümle ayrıca dağıtılan programları indirir. Her dosyayı proje anahtarıyla imzalanmış dosya listesine göre doğrular. Değiştirilmiş veya imzasız sürümleri reddeder. Yeni `WinRust.exe` yalnızca önceden kurulmuş ve pakettekinden farklı olan dosyaları değiştirir. Açık programlar bir sonraki çalıştırmada, örneğin oturum açıldığında veya bilgisayar yeniden başlatıldığında yeni sürüme geçer. Günlük için `%ProgramData%\plugin-launcher\install.log` dosyasındaki `autoupdate:` satırlarına bakın. Otomatik güncellemeleri kapatmak için Görev Zamanlayıcı’da `WinRust-update` görevini devre dışı bırakın. **WinRust’ı kaldır** seçeneği bu görevi siler.
+
+**Güncel `main` derlemeleri.** Bir sonraki sürümden önce birleştirilmiş düzeltmeleri denemek için her `main` gönderiminde **Actions → `build`** altında yüklenen **`WinRust`** (x64) ve **`WinRust-arm64`** paketlerini indirebilirsiniz.
 
 **Elle güncelleme.** Sürümler sayfasından yeni `WinRust.exe` dosyasını indirin, yönetici olarak çalıştırın ve ilk sayfada **Güncelle… (Update…)** düğmesine basın. Düğme, kurulu bileşenlerden en az biri pakettekinden farklıysa görünür. Farklı bileşenler işaretlidir. Değişmesini istemediklerinizin işaretini kaldırıp **Güncelle** düğmesine basın. Ayarlarınız ve Windows’un kaydedilmiş ilk değerleri korunur.
 
@@ -159,7 +161,7 @@ Dosya sonuçlarının üzerinde hesap makinesi (`2+2*2` yazın, Enter ile sonucu
 
 ### rtaskmgr-win32
 
-Ctrl+Shift+Esc ile Görev Yöneticisi açılır. Sistem dosyasına dokunulmadan `taskmgr.exe` çağrıları bu uygulamaya yönlendirilir. **rs-du** disk temizleyicisi de kurulur.
+Ctrl+Shift+Esc ile Görev Yöneticisi açılır. Sistem dosyasına dokunulmadan `taskmgr.exe` çağrıları bu uygulamaya yönlendirilir. **rs-du** disk temizleyicisi de kurulur (30 günlük karantina saatlik güncelleme görevi tarafından arka planda temizlenir; sürücü harfi verilmeyen `--restore` / `--purge` tüm sürücüleri kapsar). Ayarlardan birden çok işlemi veya işlem ağacını sonlandırma onayı da kapatılabilir.
 
 **Hız** sayfasında isteğe bağlı, geri alınabilen ayarlar bulunur.
 
@@ -192,7 +194,7 @@ Windows 11 tarzı çubukta pencereler, saat, ses düzeyi ve menüler bulunur. Ex
 | Win+I | Ayarlar’ı açma |
 | Win+E | Dosya yöneticisini açma |
 
-Dişli simgesi veya sağ tıklama menüsündeki **Çubuk ayarları** seçeneği ayar penceresini açar. Sol tarafta şu bölümler bulunur.
+**rust-settings** de kuruluysa **Çubuk ayarları**, WinRust Ayarları içindeki **Topbar** sayfasını açar (8 kartlık düzen, canlı önizlemeler, yerel çubuk menüsü düzenleyicisi ve saat/ses simgesi görünürlük anahtarları). **rust-settings** olmadan dişli simgesi veya sağ tıklama menüsündeki **Çubuk ayarları** seçeneği bağımsız ayar penceresini açar. Sol tarafta şu bölümler bulunur.
 
 - **Tema ve renkler** ile stili, çubuk ve pencere renklerini, çubuğun opaklığını ayarlayın.
 - **Kayıtlı görünümler** ile kendi görünümlerinizi kaydedin ve aralarında geçiş yapın.
@@ -205,7 +207,7 @@ Değişiklikler hemen uygulanır. Ok tuşları, Enter, Tab ve Esc kullanılabili
 
 ### rust-explorer
 
-Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüşüm Kutusu, WSL ve OneDrive bulunur. Klasörleri Terminal’de veya VS Code’da açabilir, tüm klasörleri tek pencerede toplayabilir, telefonla bilgisayar arasında dosya kopyalayabilirsiniz. F11 tam ekranı açar. Ctrl+Y geri alınan işlemi yineler. Dosyalar arka planda Geri Dönüşüm Kutusu’na taşınır. `\\server` ile paylaşımları listeleyebilir, ağ klasörlerini sabitleyebilir ve masaüstü simge düzenlerini kaydedip geri yükleyebilirsiniz.
+Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüşüm Kutusu, WSL ve OneDrive bulunur. Klasörleri Terminal’de veya VS Code’da açabilir, tüm klasörleri tek pencerede toplayabilir, telefonla bilgisayar arasında dosya kopyalayabilirsiniz. F11 tam ekranı açar. Ctrl+Y geri alınan işlemi yineler. Dosyalar arka planda Geri Dönüşüm Kutusu’na taşınır. `\\server` ile paylaşımları listeleyebilir, ağ klasörlerini sabitleyebilir masaüstü simge düzenlerini kaydedip geri yükleyebilir, sağ tuşla sürükleme menüsünü (Geri Dönüşüm Kutusu ve yürütülebilir dosyalar için onaylı) ve kilitli sürücülerde BitLocker kilit açma istemini kullanabilirsiniz.
 
 **topbar gerektirir.** Klasör ve sürücüler rust-explorer ile açılır. **Explorer artık Windows kabuğu olarak çalışmaz.** topbar çalışmayı durdurursa Explorer kendiliğinden geri gelir. Yeni kurulumlarda özgün değerler yedeklenebiliyorsa InventorySvc ve DoSvc hizmetlerinin başlangıç ayarlarıyla svchost gruplama eşiği değiştirilir.
 
@@ -237,7 +239,7 @@ IFEO üzerinden Not Defteri, Hesap Makinesi, regedit, Olay Görüntüleyicisi, A
 
 Rust ile yazılmış Ayarlar uygulaması şu seçenekleri sunar.
 
-- Çözünürlük, yenileme hızı, gece ışığı, ekranları sürükleyerek düzenleme, ses düzeyi, uygulama başına ses ve cihaz seçimi, güç planı ve sürücü alanı.
+- Çözünürlük, yenileme hızı, gece ışığı, ekranları sürükleyerek düzenleme, ses düzeyi, uygulama başına ses ve cihaz seçimi, güç planı, sürücü alanı ve (`topbar` kuruluysa) **Topbar** ayarları.
 - Ağ bağdaştırıcıları, her bağdaştırıcı için Wi-Fi (parola veya 802.1X), VPN, ara sunucu, mobil etkin nokta adı ve parolası, Bluetooth ve Bluetooth ile dosya aktarımı. Her bağdaştırıcının aldığı ve gönderdiği veri miktarı da gösterilir.
 - Boyut ve yükleme tarihiyle uygulamalar, Windows Update, disk temizleme, tema, kısayolların özeti ve Hakkında sayfası.
 - **Sağ tıklama menüsü** sayfasında programların menüye eklediği öğeleri devre dışı bırakabilirsiniz. Değişiklik geri alınabilir ve dosya yöneticisi yeniden başlatıldığında uygulanır.
@@ -457,7 +459,7 @@ Windows x64, MSVC araç zinciri ve Rust’ın kararlı sürümü (1.88 veya üze
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```
 
-Tüm eklentileri içeren `target\release\plugin-launcher.exe` oluşturulur. Testler için `cargo test --workspace` ve `plugins\rust-search` dizininde `cargo test` çalıştırın. CI her gönderimde aynı işlemleri yapar (`.github/workflows/build.yml`).
+Tüm eklentileri içeren `target\release\plugin-launcher.exe` oluşturulur. Testler için `cargo test --workspace` ve `plugins\rust-search` dizininde `cargo test` çalıştırın. CI her gönderimde x64 ve ARM64 için aynı işlemleri yapar (`.github/workflows/build.yml`).
 
 | Betik | İşlev |
 |---|---|
