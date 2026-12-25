@@ -189,7 +189,6 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
                         let cb = pr(rec_cancel_rect(row_r, y_log - h_log, y_log));
                         let db = pr(rec_disable_rect(row_r, y_log - h_log, y_log));
                         let wb = pr(rec_win_rect(row_r, y_log - h_log, y_log));
-                        left_end = wb.left - p(150);
 
                         shape(mem, wb, if a.rec_win || a.hover == Some(Hit::RecWin) { t.accent } else { t.sep }, rd(8));
                         shape(mem, RECT { left: wb.left + 1, top: wb.top + 1, right: wb.right - 1, bottom: wb.bottom - 1 }, if a.rec_win { t.accent } else { t.card }, rd(7));
@@ -213,6 +212,7 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
                             }
                             format!("{} + …", parts.join(" + "))
                         };
+                        left_end = wb.left - p(10) - (text_w(mem, f_bold, &preview) + p(12)).max(p(140));
                         text(mem, f_bold, &preview, RECT { left: left_end, top: rr.top, right: wb.left - p(10), bottom: rr.bottom }, t.accent, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
                     } else {
                         let mut rx = rr.right - p(10);
