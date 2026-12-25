@@ -258,7 +258,7 @@ pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<Str
 pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILEOPERATION_FLAGS) -> (Outcome, Option<String>) {
     if crate::exact::beyond_shell(from) {
         return match crate::exact::rename_in_place(from, new) {
-            Ok(()) => (Outcome::Done, Some(new.to_string())),
+            Ok(name) => (Outcome::Done, Some(name)),
             Err(e) => (Outcome::Failed(e.to_string()), None),
         };
     }
@@ -280,5 +280,38 @@ pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILE
             Ok(fo) => rename_sink::result(perform(fo), new, report.take()),
             Err(e) => (Outcome::Failed(e.message()), None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(format!(r"\\?\{}", self.0.display())); }
+    }
+
+    #[test]
+    fn rename_with_propagates_trimmed_name_and_errors_for_beyond_shell() {
+        let d = TempDir(std::env::temp_dir().join(format!("winrust-fileop-exact-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(format!(r"\\?\{}", d.0.display()));
+        std::fs::create_dir_all(&d.0).unwrap();
+
+        let src = d.0.join("foo.");
+        let taken = d.0.join("taken");
+        std::fs::write(crate::exact::exact(&src), "dot").unwrap();
+        std::fs::write(&taken, "kept").unwrap();
+
+        let (outcome, name) = rename_with(std::ptr::null_mut(), &src, "taken. ", FOF_NO_UI);
+        assert!(matches!(outcome, Outcome::Failed(ref e) if !e.is_empty()), "expected Failed, got {outcome:?}");
+        assert_eq!(name, None);
+        assert_eq!(crate::exact::read(&src).unwrap(), b"dot");
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "kept");
+
+        let (outcome, name) = rename_with(std::ptr::null_mut(), &src, "bar. ", FOF_NO_UI);
+        assert_eq!((outcome, name), (Outcome::Done, Some("bar".to_string())));
+        assert!(crate::exact::symlink_metadata(&src).is_err());
+        assert_eq!(std::fs::read_to_string(d.0.join("bar")).unwrap(), "dot");
     }
 }
