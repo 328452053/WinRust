@@ -14,7 +14,7 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 }
 
 /// The windows button `i` stands for on this bar.
-unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
+pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
     if crate::opt(crate::Opt::OwnMonitor) != 0 {
         wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
@@ -138,7 +138,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_SETTINGCHANGE if wp == 0x14 && crate::mac_dock() => _ = SetTimer(hwnd, dock::WALL_TIMER, 700, None), // the wallpaper, once it is on screen
         WM_DISPLAYCHANGE if crate::mac_dock() => dock::refresh(hwnd),
-        WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, (wp >> 16) as i16 > 0),
+        WM_MOUSEWHEEL if crate::mac_dock() => dock_mouse::wheel(hwnd, wp),
         WM_LBUTTONUP if crate::mac_dock() => dock_mouse::release_at(hwnd, x),
         WM_LBUTTONDOWN | WM_MBUTTONDOWN if crate::mac_dock() => dock_mouse::press_at(hwnd, x, msg, wp),
         WM_RBUTTONDOWN if crate::mac_dock() => dock_mouse::right_click(hwnd, x),
@@ -152,7 +152,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) {
+                if crate::mac_dock() && (TAPP..TAPP + 64).contains(&now.1) {
+                    // the dock's own slots: the chevron first, then the main bar's icons
+                    if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
+                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
+                    }
+                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV) {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);

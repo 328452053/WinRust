@@ -14,6 +14,7 @@ thread_local! {
     static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
     static TRAY_MENU_UNTIL: Cell<u64> = const { Cell::new(0) }; // after a right click: whoever comes to the front until then shows the menu
     static TF_ANIM: Cell<(u64, i32, i32)> = const { Cell::new((0, 0, 0)) }; // tray flyout: when it opened, its final x, y
+    static FLY_OVER: Cell<(HWND, i32)> = const { Cell::new((null_mut(), 0)) }; // another monitor's bar the tray flyout was opened from, and its chevron's x
     static FLY_PRESS: Cell<Option<FlyPress>> = const { Cell::new(None) };
     static FLY_SCALE: Cell<f32> = const { Cell::new(1.0) };
     static FHOT: Cell<i32> = const { Cell::new(-1) };

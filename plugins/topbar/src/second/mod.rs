@@ -12,6 +12,7 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFEC
 mod dock; // the Oxid dock on these monitors
 mod dock_mouse;
 pub(crate) use dock::{hides, icon_for, lent, tick};
+pub(crate) use dock_mouse::fly_pos;
 
 thread_local! {
     pub(super) static FRAMES: RefCell<HashMap<HWND, Cell<FrameBuf>>> = RefCell::new(HashMap::new());

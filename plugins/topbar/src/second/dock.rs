@@ -197,6 +197,21 @@ pub(super) unsafe fn tray_rect(hwnd: HWND, index: usize) -> Option<RECT> {
     })
 }
 
+/// The tray icon under the slot `h` of `hit` (None for the chevron) and the slot itself.
+pub(super) unsafe fn tray_cell(hwnd: HWND, h: i32) -> Option<(Option<usize>, RECT)> {
+    let mut c: RECT = zeroed();
+    GetClientRect(hwnd, &mut c);
+    as_dock(hwnd, |_| {
+        let chevron = crate::tray::chevron_shown();
+        let (index, slot) = match (h - TAPP) as usize {
+            0 => (None, 0),
+            k => (Some(*crate::tray::bar_idx().get(k - 1)?), crate::tray::tray_slot(k - 1, chevron)),
+        };
+        let left = crate::layout(c.right).apps.0 + slot as i32 * sc(24);
+        Some((index, RECT { left, right: left + sc(24), ..c }))
+    })
+}
+
 pub(super) unsafe fn paint(hwnd: HWND) {
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     as_dock(hwnd, |list| {

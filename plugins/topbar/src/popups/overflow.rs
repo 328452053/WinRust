@@ -100,6 +100,7 @@ fn measure_fly(count: usize) -> (usize, i32, i32) {
 
 /// Screen position of the tray overflow for its current size.
 unsafe fn fly_pos(fw: i32, fh: i32) -> (i32, i32) {
+    if let Some(at) = second::fly_pos(FLY_OVER.get(), fw, fh) { return at; }
     let (ml, mw, mt, mh) = (crate::barmon::left(), crate::barmon::width(), crate::barmon::top(), crate::barmon::height());
     let (bx, bw) = bar_x_w();
     let cx = bx + layout(if vert() { axis_len() } else { bw }).apps.0 + sc(12); // above the chevron
@@ -144,6 +145,7 @@ pub(crate) unsafe fn fly_toggle() {
     }
     TRAY_MENU_OWNER.set(0);
     FHOT.set(-1);
+    FLY_OVER.set((null_mut(), 0));
     let (x, y, fw, fh) = fly_layout(w, now_ms());
     let animate = winrust_common::motion::enabled();
     SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
@@ -160,19 +162,12 @@ pub(crate) unsafe fn fly_toggle() {
 pub(crate) unsafe fn fly_over(bar: HWND, cx: i32) {
     let w = TRAYFLY.get();
     if IsWindowVisible(w) == 0 { return; }
-    let mut b: RECT = zeroed();
-    GetWindowRect(bar, &mut b);
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
-        return;
-    }
+    FLY_OVER.set((bar, cx)); // it stays there when `fly_refresh` lays it out again
     let (_, fw, fh) = fly_size();
     let (start, _, was) = TF_ANIM.get();
     let mut now: RECT = zeroed();
     GetWindowRect(w, &mut now);
-    let x = (cx - fw / 2).min(mi.rcMonitor.right - fw - sc(8)).max(mi.rcMonitor.left + sc(8));
-    let y = (b.top - sc(8) - fh).max(mi.rcMonitor.top + sc(8));
+    let Some((x, y)) = second::fly_pos((bar, cx), fw, fh) else { return };
     TF_ANIM.set((start, x, y));
     SetWindowPos(w, null_mut(), x, y + now.top - was, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); // still sliding in
 }
