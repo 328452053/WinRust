@@ -42,6 +42,11 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
         relook(false);
     }));
     v.push(toggle(t!("Прозрачный фон превью окон", "Transparent preview background", ja: "プレビューの背景を透過", pt: "Fundo transparente nas prévias", zh: "透明预览背景", es: "Fondo transparente de la vista previa", tw: "視窗預覽透明背景", uk: "Прозорий фон попереднього перегляду вікон", fr: "Fond transparent des aperçus", de: "Transparenter Hintergrund der Vorschau", tr: "Saydam önizleme arka planı"), opt(Opt::PreviewGlass) != 0, || flip(Opt::PreviewGlass)));
+    v.push(toggle(t!("Плоская панель", "Flat bar", ja: "フラットなタスクバー", pt: "Barra plana", zh: "扁平任务栏", cs: "Plochý panel", es: "Barra plana", de: "Flache Leiste", fr: "Barre plate", tr: "Düz çubuk", tw: "平面工作列", ko: "평면 작업 표시줄", uk: "Пласка панель"), opt(Opt::FlatBar) != 0, || {
+        flip(Opt::FlatBar);
+        relook(false);
+        second::invalidate();
+    }).hint(t!("Без полоски и подсветки у края", "No edge line or glow", ja: "縁の線と光沢なし", pt: "Sem linha nem brilho na borda", zh: "无边缘线条和光泽", cs: "Bez linky a záře u okraje", es: "Sin línea ni brillo en el borde", de: "Ohne Kantenlinie und Schimmer", fr: "Sans ligne ni reflet sur le bord", tr: "Kenar çizgisi ve parıltı olmadan", tw: "無邊緣線條與光澤", ko: "가장자리 선과 광택 없음", uk: "Без смужки й підсвічування біля краю")));
     v.push(head(t!("Затемнение", "Dimming", ja: "減光", pt: "Escurecimento", zh: "自动变暗", cs: "Ztmavení", es: "Atenuación", de: "Abdunkeln", fr: "Assombrissement", tr: "Karartma", tw: "閒置變暗", ko: "어둡게 하기", uk: "Затемнення")));
     v.push(toggle(t!("Затемнять панель при простое", "Dim the taskbar when idle", ja: "アイドル時にタスクバーを暗くする", pt: "Escurecer a barra quando ociosa", zh: "空闲时调暗任务栏", cs: "Ztmavit panel při nečinnosti", es: "Atenuar la barra cuando está inactiva", de: "Leiste im Leerlauf abdunkeln", fr: "Assombrir la barre inactive", tr: "Boştayken çubuğu karart", tw: "閒置時調暗工作列", ko: "유휴 상태에서 작업 표시줄 어둡게 하기", uk: "Затемнювати панель під час простою"), crate::dim::enabled(), || {
         flip(Opt::DimIdle);
