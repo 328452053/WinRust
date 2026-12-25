@@ -320,6 +320,14 @@ mod tip_tests {
     }
 
     #[test]
+    fn a_tab_says_which_folder_it_is() {
+        ST.with_borrow_mut(|st| st.tabs = [r"C:\work\src", crate::THIS_PC, r"D:\old\src"].map(|d| crate::Tab::new(d.into())).into());
+        assert_eq!([0, 1, 2, 3].map(|i| tip_of(TAB + i)), [r"C:\work\src", "", r"D:\old\src", ""]);
+        assert_eq!((tip_of(CLOSE), tip_of(NONE)), (String::new(), String::new()));
+        ST.with_borrow_mut(|st| st.tabs.clear());
+    }
+
+    #[test]
     fn tooltip_sits_under_the_button_and_stays_on_screen() {
         let area = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
         let btn = RECT { left: 100, top: 40, right: 136, bottom: 76 };
@@ -340,7 +348,8 @@ mod tip_tests {
         assert_eq!(box_of(key_rect(&l, NEW)), box_of(Some(l.new)));
         assert_eq!(box_of(key_rect(&l, MORE)), box_of(Some(l.more)));
         assert_eq!(box_of(key_rect(&l, CMD + 2)), box_of(l.cmds.get(2).copied()));
-        assert_eq!(box_of(key_rect(&l, TAB)), None);
+        assert_eq!(box_of(key_rect(&l, TAB)), box_of(Some(l.tabs[0])));
+        assert_eq!(box_of(key_rect(&l, TAB + 1)), None);
         assert_eq!(box_of(key_rect(&l, CMD_END)), None);
     }
 

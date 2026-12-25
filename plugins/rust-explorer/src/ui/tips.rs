@@ -34,6 +34,12 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
     }
 }
 
+/// The tooltip of element `k`: a tab says which folder it is, its name is often cut or the same as another tab's.
+pub(crate) fn tip_of(k: i32) -> String {
+    let dir = usize::try_from(k - TAB).ok().filter(|_| k < CLOSE).and_then(|i| ST.with(|c| c.try_borrow().ok().and_then(|st| st.tabs.get(i).map(|t| t.dir.clone()))));
+    dir.map_or_else(|| tip_text(k).to_owned(), |d| if d.is_absolute() { d.display().to_string() } else { String::new() }) // This PC and a phone have no path
+}
+
 /// The box of toolbar element `k` in the chrome's client coordinates.
 pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
@@ -41,6 +47,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more), PLUS => Some(l.plus),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
+        k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied(),
         _ => None,
     }
 }
@@ -81,7 +88,7 @@ pub(crate) unsafe fn hide_tip(hwnd: HWND) {
 
 /// Shows the tooltip of toolbar element `k` right under its button.
 pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
-    let text = tip_text(k);
+    let text = tip_of(k);
     if text.is_empty() { return; }
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
@@ -102,7 +109,7 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     let f = font(12, 400, ui_face()) as HFONT;
     let of = SelectObject(dc, f);
     let mut tr = rc(0, 0, 0, 0);
-    DrawTextW(dc, w(text).as_ptr(), -1, &mut tr, DT_CALCRECT | DT_NOPREFIX | DT_SINGLELINE);
+    DrawTextW(dc, w(&text).as_ptr(), -1, &mut tr, DT_CALCRECT | DT_NOPREFIX | DT_SINGLELINE);
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(tw, dc);
@@ -119,7 +126,7 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
         rc(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
     };
     let (x, y) = tip_pos(anchor, (t_w, t_h), area, sc(TIP_GAP));
-    TIPTEXT.replace(text.to_owned());
+    TIPTEXT.replace(text);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, t_w + 1, t_h + 1, sc(8), sc(8)), 1);
     SetWindowPos(tw, HWND_TOPMOST, x, y, t_w, t_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, ptr::null(), 1);
