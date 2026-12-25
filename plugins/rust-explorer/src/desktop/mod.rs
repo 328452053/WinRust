@@ -239,16 +239,27 @@ impl Drop for DesktopGuard {
     }
 }
 
+/// Argument of the session-user relaunch of `--desktop`: a copy started with it never hands over again.
+pub(super) const SESSION_USER_ARG: &str = "--desktop-session-user";
+
+/// An elevated desktop hands over to a non-elevated one, once, and only when the session really has a non-elevated
+/// token to borrow: with UAC turned off every token is elevated, so a relaunch would loop for ever.
+fn hand_over_to_session_user(elevated: bool, marked: bool, session_token: impl FnOnce() -> bool) -> bool {
+    elevated && !marked && session_token()
+}
+
 /// Atomic single-instance guard for `rust-explorer --desktop`: `FindWindowW` alone races while
 /// an earlier instance is still initializing or waiting in `wait_for_explorer`, leaving two
 /// `rs-desktop` windows fighting over `HWND_BOTTOM` on every click and drag.
 pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
     // A desktop started from an elevated parent (topbar or a task) refuses Wallpaper Engine's 0x052C request and
-    // SetParent (UIPI, #840): start a session-user `--desktop` instead, and let this elevated one exit.
-    if winrust_common::proc::elevated() {
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = winrust_common::launch::executable_args(&exe, &["--desktop"]);
-        }
+    // SetParent (UIPI, #840): start a session-user `--desktop` instead, and let this elevated one exit. When there
+    // is no non-elevated token or the relaunch does not start, this process carries on as the desktop.
+    let marked = winrust_common::launch::args().skip(1).any(|a| a == SESSION_USER_ARG);
+    if hand_over_to_session_user(winrust_common::proc::elevated(), marked, winrust_common::launch::has_session_user_token)
+        && let Ok(exe) = std::env::current_exe()
+        && winrust_common::launch::executable_args(&exe, &["--desktop", SESSION_USER_ARG])
+    {
         return None;
     }
     claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
@@ -275,8 +286,22 @@ fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bin_query_needed, claim_named_desktop_mutex};
+    use super::{bin_query_needed, claim_named_desktop_mutex, hand_over_to_session_user};
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn elevated_desktop_hands_over_only_once_and_only_with_a_session_user_token() {
+        let yes = || true;
+        let no = || false;
+        assert!(hand_over_to_session_user(true, false, yes), "elevated desktop with an unelevated token hands over");
+        assert!(!hand_over_to_session_user(false, false, yes), "a normal desktop never hands over");
+        assert!(!hand_over_to_session_user(true, true, yes), "the relaunched copy must stay and run the desktop");
+        assert!(!hand_over_to_session_user(true, false, no), "no unelevated token (UAC off): carry on here");
+        // the token lookup is not even asked when the desktop would not hand over
+        let never = || -> bool { panic!("token lookup must not run") };
+        assert!(!hand_over_to_session_user(false, false, never));
+        assert!(!hand_over_to_session_user(true, true, never));
+    }
 
     #[test]
     fn bin_query_needed_only_when_unknown_or_stamp_changes() {

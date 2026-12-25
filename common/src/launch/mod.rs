@@ -13,10 +13,13 @@
 //! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
 
 mod paths;
+mod session;
 
 pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
+pub use session::has_session_user_token;
 
 use paths::{cpl_target, exe_target, ext_of, line_params, quoted_arg, script_line, shortcut_line};
+use session::as_session_user;
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
@@ -158,84 +161,6 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
 /// (High integrity), but there the group is deny-only.
 fn elevated() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
-}
-
-/// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
-/// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
-/// wants SeImpersonatePrivilege). False when nothing was started.
-fn as_session_user(cmdline: &str) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, HANDLE},
-        Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
-        System::{
-            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
-            RemoteDesktop::ProcessIdToSessionId,
-            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
-        },
-    };
-    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    unsafe {
-        let mut mine = 0u32;
-        ProcessIdToSessionId(std::process::id(), &mut mine);
-        // the donors in this session, sihost first
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap.is_null() || snap as isize == -1 {
-            return false;
-        }
-        let mut pe: PROCESSENTRY32W = std::mem::zeroed();
-        pe.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut donors: Vec<(u8, u32)> = vec![];
-        let mut more = Process32FirstW(snap, &mut pe) != 0;
-        while more {
-            let name = String::from_utf16_lossy(&pe.szExeFile[..pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]).to_lowercase();
-            let rank = match name.as_str() {
-                "sihost.exe" => Some(0),
-                "explorer.exe" => Some(1),
-                _ => None,
-            };
-            let mut s = u32::MAX;
-            if let Some(r) = rank
-                && ProcessIdToSessionId(pe.th32ProcessID, &mut s) != 0
-                && s == mine
-            {
-                donors.push((r, pe.th32ProcessID));
-            }
-            more = Process32NextW(snap, &mut pe) != 0;
-        }
-        CloseHandle(snap);
-        donors.sort();
-        let dir = std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]);
-        for (_, pid) in donors {
-            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if p.is_null() {
-                continue;
-            }
-            let (mut tok, mut prim): (HANDLE, HANDLE) = (std::ptr::null_mut(), std::ptr::null_mut());
-            let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
-            CloseHandle(p);
-            if !got {
-                continue;
-            }
-            let dup = DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) != 0;
-            CloseHandle(tok);
-            if !dup {
-                continue;
-            }
-            let mut si: STARTUPINFOW = std::mem::zeroed();
-            si.cb = size_of::<STARTUPINFOW>() as u32;
-            let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-            let mut cmd = wide(cmdline);
-            let ok = CreateProcessWithTokenW(prim, 0, std::ptr::null(), cmd.as_mut_ptr(), CREATE_UNICODE_ENVIRONMENT, std::ptr::null(), dir.as_ptr(), &si, &mut pi) != 0;
-            CloseHandle(prim);
-            if ok {
-                CloseHandle(pi.hProcess);
-                CloseHandle(pi.hThread);
-                return true;
-            }
-        }
-        false
-    }
 }
 
 /// The shell's own "open" association: the last resort, and the normal way for `.msc` / `.bat`.
