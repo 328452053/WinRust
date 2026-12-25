@@ -26,7 +26,7 @@ fn power_orders() -> Vec<String> {
 
 const APP_ICON_PX: [u32; 6] = [0, 16, 20, 24, 28, 32];
 const TRAY_ICON_PX: [u32; 4] = [0, 18, 20, 22];
-const HIDE_DELAYS: [u32; 4] = [500, 1000, 2000, 5000];
+const HIDE_DELAYS: [u32; 5] = [1, 500, 1000, 2000, 5000];
 const TEXT_PCTS: [u32; 4] = [85, 100, 110, 125];
 const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
 const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
@@ -54,7 +54,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         4 => (delay_names(), Some(read_opt("topbar-island-delay.txt").min(2) as usize)),
         5 => {
             let cur = match read_opt("topbar-hide-delay.txt") { 0 => 2000, v => v };
-            (HIDE_DELAYS.iter().map(|ms| format!("{} s", *ms as f32 / 1000.0)).collect(), idx(&HIDE_DELAYS, cur))
+            // 1 ms is "immediately", as in the bar's own settings (0 in the file means unset: the 2 s default)
+            let mut v = vec![t!("Сразу", "Immediately", ja: "すぐに", pt: "Imediatamente", zh: "立即", es: "Inmediatamente", de: "Sofort", fr: "Immédiatement", tr: "Hemen", tw: "立即", ko: "즉시", uk: "Одразу").into()];
+            v.extend(HIDE_DELAYS[1..].iter().map(|ms| format!("{} s", *ms as f32 / 1000.0)));
+            (v, idx(&HIDE_DELAYS, cur))
         }
         6 => {
             let mut v = vec![t!("Как «Размер значков»", "Match Icon size", ja: "アイコンサイズに連動", pt: "Seguir ícones", zh: "跟随图标大小", es: "Igualar tamaño de iconos", tw: "跟隨圖示大小", uk: "Як «Розмір значків»").into()];
