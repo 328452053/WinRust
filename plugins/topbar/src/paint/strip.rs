@@ -12,7 +12,9 @@ thread_local! {
 fn strip_left(x: i32) -> i32 { x + sc(2) }
 
 pub(crate) unsafe fn draw_widgets(dc: HDC, l: &Layout, top: i32, bot: i32) {
-    SLOT.set((l.wid.0, l.wid.1 - argus::width(), top));
+    if !second::lent() { // another monitor's dock has them elsewhere
+        SLOT.set((l.wid.0, l.wid.1 - argus::width(), top));
+    }
     widgets::paint(dc, l.wid.0, top, bot);
 }
 

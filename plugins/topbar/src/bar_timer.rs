@@ -143,6 +143,9 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
                 }
                 invalidate_widgets(BAR.load(Relaxed) as HWND); // this tick may run on another window
+                if mac_dock() {
+                    second::invalidate(); // the other monitors' docks show the widgets too
+                }
             }
             if TICK.get().is_multiple_of(5) {
                 refresh_windows(); // safety net for a window event the hook did not report
