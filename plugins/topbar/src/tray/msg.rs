@@ -52,6 +52,11 @@ unsafe fn owns_guid(x: &TIcon, h: HWND) -> bool {
     pid != 0 && (x.pid == pid || (!x.hwnd.is_null() && window_pid(x.hwnd) == 0))
 }
 
+fn tip_text(d: &[u8]) -> String {
+    let w: Vec<u16> = d[32..288].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    String::from_utf16_lossy(&w)
+}
+
 /// What `Shell_NotifyIcon` asks to be said (NIF_INFO, a "balloon"): Windows shows it as a pop-up, and the bar is the one that
 /// got the message. `name`: whose icon it is, for a balloon without a title. An empty text takes the balloon back.
 fn balloon(d: &[u8], name: &str) -> Option<notif::Note> {
@@ -103,6 +108,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                 true
             }
             (0 | 1, _) => {
+                let tip = (flags & 4 != 0).then(|| tip_text(d));
                 let i = match pos {
                     Some(i) => i,
                     None if op == 1 => return false, // modify of an icon we never saw: fail so the app adds it
@@ -115,12 +121,18 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         if hidden_by_user(&guid, n) {
                             return true; // the user hid this icon (topbar-hide-tray-icons.txt, #1214)
                         }
-                        // TaskbarCreated can change the window (#799). Intel Graphics Software also
-                        // re-registers its single icon with a new uid on the same window.
+                        // TaskbarCreated can change the window (#799). Apps can also re-add an
+                        // existing icon with a new uid (e.g. Intel Graphics Software) or right
+                        // after destroying the old tray window before the 1s cleanup tick.
                         let pid = window_pid(h);
+                        let tip_str = tip.as_deref().unwrap_or("");
                         if let Some(j) = t.iter().position(|x| {
-                            let intel = n == "intelgraphicssoftware.exe" && x.hwnd == h && x.pid == pid;
-                            pid != 0 && x.guid == guid && (x.uid == uid || intel) && window_pid(x.hwnd) == pid
+                            let owner_pid = window_pid(x.hwnd);
+                            let dead = !x.hwnd.is_null() && owner_pid == 0;
+                            let same_owner = pid != 0 && x.pid == pid && x.key == n && (owner_pid == pid || dead);
+                            let intel = n == "intelgraphicssoftware.exe" && x.hwnd == h;
+                            let same_tip = !tip_str.is_empty() && x.tip == tip_str && (x.hwnd == h || dead);
+                            same_owner && x.guid == guid && (x.uid == uid || intel || same_tip)
                         }) {
                             j
                         } else {
@@ -163,9 +175,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                 if op == 0 || flags & (4 | 0x80) != 0 {
                     x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
                 }
-                if flags & 4 != 0 {
-                    let w: Vec<u16> = d[32..288].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
-                    let tip = String::from_utf16_lossy(&w);
+                if let Some(tip) = tip {
                     if x.tip != tip {
                         x.tip = tip;
                         changed = true;
