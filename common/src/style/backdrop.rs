@@ -18,10 +18,11 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     if ruby {
         // smooth: a vertical ruby gradient (lighter on top, near-black garnet below) and a soft gloss over the upper third
         let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
+        let bg = pal().bg;
         unsafe {
             GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
             let mut br: *mut GpLineGradient = std::ptr::null_mut();
-            GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x, Y: y + h }, argb(mix(pal().bg, rgb(150, 18, 42), 0.62), 1.0), argb(mix(pal().bg, rgb(0, 0, 0), 0.25), 1.0), WrapModeTileFlipXY, &mut br);
+            GdipCreateLineBrushI(&Point { X: x, Y: y }, &Point { X: x, Y: y + h }, argb(mix(bg, rgb(150, 18, 42), 0.62), 1.0), argb(mix(bg, rgb(0, 0, 0), 0.25), 1.0), WrapModeTileFlipXY, &mut br);
             GdipFillRectangleI(g, br as *mut GpBrush, x, y, w, h);
             GdipDeleteBrush(br as *mut GpBrush);
             let gh = (h / 3).max(1);
@@ -41,7 +42,8 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         let off = if j & 1 == 1 { s * 0.5 } else { 0.0 };
         PointF { X: x0 + i as f32 * s - off + hx * s * 0.34, Y: y0 + j as f32 * s * 0.866 + hy * s * 0.3 - s * 0.4 }
     };
-    let gold = pal().accent;
+    let p = pal();
+    let (bg, gold) = (p.bg, p.accent);
     unsafe {
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
         let mut br: *mut GpSolidFill = std::ptr::null_mut();
@@ -54,7 +56,7 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
                 for (k, tri) in [[a, b, c], [b, d, c]].iter().enumerate() {
                     let v = hash(i, j, 3 + k as u32);
                     // light from the top left: most facets near white, some a touch warmer or greyer
-                    let shade = if v < 0.5 { mix(pal().bg, rgb(255, 255, 255), 0.25 + v) } else { mix(pal().bg, rgb(226, 214, 190), (v - 0.5) * 0.45) };
+                    let shade = if v < 0.5 { mix(bg, rgb(255, 255, 255), 0.25 + v) } else { mix(bg, rgb(226, 214, 190), (v - 0.5) * 0.45) };
                     GdipSetSolidFillColor(br, argb(shade, 1.0));
                     GdipFillPolygon(g, br as *mut GpBrush, tri.as_ptr(), 3, FillModeAlternate);
                     // facet edges: a hairline of white; one triangle in nine traced in gold

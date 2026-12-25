@@ -67,11 +67,11 @@ pub(super) fn system32_dir() -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
-pub fn program_files_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath}};
+fn known_folder(id: &windows_sys::core::GUID, fallback: &str) -> String {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
     let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\Program Files".into();
+    if unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return fallback.into();
     }
     let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
     let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
@@ -79,17 +79,17 @@ pub fn program_files_dir() -> String {
     s
 }
 
+pub fn program_files_dir() -> String {
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramFiles;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramFiles, r"C:\Program Files")).clone()
+}
+
 /// `%ProgramData%` as Windows reports it, not as the launcher environment says.
 pub fn program_data_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath}};
-    let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\ProgramData".into();
-    }
-    let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
-    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
-    unsafe { CoTaskMemFree(p as *mut _) };
-    s
+    use windows_sys::Win32::UI::Shell::FOLDERID_ProgramData;
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")).clone()
 }
 
 /// The full path of a Windows tool for a caller that may run elevated: CreateProcess searches the caller's own
