@@ -102,7 +102,6 @@ const MID_TIMER: usize = 1;
 const SLIDE_TIMER: usize = 2;
 const GLIDE_TIMER: usize = 3;
 
-
 pub(crate) mod clock_format;
 mod about;
 mod dialogs;
@@ -185,7 +184,6 @@ unsafe fn current_rows() -> Vec<Row> {
     }
     v
 }
-
 
 thread_local! {
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };

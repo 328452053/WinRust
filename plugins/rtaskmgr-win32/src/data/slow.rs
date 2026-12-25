@@ -27,6 +27,7 @@ pub(super) struct SlowSample {
     pub titles: Option<HashMap<u32, String>>,
     pub disk_total: Option<u64>,
     pub hung: Vec<(u32, String)>,
+    pub private_ws: HashMap<u32, u64>,
     pub temps: HashMap<Luid, f32>,
     /// Процессы, файла которых нет.
     pub gone: HashSet<u32>,
@@ -40,6 +41,7 @@ impl Slow {
             titles: self.every(2.0).then(sys::window_titles),
             disk_total: self.every(30.0).then(disk_capacity),
             hung: sys::hung_windows(),
+            private_ws: sys::private_working_sets(),
             temps: self.temps(),
             gone: self.gone(sys.processes().values().map(|p| (p.pid().as_u32(), p.exe().map(|e| e.display().to_string()).unwrap_or_default()))),
         }

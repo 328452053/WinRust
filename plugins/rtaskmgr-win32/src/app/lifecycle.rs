@@ -163,7 +163,9 @@ impl App {
         self.win.set_visible(true);
         if let Some(h) = self.win.handle.hwnd() {
             unsafe {
-                ShowWindow(h, SW_RESTORE);
+                if IsIconic(h) != 0 {
+                    ShowWindow(h, SW_RESTORE); // only then: it would also shrink a maximized window
+                }
                 crate::single::ensure_on_screen(h);
                 winrust_common::fg::force(h as _);
             }
@@ -183,7 +185,7 @@ impl App {
         }
     }
 
-    /// The list from the last reading, in its order of now: the one held for the pointer or the selection is over.
+    /// The list from the last reading, in its order of now: the one held for the pointer is over.
     fn fresh_rows(&self) {
         {
             let mut ui = self.ui.borrow_mut();
@@ -191,6 +193,37 @@ impl App {
             ui.rows.clear();
         }
         self.rebuild();
+    }
+
+    /// Reads the startup list on a thread of its own: tasks, services and Store packages take a while, on a slow disk seconds.
+    pub fn load_startup(&self) {
+        let n = self.startup_asked.get().wrapping_add(1);
+        self.startup_asked.set(n);
+        let (tx, hwnd) = (self.startup_read.0.clone(), self.win.handle.hwnd().map_or(0, |h| h as usize));
+        let started = std::thread::Builder::new().spawn(move || {
+            let items = crate::startup::list();
+            if sys::is_admin() {
+                crate::startup::boot_log(); // the rows need it; read once, here rather than in the window
+            }
+            let _ = tx.send((n, items));
+            unsafe { PostMessageW(hwnd as _, STARTUP_READ, 0, 0) };
+        });
+        if started.is_err() {
+            self.startup_got.set(n);
+        }
+    }
+
+    pub fn on_startup_read(&self) {
+        while let Ok((n, items)) = self.startup_read.1.try_recv() {
+            if n == self.startup_asked.get() { // an older one may not know yet what was just switched
+                self.startup_got.set(n);
+                self.data.borrow_mut().startup = Some(items);
+            }
+        }
+        if self.ui.borrow().page == Page::Startup {
+            self.rebuild();
+            self.invalidate();
+        }
     }
 
     /// The first close: keep running in the tray, or quit? `None` = cancelled, the window stays.

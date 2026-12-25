@@ -1,9 +1,23 @@
 use std::{collections::HashMap, mem::size_of};
 
-/// Заголовки видимых окон верхнего уровня по PID (без окон-владельцев и без пустых заголовков).
+/// Is a visible window one the user has open? `cloak` is DWMWA_CLOAKED, `uwp` a Store app's frame or core window.
+/// The shell cloaks windows on other virtual desktops (they count) and Store apps it suspended (they do not);
+/// `elsewhere` tells the two apart for a Store app.
+fn is_open(cloak: u32, ex_style: u32, uwp: bool, elsewhere: impl FnOnce() -> bool) -> bool {
+    use winapi::um::winuser::{WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
+    const DWM_CLOAKED_SHELL: u32 = 2;
+    ex_style & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW) != WS_EX_TOOLWINDOW && (cloak == 0 || cloak == DWM_CLOAKED_SHELL && (!uwp || elsewhere()))
+}
+
+/// Заголовки открытых окон верхнего уровня по PID (без окон-владельцев, скрытых оболочкой и пустых заголовков).
 pub fn window_titles() -> HashMap<u32, String> {
     use winapi::shared::{minwindef::{BOOL, LPARAM}, windef::HWND};
-    use winapi::um::winuser::{EnumWindows, GetWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER};
+    use winapi::um::winuser::{EnumWindows, FindWindowExW, GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER};
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmGetWindowAttribute(h: HWND, attr: u32, out: *mut u32, size: u32) -> i32;
+    }
+    const CORE: &str = "Windows.UI.Core.CoreWindow";
     unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> BOOL {
         unsafe {
             let map = &mut *(l as *mut HashMap<u32, String>);
@@ -11,10 +25,20 @@ pub fn window_titles() -> HashMap<u32, String> {
                 return 1;
             }
             let mut buf = [0u16; 256];
+            let n = GetClassNameW(h, buf.as_mut_ptr(), 256).max(0) as usize;
+            let class = String::from_utf16_lossy(&buf[..n]);
+            let frame = class == "ApplicationFrameWindow";
+            let mut cloak = 0u32;
+            DwmGetWindowAttribute(h, 14 /*DWMWA_CLOAKED*/, &mut cloak, 4);
+            if !is_open(cloak, GetWindowLongW(h, GWL_EXSTYLE) as u32, frame || class == CORE, || super::desktops::on_another(h)) {
+                return 1;
+            }
             let n = GetWindowTextW(h, buf.as_mut_ptr(), 256);
             if n > 0 {
+                // a Store app's window belongs to ApplicationFrameHost; the app itself owns the core window inside
+                let core = if frame { FindWindowExW(h, std::ptr::null_mut(), super::wide(CORE).as_ptr(), std::ptr::null()) } else { std::ptr::null_mut() };
                 let mut pid = 0u32;
-                GetWindowThreadProcessId(h, &mut pid);
+                GetWindowThreadProcessId(if core.is_null() { h } else { core }, &mut pid);
                 map.entry(pid).or_insert_with(|| String::from_utf16_lossy(&buf[..n as usize]));
             }
         }
@@ -25,6 +49,50 @@ pub fn window_titles() -> HashMap<u32, String> {
     map
 }
 
+/// Private working set of every process by PID, bytes: what Windows' Task Manager calls memory. The whole working set
+/// has the shared pages too, so a group of processes would count them once per process. Empty: the kernel did not answer.
+pub fn private_working_sets() -> HashMap<u32, u64> {
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQuerySystemInformation(class: u32, info: *mut std::ffi::c_void, len: u32, ret: *mut u32) -> i32;
+    }
+    /// The beginning of SYSTEM_PROCESS_INFORMATION.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Spi5 {
+        next: u32,
+        threads: u32,
+        private_ws: u64,
+        faults: [u32; 2],
+        times: [u64; 4], // cycles, created, user, kernel
+        name: (usize, usize),
+        priority: usize,
+        pid: usize,
+    }
+    let mut buf = vec![0u64; 1 << 16];
+    for _ in 0..4 {
+        let (len, mut need) = (buf.len() * 8, 0u32);
+        let st = unsafe { NtQuerySystemInformation(5 /*SystemProcessInformation*/, buf.as_mut_ptr().cast(), len as u32, &mut need) };
+        if st as u32 == 0xC000_0004 /*STATUS_INFO_LENGTH_MISMATCH*/ {
+            buf = vec![0; need as usize / 8 + (1 << 13)]; // more may start before the next try
+            continue;
+        }
+        if st < 0 {
+            break;
+        }
+        let (mut out, mut at) = (HashMap::new(), 0);
+        while at + size_of::<Spi5>() <= len {
+            let p = unsafe { buf.as_ptr().cast::<u8>().add(at).cast::<Spi5>().read_unaligned() };
+            out.insert(p.pid as u32, p.private_ws);
+            if p.next == 0 {
+                break;
+            }
+            at += p.next as usize;
+        }
+        return out;
+    }
+    HashMap::new()
+}
 
 // ---------- диагностика ----------
 
@@ -150,6 +218,18 @@ mod diag_tests {
         // время ядра никогда не больше занятости: при рассинхроне счётчиков его обрезает
         let (total, kernel) = core_load(&z, &Spi { idle: 900, kernel: 950, user: 50, ..z });
         assert!(kernel <= total, "kernel {kernel} > total {total}");
+    }
+
+    #[test]
+    fn suspended_store_apps_and_tool_windows_are_not_open() {
+        let open = |cloak, ex, uwp| is_open(cloak, ex, uwp, || false);
+        assert!(open(0, 0, false) && open(0, 0, true));
+        assert!(open(2, 0, false), "on another virtual desktop");
+        assert!(!open(2, 0, true), "a suspended Store app");
+        assert!(is_open(2, 0, true, || true), "a Store app on another virtual desktop");
+        assert!(!open(1, 0, false), "hidden by the program itself");
+        assert!(!open(0, 0x80, false), "a tool window");
+        assert!(open(0, 0x80 | 0x40000, false), "a tool window with a taskbar button");
     }
 
     #[test]

@@ -169,7 +169,7 @@ mod tests {
     fn startup_is_searched_by_publisher() {
         let mut d = system();
         let item = |name: &str, command: &str| crate::startup::Item { name: name.into(), command: command.into(), source: 0, enabled: true };
-        d.startup = vec![item("Notes", r"C:\Windows\System32\notepad.exe"), item("Other", r"C:\no\such\file.exe")];
+        d.startup = Some(vec![item("Notes", r"C:\Windows\System32\notepad.exe"), item("Other", r"C:\no\such\file.exe")]);
         // the publisher is read on another thread
         let found = (0..100).map(|_| {
             std::thread::sleep(std::time::Duration::from_millis(50));

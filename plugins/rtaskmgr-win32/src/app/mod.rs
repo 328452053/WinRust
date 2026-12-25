@@ -21,7 +21,7 @@ mod row_actions;
 mod search_edit;
 
 pub use columns::HeadDrag;
-pub use layout::{REPAINT_TIMER, TOAST_TIMER};
+pub use layout::{ICON_BTN_W, REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
 pub(crate) use search_edit::new_search_edit;
@@ -104,7 +104,7 @@ pub struct Ui {
     pub th: Theme,
     pub rows: Vec<Row>,
     pub sel: Option<String>,
-    /// Row order held while the pointer is over the list or a row is selected (see `keep_order`).
+    /// Row order held while the pointer is over the list (see `keep_order`).
     pub hold: Option<Vec<String>>,
     pub hover_list: bool,
     pub expanded: HashSet<String>,
@@ -221,9 +221,16 @@ pub struct App {
     /// A reading of the system runs in the background; its result comes through `gathered` with a `GATHERED` message.
     pub gathering: Cell<bool>,
     pub gathered: (std::sync::mpsc::Sender<Gathered>, std::sync::mpsc::Receiver<Gathered>),
+    /// Background readings of the startup list: the number of the last one asked for, and of the last one that arrived.
+    pub startup_asked: Cell<u32>,
+    pub startup_got: Cell<u32>,
+    pub startup_read: (std::sync::mpsc::Sender<StartupRead>, std::sync::mpsc::Receiver<StartupRead>),
 }
 
+pub type StartupRead = (u32, Vec<crate::startup::Item>);
+
 pub const GATHERED: u32 = WM_APP + 0x51;
+pub const STARTUP_READ: u32 = WM_APP + 0x52;
 
 pub(super) fn layout_log_path() -> Option<&'static std::ffi::OsString> {
     static P: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();

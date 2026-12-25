@@ -7,13 +7,14 @@ use winapi::um::{
     winsvc::*,
 };
 
+mod desktops;
 mod diag;
 mod launch;
 mod process;
 
-pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, totals, window_titles};
+pub use diag::{Spi, cpu_times_each, core_load, dpc_share, fold_cpu_times, hung_windows, private_working_sets, totals, window_titles};
 pub use launch::{is_admin, relaunch_as_admin, run_elevated_task, run_task, run_unelevated, start_real_taskmgr, taskmgr_args};
-pub use process::{PRIORITIES, end_and_wait, ensure_priority, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
+pub use process::{PRIORITIES, end, end_and_wait, ensure_priority, kill, priority_name, process_cpu_time, process_user, set_affinity, set_efficiency, set_priority, suspend};
 
 pub(super) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -231,6 +232,24 @@ mod tests {
         }
         assert_eq!(code, 7);
     }
+
+    #[test]
+    fn ending_a_process_that_has_gone_is_no_failure() {
+        use std::os::windows::process::CommandExt;
+        let mut child = std::process::Command::new("cmd.exe").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap();
+        assert!(end(child.id()));
+        child.wait().unwrap();
+        assert!(end(child.id()), "our handle still keeps the PID");
+        assert!(end(u32::MAX - 3), "no such PID");
+    }
+
+    #[test]
+    fn private_working_set_is_a_part_of_the_working_set() {
+        let all = private_working_sets();
+        assert!(all.len() > 20);
+        assert!(all[&std::process::id()] > 0);
+    }
+
     #[test]
     fn first_bits() {
         assert_eq!(first_n_bits(0b1111_0000, 2), 0b0011_0000);

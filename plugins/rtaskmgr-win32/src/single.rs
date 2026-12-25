@@ -98,7 +98,8 @@ pub fn activate_existing(title: &str) -> bool {
         if IsIconic(hwnd) != 0 {
             ShowWindow(hwnd, SW_RESTORE);
         } else {
-            ShowWindow(hwnd, SW_SHOW);
+            // not SW_SHOW: the first one in a process becomes the mode it was started with, and "normal" shrinks a maximized window
+            ShowWindow(hwnd, SW_SHOWNA);
         }
         // просим приложение показать себя «по-своему» (свежие цифры, сброс таймера); из процесса с низкой
         // целостностью UIPI это сообщение может не дойти — тогда работает ShowWindow выше

@@ -152,6 +152,10 @@ impl App {
                 }
             }
         }
+        if let (Hit::Button(b), Some(lay)) = (hit, &ui.lay) {
+            let icon_w = (ICON_BTN_W * self.scale).round() as i32;
+            want_tip = lay.buttons.iter().find(|x| x.1 == b && !x.2.is_empty() && x.0.w() <= icon_w).map(|x| (x.2.to_string(), (x.0.l, x.0.b)));
+        }
         if want_tip.is_none() && ui.tip.is_some() {
             ui.tip = None;
             redraw = true;

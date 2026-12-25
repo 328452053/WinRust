@@ -30,11 +30,7 @@ impl App {
         };
         match act {
             Act::EndTask => {
-                let d = self.data.borrow();
-                let src = d.src();
-                let ok = pids.iter().filter(|&&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
-                drop(src);
-                drop(d);
+                let ok = pids.iter().filter(|&&p| sys::end(p)).count();
                 report(t!("Завершение", "Ending", ja: "終了中", pt: "Finalizando", zh: "正在结束", es: "Finalizando", de: "Beenden", fr: "Arrêt en cours", tr: "Sonlandırılıyor", tw: "正在結束", uk: "Завершення"), ok);
             }
             Act::Restart => {
@@ -43,12 +39,8 @@ impl App {
                 }
             }
             Act::EndTree => {
-                let d = self.data.borrow();
-                let all = tree_pids(&d.procs, &pids);
-                let src = d.src();
-                let ok = all.iter().filter(|&&p| src.sys.process(sysinfo::Pid::from_u32(p)).is_some_and(|x| x.kill())).count();
-                drop(src);
-                drop(d);
+                let all = tree_pids(&self.data.borrow().procs, &pids);
+                let ok = all.iter().filter(|&&p| sys::end(p)).count();
                 self.toast(&tf!("Завершено {ok} из {} (с потомками)", "Ended {ok} of {} (with children)", ja: "{} 件中 {ok} 件を終了しました (子プロセス含む)", pt: "Finalizados {ok} de {} (com os filhos)", zh: "已结束 {ok} 个，共 {} 个（含子进程）", es: "Finalizados {ok} de {} (con sus hijos)", de: "{ok} von {} beendet (mit untergeordneten Prozessen)", fr: "{ok} sur {} terminés (avec les enfants)", tr: "{ok} / {} işlem sonlandırıldı (alt işlemleriyle)", tw: "已結束 {ok}/{} 個（含子處理程序）", uk: "Завершено {ok} із {} (із дочірніми)", all.len()));
             }
             Act::Prio(c) => report(t!("Приоритет", "Priority", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), pids.iter().filter(|&&p| sys::set_priority(p, c)).count()),
@@ -154,7 +146,7 @@ impl App {
         };
         let msg = {
             let d = self.data.borrow();
-            match d.startup.iter().find(|s| s.key() == row.key) {
+            match d.startup.iter().flatten().find(|s| s.key() == row.key) {
                 Some(it) => match startup::set_enabled(it, on) {
                     Ok(()) => format!("«{}»: {}", it.name, if on { t!("включено", "enabled", ja: "有効", pt: "ativado", zh: "已启用", es: "habilitado", de: "aktiviert", fr: "activé", tr: "etkin", tw: "已啟用", uk: "увімкнено") } else { t!("отключено — не будет запускаться при входе в Windows", "disabled - will not start with Windows", ja: "無効 - Windows と同時に起動しません", pt: "desativado - não vai iniciar com o Windows", zh: "已禁用——不会随 Windows 启动", es: "deshabilitado: no se iniciará con Windows", de: "deaktiviert - startet nicht mit Windows", fr: "désactivé — ne démarrera pas avec Windows", tr: "devre dışı; Windows ile başlamayacak", tw: "已停用——不會隨 Windows 啟動", uk: "вимкнено — не запускатиметься під час входу до Windows") }),
                     Err(5) => tf!("«{}»: нужны права администратора", "'{}': administrator rights needed", ja: "'{}': 管理者権限が必要です", pt: "'{}': direitos de administrador necessários", zh: "「{}」：需要管理员权限", es: "«{}»: se necesitan permisos de administrador", de: "„{}“: Administratorrechte erforderlich", fr: "« {} » : droits d’administrateur requis", tr: "'{}': yönetici izni gerekiyor", tw: "「{}」：需要系統管理員權限", uk: "«{}»: потрібні права адміністратора", it.name),
@@ -163,8 +155,7 @@ impl App {
                 None => return,
             }
         };
-        self.data.borrow_mut().load_startup();
-        self.rebuild();
+        self.load_startup();
         self.toast(&msg);
     }
 

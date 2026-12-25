@@ -128,10 +128,9 @@ impl App {
         }
         self.search.set_text("");
         {
-            let mut d = self.data.borrow_mut();
             match p {
-                Page::Startup => d.load_startup(),
-                Page::History => d.load_history(),
+                Page::Startup => self.load_startup(),
+                Page::History => self.data.borrow_mut().load_history(),
                 _ => {}
             }
         }
@@ -149,9 +148,9 @@ impl App {
             let ctx = BuildCtx { page: ui.page, search: &ui.search, expanded: &ui.expanded, sort: ui.sort_of(ui.page) };
             build_rows(&d, &ctx)
         };
-        // While the pointer is over the list or a row is selected the order stays put; the numbers keep
-        // refreshing in place, so a process cannot move away right as it is clicked.
-        if ui.hover_list || ui.sel.is_some() {
+        // While the pointer is over the list the order stays put; the numbers keep refreshing in place, so a
+        // process cannot move away right as it is clicked. A selection alone must not stop the sorting.
+        if ui.hover_list {
             let prev = ui.hold.take().unwrap_or_else(|| ui.rows.iter().map(|r| r.key.clone()).collect());
             rows = keep_order(rows, &prev);
             ui.hold = Some(rows.iter().map(|r| r.key.clone()).collect());
@@ -245,8 +244,8 @@ impl App {
         {
             let page = self.ui.borrow().page;
             let mut d = self.data.borrow_mut();
-            if page == Page::Startup && d.every(10) {
-                d.load_startup();
+            if page == Page::Startup && d.every(10) && self.startup_got.get() == self.startup_asked.get() {
+                self.load_startup();
             }
             if page == Page::History && d.every(30) {
                 d.load_history();

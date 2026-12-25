@@ -86,7 +86,7 @@ fn bring_running_forward(hidden: bool) -> bool {
         if h.is_null() {
             return false; // окна не нашли (у первой копии другой язык): лучше второе окно, чем никакого
         }
-        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
+        ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOWNA }); // SW_SHOW: see single::activate_existing
         winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
         true
     }
@@ -248,15 +248,15 @@ fn main() {
         last_tick: Cell::new(Instant::now()),
         gathering: Cell::new(false),
         gathered: std::sync::mpsc::channel(),
+        startup_asked: Cell::new(0),
+        startup_got: Cell::new(0),
+        startup_read: std::sync::mpsc::channel(),
     });
     app.apply_theme();
-    {
-        let mut d = app.data.borrow_mut();
-        match page {
-            Page::Startup => d.load_startup(),
-            Page::History => d.load_history(),
-            _ => {}
-        }
+    match page {
+        Page::Startup => app.load_startup(),
+        Page::History => app.data.borrow_mut().load_history(),
+        _ => {}
     }
     app.rebuild();
     events::run_loop(app, !hidden);

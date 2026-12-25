@@ -93,7 +93,7 @@ impl App {
                 if toggle {
                     return self.do_act(Act::ToggleSummary);
                 }
-                // clicking an empty spot in the list drops the selection and lets the auto-sort resume
+                // clicking an empty spot in the list drops the selection
                 let mut ui = self.ui.borrow_mut();
                 let in_rows = ui.lay.as_ref().is_some_and(|l| l.rows_area.contains(x, y));
                 if in_rows {

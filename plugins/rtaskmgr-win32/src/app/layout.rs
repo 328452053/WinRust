@@ -6,6 +6,19 @@ use super::*;
 pub const REPAINT_TIMER: usize = 78;
 pub const TOAST_TIMER: usize = 79;
 
+/// A button of the header without its label: only the icon, the label is its tooltip.
+pub const ICON_BTN_W: f64 = 36.0;
+
+/// The header's buttons lose their labels from the left until together they fit in `room`, so that they never reach the search.
+fn fit_buttons(widths: &mut [i32], icon: i32, room: i32) {
+    for i in 0..widths.len() {
+        if widths.iter().sum::<i32>() <= room {
+            return;
+        }
+        widths[i] = widths[i].min(icon);
+    }
+}
+
 impl App {
     // ================= раскладка =================
     pub fn compute_layout(&self, g: &G, ui: &Ui, d: &Data, w: i32, h: i32) -> Lay {
@@ -22,18 +35,26 @@ impl App {
         let mut right = band.r - px(12.0);
         // like Windows' own: with Explorer selected on "Processes" the button restarts it instead of taking the desktop away
         let restart = ui.page == Page::Processes && ui.sel.as_ref().and_then(|k| ui.rows.iter().find(|r| &r.key == k)).is_some_and(crate::restart::offered);
-        for (btn, label, glyph) in page_buttons(ui.page).into_iter().rev() {
-            let (btn, label, glyph) = if restart && btn == Btn::EndTask { (Btn::Restart, crate::restart::label(), '\u{E72C}') } else { (btn, label, glyph) };
-            let bw = if label.is_empty() { px(36.0) } else { g.text_w(label, Font::Ui) + px(48.0) };
+        let mut all = page_buttons(ui.page);
+        if let Some(b) = all.iter_mut().find(|b| restart && b.0 == Btn::EndTask) {
+            *b = (Btn::Restart, crate::restart::label(), '\u{E72C}');
+        }
+        let mut widths: Vec<i32> = all.iter().map(|b| if b.1.is_empty() { px(ICON_BTN_W) } else { g.text_w(b.1, Font::Ui) + px(48.0) }).collect();
+        let search_l = title.l + (g.text_w(page_title(ui.page), Font::Title) + px(20.0)).max(px(190.0));
+        if ui.page_has_search() {
+            let room = right - search_l - px(160.0 + 12.0) - px(4.0) * all.len() as i32;
+            fit_buttons(&mut widths, px(ICON_BTN_W), room);
+        }
+        for ((btn, label, glyph), bw) in all.into_iter().zip(widths).rev() {
             let r = R::new(right - bw, px(10.0), right, px(10.0 + 32.0));
             buttons.push((r, btn, label, glyph));
             right -= bw + px(4.0);
         }
         buttons.reverse();
         let btn_left = buttons.first().map_or(band.r, |b| b.0.l);
-        let sw = px(440.0).min((btn_left - title.l - px(220.0)).max(px(160.0)));
-        let sx = (band.l + btn_left) / 2 - sw / 2 + px(60.0);
-        let search = R::new(sx.max(title.l + px(190.0)), px(10.0), (sx.max(title.l + px(190.0))) + sw, px(10.0 + 32.0));
+        let sw = px(440.0).min((btn_left - px(12.0) - search_l).max(px(160.0)));
+        let sx = ((band.l + btn_left) / 2 - sw / 2 + px(60.0)).min(btn_left - px(12.0) - sw).max(search_l);
+        let search = R::new(sx, px(10.0), sx + sw, px(10.0 + 32.0));
         let body = R::new(nav_w, band.b, w, h);
         let mut lay = Lay {
             client: R::new(0, 0, w, h),
@@ -170,17 +191,24 @@ impl App {
                 let area_h = self.scroll_area_h(&ui, &lay);
                 let max_scroll = (self.content_height(&g, &ui, &lay, &d) - area_h).max(0.0);
                 ui.scroll = ui.scroll.clamp(0.0, max_scroll);
+                ui.lay = Some(lay);
+                // the wheel and the refresh move rows under a pointer that stands still
+                if ui.hover_list && ui.drag.is_none() && ui.col_drag.is_none() && ui.head_drag.is_none() {
+                    ui.hit = self.hit_test(&ui, ui.mouse.0, ui.mouse.1);
+                }
+                let ui = &*ui;
+                let Some(lay) = &ui.lay else { unreachable!() };
                 g.fill(lay.client, ui.th.bg);
                 match ui.page {
-                    Page::Performance => self.draw_performance(&g, &ui, &d, &lay),
-                    Page::Insights => self.draw_insights(&g, &ui, &d, &lay),
-                    Page::Settings => self.draw_settings(&g, &ui, &d, &lay),
-                    _ => self.draw_table(&g, &ui, &d, &lay),
+                    Page::Performance => self.draw_performance(&g, ui, &d, lay),
+                    Page::Insights => self.draw_insights(&g, ui, &d, lay),
+                    Page::Settings => self.draw_settings(&g, ui, &d, lay),
+                    _ => self.draw_table(&g, ui, &d, lay),
                 }
-                self.draw_band(&g, &ui, &d, &lay);
-                self.draw_nav(&g, &ui, &lay);
-                self.draw_overlay(&g, &ui, lay.client);
-                self.draw_run_dialog(&g, &ui, &lay);
+                self.draw_band(&g, ui, &d, lay);
+                self.draw_nav(&g, ui, lay);
+                self.draw_overlay(&g, ui, lay.client);
+                self.draw_run_dialog(&g, ui, lay);
                 winapi::um::wingdi::BitBlt(hdc, 0, 0, w, h, mem, 0, 0, winapi::um::wingdi::SRCCOPY);
                 winapi::um::wingdi::SelectObject(mem, old);
                 winapi::um::wingdi::DeleteObject(bmp as *mut _);
@@ -206,7 +234,6 @@ impl App {
                     }
                     let _ = std::fs::write(path, t);
                 }
-                ui.lay = Some(lay);
             }
             EndPaint(hwnd, &ps);
         }
@@ -239,4 +266,22 @@ impl App {
 
     // ================= окно «Запустить новую задачу» =================
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_buttons;
+
+    #[test]
+    fn labels_go_from_the_left_until_the_buttons_fit() {
+        let fit = |room| {
+            let mut w = [200, 130, 190, 36];
+            fit_buttons(&mut w, 36, room);
+            w
+        };
+        assert_eq!(fit(556), [200, 130, 190, 36], "all fit");
+        assert_eq!(fit(555), [36, 130, 190, 36]);
+        assert_eq!(fit(300), [36, 36, 190, 36]);
+        assert_eq!(fit(0), [36; 4], "never narrower than the icons");
+    }
 }
