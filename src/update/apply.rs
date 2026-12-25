@@ -15,6 +15,12 @@ pub(super) fn sweep() {
         }
     }
     let _ = fs::remove_dir_all(home().join("update")); // legacy fixed staging dir
+    // staging dirs of updates that were cut short; ours is made later and the lock keeps others out (not `update-self-*`)
+    for e in fs::read_dir(home()).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().strip_prefix("update-").is_some_and(|pid| pid.parse::<u32>().is_ok()) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 pub(super) fn sync_arp_version(version: &str) {
