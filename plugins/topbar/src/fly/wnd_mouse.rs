@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// Opens the menu of a power button of Start over the click at `at`: beside the bar of the monitor Start is on.
+unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
+    let monitor = MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST);
+    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
+    match bar {
+        Some(bar) => {
+            crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
+            open(at.x);
+            move_menu(at.x, bar, at_top());
+        }
+        None => {
+            ClientToScreen(hw, &mut at);
+            open(if vert() { at.y } else { at.x });
+        }
+    }
+}
+
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
@@ -117,15 +134,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 }
                 (Kind::Start, Some((_, Act::Power(1)))) if style() != i18n::style::Style::Win7 => {
-                    let mut at = POINT { x, y };
-                    ClientToScreen(hw, &mut at);
-                    crate::sleep_menu(if vert() { at.y } else { at.x });
+                    power_menu_at(hw, POINT { x, y }, |x| crate::sleep_menu(x));
                     return 0;
                 }
                 (Kind::Start, Some((_, Act::Power(2)))) if style() != i18n::style::Style::Win7 => {
-                    let mut at = POINT { x, y };
-                    ClientToScreen(hw, &mut at);
-                    crate::restart_menu(if vert() { at.y } else { at.x });
+                    power_menu_at(hw, POINT { x, y }, |x| crate::restart_menu(x));
                     return 0;
                 }
                 (Kind::Wifi, Some((_, Act::Net(_) | Act::NetOff(_)))) if PASS.with_borrow(|p| p.is_none()) => {
