@@ -244,12 +244,18 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
 /// The context-menu key and Shift+F10 in a folder window: the menu under the focused selected row, or the background menu
 /// at the list's corner when nothing is selected. The desktop has its own desk::context_menu (#670).
 pub(crate) unsafe fn keyboard_menu(h: HWND, list: HWND) {
+    let (i, at) = under_selected(list);
+    list_menu(h, i, at);
+}
+
+/// The focused selected row and the screen point under its name; -1 and the list's corner when nothing is selected.
+pub(crate) unsafe fn under_selected(list: HWND) -> (isize, POINT) {
     use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     let i = put(list, LVM_GETNEXTITEM, usize::MAX, (LVNI_FOCUSED | LVNI_SELECTED) as isize);
     let mut r = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
     let mut at = if i >= 0 && put(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0 { POINT { x: r.left, y: r.bottom } } else { POINT { x: ui::sc(8), y: ui::sc(8) } };
     ClientToScreen(list, &mut at);
-    list_menu(h, i, at);
+    (i, at)
 }
 
 #[cfg(test)]

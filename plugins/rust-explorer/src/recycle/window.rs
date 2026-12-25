@@ -130,14 +130,18 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                         }
                     }
                 }
-                NM_RCLICK if !selected().is_empty() => {
-                    let pm = CreatePopupMenu();
-                    menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
-                    menu::item(pm, DELETE, "\u{E74D}", t!("Удалить навсегда", "Delete permanently", ja: "完全に削除", pt: "Excluir permanentemente", zh: "永久删除", es: "Eliminar permanentemente", de: "Endgültig löschen", fr: "Supprimer définitivement", tr: "Kalıcı olarak sil", tw: "永久刪除", uk: "Видалити остаточно"), false);
-                    let id = menu::track(h, pm);
-                    if id > 0 { command(h, id as usize); }
-                }
                 _ => {}
+            }
+            0
+        }
+        // a right click, the menu key or Shift+F10 (lp -1: under the selected row)
+        WM_CONTEXTMENU if wp as HWND == LIST.get() => {
+            if !selected().is_empty() {
+                let pm = CreatePopupMenu();
+                menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
+                menu::item(pm, DELETE, "\u{E74D}", t!("Удалить навсегда", "Delete permanently", ja: "完全に削除", pt: "Excluir permanentemente", zh: "永久删除", es: "Eliminar permanentemente", de: "Endgültig löschen", fr: "Supprimer définitivement", tr: "Kalıcı olarak sil", tw: "永久刪除", uk: "Видалити остаточно"), false);
+                let id = menu::track_at(h, pm, (lp as i32 == -1).then(|| crate::handlers::under_selected(LIST.get()).1));
+                if id > 0 { command(h, id as usize); }
             }
             0
         }

@@ -7,7 +7,7 @@ mod notify;
 
 use super::*;
 pub(super) use keys::{allow_close_tab_globally, allow_fullscreen_key, handle_list_key};
-pub(super) use notify::{keyboard_menu, on_notify};
+pub(super) use notify::{keyboard_menu, on_notify, under_selected};
 
 thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
 
