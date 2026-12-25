@@ -257,6 +257,7 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
         put(list, LVM_SETITEMTEXTW, i, &it as *const _ as isize);
     }
     put(list, LVM_REDRAWITEMS, i, i as isize);
+    details::refresh(); // the pane shows the name too
 }
 
 thread_local! {
