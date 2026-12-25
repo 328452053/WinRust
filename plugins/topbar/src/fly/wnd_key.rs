@@ -2,6 +2,24 @@
 
 use super::*;
 
+/// The clipboard's text if `c` is Ctrl+V. Read before the field is borrowed: the program that owns it may have to answer.
+unsafe fn pasted(hw: HWND, c: u32, max: usize) -> Option<String> {
+    (c == 22).then(|| crate::hist::get_text_capped(hw, max)).flatten()
+}
+
+/// A character typed at the end of a field that has no caret: Backspace, Ctrl+Backspace (a word), Ctrl+V, or text.
+fn type_char(t: &mut String, c: u32, clip: Option<String>, max: usize) {
+    match c {
+        8 => _ = t.pop(),
+        127 => t.truncate(t.trim_end().rfind(' ').map_or(0, |i| i + 1)),
+        _ => {
+            let new = clip.unwrap_or_else(|| char::from_u32(c).into_iter().collect());
+            let left = max.saturating_sub(t.chars().count());
+            t.extend(new.chars().filter(|ch| !ch.is_control()).take(left));
+        }
+    }
+}
+
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
@@ -94,8 +112,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         rem_commit();
                         refresh_calendar();
                     }
-                    8 => _ = REM_TEXT.with_borrow_mut(|t| t.pop()),
-                    _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) { REM_TEXT.with_borrow_mut(|t| if t.chars().count() < 80 { t.push(ch) }) },
+                    _ => {
+                        let clip = pasted(hw, c, 80);
+                        REM_TEXT.with_borrow_mut(|t| type_char(t, c, clip, 80));
+                    }
                 }
             } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
                 handle_group_rename_char(hw, c);
@@ -105,12 +125,8 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         NETS.with_borrow(|n| wifi_join(&n[i], &p, &g));
                     }
                 } else if let Some(p) = PASS.with_borrow_mut(|p| p.as_mut().map(|p| &mut p.1 as *mut String)) {
-                    let p = &mut *p;
-                    if c == 8 {
-                        p.pop();
-                    } else if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
-                        p.push(ch);
-                    }
+                    let clip = pasted(hw, c, 256);
+                    type_char(&mut *p, c, clip, 256);
                 }
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
@@ -174,4 +190,21 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         _ => return DefWindowProcW(hw, msg, wp, lp),
     }
     0
+}
+
+#[test]
+fn a_field_takes_words_back_and_no_control_characters() {
+    let mut t = String::from("15:30 call mum");
+    type_char(&mut t, 127, None, 80);
+    assert_eq!(t, "15:30 call ");
+    type_char(&mut t, 22, Some("dad\r\n".into()), 80);
+    type_char(&mut t, 'y' as u32, None, 80);
+    type_char(&mut t, 22, None, 80); // nothing to paste
+    assert_eq!(t, "15:30 call dady");
+    type_char(&mut t, 8, None, 80);
+    type_char(&mut t, 'x' as u32, None, 14); // full
+    assert_eq!(t, "15:30 call dad");
+    let mut key = String::from("secret");
+    type_char(&mut key, 127, None, 256);
+    assert!(key.is_empty());
 }
