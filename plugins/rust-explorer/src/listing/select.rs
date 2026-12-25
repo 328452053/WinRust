@@ -52,6 +52,16 @@ pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
     })
 }
 
+/// The first selected row a new name can be typed in: with everything selected in a grouped folder, a heading comes first.
+pub(crate) fn rename_row(list: HWND) -> Option<usize> {
+    let mut i = -1isize;
+    loop {
+        i = put(list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
+        let row = usize::try_from(i).ok()?;
+        if !ST.with_borrow(|st| st.rows.get(row).is_some_and(|r| r.hdr)) { return Some(row); }
+    }
+}
+
 /// Preserve display order, including the first selected row that F5 scrolls into view.
 pub(super) fn selection_indices(dir: &Path, rows: &[Row], paths: &[PathBuf]) -> Vec<usize> {
     if paths.is_empty() { return Vec::new(); }

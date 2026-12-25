@@ -27,7 +27,7 @@ pub(super) use rows::{
     type_text,
 };
 pub(super) use select::{apply_selection, list_view, reload, select_paths, selected, set_selection};
-pub(crate) use select::small_columns;
+pub(crate) use select::{rename_row, small_columns};
 pub(super) use winrust_common::files::name_key;
 
 /// Sorts by a key made once per item; equal ones keep their order, both ways.
