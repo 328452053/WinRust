@@ -56,6 +56,7 @@ pub(super) fn start_recording(hwnd: HWND, act: Action) {
 }
 
 pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
+    APP.with_borrow_mut(|a| a.armed_reset = false); // the next click on "Reset defaults" asks again
     let current = sc::snapshot();
     if let Err(other) = check_assignment(act, s, &current, act.tool().is_installed()) {
         APP.with_borrow_mut(|a| {
