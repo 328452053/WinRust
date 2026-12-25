@@ -52,6 +52,11 @@ impl Clock {
         }
         self.now
     }
+
+    /// The time until `real` is not in the recording: it is paused.
+    pub(crate) fn skip(&mut self, real: i64) {
+        self.last = real;
+    }
 }
 
 /// Windows delivers no sound while nothing plays, so the hole is filled with silence: how many sound frames to add at
@@ -131,6 +136,15 @@ mod tests {
         assert_eq!(c.tick(10_000_000), 10_000_000);
         assert_eq!(c.tick(36_000_000_000), 10_000_000); // an hour asleep
         assert_eq!(c.tick(36_010_000_000), 20_000_000);
+    }
+
+    #[test]
+    fn the_clock_leaves_a_pause_out() {
+        let mut c = Clock::default();
+        assert_eq!(c.tick(10_000_000), 10_000_000);
+        c.skip(12_000_000);
+        c.skip(25_000_000); // shorter than what counts as sleep
+        assert_eq!(c.tick(26_000_000), 11_000_000);
     }
 
     #[test]

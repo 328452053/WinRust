@@ -30,8 +30,7 @@ impl Sound {
         let mut tracks: Vec<Track> = wanted.map(|(_, mic)| Track { mic, device: Device::open(mic), tried: Instant::now(), pcm: Vec::new() }).collect();
         // a microphone can take a while to open: what the computer played meanwhile is from before the recording
         for t in &mut tracks {
-            t.read();
-            t.pcm.clear();
+            t.skip();
         }
         tracks
     }
@@ -50,6 +49,12 @@ impl Track {
         if self.device.as_ref().is_some_and(|d| !d.read(&mut self.pcm)) {
             self.device = None;
         }
+    }
+
+    /// Leaves out what came in until now.
+    pub(super) unsafe fn skip(&mut self) {
+        self.read();
+        self.pcm.clear();
     }
 
     /// Takes what came in until `now` (100 ns), with silence for what is missing. `written`: the sound frames in the file.

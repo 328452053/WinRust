@@ -1,5 +1,5 @@
 //! Screen recording: a region of the screen into an MP4 file. `start` opens a frame around the region and a small window
-//! with the time and Stop, both left out of the picture; a second thread copies the screen and hands it to `mp4`.
+//! with the time, Pause and Stop, both left out of the picture; a second thread copies the screen and hands it to `mp4`.
 //! Nothing here touches the bar's thread: it only gets SNIP 7 when the file is there (`rec_notice`).
 use super::*;
 use std::{path::Path, sync::atomic::AtomicI64, time::{Duration, Instant}};
@@ -19,6 +19,7 @@ pub(crate) type Film = (String, Option<String>, bool);
 pub(crate) static DONE: Mutex<Option<Result<Film, String>>> = Mutex::new(None);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
 static TIME: AtomicI64 = AtomicI64::new(0); // length so far, 100 ns
 static NO_MIC: AtomicBool = AtomicBool::new(false); // the microphone was wanted and never opened
 const OVER: u32 = WM_APP + 1; // to the small window: the file is written
@@ -223,6 +224,55 @@ mod tests {
         MIC_REFUSED.store(false, Relaxed);
         assert_eq!(peaks.unwrap()[0], 0);
         assert!(NO_MIC.load(Relaxed));
+    }
+
+    /// A click on Pause stops the time, another one lets it go on; what was in between is in neither picture nor sound.
+    #[test]
+    #[ignore]
+    fn recording_leaves_a_pause_out() {
+        unsafe {
+            SetThreadDpiAwarenessContext(-4isize as _);
+            let path = std::env::temp_dir().join("winrust-pause.mp4");
+            let r = (80, 80, 480, 380);
+            let (ring, pill) = windows(r);
+            for flag in [&PAUSED, &STOP] {
+                flag.store(false, Relaxed);
+            }
+            TIME.store(0, Relaxed);
+            pill::click_pause(pill);
+            assert!(!PAUSED.load(Relaxed), "nothing to pause before the first picture");
+            let (file, asked) = (path.clone(), Instant::now());
+            let worker = thread::spawn(move || capture(r, COMPUTER, &file, &STOP, true));
+            let wait = |until: &dyn Fn() -> bool| {
+                while !until() && !worker.is_finished() && asked.elapsed() < Duration::from_secs(20) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            };
+            wait(&|| TIME.load(Relaxed) >= 10_000_000);
+            pill::click_pause(pill);
+            thread::sleep(Duration::from_millis(60)); // the round in progress
+            let (held, since) = (TIME.load(Relaxed), Instant::now());
+            wait(&|| since.elapsed() >= Duration::from_millis(1500));
+            assert_eq!(TIME.load(Relaxed), held, "the time goes on during the pause");
+            pill::click_pause(pill);
+            wait(&|| TIME.load(Relaxed) >= 20_000_000);
+            pill::click_pause(pill);
+            thread::sleep(Duration::from_millis(300));
+            assert!(PAUSED.load(Relaxed) && !worker.is_finished());
+            stop(); // during a pause
+            let result = worker.join().unwrap();
+            PAUSED.store(false, Relaxed); // the other tests record without `start`
+            for w in [pill, ring] {
+                DestroyWindow(w);
+            }
+            let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let film = mp4::play(&mp4::Mf::load().unwrap(), &path, 0).unwrap();
+            println!("paused at {} ms: {} pictures, ends at {} ms, {} sound frames", held / 10_000, film.frames, film.end / 10_000, film.sound);
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(result, Ok(None));
+            assert!((film.end as f32 / 1e7 - 2.0).abs() < 0.2, "two seconds without the pause");
+            assert!((film.sound as f32 / 48_000.0 - 2.0).abs() < 0.3, "sound as long as the picture");
+        }
     }
 
     /// The whole main screen: how many pictures a second this computer manages.

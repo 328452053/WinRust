@@ -29,6 +29,7 @@ pub(crate) fn start(r: Rt, sound: Sound) {
         return;
     }
     STOP.store(false, Relaxed);
+    PAUSED.store(false, Relaxed);
     TIME.store(0, Relaxed);
     thread::spawn(move || {
         let result = unsafe { session(r, sound) };
@@ -247,7 +248,16 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: Sound, until
     let (mut last, mut written) = (0i64, 0i64);
     while !until.load(Relaxed) {
         let round = Instant::now();
-        let now = clock.tick(((round - begin).as_nanos() / 100) as i64);
+        let real = ((round - begin).as_nanos() / 100) as i64;
+        if PAUSED.load(Relaxed) {
+            clock.skip(real);
+            for t in &mut tracks {
+                t.skip();
+            }
+            thread::sleep(Duration::from_millis(10)); // short: the sound since the last look is in the recording again
+            continue;
+        }
+        let now = clock.tick(real);
         TIME.store(now, Relaxed);
         let n = now * plan::FPS / 10_000_000;
         if n > last {
