@@ -72,13 +72,10 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             if let Some(c) = dot { spot(dc, r.right - sc(16), (line.top + line.bottom) / 2, c); }
             text(dc, &it.title, rc(line.left + sc(48), line.top, r.right - sc(if dot.is_some() { 26 } else { 8 }), line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
             if let Some(drive) = it.cap {
-                let (free, total) = drive;
-                // usage bar like Windows' "This PC": accent, red once the drive is more than 90 % full
-                let used = 1.0 - free as f32 / total as f32;
                 let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
-                usage_bar(dc, bar, pal().bg, cap);
+                usage_bar(dc, bar, pal().bg, drive);
                 SelectObject(dc, f_small);
-                text(dc, &crate::ui::drive_tiles::free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
+                text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }
             if is_pin(i) && gap == Some(i - FIRST_PIN) { gap_line(dc, y); }
             if is_pin(i) && gap == Some(i + 1 - FIRST_PIN) && !is_pin(i + 1) { gap_line(dc, y + hgt); } // below the last pin

@@ -7,8 +7,10 @@
 use std::sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}};
 
 mod repeat;
+mod text;
 pub use repeat::{Every, repeating};
 use repeat::{month_days, move_on, next_after, next_day, occurs};
+use text::{line, to_line};
 
 type Day = (i32, i32, i32); // y, m, d
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
@@ -66,33 +68,6 @@ fn change(f: impl FnOnce(&mut Vec<Rem>)) {
     f(&mut v);
     v.sort_by_key(|r| r.at);
     SAVED.store(readable && save(&v).is_ok(), Ordering::Relaxed);
-}
-
-fn line(l: &str) -> Option<Rem> {
-    let (when, text) = l.split_once('|')?;
-    let (date, time) = when.split_once(' ')?;
-    let mut d = date.split('-').map(|x| x.parse::<i32>());
-    let mut t = time.split(':');
-    let at = (d.next()?.ok()?, d.next()?.ok()?, d.next()?.ok()?, t.next()?.parse().ok()?, t.next()?.parse().ok()?);
-    // only a date that exists can be counted on from
-    let real = (1..=9999).contains(&at.0) && (1..=12).contains(&at.1) && (1..=month_days(at.0, at.1)).contains(&at.2);
-    let every = match t.next().filter(|_| real) {
-        Some("daily") => Every::Day,
-        Some("weekly") => Every::Week,
-        Some(m) => m.strip_prefix("monthly").and_then(|d| d.parse().ok()).filter(|d| (1..=31).contains(d)).map_or(Every::Once, Every::Month),
-        None => Every::Once,
-    };
-    Some(Rem { at, text: text.to_string(), every })
-}
-
-fn to_line(r: &Rem) -> String {
-    let every = match r.every {
-        Every::Once => String::new(),
-        Every::Day => ":daily".into(),
-        Every::Week => ":weekly".into(),
-        Every::Month(d) => format!(":monthly{d}"),
-    };
-    format!("{:04}-{:02}-{:02} {:02}:{:02}{every}|{}\n", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)
 }
 
 fn save(v: &[Rem]) -> std::io::Result<()> {
@@ -281,11 +256,12 @@ pub fn check() {
     let due: Vec<Rem> = {
         let asked = ASKED.lock().unwrap();
         let waited = |r: &Rem| WAITING.with_borrow(|w| w.contains(r));
-        let mut v = LIST.lock().unwrap();
-        if move_on(&mut v, told, n, |r| asked.contains(r) || waited(r)) {
-            v.sort_by_key(|r| r.at);
-            save(&v);
+        let keep = |r: &Rem| asked.contains(r) || waited(r);
+        let moved = move_on(&mut LIST.lock().unwrap().clone(), told, n, keep);
+        if moved {
+            change(|v| _ = move_on(v, told, n, keep)); // the file's list: never written over one that cannot be read
         }
+        let v = LIST.lock().unwrap();
         v.iter().filter(|r| (is_due(r.at, n) || waited(r)) && !asked.contains(r)).cloned().collect()
     };
     if due.is_empty() {
@@ -416,7 +392,7 @@ mod tests {
 
     #[test]
     fn edits_of_the_file_and_what_was_not_saved_are_both_kept() {
-        let at = |d| Rem { at: (2026, 12, d, 9, 0), text: "x".into() };
+        let at = |d| Rem { at: (2026, 12, d, 9, 0), text: "x".into(), every: Every::Once };
         assert_eq!(merged(vec![at(1), at(2)], vec![at(1), at(3)], true), [at(1), at(2)]); // 3 was deleted in the file
         assert_eq!(merged(vec![at(1), at(2)], vec![at(1), at(3)], false), [at(1), at(2), at(3)]);
     }

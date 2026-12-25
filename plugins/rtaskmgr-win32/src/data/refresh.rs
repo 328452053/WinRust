@@ -230,7 +230,7 @@ mod tests {
         use super::super::cpu::CpuSample;
         let mut d = Data::new(store::Settings::default());
         d.ema.insert(999, 50.0);
-        let mk = |cpu| Gathered { dt: 1.0, cpu, sample: Default::default(), slow: Default::default() };
+        let mk = |cpu| Gathered { dt: 1.0, real: 1.0, cpu, sample: Default::default(), slow: Default::default() };
 
         // Tick 1 is discarded from series, but seeds ema and cpu_has_prev.
         d.apply(mk(CpuSample { proc_cpu: HashMap::from([(10, 0.0)]), has_prev: true, ..Default::default() }));

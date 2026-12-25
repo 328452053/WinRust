@@ -83,14 +83,19 @@ pub(super) fn day_distance(today: (i32, i32, i32), picked: (i32, i32, i32)) -> O
     }
 }
 
-#[test]
-fn calendar_distance_counts_civil_days_in_both_directions() {
-    let leap = (2024, 2, 29);
-    assert_eq!(day_distance(leap, leap), None);
-    assert_eq!(day_distance((2024, 2, 28), (2024, 3, 1)).as_deref(), Some("Дней до даты: 2"));
-    assert_eq!(day_distance((2024, 3, 1), leap).as_deref(), Some("Дней назад: 1"));
-    assert_eq!(day_distance((2025, 1, 1), (2024, 12, 31)).as_deref(), Some("Дней назад: 1"));
-    assert_eq!(day_distance((2023, 12, 31), (2024, 12, 31)).as_deref(), Some("Дней до даты: 366"));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calendar_distance_counts_civil_days_in_both_directions() {
+        let leap = (2024, 2, 29);
+        assert_eq!(day_distance(leap, leap), None);
+        assert_eq!(day_distance((2024, 2, 28), (2024, 3, 1)).as_deref(), Some("Дней до даты: 2"));
+        assert_eq!(day_distance((2024, 3, 1), leap).as_deref(), Some("Дней назад: 1"));
+        assert_eq!(day_distance((2025, 1, 1), (2024, 12, 31)).as_deref(), Some("Дней назад: 1"));
+        assert_eq!(day_distance((2023, 12, 31), (2024, 12, 31)).as_deref(), Some("Дней до даты: 366"));
+    }
 }
 
 /// The day the reminders are for: the one clicked in the month, else today.
