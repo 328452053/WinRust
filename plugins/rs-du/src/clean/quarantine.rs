@@ -12,13 +12,15 @@ fn mpath(drive: char) -> PathBuf {
 /// Closes the quarantine folder to everyone but administrators and SYSTEM (inherited from a drive root, users could edit it).
 /// The owner goes too: whoever created the folder first could otherwise grant themselves access again.
 fn lock(root: &Path) {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
+    static DONE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(vec![]); // one folder on every drive
+    let mut done = DONE.lock().unwrap();
+    if !done.iter().any(|d| d == root) {
+        done.push(root.into());
         let icacls = winrust_common::launch::system_program("icacls");
         let run = |args: &[&str]| { let _ = std::process::Command::new(&icacls).arg(root).args(args).output(); };
         run(&["/setowner", "*S-1-5-32-544", "/Q"]);
         run(&["/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "/Q"]);
-    });
+    }
 }
 
 pub(super) fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
