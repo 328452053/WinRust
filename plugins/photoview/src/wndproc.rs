@@ -210,6 +210,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 APP.with_borrow_mut(|a| a.drag = None);
                 0
             }
+            // the mouse went to another window in the middle of a drag (Alt+Tab, a message)
+            WM_CAPTURECHANGED => {
+                APP.with_borrow_mut(|a| a.drag = None);
+                0
+            }
             WM_LBUTTONDBLCLK => {
                 cancel_hq(hwnd);
                 let (cw, ch) = client();
