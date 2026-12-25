@@ -59,7 +59,7 @@ fn format(v: &[Folder]) -> String {
 }
 
 fn norm(path: &str) -> String {
-    path.trim_end_matches(['\\', '/']).chars().map(|c| if c.is_ascii_uppercase() { c.to_ascii_lowercase() } else { c }).collect()
+    path.trim_end_matches(['\\', '/']).to_lowercase()
 }
 
 #[cfg(test)]
@@ -328,6 +328,8 @@ mod tests {
     fn normalized_keys_match_same_path() {
         assert_eq!(norm(r"C:\Users\Me\Downloads\"), norm(r"c:\users\me\downloads"));
         assert_eq!(norm(r"\\Server\Share\Dir"), norm(r"\\server\share\dir\"));
+        assert_eq!(norm(r"C:\Фото"), norm(r"c:\фото"));
+        assert!(same_path(r"C:\Фото", r"c:\фото\"));
     }
 
     #[test]
