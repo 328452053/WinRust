@@ -174,6 +174,14 @@ mod tests {
     }
 
     #[test]
+    fn the_bin_can_be_emptied_while_a_search_finds_nothing() {
+        use super::{enabled, ALL, EMPTY, ITEMS, RESTORE_ALL};
+        assert!(!enabled(EMPTY), "an empty bin");
+        ALL.with_borrow_mut(|v| v.push(super::Item { info: "i".into(), data: "d".into(), orig: "o".into(), size: 1, deleted: 1, dir: false, icon: -1 }));
+        assert!(ITEMS.with_borrow(|v| v.is_empty()) && enabled(EMPTY) && !enabled(RESTORE_ALL)); // no row shown, one item in the bin
+    }
+
+    #[test]
     fn reads_info_files() {
         assert_eq!(super::parse_info(&v2(r"C:\Users\a\Отчёт.txt")), Some((1234, 99, r"C:\Users\a\Отчёт.txt".into())));
         let mut v1 = [1u64, 5, 7].iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();

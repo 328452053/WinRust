@@ -57,7 +57,11 @@ pub(super) fn count() -> usize { ITEMS.with_borrow(|v| v.len()) }
 
 pub(super) fn enabled(id: usize) -> bool {
     if LOADING.get() { return false; }
-    match id { RESTORE | DELETE => !selected().is_empty(), _ => count() > 0 }
+    match id {
+        RESTORE | DELETE => !selected().is_empty(),
+        EMPTY => ALL.with_borrow(|v| !v.is_empty()), // the whole bin, whatever the search shows
+        _ => count() > 0,
+    }
 }
 
 /// The header buttons, in a row under the title, as wide as their labels.
@@ -131,7 +135,7 @@ pub(super) unsafe fn paint(h: HWND) {
     if BIG_ICON.get() == 0 {
         let mut si: SHSTOCKICONINFO = std::mem::zeroed();
         si.cbSize = size_of::<SHSTOCKICONINFO>() as u32;
-        let id = if count() > 0 { SIID_RECYCLERFULL } else { SIID_RECYCLER };
+        let id = if ALL.with_borrow(|v| !v.is_empty()) { SIID_RECYCLERFULL } else { SIID_RECYCLER };
         if SHGetStockIconInfo(id, SHGSI_ICON | SHGSI_LARGEICON, &mut si) >= 0 { BIG_ICON.set(si.hIcon as isize); }
     }
     let isz = crate::ui::sc(32);
