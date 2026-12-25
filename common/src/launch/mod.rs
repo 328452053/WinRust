@@ -12,10 +12,12 @@
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
 //! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
 
+mod job;
 mod lnk;
 mod paths;
 mod session;
 
+pub use job::leave_job;
 pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
 pub use session::has_session_user_token;
 

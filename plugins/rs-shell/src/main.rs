@@ -46,7 +46,7 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() { run_shell(); } 0 }
-        ["--overlay"] => { overlay(); 0 }
+        ["--overlay"] => { if !winrust_common::launch::leave_job() { overlay(); } 0 }
         ["--dry-run"] => {
             println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", es: "política del escritorio: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
             println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", es: "fondo de pantalla: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));

@@ -8,7 +8,7 @@ use std::path::Path;
 use windows_sys::Win32::Foundation::CloseHandle;
 
 /// Processes in this session whose token a program started from the desktop gets: sihost.exe first, Explorer after it.
-fn session_donors() -> Vec<u32> {
+pub(super) fn session_donors() -> Vec<u32> {
     use windows_sys::Win32::System::{
         Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
         RemoteDesktop::ProcessIdToSessionId,
@@ -126,6 +126,7 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
         enable_privilege("SeImpersonatePrivilege");
     });
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let leave = super::job::closed();
     unsafe {
         let dir = cwd.map(|p| wide(&p.to_string_lossy())).unwrap_or_else(|| std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]));
         for pid in session_donors() {
@@ -142,6 +143,10 @@ pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
             if token_elevation(tok) == Some(true) {
                 CloseHandle(tok);
                 continue;
+            }
+            if leave && super::job::start_outside(pid, cmdline, true, cwd) {
+                CloseHandle(tok);
+                return true;
             }
             let dup = DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) != 0;
             CloseHandle(tok);

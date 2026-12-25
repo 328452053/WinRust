@@ -142,6 +142,9 @@ fn main() {
             .unwrap_or(false);
         std::process::exit(if ok { 0 } else { 1 });
     }
+    if winrust_common::launch::leave_job() {
+        return;
+    }
     unsafe {
         SetProcessDPIAware();
         let dc = GetDC(null_mut());
