@@ -251,11 +251,15 @@ pub(crate) unsafe fn min_windows(what: usize) {
         }
         1 => restore(MINIMIZED_ALL.take()),
         _ => {
+            let front = GetForegroundWindow();
             let kept = MINIMIZED_OTHERS.take();
             if kept.iter().any(|&w| IsWindow(w) != 0 && IsIconic(w) != 0) {
-                return restore(kept);
+                restore(kept); // each comes up in front: the window worked in stays there
+                if app_windows().contains(&front) {
+                    force_fg(front);
+                }
+                return;
             }
-            let front = GetForegroundWindow();
             let v: Vec<HWND> = app_windows().into_iter().filter(|&w| w != front && IsIconic(w) == 0).collect();
             minimize(&v);
             MINIMIZED_OTHERS.set(v);
