@@ -108,6 +108,19 @@ pub(crate) fn set_enabled(on: bool) {
     }
 }
 
+/// The two switches that are files of their own, not in `OPTS`: the other monitors' bars and the power buttons. True when
+/// WinRust Settings changed one; explorer's taskbars come back where our bars go, as in the bar's own settings.
+pub(crate) fn follow_settings() -> bool {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+    let on = enabled();
+    let now = u32::from(on) | u32::from(power_shown()) << 1;
+    let old = LAST.swap(now, Relaxed);
+    if !on && old & 1 != 0 {
+        set_enabled(false);
+    }
+    old != now
+}
+
 pub(crate) fn bars() -> Vec<(HWND, [i32; 4])> {
     BARS.with_borrow(|b| b.clone())
 }

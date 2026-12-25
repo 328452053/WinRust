@@ -296,5 +296,5 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }
     second::invalidate();
-    if clock_changed || old != next { relook(true); }
+    if second::follow_settings() | clock_changed || old != next { relook(true); }
 }
