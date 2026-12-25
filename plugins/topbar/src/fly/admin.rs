@@ -182,7 +182,7 @@ pub(crate) fn start_admin_key(msg: &MSG) -> bool {
     // outside the macOS layout the keyboard selection counts the pins first; a hovered row does not
     let hovered = matches!(unsafe { pointer_target(FH.get()) }, (true, Some(Act::App(_))));
     let pins = if crate::mac() || hovered { 0 } else if style() == i18n::style::Style::Win7 { win7_rows().0 } else { visible_pin_count(QUERY.with_borrow(|q| q.is_empty())) };
-    let covered = !crate::mac() && (OPEN_PIN_GROUP.get().is_some() || POWER_MENU.get());
+    let covered = !crate::mac() && (OPEN_PIN_GROUP.get().is_some() || POWER_MENU.get() || asks_power());
     let index = match enter_target(FH.get()) {
         Act::Fav(ai) => Some(ai),
         Act::App(i) => match start_row(i, pins, covered) {

@@ -130,6 +130,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 if c == 13 {
                     if style() == i18n::style::Style::Win7 && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
+                    } else if asks_power() {
+                        CONFIRM.set(-1); // the same for the power question: nothing behind it starts, and nothing is switched off by accident
+                        OVER.set(None);
                     } else if !crate::mac() && OPEN_PIN_GROUP.get().is_some() {
                         if activate_pin_group_sel() {
                             close();
