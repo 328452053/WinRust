@@ -45,6 +45,14 @@ pub(super) fn put(s: &str) {
     send(f, EM_SETSEL, n, n as isize);
 }
 
+/// Keeps `v` in the memory; MC and MR are grey while there is nothing in it.
+pub(super) fn store(v: Num) {
+    STORED.set(v);
+    for i in 0..2 {
+        unsafe { EnableWindow(item(KEY0 + BASE.len() + i), (v.v != 0.0) as i32) };
+    }
+}
+
 pub(super) fn equals(h: HWND) {
     let s = text(item(FIELD));
     if s.is_empty() {
@@ -175,6 +183,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 let b = ctl(h, "BUTTON", k, WS_TABSTOP, 0, KEY0 + i);
                 set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT } else { 0 });
             }
+            store(Num::default());
             for i in 0..12 { ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i); }
             let cat = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, CAT);
             for (name, _) in categories() {
