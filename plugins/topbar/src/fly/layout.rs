@@ -72,7 +72,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v
         }
         Kind::Wifi => {
-            let rows = wifi_rows().0;
+            // the password box covers the list: no row under it takes a click
+            let rows = if PASS.with_borrow(|p| p.is_some()) { Vec::new() } else { wifi_rows().0 };
             let mut v: Vec<_> = rows.iter().enumerate().map(|(i, &(t, b))| (r(12, t, w - 12, b), Act::Net(i))).collect();
             NETS.with_borrow(|n| {
                 for (i, &(t, b)) in rows.iter().enumerate().filter(|(i, _)| n[*i].connected) {
