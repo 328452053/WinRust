@@ -150,7 +150,7 @@ unsafe fn app_under(bar: HWND) -> bool {
                 // a maximized app that fills the screen, or a window snapped to a side (it runs the screen's whole height)
                 return match zoomed_here(w) {
                     Some(_) => fills(w),
-                    None => IsZoomed(w) == 0 && r.top >= -sc(16) && r.top <= sc(2) && r.bottom >= sh && r.bottom <= sh + sc(16),
+                    None => IsZoomed(w) == 0 && r.top >= mt - sc(16) && r.top <= mt + sc(2) && r.bottom >= sh && r.bottom <= sh + sc(16),
                 };
             }
         }
