@@ -223,6 +223,7 @@ mod bar_tests {
                 RECT { left: 110, top: 10, right: 200, bottom: 90 },
             ], Vec::new()));
             ShowWindow(sw, SW_SHOWNOACTIVATE);
+            crate::switcher_hover::reset(sw, None);
 
             let opt = &opt_vals()[Opt::NoAltHover as usize];
             let saved = opt.swap(1, Relaxed);
@@ -238,7 +239,12 @@ mod bar_tests {
             assert!(SW_HOVER.get().is_none());
             opt.store(0, Relaxed);
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover still picks a window when enabled");
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "entering a card must not pick it at once");
+            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "the hover timer must wait its whole dwell");
+            thread::sleep(std::time::Duration::from_millis(switcher_hover::HOVER_DWELL_MS + 30));
+            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
             opt.store(1, Relaxed);
             alt_tab(false);
 
