@@ -1,6 +1,6 @@
 use crate::{app::*, data::*, ui::*};
 use std::collections::VecDeque;
-use super::{PerfItem, device_width, graph::GraphBuffers, draw_vbar, graph_span, perf_items_for, perf_layout, split_header, tile_cols};
+use super::{PerfItem, device_width, graph::GraphBuffers, draw_vbar, graph_span, perf_layout::item_lines, perf_items_for, perf_layout, split_header, tile_cols};
 
 impl App {
     pub fn draw_performance(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay) {
@@ -18,12 +18,19 @@ impl App {
             if sel || hov {
                 g.round(r.inset(g.px(2.0)), g.px(6.0), Some(if sel { th.sel } else { th.hover }), None);
             }
-            let thumb = R::new(r.l + g.px(10.0), r.t + g.px(10.0), r.l + g.px(10.0) + g.px(72.0), r.b - g.px(10.0));
+            let pad = g.px(10.0).min(r.h() / 7);
+            let thumb = R::new(r.l + g.px(10.0), r.t + pad, r.l + g.px(10.0) + g.px(72.0), r.b - pad);
             buffers.draw(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false);
             let tx = thumb.r + g.px(10.0);
-            g.text(R::new(tx, r.t + g.px(10.0), r.r - g.px(6.0), r.t + g.px(30.0)), &it.title, Font::Ui, th.text);
-            g.text(R::new(tx, r.t + g.px(30.0), r.r - g.px(6.0), r.t + g.px(48.0)), &it.line1, Font::Small, th.dim);
-            g.text(R::new(tx, r.t + g.px(46.0), r.r - g.px(6.0), r.t + g.px(64.0)), &it.line2, Font::Small, th.dim);
+            let details: Vec<&str> = [it.line1.as_str(), &it.line2].into_iter().filter(|s| !s.is_empty()).collect();
+            let lines = item_lines(r.h(), g.s, details.len());
+            let line = |(t, h): (i32, i32)| R::new(tx, r.t + t, r.r - g.px(6.0), r.t + t + h);
+            g.text(line(lines[0]), &it.title, Font::Ui, th.text);
+            // when only one detail fits, it is the last one: the load, not the model
+            let dropped = details.len() + 1 - lines.len();
+            for (&at, s) in lines[1..].iter().zip(&details[dropped..]) {
+                g.text(line(at), s, Font::Small, th.dim);
+            }
         }
         if !summary {
             g.vline(lay.perf_list.r, lay.perf_list.t, lay.perf_list.b, th.border);
