@@ -100,8 +100,9 @@ pub fn dialog(h: HWND, path: &str) {
     let what = t!("Права: чтение, полный или убрать (r / f / -)", "Rights: read, full or remove (r / f / -)", tw: "權限：讀取、完全控制或移除 (r / f / -)", uk: "Права: читання, повний або прибрати (r / f / -)", es: "Derechos: lectura, total o quitar (r / f / -)");
     let Some(choice) = prompt(h, what, "r") else { return };
     let (mode, mask) = match choice.trim() {
-        "r" => (GRANT_ACCESS, KEY_READ),
-        "f" => (GRANT_ACCESS, KEY_ALL_ACCESS),
+        // SET, not GRANT: that one adds to what the account has, and "read" left full control as it was
+        "r" => (SET_ACCESS, KEY_READ),
+        "f" => (SET_ACCESS, KEY_ALL_ACCESS),
         "-" => (REVOKE_ACCESS, 0),
         _ => return,
     };
