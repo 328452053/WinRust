@@ -2,7 +2,7 @@
 //! (one `yyyy-mm-dd hh:mm|text` per line). One that fell due is asked about: done, or remind again later.
 //! One that fell due hours ago, while the PC was off or asleep, was missed: it stays in the calendar until it is deleted.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}};
 
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
 
@@ -22,17 +22,42 @@ pub struct Rem {
     pub text: String,
 }
 
-static LIST: LazyLock<Mutex<Vec<Rem>>> = LazyLock::new(|| Mutex::new(load()));
+static LIST: LazyLock<Mutex<Vec<Rem>>> = LazyLock::new(|| Mutex::new(load().unwrap_or_default()));
+static SAVED: AtomicBool = AtomicBool::new(true); // LIST holds nothing that the file lacks
 static ASKED: Mutex<Vec<Rem>> = Mutex::new(Vec::new()); // the due ones a dialog is open for; they stay in LIST until it is answered
 
 fn file() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("topbar-reminders.txt")
 }
 
-fn load() -> Vec<Rem> {
-    let mut v: Vec<Rem> = std::fs::read_to_string(file()).unwrap_or_default().trim_start_matches('\u{feff}').lines().filter_map(line).collect(); // Notepad may add a BOM
+/// None: the file is there but cannot be read, so it must not be replaced.
+fn load() -> Option<Vec<Rem>> {
+    let text = match std::fs::read_to_string(file()) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    let mut v: Vec<Rem> = text.trim_start_matches('\u{feff}').lines().filter_map(line).collect(); // Notepad may add a BOM
     v.sort_by_key(|r| r.at);
-    v
+    Some(v)
+}
+
+/// The list to change: the file's, which may have been edited meanwhile, and what could not be saved before.
+fn merged(file: Vec<Rem>, ours: Vec<Rem>, saved: bool) -> Vec<Rem> {
+    let new: Vec<Rem> = ours.into_iter().filter(|r| !saved && !file.contains(r)).collect();
+    file.into_iter().chain(new).collect()
+}
+
+fn change(f: impl FnOnce(&mut Vec<Rem>)) {
+    let mut v = LIST.lock().unwrap();
+    let file = load();
+    let readable = file.is_some();
+    if let Some(file) = file {
+        *v = merged(file, std::mem::take(&mut *v), SAVED.load(Ordering::Relaxed));
+    }
+    f(&mut v);
+    v.sort_by_key(|r| r.at);
+    SAVED.store(readable && save(&v).is_ok(), Ordering::Relaxed);
 }
 
 fn line(l: &str) -> Option<Rem> {
@@ -44,9 +69,9 @@ fn line(l: &str) -> Option<Rem> {
     Some(Rem { at, text: text.to_string() })
 }
 
-fn save(v: &[Rem]) {
+fn save(v: &[Rem]) -> std::io::Result<()> {
     let s: String = v.iter().map(|r| format!("{:04}-{:02}-{:02} {:02}:{:02}|{}\n", r.at.0, r.at.1, r.at.2, r.at.3, r.at.4, r.text)).collect();
-    let _ = std::fs::write(file(), s);
+    winrust_common::style::write_atomic_bytes(&file(), s.as_bytes()) // never half a list
 }
 
 fn clock(first: &str) -> Option<(i32, i32)> {
@@ -94,18 +119,15 @@ pub fn now() -> (i32, i32, i32, i32, i32) {
 }
 
 pub fn add(r: Rem) {
-    let mut v = LIST.lock().unwrap();
-    v.push(r);
-    v.sort_by_key(|r| r.at);
-    save(&v);
+    change(|v| v.push(r));
 }
 
 pub fn remove(r: &Rem) {
-    let mut v = LIST.lock().unwrap();
-    if let Some(i) = v.iter().position(|x| x == r) {
-        v.remove(i);
-        save(&v);
-    }
+    change(|v| {
+        if let Some(i) = v.iter().position(|x| x == r) {
+            v.remove(i);
+        }
+    });
 }
 
 fn day_mask(rows: &[Rem], (year, month): (i32, i32)) -> u32 {
@@ -248,11 +270,7 @@ pub fn check() {
     let asked = due.clone();
     let started = crate::shared::spawn(move || {
         let by = ask(&due);
-        {
-            let mut v = LIST.lock().unwrap();
-            settle(&mut v, &due, by, now());
-            save(&v);
-        }
+        change(|v| settle(v, &due, by, now()));
         ASKED.lock().unwrap().retain(|r| !due.contains(r));
     });
     if !started {
@@ -280,6 +298,13 @@ mod tests {
     fn file_line_round_trip() {
         let r = Rem { at: (2026, 1, 2, 3, 4), text: "x y".into() };
         assert_eq!(line("2026-01-02 03:04|x y"), Some(r));
+    }
+
+    #[test]
+    fn edits_of_the_file_and_what_was_not_saved_are_both_kept() {
+        let at = |d| Rem { at: (2026, 12, d, 9, 0), text: "x".into() };
+        assert_eq!(merged(vec![at(1), at(2)], vec![at(1), at(3)], true), [at(1), at(2)]); // 3 was deleted in the file
+        assert_eq!(merged(vec![at(1), at(2)], vec![at(1), at(3)], false), [at(1), at(2), at(3)]);
     }
 
     #[test]
