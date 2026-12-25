@@ -1,6 +1,6 @@
 //! Mobile hotspot through Windows.Networking.NetworkOperators (no Settings app): on/off, the network name and the password
 //! of the shared Wi-Fi. The WinRT calls wait, so they run in a thread and leave their result in `STATE` for the next refresh.
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
 use windows::{
     Networking::{
         Connectivity::NetworkInformation,
@@ -18,6 +18,8 @@ pub struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State { on: None, ssid: String::new(), pass: String::new(), note: String::new() });
+
+static BUSY: AtomicBool = AtomicBool::new(false);
 
 pub fn state() -> State {
     STATE.lock().map(|s| s.clone()).unwrap_or_default()
@@ -52,8 +54,21 @@ pub fn refresh(done: impl FnOnce() + Send + 'static) {
     });
 }
 
+/// The state again while its page is open (Windows turns the hotspot off by itself); why the last change failed stays.
+pub fn poll(done: impl FnOnce() + Send + 'static) {
+    if BUSY.swap(true, Relaxed) {
+        return; // a change or another look is under way
+    }
+    std::thread::spawn(move || {
+        read(state().note);
+        BUSY.store(false, Relaxed);
+        done();
+    });
+}
+
 pub fn set(on: bool, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
+        BUSY.store(true, Relaxed);
         let note = match manager() {
             Some(m) => {
                 let r = if on { m.StartTetheringAsync() } else { m.StopTetheringAsync() }.and_then(|a| a.join());
@@ -66,6 +81,7 @@ pub fn set(on: bool, done: impl FnOnce() + Send + 'static) {
             None => t!("Нет подключения к интернету для раздачи", "No internet connection to share", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接", es: "No hay conexión a internet para compartir", de: "Keine Internetverbindung zum Teilen", fr: "Aucune connexion Internet à partager", tr: "Paylaşılacak internet bağlantısı yok", tw: "沒有可分享的網際網路連線", uk: "Немає підключення до інтернету для роздачі").into(),
         };
         read(note);
+        BUSY.store(false, Relaxed);
         done();
     });
 }

@@ -98,6 +98,9 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             if (page == BT_PAGE && !home) || n % 8 == 0 {
                 bt::refresh(ping);
             }
+            if page == NET_PAGE && !home && n % 2 == 0 {
+                hotspot::poll(ping);
+            }
             overview::refresh();
             if display::internal() {
                 bright::refresh(ping); // the keys and the bar change it too; a monitor on a cable is not polled
