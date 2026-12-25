@@ -61,7 +61,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
         }
         6 => {
             crate::clip::toolbar::reset();
-            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::RecNoSound);
+            off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::PrtScWindows, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::RecNoSound, Opt::RecMic);
         }
         7 => {
             // the default is Windows' own display language: the choice file goes away, the reload follows Windows

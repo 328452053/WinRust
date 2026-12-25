@@ -146,6 +146,10 @@ pub(in crate::clip) fn sound_on() -> bool {
     super::opt(super::Opt::RecNoSound) == 0
 }
 
+pub(in crate::clip) fn mic_on() -> bool {
+    super::opt(super::Opt::RecMic) != 0
+}
+
 pub(in crate::clip) fn to_win_rect(r: Rect) -> RECT {
     RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
 }
@@ -184,6 +188,8 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Clear => ("\u{E8BB}", ""),
         SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком")),
         SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено")),
+        SelAction::Mic if mic_on() => ("\u{E720}", t!("С микрофоном", "Mic on", ja: "マイクあり", pt: "Com microfone", zh: "麦克风开", cs: "S mikrofonem", es: "Con micrófono", de: "Mit Mikrofon", fr: "Avec micro", tr: "Mikrofonlu", tw: "麥克風開", ko: "마이크 켬", uk: "З мікрофоном")),
+        SelAction::Mic => ("\u{EC54}", t!("Без микрофона", "Mic off", ja: "マイクなし", pt: "Sem microfone", zh: "麦克风关", cs: "Bez mikrofonu", es: "Sin micrófono", de: "Ohne Mikrofon", fr: "Sans micro", tr: "Mikrofonsuz", tw: "麥克風關", ko: "마이크 끔", uk: "Без мікрофона")),
         SelAction::Record => ("\u{E7C8}", t!("Записать", "Record", ja: "録画", pt: "Gravar", zh: "录制", cs: "Nahrát", es: "Grabar", de: "Aufnehmen", fr: "Enregistrer", tr: "Kaydet", tw: "錄製", ko: "녹화", uk: "Записати")),
     }
 }

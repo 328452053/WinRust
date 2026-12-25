@@ -218,6 +218,10 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
             crate::set_opt(crate::Opt::RecNoSound, sound_on() as u32);
             InvalidateRect(hw, null(), 0);
         }
+        SelAction::Mic => {
+            crate::set_opt(crate::Opt::RecMic, !mic_on() as u32);
+            InvalidateRect(hw, null(), 0);
+        }
         SelAction::Record => record(hw),
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),

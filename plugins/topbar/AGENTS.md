@@ -73,8 +73,8 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `rec.rs` | screen recording: the session, its frame and the small window with the time and Stop. Recording tests need an unlocked desktop: `cargo test -p topbar --bin topbar recording_ -- --ignored --test-threads 1` |
 | `rec/gpu.rs` | the pictures through Desktop Duplication, all on the graphics card (a 4K screen is too slow through GDI, the fallback in `rec.rs`) |
 | `rec/mp4.rs` | the MP4 file through Media Foundation (its DLLs are loaded by hand: "N" editions have none) |
-| `rec/plan.rs` | sizes, bit rate, clock, filling silence, where the small window goes (pure, tested) |
-| `rec/sound.rs` | what the computer plays (WASAPI loopback) |
+| `rec/plan.rs` | sizes, bit rate, clock, filling silence, mixing the two sounds, where the small window goes (pure, tested) |
+| `rec/sound.rs` | what the computer plays (WASAPI loopback) and, when it is switched on, the default microphone |
 | `rem.rs` | Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt` |
 | `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `run_tests.rs`) |
 | `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs` and `dock_mouse.rs`: the Oxid dock there, `draw.rs`, `layout.rs`, `monitors.rs`, `wnd.rs`, `second_tests.rs`). |

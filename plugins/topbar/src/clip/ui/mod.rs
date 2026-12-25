@@ -59,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn video_offers_sound_and_record_only() {
+    fn video_offers_sound_microphone_and_record_only() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);
         let sel = Rect { left: 200, top: 200, right: 600, bottom: 400 };
@@ -67,9 +67,11 @@ mod tests {
         for has_undo in [false, true] {
             let sb = sel_bar_layout(sel, bounds, tb.bar, true, has_undo, 1.0);
             let acts: Vec<_> = sb.items.iter().map(|(a, _)| *a).collect();
-            assert_eq!(acts, [SelAction::Sound, SelAction::Record, SelAction::Clear]);
-            assert_eq!((sb.bar.right, sb.items[2].1.right + 6), (sel.right, sel.right));
-            assert!(sb.seps[0] > sb.items[0].1.right && sb.seps[0] < sb.items[1].1.left);
+            assert_eq!(acts, [SelAction::Sound, SelAction::Mic, SelAction::Record, SelAction::Clear]);
+            assert_eq!((sb.bar.right, sb.items[3].1.right + 6), (sel.right, sel.right));
+            for (sep, i) in sb.seps.into_iter().zip([1, 2]) {
+                assert!(sep > sb.items[i].1.right && sep < sb.items[i + 1].1.left);
+            }
         }
     }
 

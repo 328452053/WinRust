@@ -96,9 +96,13 @@ pub(crate) unsafe fn unsaved_notice(bar: HWND, on_clipboard: bool) {
 pub(crate) unsafe fn rec_notice(bar: HWND) {
     let Some(result) = rec::DONE.lock().ok().and_then(|mut d| d.take()) else { return };
     match result {
-        Ok((path, why)) => {
+        Ok((path, why, no_mic)) => {
             let n = std::path::Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let saved = tf!("Запись сохранена: {n}", "Recording saved: {n}", ja: "録画を保存しました: {n}", pt: "Gravação salva: {n}", zh: "录制已保存：{n}", cs: "Nahrávka uložena: {n}", es: "Grabación guardada: {n}", de: "Aufnahme gespeichert: {n}", fr: "Enregistrement sauvegardé : {n}", tr: "Kayıt kaydedildi: {n}", tw: "錄影已儲存：{n}", ko: "녹화 저장됨: {n}", uk: "Запис збережено: {n}");
+            let saved = if no_mic {
+                tf!("Сохранено без микрофона: {n}", "Saved without the microphone: {n}", ja: "マイクなしで保存しました: {n}", pt: "Salva sem o microfone: {n}", zh: "已保存（无麦克风）：{n}", cs: "Uloženo bez mikrofonu: {n}", es: "Guardada sin el micrófono: {n}", de: "Ohne Mikrofon gespeichert: {n}", fr: "Sauvegardé sans le micro : {n}", tr: "Mikrofon olmadan kaydedildi: {n}", tw: "已儲存（沒有麥克風）：{n}", ko: "마이크 없이 저장됨: {n}", uk: "Збережено без мікрофона: {n}")
+            } else {
+                tf!("Запись сохранена: {n}", "Recording saved: {n}", ja: "録画を保存しました: {n}", pt: "Gravação salva: {n}", zh: "录制已保存：{n}", cs: "Nahrávka uložena: {n}", es: "Grabación guardada: {n}", de: "Aufnahme gespeichert: {n}", fr: "Enregistrement sauvegardé : {n}", tr: "Kayıt kaydedildi: {n}", tw: "錄影已儲存：{n}", ko: "녹화 저장됨: {n}", uk: "Запис збережено: {n}")
+            };
             let text = match why {
                 // it ended by itself: the file holds only what was recorded until then
                 Some(e) => tf!("Запись прервалась: {e}", "The recording broke off: {e}", ja: "録画が中断されました: {e}", pt: "A gravação foi interrompida: {e}", zh: "录制中断：{e}", cs: "Nahrávání se přerušilo: {e}", es: "La grabación se interrumpió: {e}", de: "Die Aufnahme brach ab: {e}", fr: "L’enregistrement s’est interrompu : {e}", tr: "Kayıt yarıda kesildi: {e}", tw: "錄影中斷：{e}", ko: "녹화가 중단됨: {e}", uk: "Запис перервався: {e}") + "\n" + &saved,

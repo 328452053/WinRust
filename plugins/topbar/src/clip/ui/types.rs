@@ -38,6 +38,7 @@ pub(crate) enum SelAction {
     Copy,
     Clear,
     Sound, // Video: record what the computer plays too
+    Mic,   // Video: record the microphone too
     Record,
 }
 

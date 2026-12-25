@@ -61,6 +61,20 @@ pub(crate) fn silence(now: i64, written: i64) -> i64 {
     if behind > HZ * 70 / 1000 { behind - HZ * 20 / 1000 } else { 0 }
 }
 
+/// The computer's sound and the microphone's (16-bit) as one, as far as both reach. The rest stays for the next time.
+pub(super) fn mix(mut tracks: Vec<&mut Vec<u8>>) -> Vec<u8> {
+    let n = tracks.iter().map(|t| t.len()).min().unwrap_or(0) & !3;
+    let mut parts = tracks.iter_mut().map(|t| t.drain(..n).collect::<Vec<u8>>());
+    let mut out = parts.next().unwrap_or_default();
+    for part in parts {
+        for (a, b) in out.chunks_exact_mut(2).zip(part.chunks_exact(2)) {
+            let sum = i16::from_le_bytes([a[0], a[1]]).saturating_add(i16::from_le_bytes([b[0], b[1]]));
+            a.copy_from_slice(&sum.to_le_bytes());
+        }
+    }
+    out
+}
+
 /// "0:07", "12:30", "1:02:03".
 pub(super) fn time_text(secs: u64) -> String {
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
@@ -125,6 +139,18 @@ mod tests {
         assert_eq!(silence(10_000_000, HZ - 2400), 0); // 50 ms behind
         assert_eq!(silence(10_000_000, 0), HZ - 960); // nothing played for a second
         assert_eq!(silence(10_000_000, HZ * 2), 0);
+    }
+
+    #[test]
+    fn two_sounds_become_one_as_far_as_both_reach() {
+        let pcm = |v: &[i16]| v.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<u8>>();
+        let (mut a, mut b) = (pcm(&[100, -100, 30_000, -30_000, 7, 8]), pcm(&[1, 2, 10_000, -10_000]));
+        assert_eq!(mix(vec![&mut a, &mut b]), pcm(&[101, -98, i16::MAX, i16::MIN])); // too loud is cut off, not wrapped around
+        assert_eq!((a, b.len()), (pcm(&[7, 8]), 0));
+        let (mut a, mut none) = (pcm(&[5, 6]), Vec::new());
+        assert!(mix(vec![&mut a, &mut none]).is_empty()); // the other one is still on its way
+        assert_eq!((mix(vec![&mut a]), a.len()), (pcm(&[5, 6]), 0));
+        assert!(mix(Vec::new()).is_empty());
     }
 
     #[test]

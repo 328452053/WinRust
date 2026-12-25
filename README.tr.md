@@ -180,7 +180,7 @@ Windows 11 tarzı çubukta pencereler, saat, ses düzeyi ve menüler bulunur. Ex
 - Uygulamaları ortalayabilir, her çubukta yalnızca o monitörün pencerelerini gösterebilir, birden çok pencerenin önizlemesini tıklayarak açabilirsiniz. PrtSc ile bölge yakalayabilir, Alt+Tab’da fareyle üzerine gelme davranışını ve mağaza duyurusunu kapatabilirsiniz.
 - v0.8.7 ile sürüklerken pencere yerleşim önizlemesi, Explorer olmadan Win+ok tuşları, Görev Görünümü’nden sanal masaüstlerine erişim ve uygulama atlama listeleri eklendi. Dosyayı bir uygulamanın düğmesine bırakırsanız o uygulamada açılır.
 - Hızlı ayarlarda VPN kutucuğu ve ses düzeyi karıştırıcısı, tarih alanının altında takvim bulunur. Kilitleme, uyku ve kapatma öncesi onay istenebilir. Geri Dönüşüm Kutusu düğmesi ve GPU göstergesi eklenebilir. Bildirim alanı simgelerinin boyutu ve aralığı ayarlanabilir.
-- Win+Shift+S ile bir bölgeyi, pencereyi veya tüm ekranı görüntü ya da video olarak yakalayabilirsiniz. Win+Shift+R kaydı başlatır ve bitirir. Sistem sesiyle birlikte kaydedilen MP4 dosyaları `Videos\Screen Recordings` klasörüne gider.
+- Win+Shift+S ile bir bölgeyi, pencereyi veya tüm ekranı görüntü ya da video olarak yakalayabilirsiniz. Win+Shift+R kaydı başlatır ve bitirir. Sistem sesiyle ve isterseniz mikrofonla birlikte kaydedilen MP4 dosyaları `Videos\Screen Recordings` klasörüne gider.
 
 **Windows’ta yapılan değişiklikler.** Standart görev çubuğu gizlenir. **reshell** ve **rs-du** kurulur. PowerShell profilinize `zoxide`, `grep`=rg, `ll`=eza ve `cat`=bat için bir bölüm eklenir. İlgili araçlar yoksa bölüm etkisizdir. topbar beklenmedik biçimde kapanırsa reshell Windows görev çubuğunu geri getirir.
 
