@@ -157,8 +157,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
-        TILE_WINDOWS => tile_windows(),
-        TILER => tiler::command(wp),
+        TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
         VOLUME_READ => { take_volume(); repaint_if_changed(hwnd, false); }
@@ -252,8 +251,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
-            tiler::close(); // the windows go back where they were
-            dim::shutdown(hwnd);
+            tiler::close(); dim::shutdown(hwnd); // the tiled windows go back where they were
             lang::stop();
             drop_target::uninstall(hwnd);
             let mut ab: APPBARDATA = zeroed();

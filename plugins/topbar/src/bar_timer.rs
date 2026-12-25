@@ -63,7 +63,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
             }
         }
-        _ if wp == 3 => fs_update(hwnd),
+        _ if wp == 3 => {
+            tiler::watch();
+            fs_update(hwnd);
+        }
         _ if wp == tray::hover::TIMER => tray::hover::show(hwnd),
         _ if wp == 44 => edge_watch(hwnd),
         _ if wp == 45 => drop_target::bring_rest(hwnd), // a drag rested on an app button: its first window comes forward

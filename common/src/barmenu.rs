@@ -39,6 +39,9 @@ pub const CATALOG: [Item; 16] = [
     WinSettings, Personalization, DiskCleaner, Hardware, Opacity, Oxid, Purge, CloseBar,
 ];
 
+/// Not on the menu until the user adds them in "Bar menu" (the window arrangers take their "Undo" row with them).
+pub const OFF: [Item; 6] = [Cascade, Stacked, SideBySide, ShowDesktop, Lock, Opacity];
+
 /// Stable key stored in `topbar-barmenu.txt`.
 pub fn key(i: Item) -> &'static str {
     match i {
@@ -91,8 +94,8 @@ pub fn label(i: Item, op: u8) -> String {
 pub fn default_order() -> Vec<Entry> {
     let mut v = Vec::new();
     for i in CATALOG {
-        if matches!(i, Lock | BarSettings | Purge | CloseBar) { v.push(Entry::Divider); }
-        v.push(Entry::Item(i));
+        if matches!(i, Lock | BarSettings | Purge | CloseBar) && v.last() != Some(&Entry::Divider) { v.push(Entry::Divider); }
+        if !OFF.contains(&i) { v.push(Entry::Item(i)); }
     }
     v
 }
@@ -128,7 +131,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
     }
     while next_div < divs.len() && divs[next_div] == named.len() { v.push(Entry::Divider); next_div += 1; }
     for i in CATALOG {
-        if !seen.contains(&i) { v.push(Entry::Item(i)); }
+        if !seen.contains(&i) && !OFF.contains(&i) { v.push(Entry::Item(i)); }
     }
     v
 }

@@ -67,3 +67,23 @@ pub(crate) fn switch(on: bool) {
         }
     }
 }
+
+/// The command lines of the hooks; true when `argv` was one of them and there is no bar to start.
+pub(crate) fn command_line(argv: &[String]) -> bool {
+    // `topbar --hook`: Claude Code's hook, run for every event: first, and nothing else
+    if argv.get(1).is_some_and(|a| a == "--hook") {
+        pipe::hook();
+        return true;
+    }
+    // `topbar --claude-hooks on|off`: run with the user's rights by the settings window and the uninstaller
+    if argv.get(1).is_some_and(|a| a == "--claude-hooks") {
+        let exe = std::env::current_exe().ok().filter(|_| argv.get(2).is_some_and(|a| a == "on"));
+        let done = hooks::path().ok_or_else(|| "USERPROFILE is not set".to_string()).and_then(|p| hooks::write(&p, exe.as_deref().and_then(|e| e.to_str())));
+        if let Err(e) = done {
+            unsafe { crate::MessageBoxW(std::ptr::null_mut(), crate::wide(&e).as_ptr(), crate::wide("topbar").as_ptr(), 0x30) };
+            std::process::exit(1);
+        }
+        return true;
+    }
+    false
+}

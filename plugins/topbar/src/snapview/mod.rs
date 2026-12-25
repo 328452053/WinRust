@@ -62,6 +62,23 @@ pub(crate) fn edge_rule(pt: POINT, m: RECT, a: RECT) -> Option<(Edge, RECT)> {
     }
 }
 
+/// A pointer within `reach` of an edge of monitor `m` counts as on it, so that snapping does not ask for the very last
+/// pixel. Not on an edge shared with another monitor (`outside` of it is no screen at all): windows cross there.
+pub(crate) fn stretch(mut pt: POINT, m: RECT, reach: i32, outside: impl Fn(POINT) -> bool) -> POINT {
+    let at = |x, y| POINT { x, y };
+    if pt.x - m.left < reach && outside(at(m.left - 1, pt.y)) {
+        pt.x = m.left;
+    } else if m.right - 1 - pt.x < reach && outside(at(m.right, pt.y)) {
+        pt.x = m.right - 1;
+    }
+    if pt.y - m.top < reach && outside(at(pt.x, m.top - 1)) {
+        pt.y = m.top;
+    } else if m.bottom - 1 - pt.y < reach && outside(at(pt.x, m.bottom)) {
+        pt.y = m.bottom - 1;
+    }
+    pt
+}
+
 /// `edge_rule` for a window: only a resizable window that is not maximized snaps.
 pub(crate) fn decide(pt: POINT, m: RECT, a: RECT, resizable: bool, maximized: bool) -> Option<(Edge, RECT)> {
     if !resizable || maximized {
@@ -104,6 +121,8 @@ pub(crate) const CAP_MS: u64 = 120_000;
 pub(crate) const INSET: i32 = 8;
 const TICK_MS: u32 = 16;
 const TIMER: usize = 1;
+/// Snap groups are read again once the dropped window has arrived.
+const ARRIVED: usize = 2;
 /// Opacity of the whole preview (fill and border).
 const ALPHA: u8 = 0x70;
 
@@ -173,13 +192,24 @@ pub(crate) fn check_drag(
 
 mod window;
 
-pub(crate) use window::{edge_target, from, put, start, stop};
+pub(crate) use window::{edge_target, from, moving, refresh_later, start, stop};
 #[cfg(test)]
 use window::{Pmv2, PREVIEW, DRAG, show_at};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapping_reaches_from_an_outer_edge_but_not_from_one_between_monitors() {
+        let m = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let right_is_a_monitor = |p: POINT| p.x < 1920;
+        let s = |x, y| { let p = stretch(POINT { x, y }, m, 14, right_is_a_monitor); (p.x, p.y) };
+        assert_eq!(s(10, 500), (0, 500));
+        assert_eq!(s(1915, 500), (1915, 500));
+        assert_eq!(s(5, 1070), (0, 1079));
+        assert_eq!(s(900, 500), (900, 500));
+    }
 
     fn p(x: i32, y: i32) -> POINT {
         POINT { x, y }

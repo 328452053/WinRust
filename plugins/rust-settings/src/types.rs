@@ -33,9 +33,7 @@ pub(crate) enum Row {
     /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
     Optional(String, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
-    Styles(u8),
-    /// One of the two rows of a line of wallpaper thumbnails (up to four), drawn like `Styles`.
-    Walls(Vec<live::Video>, u8),
+    Styles(u8), Walls(Vec<live::Video>, u8), // Walls: a line of wallpaper thumbnails, in two rows like Styles
     /// The colour circles, over two rows.
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
@@ -179,9 +177,7 @@ pub(crate) enum Cmd {
     Video(live::Video),
     LiveOff,
     /// Wallpaper Engine's own window.
-    Engine,
-    /// Shows every wallpaper, or only the first ones again.
-    MoreWalls,
+    Engine, MoreWalls, // MoreWalls: every wallpaper, or only the first ones again
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     /// Removes one of the user's own videos after a second click on its trash button.

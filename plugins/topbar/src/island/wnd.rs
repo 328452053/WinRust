@@ -1,6 +1,7 @@
 //! topbar: Dynamic Island window procedure, pointer hit-testing, and wake helpers.
 
 use super::*;
+use super::feed::lock_state;
 
 /// The pointer over the island, in window px. An open island keeps a margin around it and the strip up to the screen
 /// edge. A closed one that shows something (a change, the clock, a countdown) takes its own rectangle and that strip;
@@ -211,18 +212,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_LOCK_STATE => {
-            if hud_on() {
-                let msg = match (wp as u16, lp != 0) {
-                    (VK_SCROLL, true) => t!("Scroll Lock включён", "Scroll Lock on", zh: "滚动锁定已开", tw: "捲動鎖定已開啟", ja: "Scroll Lock オン", pt: "Scroll Lock ativado", cs: "Scroll Lock zapnutý", es: "Bloq Despl activado", de: "Rollen ein", fr: "Arrêt défil. activé", tr: "Scroll Lock açık", ko: "Scroll Lock 켜짐", uk: "Scroll Lock увімкнено"),
-                    (VK_SCROLL, false) => t!("Scroll Lock выключен", "Scroll Lock off", zh: "滚动锁定已关", tw: "捲動鎖定已關閉", ja: "Scroll Lock オフ", pt: "Scroll Lock desativado", cs: "Scroll Lock vypnutý", es: "Bloq Despl desactivado", de: "Rollen aus", fr: "Arrêt défil. désactivé", tr: "Scroll Lock kapalı", ko: "Scroll Lock 꺼짐", uk: "Scroll Lock вимкнено"),
-                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено", fr: "Verr. num. activé", de: "Num-Taste ein", tr: "Num Lock açık"),
-                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено", fr: "Verr. num. désactivé", de: "Num-Taste aus", tr: "Num Lock kapalı"),
-                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено", fr: "Verr. maj. activé", de: "Feststelltaste ein", tr: "Caps Lock açık"),
-                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı"),
-                };
-                ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
-                SetTimer(h, TIMER, FRAME_MS, None);
-            }
+            lock_state(h, wp, lp);
             0
         }
         WM_LBUTTONDOWN => {

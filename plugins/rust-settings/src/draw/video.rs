@@ -47,3 +47,32 @@ pub(super) unsafe fn video_row(
         }
     }
 }
+
+/// One of the two rows of a line of wallpaper thumbnails: the line is drawn whole in both, clipped to each.
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn walls_row(mem: HDC, a: &App, t: &Theme, ink: &mut Ink, r: RECT, line: &[live::Video], half: u8, playing: &mut Option<winrust_common::live_wallpaper::Live>) {
+    unsafe {
+        let p = |v: i32| v * a.dpi / 96;
+        let rd = |v: i32| p(v);
+        // a line of pictures drawn whole in each of its two rows, clipped to it
+        let top = r.top - p(ROW_H * half as i32);
+        let sv = SaveDC(mem);
+        IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
+        let whole = ink.clip;
+        ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
+        let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
+        let w = (r.right - r.left) / live::PER_LINE as i32;
+        for (c, v) in line.iter().enumerate() {
+            let x = r.left + w * c as i32;
+            let view = RECT { left: x + p(8), top: top + p(6), right: x + w - p(8), bottom: top + p(78) };
+            let chosen = live::chosen(playing, &v.path);
+            if chosen {
+                shape(mem, RECT { left: view.left - p(3), top: view.top - p(3), right: view.right + p(3), bottom: view.bottom + p(3) }, t.accent, rd(11));
+            }
+            picture(mem, view, rd(8), (v.preview.as_deref(), None));
+            ink.body(12.0, &v.title, RECT { left: view.left, top: view.bottom + p(3), right: view.right, bottom: top + p(ROW_H * 2) }, if chosen { t.fg } else { t.dim }, DT_CENTER);
+        }
+        ink.clip = whole;
+        RestoreDC(mem, sv);
+    }
+}

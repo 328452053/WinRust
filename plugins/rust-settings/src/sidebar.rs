@@ -4,7 +4,7 @@
 use super::*;
 
 pub(super) const NAV_TOP: i32 = 138;
-pub(super) const NAV_H: i32 = 34;
+pub(super) const NAV_H: i32 = 32;
 const FOOT: i32 = 62; // the user's strip at the bottom
 /// Top and bottom of the search pill.
 pub(super) const SEARCH: (i32, i32) = (92, 122);

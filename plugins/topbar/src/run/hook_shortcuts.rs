@@ -48,6 +48,28 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         }
         return true;
     }
+    // the tiler's keys: only its switch is taken while it is off, the others stay with Windows
+    {
+        use crate::tiler::Command as T;
+        let tiler_keys = [
+            (Action::TilerToggle, T::Toggle), (Action::TilerLayout, T::Layout), (Action::TilerFloat, T::Float),
+            (Action::TilerFocusLeft, T::FocusLeft), (Action::TilerFocusRight, T::FocusRight),
+            (Action::TilerFocusUp, T::FocusUp), (Action::TilerFocusDown, T::FocusDown),
+            (Action::TilerMoveLeft, T::MoveLeft), (Action::TilerMoveRight, T::MoveRight),
+            (Action::TilerMoveUp, T::MoveUp), (Action::TilerMoveDown, T::MoveDown),
+            (Action::TilerGapMore, T::GapMore), (Action::TilerGapLess, T::GapLess),
+            (Action::TilerPromote, T::Promote), (Action::TilerWider, T::Wider), (Action::TilerNarrower, T::Narrower),
+        ];
+        for (action, command) in tiler_keys {
+            if (matches!(command, T::Toggle) || crate::tiler::on()) && is(action) {
+                if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
+                    eat_win();
+                    PostMessageW(BAR.load(Relaxed) as HWND, TILER, command as usize, 0);
+                }
+                return true;
+            }
+        }
+    }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
         for (action, command) in [(Action::BarPinClipboard, 6), (Action::BarPinsVisible, 7), (Action::BarPinsPass, 8)] {
