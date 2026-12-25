@@ -154,7 +154,9 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             seg = Seg { at: v.len(), n: first.len(), new };
             v.extend(first);
         }
-        grouped(&keys, v, &lock_open_group())
+        let first = v.len();
+        // the programs only a search found are no part of the list, unless pinned
+        grouped(&keys, v, &lock_open_group()).into_iter().enumerate().filter(|&(n, i)| n < first || !apps[i].loose).map(|(_, i)| i).collect()
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);
