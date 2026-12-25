@@ -95,7 +95,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         WM_NCHITTEST => {
             let mut p = POINT { x: pos().0, y: pos().1 }; ScreenToClient(h, &mut p);
             let top = (p.y as f32) < TITLE_H as f32 * ss(|s| s.scale);
-            if top { HTCAPTION as isize } else { HTCLIENT as isize }
+            if top && !matches!(hit_at(p.x, p.y), Some(Hit::Close | Hit::Min)) { HTCAPTION as isize } else { HTCLIENT as isize }
         }
         WM_MOUSEMOVE => {
             let hv = hit_at(pos().0, pos().1);
@@ -129,17 +129,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_CHAR => {
             let c = wp as u32;
-            ss(|s| {
+            let close = ss(|s| {
                 match c {
-                    27 if s.filter.is_empty() => { let _ = DestroyWindow(s.hwnd as HWND); }
+                    27 if s.filter.is_empty() => return true,
                     27 => s.filter.clear(),
                     8 => { let _ = s.filter.pop(); }
                     c if c >= 32 && s.filter.chars().count() < 40 => s.filter.extend(char::from_u32(c)),
                     _ => {}
                 }
                 s.scroll = 0;
+                false
             });
-            InvalidateRect(h, null(), 0);
+            // outside of `ss`: WM_DESTROY borrows the state too
+            if close { DestroyWindow(h); } else { InvalidateRect(h, null(), 0); }
             0
         }
         WM_APPS_DATA => {

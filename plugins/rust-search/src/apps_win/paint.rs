@@ -14,7 +14,12 @@ pub(super) unsafe fn paint(h: HWND) {
     fill(dc, 0, 0, rc.right, rc.bottom, bg);
     fill(dc, 0, 0, rc.right, p(TITLE_H), HEAD);
     // title
-    draw_text(dc, t!("Магазин приложений WinRust", "WinRust app store", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust"), p(24), p(12), txt, 14, 700, sc);
+    draw_text(dc, t!("Магазин приложений WinRust", "WinRust app store", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust"), p(24), p(12), HEAD_TEXT, 14, 700, sc);
+    let hover = ss(|s| s.hover);
+    if hover == Some(Hit::Close) { fill(dc, p(AW - 46), 0, rc.right, p(TITLE_H), (0xE8, 0x11, 0x23)); }
+    if hover == Some(Hit::Min) { fill(dc, p(AW - 92), 0, p(AW - 46), p(TITLE_H), (60, 60, 60)); }
+    title_glyph(dc, "\u{E921}", AW - 92, sc);
+    title_glyph(dc, "\u{E8BB}", AW - 46, sc);
     // search box
     let sb = (p(SIDE), p(62), p(AW - SIDE), p(102));
     let br = CreateSolidBrush(rgb(c_menu_bg())); let rr = RECT { left: sb.0, top: sb.1, right: sb.2, bottom: sb.3 }; FillRect(dc, &rr, br); DeleteObject(br);
@@ -86,4 +91,18 @@ fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, 
     }
 }
 
+/// A title bar button's glyph; the bar is dark in every theme.
+unsafe fn title_glyph(dc: HDC, s: &str, x: i32, sc: f32) {
+    let p = |v: i32| (v as f32 * sc).round() as i32;
+    let f = CreateFontW(-p(13), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide(winrust_common::style::icon_face()).as_ptr());
+    let of = SelectObject(dc, f);
+    SetTextColor(dc, rgb(HEAD_TEXT));
+    SetBkMode(dc, 1);
+    let mut r = RECT { left: p(x), top: 0, right: p(x + 46), bottom: p(TITLE_H) };
+    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    SelectObject(dc, of);
+    DeleteObject(f);
+}
+
 const HEAD: Rgb = (16, 16, 16);
+const HEAD_TEXT: Rgb = (255, 255, 255);
