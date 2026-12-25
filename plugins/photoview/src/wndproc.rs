@@ -1,8 +1,8 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    buttons, cache, decode, frame, go, load, open, title, view, wide,
+    buttons, cache, decode, frame, full, go, load, open, title, view, wide, zoom_by,
 };
-use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor, zoomed};
+use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{
     path::Path,
     ptr::null,
@@ -40,12 +40,22 @@ fn delete_current(hwnd: HWND) {
 /// Does what a key or an on-screen button asks for.
 pub(crate) fn run(hwnd: HWND, act: KeyAction) {
     match act {
+        KeyAction::Close if full::on() => run(hwnd, KeyAction::FullScreen), // the first Esc only leaves full screen
         KeyAction::Close => unsafe { DestroyWindow(hwnd); },
+        KeyAction::FullScreen => {
+            full::toggle(hwnd);
+            run(hwnd, KeyAction::Fit); // a zoom chosen for the other size would leave it small or cut
+        }
         KeyAction::Next => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
         KeyAction::Prev => go(hwnd, |i, _| i.saturating_sub(1)),
         KeyAction::First => go(hwnd, |_, _| 0),
         KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
         KeyAction::Delete => delete_current(hwnd),
+        KeyAction::Zoom(closer) => {
+            let mut rc: RECT = unsafe { std::mem::zeroed() };
+            unsafe { GetClientRect(hwnd, &mut rc) };
+            zoom_by(hwnd, (rc.right as f64 / 2.0, rc.bottom as f64 / 2.0), wheel_zoom_factor(if closer { 120 } else { -120 }));
+        }
         KeyAction::ActualSize | KeyAction::Fit => {
             let one = act == KeyAction::ActualSize;
             cancel_hq(hwnd);
@@ -181,25 +191,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_MOUSEWHEEL => {
                 let mut p = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16) as i16 as i32 };
                 ScreenToClient(hwnd, &mut p);
-                let (cw, ch) = client();
-                let k = wheel_zoom_factor((wp >> 16) as i16);
-                cancel_hq(hwnd);
-                APP.with_borrow_mut(|a| {
-                    a.immediate_hq = false;
-                    if let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) {
-                        let fit = (cw / i.w as f64).min(ch / i.h as f64);
-                        let z2 = zoomed(z, k, fit);
-                        // keep the image point under the cursor where it is
-                        let (u, v) = ((p.x as f64 - x) / z, (p.y as f64 - y) / z);
-                        a.off = (p.x as f64 - u * z2 - (cw - i.w as f64 * z2) / 2.0, p.y as f64 - v * z2 - (ch - i.h as f64 * z2) / 2.0);
-                        a.zoom = Some(z2);
-                        if k < 1.0 && z2 <= fit.min(1.0) {
-                            (a.zoom, a.off) = (None, (0.0, 0.0)); // back at the fitted size: centred again, and it follows the window
-                        }
-                    }
-                });
-                InvalidateRect(hwnd, null(), 0);
-                title(hwnd);
+                zoom_by(hwnd, (p.x as f64, p.y as f64), wheel_zoom_factor((wp >> 16) as i16));
                 0
             }
             WM_LBUTTONDOWN => {
@@ -269,11 +261,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool) }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
-    use winrust_common::shortcuts::{ALL, Action, Tool};
+    use winrust_common::shortcuts::{ALL, Action, MOD_CONTROL, MOD_SHIFT, Tool};
     let is = |a: Action| table[a as usize].matches(mods, vk);
     if vk == VK_ESCAPE as u32 && mods == 0 { return Some(KeyAction::Close); }
     if is(Action::PhotoNext) { return Some(KeyAction::Next); }
@@ -286,8 +278,17 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
     if is(Action::PhotoRotateCw) { return Some(KeyAction::Rotate(true)); }
     if is(Action::PhotoRotateCcw) { return Some(KeyAction::Rotate(false)); }
     let taken = |m: u32, k: u32| ALL.iter().any(|&a| a.tool() == Tool::PhotoView && table[a as usize].matches(m, k));
+    // "+" needs Shift on some keyboards; Ctrl as in a browser
+    if [0, MOD_SHIFT, MOD_CONTROL, MOD_CONTROL | MOD_SHIFT].contains(&mods) && !taken(mods, vk) {
+        match vk as u16 {
+            VK_OEM_PLUS | VK_ADD => return Some(KeyAction::Zoom(true)),
+            VK_OEM_MINUS | VK_SUBTRACT => return Some(KeyAction::Zoom(false)),
+            _ => {}
+        }
+    }
     if mods == 0 {
         return match vk as u16 {
+            VK_F11 if !taken(0, vk) => Some(KeyAction::FullScreen),
             VK_SPACE | VK_NEXT if !taken(0, vk) => Some(KeyAction::Next),
             VK_BACK | VK_PRIOR if !taken(0, vk) => Some(KeyAction::Prev),
             k if k == b'0' as u16 && !taken(0, vk) => Some(KeyAction::Fit),

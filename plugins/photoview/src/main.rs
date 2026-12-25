@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 // photoview [picture]   Fast picture viewer (WIC decoder, GDI window). The other pictures of the folder are one key away.
 // Left/Right, Space, Backspace, PgUp/PgDn: previous / next    Home/End: first / last    wheel: zoom    pub(crate) drag: pan
+// + / -: zoom    F11: full screen, Esc leaves it
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Del: to the Recycle Bin    Esc: close
 // Moving the mouse shows buttons for previous, rotate and next.
 // Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
@@ -10,6 +11,7 @@ mod buttons;
 mod cache;
 mod decode;
 mod frame;
+mod full;
 mod render;
 mod wndproc;
 use std::{
@@ -134,6 +136,30 @@ pub(crate) fn zoom_at(a: &mut App, p: (f64, f64), z2: f64, cw: f64, ch: f64) {
     a.zoom = Some(z2);
 }
 
+/// One step of the wheel or of a key: `k` times closer, with what is under `p` staying there.
+pub(crate) fn zoom_by(hwnd: HWND, p: (f64, f64), k: f64) {
+    let mut rc: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetClientRect(hwnd, &mut rc) };
+    let (cw, ch) = (rc.right as f64, rc.bottom as f64);
+    render::cancel_hq(hwnd);
+    APP.with_borrow_mut(|a| {
+        a.immediate_hq = false;
+        if let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) {
+            let fit = (cw / i.w as f64).min(ch / i.h as f64);
+            let z2 = render::zoomed(z, k, fit);
+            // keep the image point under the cursor where it is
+            let (u, v) = ((p.0 - x) / z, (p.1 - y) / z);
+            a.off = (p.0 - u * z2 - (cw - i.w as f64 * z2) / 2.0, p.1 - v * z2 - (ch - i.h as f64 * z2) / 2.0);
+            a.zoom = Some(z2);
+            if k < 1.0 && z2 <= fit.min(1.0) {
+                (a.zoom, a.off) = (None, (0.0, 0.0)); // back at the fitted size: centred again, and it follows the window
+            }
+        }
+    });
+    unsafe { InvalidateRect(hwnd, null(), 0) };
+    title(hwnd);
+}
+
 pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
     let moved = APP.with_borrow_mut(|a| {
         let n = to(a.idx, a.files.len());
@@ -245,6 +271,12 @@ mod tests {
         assert_eq!(photo_key_action(&t, VK_BACK as u32, 0), Some(KeyAction::Prev));
         assert_eq!(photo_key_action(&t, VK_PRIOR as u32, 0), Some(KeyAction::Prev));
         assert_eq!(photo_key_action(&t, b'0' as u32, 0), Some(KeyAction::Fit));
+
+        for mods in [0, winrust_common::shortcuts::MOD_SHIFT, winrust_common::shortcuts::MOD_CONTROL] {
+            assert_eq!(photo_key_action(&t, VK_OEM_PLUS as u32, mods), Some(KeyAction::Zoom(true)));
+            assert_eq!(photo_key_action(&t, VK_SUBTRACT as u32, mods), Some(KeyAction::Zoom(false)));
+        }
+        assert_eq!(photo_key_action(&t, VK_F11 as u32, 0), Some(KeyAction::FullScreen));
 
         // Rebinding another tool to PgDn / PgUp / 0 does not disable PhotoView's keys
         let mut other = t;
