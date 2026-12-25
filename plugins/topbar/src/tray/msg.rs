@@ -52,6 +52,15 @@ unsafe fn owns_guid(x: &TIcon, h: HWND) -> bool {
     pid != 0 && (x.pid == pid || (!x.hwnd.is_null() && window_pid(x.hwnd) == 0))
 }
 
+/// What `Shell_NotifyIcon` asks to be said (NIF_INFO, a "balloon"): Windows shows it as a pop-up, and the bar is the one that
+/// got the message. `name`: whose icon it is, for a balloon without a title. An empty text takes the balloon back.
+fn balloon(d: &[u8], name: &str) -> Option<notif::Note> {
+    let s = |r: std::ops::Range<usize>| String::from_utf16_lossy(&d[r].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect::<Vec<u16>>());
+    let (text, title) = (s(296..808), s(812..940));
+    let app = if title.is_empty() { name.trim_end_matches(".exe").to_string() } else { title };
+    (!text.is_empty()).then(|| notif::Note { id: 0, aumid: String::new(), app, text })
+}
+
 /// Any process may send this (the bar lets WM_COPYDATA through UIPI), so a short payload is dropped here as well as by the
 /// caller: with panic = "abort" one bad slice would end the bar (#423). Tells `(accepted, changed)`: what Shell_NotifyIcon
 /// answers its caller, and whether what the bar draws changed (an icon added, removed or replaced, or its visibility), so
@@ -70,7 +79,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
     if op == 0 && h.is_null() {
         return (false, false); // NIM_ADD without a callback window: a click would post to topbar's own message queue
     }
-    let mut changed = false;
+    let (mut changed, mut said) = (false, None);
     let ok = TAPPS.with_borrow_mut(|t| {
         // A GUID icon is identified by its GUID alone: H.NotifyIcon (Wave Link) sends modify, set version and delete
         // with hWnd = 0 and uID = 0. Without a GUID, window and id identify the icon.
@@ -162,6 +171,9 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         changed = true;
                     }
                 }
+                if flags & 0x10 != 0 {
+                    said = balloon(d, &x.key);
+                }
                 if flags & 8 != 0 && u(292) & 1 != 0 {
                     let hidden = u(288) & 1 != 0; // NIS_HIDDEN
                     if x.hidden != hidden {
@@ -174,6 +186,14 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
             _ => true,
         }
     });
+    if let Some(note) = said.filter(|_| opt(Opt::NoToasts) == 0) {
+        shared::spawn(move || {
+            if notif::welcome() {
+                notif::FRESH.lock().unwrap().push(note);
+                PostMessageW(BAR.load(Relaxed) as HWND, TOAST, 0, 0);
+            }
+        });
+    }
     if changed || op == 4 { hover::refresh(); }
     (ok, changed)
 }
