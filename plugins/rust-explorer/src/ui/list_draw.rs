@@ -91,13 +91,10 @@ pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
     }
 }
 
-/// Overlays the shortcut arrow on visible .lnk/.url rows after the list view painted its items, in every file view
-/// (details, icons/thumbnails, date-grouped icons). `details` rows paint their icon at the fixed column offset, so their
-/// rect is built like the row painter's; the other views ask the control for the item's icon rect (it follows scrolling,
-/// the grouped view's top padding and the current Ctrl+wheel icon size).
+/// Draws the shortcut arrow over the visible .lnk/.url rows, after the list painted them: details rows keep their icon
+/// at the column's offset, the other views are asked for the icon's rect (scrolling, grouping, zoom).
 pub(crate) unsafe fn draw_link_arrows(list: HWND, dc: HDC, cr: RECT, details: bool) {
-    let n = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) as isize;
-    if n <= 0 { return; }
+    let n = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) as isize; if n <= 0 { return; }
     let top = (SendMessageW(list, LVM_GETTOPINDEX, 0, 0) as isize).max(0);
     let per_page = (SendMessageW(list, LVM_FIRST + 36, 0, 0) as isize).max(16); // LVM_GETCOUNTERPERPAGE
     let end = (top + per_page * 2 + 8).min(n);

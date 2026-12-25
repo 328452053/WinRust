@@ -170,6 +170,7 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
 }
 
 
+mod edit_box;
 mod font;
 mod input;
 mod label;

@@ -1,7 +1,8 @@
 use super::*;
 use std::result::Result::Ok;
 use super::font::{label_font_px};
-use super::label::{draw_crisp_marquee, draw_edit_text, ensure_label, request_render, surface_extent};
+use super::label::{draw_crisp_marquee, ensure_label, request_render, surface_extent};
+use super::edit_box::draw_edit_text;
 use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
 use std::{mem::size_of, ptr};
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
@@ -63,8 +64,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, 20, pad_top, gap, pad_bot, cw, ch);
         let max_lbl_w = (tw - pad_x * 2).max(24);
         let (ref raw, ref name, is_dir, hdr, sys_idx) = rows_snap[i];
-        let link = crate::desk_arrow::is_shortcut_name(raw);
-        let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
+        let link = crate::desk_arrow::is_shortcut_name(raw); let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
         let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
         let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, text_h, pad_top, gap, pad_bot, cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
@@ -103,13 +103,10 @@ unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[
     }
 }
 
-/// The shell's shortcut arrow drawn in the same square as the icon: the glyph sits at the bottom-left inside its own
-/// (square) canvas, so it needs no offset.
+/// The shortcut arrow, in the same square as the icon: its own canvas already puts it bottom-left.
 unsafe fn draw_link_arrow(g: *mut GpGraphics, x: i32, y: i32, px: i32, faded: bool) {
-    let arrow = crate::desk_arrow::get(px);
-    if arrow.is_null() { return; }
-    if faded { draw_faded(g, arrow, x, y, px); }
-    else { GdipDrawImageRectI(g, arrow as *mut GpImage, x, y, px, px); }
+    let arrow = crate::desk_arrow::get(px); if arrow.is_null() { return; }
+    if faded { draw_faded(g, arrow, x, y, px); } else { GdipDrawImageRectI(g, arrow as *mut GpImage, x, y, px, px); }
 }
 
 /// An icon at half strength (a cut file waiting to be pasted).
@@ -143,17 +140,14 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     if need_full { refresh_layout(list, cw, ch); }
 
     let edit_hwnd = if live { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND } else { ptr::null_mut() };
-    let edit_live = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0;
-    if edit_live { blink_start(list); } else { blink_stop(list); }
+    let edit_live = !edit_hwnd.is_null() && IsWindowVisible(edit_hwnd) != 0; if edit_live { blink_start(list); } else { blink_stop(list); }
     let edit_snap = edit_live.then(|| {
         let n = GetWindowTextLengthW(edit_hwnd).max(0) as usize;
         let mut tb = vec![0u16; n + 1];
         GetWindowTextW(edit_hwnd, tb.as_mut_ptr(), (n + 1) as i32);
         let txt = String::from_utf16_lossy(&tb[..n]);
-        let (mut s0, mut s1) = (0u32, 0u32);
-        SendMessageW(edit_hwnd, EM_GETSEL, &mut s0 as *mut u32 as usize, &mut s1 as *mut u32 as isize);
-        // Recompute the box for the current text with the labels' own wrapping width, then keep the native EDIT on
-        // that rect: the list view could otherwise shift it while typing, moving the box off the icon and clicks.
+        let (mut s0, mut s1) = (0u32, 0u32); SendMessageW(edit_hwnd, EM_GETSEL, &mut s0 as *mut u32 as usize, &mut s1 as *mut u32 as isize);
+        // Keep the native EDIT on the box wrapped like the labels: the list view can shift it while typing.
         let br = match box_for_text(&txt) {
             Some(er) => {
                 let mut wr: RECT = std::mem::zeroed();
@@ -167,8 +161,7 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                 er
             }
             None => {
-                let mut er: RECT = std::mem::zeroed();
-                if GetWindowRect(edit_hwnd, &mut er) == 0 { return None; }
+                let mut er: RECT = std::mem::zeroed(); if GetWindowRect(edit_hwnd, &mut er) == 0 { return None; }
                 let (mut tl, mut rb) = (POINT { x: er.left, y: er.top }, POINT { x: er.right, y: er.bottom });
                 ScreenToClient(list, &mut tl); ScreenToClient(list, &mut rb);
                 RECT { left: tl.x, top: tl.y, right: rb.x, bottom: rb.y }

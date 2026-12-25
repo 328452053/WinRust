@@ -181,16 +181,11 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
             "picpick.exe",
         ].contains(&file);
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    // QQ's Ctrl+Alt+A screenshot overlay (and the full-screen selection/magnifier layers it creates right after) is
-    // a fullscreen topmost, non-activatable Chrome_WidgetWin window of QQ.exe, usually owned/an owned popup with
-    // WS_EX_NOREDIRECTIONBITMAP. While selecting it changes its ex-styles and border; keep the bar in place for any
-    // topmost QQ window that does not ask for a taskbar button (the normal QQ window has no WS_EX_TOPMOST).
+    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
     let qq_shot = file == "qq.exe"
-        && exs & WS_EX_TOPMOST != 0
-        && exs & WS_EX_APPWINDOW == 0
+        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
         && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
-            || (!GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0)
-            || style & WS_CAPTION != WS_CAPTION);
+            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
     if capture || is_capture_overlay(exs) || qq_shot {
         return None;
     }

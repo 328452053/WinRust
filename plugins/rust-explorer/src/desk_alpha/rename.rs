@@ -54,7 +54,7 @@ unsafe fn box_for(lines: i32, line_h: i32) -> Option<RECT> {
 /// Recomputes the box for the current text (it grows by a line when the name wraps further) and returns it.
 pub(super) unsafe fn box_for_text(text: &str) -> Option<RECT> {
     let (_, _, max_lbl_w, _) = ANCHOR.with_borrow(|a| *a)?;
-    let layout = super::label::layout_edit_text(text, max_lbl_w)?;
+    let layout = super::edit_box::layout_edit_text(text, max_lbl_w)?;
     box_for(layout.lines.len() as i32, layout.line_h)
 }
 
@@ -101,4 +101,10 @@ pub(crate) unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: b
     let stem = crate::ui::stem_utf16_len(&shown, is_dir);
     let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&shown), stem));
     HideCaret(edit);
+}
+/// One blink of the caret: only the box is painted again.
+pub(super) unsafe fn blink_tick(list: HWND) {
+    blink_toggle();
+    let dirty = box_rect().map(|r| RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 });
+    super::render::render_core(list, dirty, None);
 }
