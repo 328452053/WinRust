@@ -337,7 +337,7 @@ Tudo é um único workspace do cargo (um `Cargo.lock`, todos os exes em `target\
 
 ### Compilação
 
-Requer Windows x64, Rust stable (1.88+) com a toolchain MSVC.
+Requer Windows x64, Rust stable (1.95+) com a toolchain MSVC.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

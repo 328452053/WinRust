@@ -344,7 +344,7 @@ Everything is one cargo workspace (one `Cargo.lock`, every exe in `target\releas
 
 ### Build
 
-Needs Windows x64, Rust stable (1.88+) with the MSVC toolchain.
+Needs Windows x64, Rust stable (1.95+) with the MSVC toolchain.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

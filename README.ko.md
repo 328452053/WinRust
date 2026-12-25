@@ -341,7 +341,7 @@ scripts/        빌드, 업데이트, 릴리스 스크립트
 
 ### 빌드
 
-Windows x64와 MSVC 도구체인이 포함된 Rust stable(1.88 이상)이 필요합니다.
+Windows x64와 MSVC 도구체인이 포함된 Rust stable(1.95 이상)이 필요합니다.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

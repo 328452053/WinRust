@@ -337,7 +337,7 @@ scripts/        ビルド、更新、リリース
 
 ### ビルド
 
-Windows x64、Rust stable (1.88+) の MSVC ツールチェーンが必要です。
+Windows x64、Rust stable (1.95+) の MSVC ツールチェーンが必要です。
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

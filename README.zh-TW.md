@@ -337,7 +337,7 @@ scripts/        建置、更新、釋出
 
 ### 建置
 
-需要 Windows x64、Rust stable（1.88+）和 MSVC 工具鏈。
+需要 Windows x64、Rust stable（1.95+）和 MSVC 工具鏈。
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

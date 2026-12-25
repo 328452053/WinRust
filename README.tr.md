@@ -453,7 +453,7 @@ Proje tek bir Cargo çalışma alanında bulunur. Tek bir `Cargo.lock` vardır v
 
 ### Derleme
 
-Windows x64, MSVC araç zinciri ve Rust’ın kararlı sürümü (1.88 veya üzeri) gerekir. Açık bir kurulum programı varsa önce kapatın.
+Windows x64, MSVC araç zinciri ve Rust’ın kararlı sürümü (1.95 veya üzeri) gerekir. Açık bir kurulum programı varsa önce kapatın.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1

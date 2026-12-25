@@ -341,7 +341,7 @@ Tout est dans un espace de travail Cargo (un `Cargo.lock`, tous les exécutables
 
 ### Compilation
 
-Nécessite Windows x64, Rust stable (1.88+) et la chaîne d’outils MSVC.
+Nécessite Windows x64, Rust stable (1.95+) et la chaîne d’outils MSVC.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

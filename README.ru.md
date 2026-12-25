@@ -341,7 +341,7 @@ scripts/        сборка, обновление, релиз
 
 ### Сборка
 
-Нужны Windows x64 и Rust stable (1.88+) с MSVC.
+Нужны Windows x64 и Rust stable (1.95+) с MSVC.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```

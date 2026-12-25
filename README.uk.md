@@ -248,7 +248,7 @@ scripts/        збирання, оновлення, реліз
 
 ### Збирання
 
-Потрібна Windows x64, Rust stable (1.88+) з тулчейном MSVC.
+Потрібна Windows x64, Rust stable (1.95+) з тулчейном MSVC.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
 ```
