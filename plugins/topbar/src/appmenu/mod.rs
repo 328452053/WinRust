@@ -190,7 +190,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                     None if lnk.is_empty() && relaunch.is_some() => relaunch.iter().for_each(|r| pin_relaunch(r)),
                     None if lnk.is_empty() && manager.is_some() => pin_exe(&launch, ""),
                     None if lnk.is_empty() && store.is_some() => pin_store_app(store.as_deref().unwrap_or_default()),
-                    None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid)),
+                    None if lnk.is_empty() => pin_exe(&exe, &proc_args(first_pid, &exe)),
                     None => {}
                 }
                 refresh_buttons(); // the buttons hold indices into PINS: a stale one would index past the end on the next paint

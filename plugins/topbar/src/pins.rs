@@ -6,6 +6,8 @@ use super::*;
 
 mod relaunch;
 pub(crate) use relaunch::{pin_relaunch, relaunch_of};
+mod args;
+pub(crate) use args::proc_args;
 mod load;
 mod store;
 pub(crate) use store::{pin_store_app, store_window_id};
@@ -95,21 +97,6 @@ pub(super) unsafe fn lnk_args(lnk: &[u16]) -> String {
         Some(wstr_of(&b))
     })()
     .unwrap_or_default()
-}
-
-/// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`).
-pub(super) fn proc_args(pid: u32) -> String {
-    if pid == 0 {
-        return String::new();
-    }
-    // the PEB first (microseconds); WMI only for a process that cannot be opened for reading
-    let cl = winrust_common::proc::cmdline(pid).or_else(|| wmi::string(r"root\cimv2", &format!("SELECT CommandLine FROM Win32_Process WHERE ProcessId={pid}"), "CommandLine"));
-    let cl = cl.map(|c| c.trim().to_string()).unwrap_or_default();
-    let rest = match cl.strip_prefix('"') {
-        Some(r) => r.split_once('"').map_or("", |x| x.1),
-        None => cl.split_once(' ').map_or("", |x| x.1),
-    };
-    rest.trim().to_string()
 }
 
 /// The pin of a shortcut just put in the pin folder, with the app id it carries, as `load_pin_files` reads it at the next start.
