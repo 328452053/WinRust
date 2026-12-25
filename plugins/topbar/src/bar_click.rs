@@ -168,8 +168,11 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
                     if press.is_some_and(|p| p.repeats(w as usize)) { return; }
                     let fg = GetForegroundWindow();
-                    if wins.contains(&fg) && IsIconic(fg) == 0 {
-                        minimize(fg); // never waits for the app: a busy one held the bar
+                    // the button's cached list can miss a window the app made or swapped while in front (#2211):
+                    // when it does, ask whether the foreground window is still the button's app by identity
+                    let active = wins.contains(&fg) || (!fg.is_null() && same_app_window(fg, w));
+                    if active && IsIconic(fg) == 0 {
+                        minimize(fg); // never wait for the app: a busy one held the bar
                     } else {
                         bring(w);
                     }
@@ -179,4 +182,11 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
         }
         _ => {}
     }
+}
+
+/// Whether `fg` is a window of the app the button's `w` stands for (#2211): the same executable and, when a
+/// host process needs it to tell hosted apps apart, the same AppUserModelID — the rule the buttons group by
+/// (`grouping::same_app`). Read fresh rather than from the button's cached list, which is what can lag.
+unsafe fn same_app_window(fg: HWND, w: HWND) -> bool {
+    grouping::same_app(&exe_of(fg), &win_meta(fg).0, &exe_of(w), &win_meta(w).0)
 }
