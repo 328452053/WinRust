@@ -30,12 +30,12 @@ const CHOICES: [Choice; 5] = [
 ];
 
 pub(crate) fn title() -> &'static str {
-    t!("Модификации", "Enhancements", tw: "增強功能")
+    t!("Модификации", "Enhancements", tw: "增強功能", fr: "Améliorations", de: "Erweiterungen", tr: "İyileştirmeler")
 }
 
 fn save(key: &str, value: u32) {
     if !reg::set_dword(KEY, key, value) {
-        let msg = t!("Не удалось сохранить параметр", "Could not save setting", tw: "無法儲存設定");
+        let msg = t!("Не удалось сохранить параметр", "Could not save setting", tw: "無法儲存設定", fr: "Impossible d’enregistrer le réglage", de: "Einstellung konnte nicht gespeichert werden", tr: "Ayar kaydedilemedi");
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide(title()).as_ptr(), MB_ICONERROR); }
     }
 }
@@ -55,11 +55,11 @@ fn selected(c: &Choice, value: Option<u32>) -> usize {
 
 fn names(id: u8, c: &Choice) -> Vec<String> {
     match id {
-        80 | 82 => vec![t!("Без Everything", "Without Everything", tw: "不使用 Everything").into(),
-                        t!("С Everything", "With Everything", tw: "使用 Everything").into()],
-        81 => vec![t!("Выключено", "Off", tw: "關閉").into(),
-                   t!("Только отображение", "Display only", tw: "僅顯示").into(),
-                   t!("Изменение даты", "Write to disk", tw: "寫入磁碟").into()],
+        80 | 82 => vec![t!("Без Everything", "Without Everything", tw: "不使用 Everything", fr: "Sans Everything", de: "Ohne Everything", tr: "Everything olmadan").into(),
+                        t!("С Everything", "With Everything", tw: "使用 Everything", fr: "Avec Everything", de: "Mit Everything", tr: "Everything ile").into()],
+        81 => vec![t!("Выключено", "Off", tw: "關閉", fr: "Désactivé", de: "Aus", tr: "Kapalı").into(),
+                   t!("Только отображение", "Display only", tw: "僅顯示", fr: "Affichage seul", de: "Nur anzeigen", tr: "Yalnızca göster").into(),
+                   t!("Изменение даты", "Write to disk", tw: "寫入磁碟", fr: "Écrire sur le disque", de: "Auf den Datenträger schreiben", tr: "Diske yaz").into()],
         _ => c.values.iter().map(u32::to_string).collect(),
     }
 }
@@ -86,27 +86,27 @@ pub(super) fn reset() -> bool {
 
 pub(crate) fn rows() -> Vec<Row> {
     vec![
-        Row::Header(t!("Клавиатура и окна", "Keyboard and windows", tw: "鍵盤與視窗").into()),
-        sw::<70>(t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1")),
-        sw::<71>(t!("Перетаскивать миниатюры окон в группе", "Drag to reorder window previews", tw: "拖曳以重新排列視窗預覽")),
-        Row::Header(t!("Переименование", "Rename", tw: "重新命名").into()),
-        sw::<72>(t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告")),
-        Row::Header(t!("Размеры папок", "Folder sizes", tw: "資料夾大小").into()),
-        ch_h::<80>(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式"),
-            t!("Если индекс Everything недоступен, используется обычный расчёт.", "Falls back to normal calculation if Everything is unavailable.", tw: "Everything 無法使用時，會採用一般計算方式。")),
-        sw::<73>(t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾")),
-        Row::Header(t!("Даты папок", "Folder dates", tw: "資料夾日期").into()),
-        ch_h::<81>(t!("Дата папки по последнему файлу", "Newest file date in subtree", tw: "子目錄中最新檔案的日期"),
-            t!("Только «Изменение даты» пишет на диск. Отключение не отменяет запись.", "Only Write to disk changes timestamps. Turning it off cannot undo writes.", tw: "停用不會還原已寫入的日期。")),
-        ch_h::<82>(t!("Источник дат папок", "Folder date source", tw: "資料夾日期來源"),
-            t!("Для режима «С Everything» нужен доступный индекс.", "With Everything selected, dates require its index.", tw: "選用 Everything 時，日期需要其索引。")),
-        ch::<83>(t!("Обрабатывать, если подпапок меньше", "Process fewer than this many folders", tw: "子資料夾數量少於此值時才處理")),
-        ch::<84>(t!("Повторная проверка, с", "Recheck interval, s", tw: "重新檢查間隔（秒）")),
-        Row::Header(t!("Вставка из буфера", "Paste from clipboard", tw: "從剪貼簿貼上").into()),
-        sw::<74>(t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案")),
-        sw::<75>(t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG")),
-        sw::<76>(t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式")),
-        sw::<77>(t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名")),
+        Row::Header(t!("Клавиатура и окна", "Keyboard and windows", tw: "鍵盤與視窗", fr: "Clavier et fenêtres", de: "Tastatur und Fenster", tr: "Klavye ve pencereler").into()),
+        sw::<70>(t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1", fr: "Bloquer F1 seule", de: "F1 allein blockieren", tr: "Tek başına F1'i engelle")),
+        sw::<71>(t!("Перетаскивать миниатюры окон в группе", "Drag to reorder window previews", tw: "拖曳以重新排列視窗預覽", fr: "Réorganiser les aperçus de fenêtres en les faisant glisser", de: "Fenstervorschauen durch Ziehen anordnen", tr: "Pencere önizlemelerini sürükleyerek sırala")),
+        Row::Header(t!("Переименование", "Rename", tw: "重新命名", fr: "Renommer", de: "Umbenennen", tr: "Yeniden adlandır").into()),
+        sw::<72>(t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告", fr: "Ne pas avertir au changement d’extension", de: "Warnung zur Dateierweiterung überspringen", tr: "Dosya uzantısı uyarısını atla")),
+        Row::Header(t!("Размеры папок", "Folder sizes", tw: "資料夾大小", fr: "Taille des dossiers", de: "Ordnergrößen", tr: "Klasör boyutları").into()),
+        ch_h::<80>(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式", fr: "Calcul de la taille des dossiers", de: "Berechnung der Ordnergrößen", tr: "Klasör boyutu hesaplama"),
+            t!("Если индекс Everything недоступен, используется обычный расчёт.", "Falls back to normal calculation if Everything is unavailable.", tw: "Everything 無法使用時，會採用一般計算方式。", fr: "Le calcul normal est utilisé si Everything n’est pas disponible.", de: "Ohne Everything wird normal berechnet.", tr: "Everything yoksa normal hesaplama kullanılır.")),
+        sw::<73>(t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾", fr: "Trier fichiers et dossiers ensemble par taille", de: "Dateien und Ordner gemeinsam nach Größe sortieren", tr: "Dosya ve klasörleri birlikte boyuta göre sırala")),
+        Row::Header(t!("Даты папок", "Folder dates", tw: "資料夾日期", fr: "Dates des dossiers", de: "Ordnerdaten", tr: "Klasör tarihleri").into()),
+        ch_h::<81>(t!("Дата папки по последнему файлу", "Newest file date in subtree", tw: "子目錄中最新檔案的日期", fr: "Date du fichier le plus récent du dossier", de: "Datum der neuesten Datei im Ordner", tr: "Klasördeki en yeni dosyanın tarihi"),
+            t!("Только «Изменение даты» пишет на диск. Отключение не отменяет запись.", "Only Write to disk changes timestamps. Turning it off cannot undo writes.", tw: "停用不會還原已寫入的日期。", fr: "Seul « Écrire sur le disque » change les dates. Le désactiver n’annule pas ce qui a été écrit.", de: "Nur „Auf den Datenträger schreiben“ ändert Zeitstempel. Ausschalten macht das nicht rückgängig.", tr: "Zaman damgalarını yalnızca \"Diske yaz\" değiştirir. Kapatmak yazılanları geri almaz.")),
+        ch_h::<82>(t!("Источник дат папок", "Folder date source", tw: "資料夾日期來源", fr: "Source de la date des dossiers", de: "Quelle der Ordnerdaten", tr: "Klasör tarihinin kaynağı"),
+            t!("Для режима «С Everything» нужен доступный индекс.", "With Everything selected, dates require its index.", tw: "選用 Everything 時，日期需要其索引。", fr: "Avec Everything, les dates demandent son index.", de: "Mit Everything ist für die Daten dessen Index nötig.", tr: "Everything seçiliyken tarihler için dizini gerekir.")),
+        ch::<83>(t!("Обрабатывать, если подпапок меньше", "Process fewer than this many folders", tw: "子資料夾數量少於此值時才處理", fr: "Traiter moins de dossiers que ce nombre", de: "Weniger als so viele Ordner verarbeiten", tr: "Bundan az sayıda klasör işle")),
+        ch::<84>(t!("Повторная проверка, с", "Recheck interval, s", tw: "重新檢查間隔（秒）", fr: "Intervalle de vérification, s", de: "Prüfintervall, s", tr: "Yeniden denetleme aralığı, sn")),
+        Row::Header(t!("Вставка из буфера", "Paste from clipboard", tw: "從剪貼簿貼上", fr: "Coller depuis le presse-papiers", de: "Aus der Zwischenablage einfügen", tr: "Panodan yapıştır").into()),
+        sw::<74>(t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案", fr: "Coller le texte dans un fichier UTF-8", de: "Text als UTF-8-Datei einfügen", tr: "Metni UTF-8 dosyası olarak yapıştır")),
+        sw::<75>(t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG", fr: "Coller les images en PNG", de: "Bilder als PNG einfügen", tr: "Resimleri PNG olarak yapıştır")),
+        sw::<76>(t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式", fr: "Détecter le format du texte collé", de: "Format des eingefügten Texts erkennen", tr: "Yapıştırılan metnin biçimini algıla")),
+        sw::<77>(t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名", fr: "Renommer après le collage", de: "Nach dem Einfügen umbenennen", tr: "Yapıştırdıktan sonra yeniden adlandır")),
     ]
 }
 
