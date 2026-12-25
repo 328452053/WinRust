@@ -201,7 +201,7 @@ pub(super) struct CalendarPage {
     pub(super) marks: u32,
     pub(super) days: Vec<crate::days::Day>, // the shown month's marked days (topbar-days.txt)
     pub(super) picked_day: Option<crate::days::Day>,
-    pub(super) reminders: Vec<crate::rem::Rem>,
+    pub(super) reminders: (Vec<crate::rem::Rem>, usize, usize), // `rem_rows::in_view`
     pub(super) notes: Option<Vec<crate::notif::Note>>,
     pub(super) first: usize,
     pub(super) total: usize,
@@ -223,15 +223,16 @@ pub(super) fn reset_notes() {
     FIRST.set(0);
     WHEEL.set(0);
     READING.set(None);
+    rem_rows::reset();
 }
 
 fn note_start(first: usize, total: usize, steps: i32) -> usize {
     first.saturating_add_signed(steps as isize).min(total.saturating_sub(crate::notif::ROWS))
 }
 
-/// The wheel message has screen coordinates. Only the card viewport consumes it.
+/// The wheel message has screen coordinates. Only the reminders and the card viewport consume it.
 pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i32) {
-    if CAL_MINI.get() || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
+    if rem_rows::wheel(hw, pt, delta) || CAL_MINI.get() || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
         || pt.y < sc(NOTE_Y + 40) || pt.y >= sc(NOTE_Y + NOTES_H - 8) {
         return;
     }
@@ -278,7 +279,7 @@ pub(super) fn refresh_calendar() -> bool {
         marks: crate::rem::marked_days(month),
         days: crate::days::of_month(month),
         picked_day: crate::days::on(picked),
-        reminders: if mini { Vec::new() } else { crate::rem::on_day(picked) },
+        reminders: if mini { Default::default() } else { rem_rows::in_view(picked) },
         notes, first, total, reading: READING.get(),
     };
     if *calendar_page() == next { return false; }

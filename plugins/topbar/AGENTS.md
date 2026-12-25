@@ -32,6 +32,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/mod.rs` | Own flyouts instead of the stock Windows ones: Start, Wi-Fi, volume, battery, calendar (`state.rs`, `sync.rs`, `layout.rs`, `pos.rs`, `panel.rs`, `open.rs`, `actions.rs`, `actions_panel.rs`, `wnd.rs`, `wnd_mouse.rs`, `wnd_key.rs`). |
 | `fly/appicons.rs` | loading icons of the Start list in the background. |
 | `fly/calendar.rs` | the month grid and reminders. |
+| `fly/rem_rows.rs` | which reminders of the picked day are in view, and the wheel over them. |
 | `fly/draw.rs` | drawing the flyouts. |
 | `fly/hover.rs` | which rows of Start a moving pointer repaints. |
 | `fly/menus.rs` | context menus and the output device list. |
