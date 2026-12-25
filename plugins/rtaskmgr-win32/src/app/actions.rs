@@ -79,6 +79,14 @@ impl App {
                 self.save_settings();
                 return;
             }
+            Act::ToggleAskEnd => {
+                {
+                    let mut d = self.data.borrow_mut();
+                    d.cfg.ask_end = !d.cfg.ask_end;
+                }
+                self.save_settings();
+                return;
+            }
             Act::Export => return self.export(),
             Act::CpuGraph(v) => {
                 self.data.borrow_mut().cfg.cpu_graph = v;

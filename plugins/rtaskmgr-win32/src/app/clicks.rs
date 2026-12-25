@@ -218,6 +218,7 @@ impl App {
             SettingId::Autostart => self.do_act(Act::ToggleAutostart),
             SettingId::Etw => self.do_act(Act::ToggleEtw),
             SettingId::GpuTemp => self.do_act(Act::ToggleGpuTemp),
+            SettingId::AskEnd => self.do_act(Act::ToggleAskEnd),
         }
     }
 
