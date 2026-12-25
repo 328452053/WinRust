@@ -7,6 +7,7 @@
 extern crate winrust_common;
 
 mod paint;
+mod rows;
 mod state;
 mod wndproc;
 

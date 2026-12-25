@@ -177,7 +177,7 @@ pub(super) unsafe fn draw_list(mem: HDC, a: &App, t: &Theme, on_accent: u32, ite
                     let is_rec = a.recording == Some(act);
                     let hot = a.hover == Some(Hit::Row(act)) || a.hover == Some(Hit::RowReset(act));
                     let fill = if is_rec { mix(t.card, t.accent, 0.14) } else if hot { t.hover } else { t.card };
-                    shape(mem, rr, if is_rec { t.accent } else { t.sep }, rd(12));
+                    shape(mem, rr, if is_rec { t.accent } else if a.row == Some(act) { t.fg } else { t.sep }, rd(12));
                     shape(mem, RECT { left: rr.left + 1, top: rr.top + 1, right: rr.right - 1, bottom: rr.bottom - 1 }, fill, rd(10));
 
                     let cur = a.table[act as usize];

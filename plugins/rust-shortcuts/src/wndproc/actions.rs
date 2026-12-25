@@ -1,3 +1,4 @@
+use crate::rows::*;
 use crate::state::*;
 use crate::{APP, wide};
 use std::{mem::zeroed, ptr::null};
@@ -153,6 +154,22 @@ pub(super) unsafe fn scroll_list(hwnd: HWND, position: impl FnOnce(i32, i32) -> 
         a.scroll = position(a.scroll, page).clamp(0, limit);
     });
     InvalidateRect(hwnd, null(), 0);
+}
+
+/// Moves the picked row by what `by` makes of the list's height, see `pick_row`.
+pub(super) unsafe fn pick_list(hwnd: HWND, by: impl FnOnce(i32) -> i32) {
+    let mut rc: RECT = zeroed();
+    GetClientRect(hwnd, &mut rc);
+    APP.with_borrow_mut(|a| {
+        let (page, _) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        pick_row(a, by(page), page);
+    });
+    InvalidateRect(hwnd, null(), 0);
+}
+
+/// The row picked with the keyboard, when it is still listed.
+pub(super) fn picked_row() -> Option<Action> {
+    APP.with_borrow(|a| a.row.filter(|&act| row_top(a, act).is_some()))
 }
 
 pub(super) unsafe fn reload_state(hwnd: HWND) {
