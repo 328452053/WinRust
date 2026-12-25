@@ -116,6 +116,8 @@ impl App {
                 self.save_settings();
                 return;
             }
+            Act::ToggleCol(i) => return self.toggle_col(i),
+            Act::ResetCols => return self.reset_cols(),
             Act::CopyPerf => {
                 let text = self.perf_text();
                 nwg::Clipboard::set_data_text(&self.win, &text);
@@ -177,10 +179,13 @@ impl App {
         }
         let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
         let mut out = String::from("\u{feff}");
-        out += &columns(ui.page).iter().map(|c| esc(c.title)).collect::<Vec<_>>().join(";");
+        // the columns as they are on the screen
+        let titles = columns(ui.page);
+        let cols = order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(ui.page as usize)), titles.len()));
+        out += &cols.iter().map(|&i| esc(titles[i].title)).collect::<Vec<_>>().join(";");
         for r in ui.rows.iter().filter(|r| !r.header) {
             out += "\r\n";
-            out += &r.cells.iter().map(|c| esc(c)).collect::<Vec<_>>().join(";");
+            out += &cols.iter().map(|&i| esc(r.cells.get(i).map_or("", String::as_str))).collect::<Vec<_>>().join(";");
         }
         let (y, mo, d, h, mi, s) = sys::local_time();
         let dir = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default().join("Desktop");

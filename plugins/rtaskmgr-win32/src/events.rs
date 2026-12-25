@@ -81,6 +81,10 @@ pub(crate) fn run_loop(app: Rc<App>) {
                 a.on_lbutton_up();
                 None
             }
+            WM_CAPTURECHANGED => {
+                a.on_capture_lost();
+                None
+            }
             WM_RBUTTONUP => {
                 let (x, y) = xy(l);
                 a.on_rbutton_up(hwnd, x, y);

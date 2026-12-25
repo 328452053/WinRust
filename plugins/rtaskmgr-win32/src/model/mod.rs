@@ -2,6 +2,7 @@
 use crate::ui::*;
 
 mod build;
+pub mod order;
 mod rows;
 
 pub use build::{BuildCtx, build_rows};

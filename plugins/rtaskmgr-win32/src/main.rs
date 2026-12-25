@@ -235,6 +235,7 @@ fn main() {
         lay: None,
         last_click: None,
         col_drag: None,
+        head_drag: None,
         run: false,
     };
     let app = Rc::new(App {

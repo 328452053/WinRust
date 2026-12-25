@@ -6,8 +6,8 @@ Task Manager opens this one. Test with `scripts\check.ps1 -p rtaskmgr-win32`. Us
 | File under `src/` | What |
 |---|---|
 | `main.rs`, `events.rs` | entry point, ETW self-check, and Win32/NWG event loop bindings |
-| `app/` (`mod`, `layout`, `mouse`, `clicks`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle |
-| `model/` (`mod`, `rows`, `build`) | pages, columns, table rows, and per-page row construction |
+| `app/` (`mod`, `layout`, `mouse`, `clicks`, `columns`, `keyboard`, `menus`, `actions`, `row_actions`, `lifecycle`) | the window: UI state, layout, input, menus, actions, and lifecycle |
+| `model/` (`mod`, `rows`, `build`, `order`) | pages, columns, table rows, per-page row construction, and which columns are shown in what order (cells, sort and widths keep the index in `columns()`) |
 | `data/` (`mod`, `gather`, `slow`, `refresh`, `warm`, `hints`) | system data: processes, services, startup, history, rules, and diagnostic hints; `gather` is the slow polling (a thread of its own per tick) with `slow` for what is read every few seconds (services, titles, GPU temperature), `refresh` puts its result into `Data` on the UI thread |
 | `draw/` (`mod`, `table`, `overlays`, `perf_view`, `perf_layout`, `perf_items`), `ui/` (`mod`, `canvas`) | painting each page (GDI); theme, fonts, and drawing primitives |
 | `perf/` (`mod`, `disk`, `gpu`, `sysinfo`), `gpu.rs`, `hw/` (`mod`, `mem`, `disk`, `gpu`), `net.rs` | PDH counters and static system info; GPUs through DXGI/D3DKMT; SMBIOS, disk, NVML; per-process network through an ETW session |

@@ -1,4 +1,5 @@
 //! Настройки, правила и история в %APPDATA%\rtaskmgr (обычные текстовые файлы).
+use crate::model::order::{self, Order};
 use std::{collections::HashMap, fs, io::{self, Write}, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -68,12 +69,14 @@ pub struct Settings {
     /// Ширины колонок, заданные перетаскиванием: номер страницы → ширины по колонкам (логические px).
     /// Нет записи или 0 — ширина по умолчанию из `columns()`.
     pub colw: HashMap<usize, Vec<f64>>,
+    /// Columns moved or hidden by the user: page number → its columns in order (`model::order`).
+    pub cols: HashMap<usize, Order>,
     pub rules: Vec<Rule>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, cpu_graph: 0, kernel_times: false, summary: false, speed: 1, colw: HashMap::new(), rules: vec![] }
+        Self { view: 0, sort: 2, desc: true, pos: (150, 60), size: (1000, 740), to_tray: false, tray_asked: false, theme: 2, etw: true, gpu_temp_always: false, cpu_graph: 0, kernel_times: false, summary: false, speed: 1, colw: HashMap::new(), cols: HashMap::new(), rules: vec![] }
     }
 }
 
@@ -103,6 +106,11 @@ pub fn render(s: &Settings) -> String {
     for p in pages {
         let ws: Vec<String> = s.colw[&p].iter().map(|w| format!("{w:.0}")).collect();
         t += &format!("colw={p}:{}\n", ws.join(","));
+    }
+    let mut pages: Vec<_> = s.cols.iter().collect();
+    pages.sort_unstable();
+    for (p, o) in pages {
+        t += &format!("cols={p}:{}\n", order::render(o));
     }
     t
 }
@@ -137,6 +145,11 @@ pub fn parse(text: &str) -> Settings {
                             s.colw.insert(p, w);
                         }
                     }
+                }
+            }
+            "cols" => {
+                if let Some((Ok(p), o)) = v.split_once(':').map(|(p, o)| (p.parse(), order::parse(o))) {
+                    s.cols.insert(p, o);
                 }
             }
             "rule" => {
@@ -321,6 +334,7 @@ mod tests {
         s.rules.push(Rule { proc: "chrome.exe".into(), cpu: 50.0, secs: 60, act: RuleAct::Lower, hits: 2, enabled: true });
         s.colw.insert(0, vec![300.0, 120.0, 0.0]);
         s.colw.insert(3, vec![90.0]);
+        s.cols.insert(0, vec![(0, true), (4, true), (2, false)]);
         assert_eq!(parse(&render(&s)), s);
     }
 

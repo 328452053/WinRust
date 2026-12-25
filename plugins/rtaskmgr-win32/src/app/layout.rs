@@ -46,6 +46,7 @@ impl App {
             body,
             header: R::new(0, 0, 0, 0),
             rows_area: R::new(0, 0, 0, 0),
+            cols: vec![],
             col_x: vec![],
             vbar: R::new(0, 0, 0, 0),
             perf_list: R::new(0, 0, 0, 0),
@@ -66,13 +67,14 @@ impl App {
             let hh = px(if ui.page == Page::Processes { 56.0 } else { 36.0 });
             lay.header = R::new(body.l, body.t, body.r, body.t + hh);
             lay.rows_area = R::new(body.l, body.t + hh, body.r, body.b);
-            let fixed: f64 = (0..cols.len()).map(|i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
+            lay.cols = order::shown(&order::whole(d.cfg.cols.get(&(ui.page as usize)), cols.len()));
+            let fixed: f64 = lay.cols.iter().map(|&i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
             let rest = (body.w() as f64 - fixed * s).max(px(140.0) as f64);
             let mut x = body.l;
             lay.col_x.push(x);
-            for (i, c) in cols.iter().enumerate() {
-                let w = col_width(&d.cfg, ui.page, i, c.w);
-                x += if c.w == 0.0 { rest as i32 } else { px(w) };
+            for &i in &lay.cols {
+                let w = col_width(&d.cfg, ui.page, i, cols[i].w);
+                x += if cols[i].w == 0.0 { rest as i32 } else { px(w) };
                 lay.col_x.push(x);
             }
             lay.vbar = lay.rows_area;

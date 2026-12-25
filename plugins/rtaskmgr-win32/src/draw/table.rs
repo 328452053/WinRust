@@ -65,13 +65,14 @@ impl App {
 
         // шапка
         let sort = ui.sort_of(page);
-        for (i, c) in cols.iter().enumerate() {
+        for (i, &n) in lay.cols.iter().enumerate() {
+            let c = &cols[n];
             let cell = R::new(xs[i], lay.header.t, xs[i + 1], lay.header.b);
             let fill = c.metric.map(|m| heat(&th, agg_value(d, m), 100.0));
             let hov = ui.hit == Hit::Header(i);
             let back = match fill {
-                Some(f) if sort.0 != i => if hov { f.lerp(th.text, 0.06) } else { f },
-                _ if hov || sort.0 == i => if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover },
+                Some(f) if sort.0 != n => if hov { f.lerp(th.text, 0.06) } else { f },
+                _ if hov || sort.0 == n => if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover },
                 _ => th.bg,
             };
             g.fill(cell, back);
@@ -92,7 +93,7 @@ impl App {
                 let lr = R::new(inner.l + if i == 0 { g.px(12.0) } else { 0 }, if page == Page::Processes { cell.b - g.px(28.0) } else { cell.t }, inner.r, cell.b - if page == Page::Processes { g.px(2.0) } else { 0 });
                 g.text(lr, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { dim } else { th.text });
             }
-            if sort.0 == i {
+            if sort.0 == n {
                 let ch = if sort.1 { '\u{E70D}' } else { '\u{E70E}' }; // стрелка вниз/вверх
                 let ar = R::new(cell.l + (cell.w() - g.px(16.0)) / 2, cell.t + g.px(0.0), cell.l + (cell.w() + g.px(16.0)) / 2, cell.t + g.px(12.0));
                 if c.metric.is_some() {
@@ -112,6 +113,10 @@ impl App {
                 g.vline(lay.col_x[i] - 1, lay.header.t, lay.header.b, th.accent);
             }
         }
+        // where the dragged column would land
+        if let Some(x) = self.drop_line(ui, lay) {
+            g.fill(R::new(x - g.px(2.0), lay.header.t, x + g.px(1.0), lay.header.b), th.accent);
+        }
 
         // строки
         let row_h = g.px(ROW_H);
@@ -130,9 +135,10 @@ impl App {
             let selected = ui.sel.as_deref() == Some(row.key.as_str());
             let hovered = matches!(ui.hit, Hit::Row(j) | Hit::Chevron(j) if j == i);
             let base = if selected { th.sel } else if hovered { th.hover } else { th.bg };
-            g.fill(R::new(area.l, y, xs[cols.len()].min(area.r), y + row_h), base);
-            for (ci, c) in cols.iter().enumerate() {
-                let cell = R::new(xs[ci], y, xs[ci + 1], y + row_h);
+            g.fill(R::new(area.l, y, xs[lay.cols.len()].min(area.r), y + row_h), base);
+            for (i, &ci) in lay.cols.iter().enumerate() {
+                let c = &cols[ci];
+                let cell = R::new(xs[i], y, xs[i + 1], y + row_h);
                 let mut tc = th.text;
                 if let Some(Some((v, scale))) = row.heat.get(ci) {
                     let h = heat(&th, *v, *scale);
@@ -172,9 +178,9 @@ impl App {
                     g.text(inner, text, Font::Ui, tc);
                 }
             }
-            for ci in 1..cols.len() {
-                if cols[ci].metric.is_some() || cols[ci - 1].metric.is_some() {
-                    g.vline(xs[ci], y, y + row_h, th.border);
+            for i in 1..lay.cols.len() {
+                if cols[lay.cols[i]].metric.is_some() || cols[lay.cols[i - 1]].metric.is_some() {
+                    g.vline(xs[i], y, y + row_h, th.border);
                 }
             }
         }

@@ -43,14 +43,14 @@ impl App {
                     // сначала границы колонок: попасть в них должно быть проще, чем в заголовок (сортировку)
                     let tol = (5.0 * self.scale) as i32;
                     for i in 1..lay.col_x.len() {
-                        if cols[i - 1].w == 0.0 {
+                        if lay.cols.get(i - 1).and_then(|&c| cols.get(c)).is_none_or(|c| c.w == 0.0) {
                             continue; // гибкая колонка занимает остаток — тянуть её границу нечего
                         }
                         if (x - lay.col_x[i]).abs() <= tol {
                             return Hit::ColResize(i);
                         }
                     }
-                    return (0..cols.len()).find(|&i| x >= lay.col_x[i] && x < lay.col_x[i + 1]).map_or(Hit::None, Hit::Header);
+                    return lay.col_x.windows(2).position(|b| x >= b[0] && x < b[1]).map_or(Hit::None, Hit::Header);
                 }
                 if lay.rows_area.contains(x, y) {
                     let content = ui.rows.len() as f64 * (ROW_H * self.scale).round();
@@ -93,6 +93,10 @@ impl App {
         let mut ui = self.ui.borrow_mut();
         ui.mouse = (x, y);
         ui.hover_list = !ui.run && ui.has_table() && ui.lay.as_ref().is_some_and(|l| l.rows_area.contains(x, y));
+        if self.head_move(&mut ui, x) {
+            drop(ui);
+            return self.invalidate();
+        }
         // тянем границу колонки: ширина = начальная + сдвиг мыши
         if let Some((i, x0, w0)) = ui.col_drag {
             if let Some(lay) = ui.lay.clone() {
@@ -104,13 +108,14 @@ impl App {
                 ui.hit = Hit::ColResize(i);
                 let page = ui.page;
                 drop(ui);
+                let Some(&c) = lay.cols.get(j) else { return };
                 {
                     let mut d = self.data.borrow_mut();
                     let v = d.cfg.colw.entry(page as usize).or_insert_with(|| columns(page).iter().map(|c| c.w).collect());
-                    if v.len() < j + 1 {
-                        v.resize(j + 1, 0.0);
+                    if v.len() < c + 1 {
+                        v.resize(c + 1, 0.0);
                     }
-                    v[j] = w;
+                    v[c] = w;
                 }
                 self.invalidate();
                 return;
@@ -137,8 +142,8 @@ impl App {
         let mut want_tip: Option<(String, (i32, i32))> = None;
         if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay) {
             if ui.page == Page::Processes {
-                let last = lay.col_x.len() - 2;
-                if x >= lay.col_x[last] && x < lay.col_x[last + 1] {
+                let last = columns(ui.page).len() - 1;
+                if lay.cols.iter().position(|&c| c == last).is_some_and(|p| x >= lay.col_x[p] && x < lay.col_x[p + 1]) {
                     if let Some(r) = ui.rows.get(i) {
                         if !r.tip.is_empty() {
                             want_tip = Some((r.tip.clone(), (x, y)));

@@ -10,6 +10,7 @@ use winapi::um::winuser::*;
 
 mod actions;
 mod clicks;
+mod columns;
 mod keyboard;
 mod layout;
 mod lifecycle;
@@ -18,6 +19,7 @@ mod mouse;
 mod navigate;
 mod row_actions;
 
+pub use columns::HeadDrag;
 pub use layout::REPAINT_TIMER;
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
@@ -46,6 +48,7 @@ pub enum Hit {
     NavToggle,
     Nav(usize),
     Button(Btn),
+    /// The number of the header among the shown ones (`Lay::cols`).
     Header(usize),
     /// Граница колонки i (между i-1 и i) — тянется мышью.
     ColResize(usize),
@@ -74,6 +77,8 @@ pub struct Lay {
     pub body: R,
     pub header: R,
     pub rows_area: R,
+    /// The shown columns, left to right, as indices in `columns()`; `col_x` has their borders, one more than columns.
+    pub cols: Vec<usize>,
     pub col_x: Vec<i32>,
     pub vbar: R,
     pub perf_list: R,
@@ -114,6 +119,7 @@ pub struct Ui {
     pub last_click: Option<(Instant, String)>,
     /// Перетаскивание границы колонки: (граница i, x нажатия, ширина колонки i-1 в начале).
     pub col_drag: Option<(usize, i32, f64)>,
+    pub head_drag: Option<HeadDrag>,
     /// Открыто ли окно «Запустить новую задачу» (текст живёт в настоящем поле ввода).
     pub run: bool,
 }
@@ -171,6 +177,8 @@ pub enum Act {
     RefreshNow,
     SetSpeed(u8),
     CopyPerf,
+    ToggleCol(usize),
+    ResetCols,
 }
 
 /// `Ui::last_click` key of a click on the Performance graph (double-click there toggles the graph summary view).
