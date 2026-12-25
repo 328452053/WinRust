@@ -16,15 +16,16 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent}, WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow,
         MSG, GetMessageW, PostQuitMessage, TranslateMessage, DispatchMessageW, WM_KEYDOWN,
-        IsWindow, KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW, SetTimer, ShowWindow, SetWindowTextW,
-        SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+        IsIconic, IsWindow, KillTimer, LoadCursorW, LoadIconW, PostMessageW, RegisterClassW, SetTimer, ShowWindow, SetWindowTextW,
+        SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WNDCLASSW, SW_RESTORE, SW_SHOW, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
         WM_PAINT, WM_TIMER, WM_LBUTTONDOWN, WM_MOUSEMOVE, WS_CAPTION, WS_EX_APPWINDOW,
-        WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, SPI_GETWORKAREA, HWND_TOPMOST, HWND_NOTOPMOST,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, IDC_ARROW, SPI_GETWORKAREA, HWND_TOPMOST, HWND_NOTOPMOST,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE,
     }},
 };
 
 const CLASS: &str = "RxProgress";
+const PROGRESS_STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 const TIMER: usize = 1;
 const LINGER_MS: u64 = 250; // the completed state stays this long before the window closes itself
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
@@ -67,6 +68,10 @@ unsafe fn bring_to_front(h: HWND) {
     SetForegroundWindow(h);
 }
 
+fn reuse_show_cmd(iconic: bool) -> i32 {
+    if iconic { SW_RESTORE } else { SW_SHOW }
+}
+
 /// Show the dialog for a new job. Resets the completed state and brings the window to the front.
 pub(super) unsafe fn show(what: &str) -> bool {
     let old_snap = SNAP.replace(Some(Snap { what: what.to_string(), current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None, panel: None }));
@@ -78,7 +83,7 @@ pub(super) unsafe fn show(what: &str) -> bool {
         SetTimer(old, TIMER, 120, None);
         if old_snap.is_some_and(|s| s.panel.is_some()) { panel::resize(old, false); }
         SetWindowTextW(old, w(what).as_ptr());
-        ShowWindow(old, SW_SHOW);
+        ShowWindow(old, reuse_show_cmd(IsIconic(old) != 0));
         bring_to_front(old);
         InvalidateRect(old, ptr::null(), 0);
         return true; // the timer keeps running during the completed state
@@ -96,7 +101,7 @@ pub(super) unsafe fn show(what: &str) -> bool {
     let (x, y) = ((rc.right - rc.left - ww) / 2 + rc.left, (rc.bottom - rc.top - wh) / 2 + rc.top);
     // WS_EX_APPWINDOW (not a tool window): the dialog gets its own taskbar button while the operation runs
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), w(what).as_ptr(),
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, x, y, ww, wh, 0 as _, 0 as _, inst, ptr::null());
+        PROGRESS_STYLE, x, y, ww, wh, 0 as _, 0 as _, inst, ptr::null());
     if hw.is_null() { return false; }
     WINDOW.store(hw as isize, Ordering::Relaxed);
     ui::dark_title(hw);
@@ -282,5 +287,23 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> LRES
             0
         }
         _ => DefWindowProcW(hw, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_window_style_allows_minimize_without_resize_or_maximize() {
+        let required = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        assert_eq!(PROGRESS_STYLE & required, required);
+        assert_eq!(PROGRESS_STYLE & (WS_MAXIMIZEBOX | WS_THICKFRAME), 0);
+    }
+
+    #[test]
+    fn reusing_minimized_dialog_restores_instead_of_sw_show() {
+        assert_eq!(reuse_show_cmd(true), SW_RESTORE);
+        assert_eq!(reuse_show_cmd(false), SW_SHOW);
     }
 }

@@ -18,15 +18,36 @@ pub(super) struct Panel {
     mode: Mode,
 }
 
+fn resized_normal_rect(mut rc: RECT, height: i32) -> RECT {
+    rc.bottom = rc.top + height;
+    rc
+}
+
 pub(super) unsafe fn resize(hw: HWND, expanded: bool) {
+    let height = ui::sc(if expanded { 420 } else { 236 });
+    let was_iconic = IsIconic(hw) != 0;
+    if was_iconic {
+        if !expanded {
+            let mut wp: WINDOWPLACEMENT = zeroed();
+            wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+            if GetWindowPlacement(hw, &mut wp) != 0 {
+                wp.rcNormalPosition = resized_normal_rect(wp.rcNormalPosition, height);
+                SetWindowPlacement(hw, &wp);
+            }
+            return;
+        }
+        ShowWindow(hw, SW_RESTORE);
+    }
     let mut r = RECT::default();
     GetWindowRect(hw, &mut r);
-    let height = ui::sc(if expanded { 420 } else { 236 });
     let mut monitor = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     if GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST), &mut monitor) != 0 {
         r.top = r.top.min(monitor.rcWork.bottom - height).max(monitor.rcWork.top);
     }
     SetWindowPos(hw, ptr::null_mut(), r.left, r.top, r.right - r.left, height, SWP_NOACTIVATE | SWP_NOZORDER);
+    if was_iconic {
+        bring_to_front(hw);
+    }
 }
 
 fn button(rc: RECT, top: i32, index: i32, count: i32) -> RECT {
@@ -174,5 +195,14 @@ mod tests {
         panel.click(Action::Close);
         assert!(panel.back());
         assert!(rect(&panel, Action::Confirm).is_none());
+    }
+
+    #[test]
+    fn resized_normal_rect_updates_height_without_moving_origin() {
+        let rc = RECT { left: -1200, top: 140, right: -700, bottom: 560 };
+        let shrunk = resized_normal_rect(rc, 236);
+        assert_eq!((shrunk.left, shrunk.top, shrunk.right, shrunk.bottom), (-1200, 140, -700, 376));
+        let grown = resized_normal_rect(shrunk, 420);
+        assert_eq!((grown.left, grown.top, grown.right, grown.bottom), (-1200, 140, -700, 560));
     }
 }

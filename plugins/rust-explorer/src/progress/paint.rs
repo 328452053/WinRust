@@ -93,6 +93,10 @@ pub(super) unsafe fn paint(hw: HWND) {
     let dc = BeginPaint(hw, &mut ps);
     let mut rc: RECT = zeroed();
     GetClientRect(hw, &mut rc);
+    if rc.right <= 0 || rc.bottom <= 0 {
+        EndPaint(hw, &ps);
+        return;
+    }
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let (f_head, f_body, f_small) = (ui::font(17, 600, ui::ui_face()) as HFONT, ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(12, 400, ui::ui_face()) as HFONT);

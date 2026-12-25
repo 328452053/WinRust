@@ -69,14 +69,75 @@ pub(crate) unsafe fn step_desktops(by: isize) {
     }
 }
 
+thread_local! {
+    static RUN_CBT: Cell<HHOOK> = const { Cell::new(null_mut()) };
+}
+
+unsafe fn bring_run_dialog_front(hw: HWND) {
+    use windows_sys::Win32::{
+        System::Threading::{AttachThreadInput, GetCurrentThreadId},
+        UI::{Input::KeyboardAndMouse::{GetFocus, SetFocus}, WindowsAndMessaging::IsChild},
+    };
+    if SetForegroundWindow(hw) != 0 && GetForegroundWindow() == hw {
+        return;
+    }
+    let me = GetCurrentThreadId();
+    let ft = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
+    let attach = ft != 0 && ft != me && AttachThreadInput(me, ft, 1) != 0;
+    BringWindowToTop(hw);
+    SetForegroundWindow(hw);
+    let focused = GetFocus();
+    if attach {
+        AttachThreadInput(me, ft, 0);
+    }
+    if !focused.is_null() && (focused == hw || IsChild(hw, focused) != 0) {
+        SetFocus(focused);
+    }
+}
+
+unsafe extern "system" fn run_cbt_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetParent, HCBT_ACTIVATE};
+    let hook = RUN_CBT.get();
+    if code == HCBT_ACTIVATE as i32 && wp != 0 {
+        let hw = wp as HWND;
+        if GetParent(hw).is_null() {
+            RUN_CBT.set(null_mut());
+            if !hook.is_null() {
+                UnhookWindowsHookEx(hook);
+            }
+            bring_run_dialog_front(hw);
+            return CallNextHookEx(null_mut(), code, wp, lp);
+        }
+    }
+    CallNextHookEx(hook, code, wp, lp)
+}
+
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
 fn run_dialog() {
+    use windows_sys::Win32::{
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::WH_CBT,
+    };
     crate::shared::spawn(|| unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        AllowSetForegroundWindow(u32::MAX);
+        let hook = SetWindowsHookExW(WH_CBT, Some(run_cbt_hook), null_mut(), GetCurrentThreadId());
+        RUN_CBT.set(hook);
         let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
-        if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
-            type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
-            std::mem::transmute::<_, RunFileDlg>(f)(null_mut(), null_mut(), null(), null(), null(), 0);
+        if !sh.is_null() {
+            if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
+                type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
+                std::mem::transmute::<_, RunFileDlg>(f)(null_mut(), null_mut(), null(), null(), null(), 0);
+            }
+            FreeLibrary(sh);
+        }
+        let hook = RUN_CBT.replace(null_mut());
+        if !hook.is_null() {
+            UnhookWindowsHookEx(hook);
+        }
+        if com {
+            windows::Win32::System::Com::CoUninitialize();
         }
     });
 }
