@@ -251,6 +251,10 @@ mod tests {
         assert_eq!(parse_action(&v), Some(Action::Data(vec![1, 2, 3])));
 
         let mut v = vec![];
+        sz(&mut v, "Data", r"{\rtf1}");
+        assert_eq!(parse_action(&v), Some(Action::Data(br"{\rtf1}".to_vec())));
+
+        let mut v = vec![];
         sz(&mut v, "NullFile", "");
         sz(&mut v, "Handler", "{ceefea1b-3e29-4ef1-b34c-fec79c4f70af}");
         assert_eq!(parse_action(&v), None, "shell extension handlers cannot be made by us");

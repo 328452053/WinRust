@@ -52,6 +52,8 @@ pub(super) fn parse_action(vals: &[(String, u32, Vec<u8>)]) -> Option<Action> {
     if let Some((_, _, bytes)) = vals.iter().find(|(n, ty, _)| n.eq_ignore_ascii_case("Data") && *ty == 3) {
         return Some(Action::Data(bytes.clone()));
     }
+    // text is allowed as well: Windows 10 registers "Rich Text Document" (.rtf) this way
+    if let Some(text) = str_value(vals, "Data") { return Some(Action::Data(text.into_bytes())); }
     if has("NullFile") { return Some(Action::Empty); }
     None
 }
