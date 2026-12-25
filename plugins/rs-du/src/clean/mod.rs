@@ -180,7 +180,9 @@ mod system;
 use own_bin::own_bin;
 use system::{free_space, measure, records_access, system_items, system_tool};
 
-pub use quarantine::{purge, restore};
+pub use quarantine::{purge, quarantined, restore};
+#[cfg(test)]
+pub(crate) use quarantine::non_empty_list;
 use quarantine::{quarantine, remove};
 #[cfg(test)]
 use quarantine::{parse, save};

@@ -1,7 +1,8 @@
 // rs-du [X:] [--top N] [--depth D] [--logical] [--json]
 // rs-du [X:] --clean --ask       numbered list by risk, asks what to clean, waits for Enter at the end (used by the topbar menu)
 // rs-du [X:] --clean [--apply [--all|--safe]]   list (or delete: default = green+yellow, --all = everything, --safe = green only)
-// rs-du [X:] --restore | --purge   bring quarantined files back | empty the quarantine now (it also empties itself after 30 days)
+// rs-du [X:] --restore | --purge   bring quarantined files back | empty the quarantine now
+// rs-du [X:] --purge-old   delete what has been quarantined for 30 days (run by WinRust's hourly task)
 #[macro_use]
 extern crate winrust_common;
 mod clean;
@@ -80,7 +81,7 @@ fn depth_of(recs: &HashMap<u32, Rec>, mut id: u32, cap: usize) -> usize {
     d
 }
 
-fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize, usize)> {
+fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(Option<char>, usize, usize)> {
     let mut args = args.into_iter();
     let (mut drive, mut top, mut depth) = (None, None, None);
     while let Some(arg) = args.next() {
@@ -89,14 +90,14 @@ fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize
                 let value = args.next()?.parse().ok()?;
                 (if arg == "--top" { &mut top } else { &mut depth }).get_or_insert(value);
             }
-            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" => {}
+            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" | "--purge-old" => {}
             _ => match arg.as_bytes() {
                 [c, b':'] | [c, b':', b'\\' | b'/'] if c.is_ascii_alphabetic() && drive.is_none() => drive = Some(c.to_ascii_uppercase() as char),
                 _ => return None,
             },
         }
     }
-    Some((drive.unwrap_or('C'), top.unwrap_or(20), depth.unwrap_or(2)))
+    Some((drive, top.unwrap_or(20), depth.unwrap_or(2)))
 }
 
 fn main() {
@@ -104,12 +105,19 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {
-        eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge]");
+        eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge | --purge-old]");
         std::process::exit(2);
     };
     let (logical, json) = (flag("--logical"), flag("--json"));
-    if flag("--restore") { return clean::restore(drive); }
-    if flag("--purge") { return clean::purge(drive, true); }
+    if flag("--restore") || flag("--purge") || flag("--purge-old") {
+        // each drive has its own quarantine, and hints name no drive: without one, cover every drive with queued items
+        let drives = drive.map_or_else(clean::quarantined, |d| vec![d]);
+        for d in drives {
+            if flag("--restore") { clean::restore(d); } else { clean::purge(d, flag("--purge")); }
+        }
+        return;
+    }
+    let drive = drive.unwrap_or('C');
     let t = std::time::Instant::now();
     let out = scan_detailed(drive).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
     for issue in &out.issues { eprintln!("{}", issue.message()); }
@@ -144,15 +152,34 @@ mod tests {
 
     #[test]
     fn explicit_volume_never_falls_back_to_c() {
-        assert_eq!(scan_args(["--json"]), Some(('C', 20, 2)));
+        assert_eq!(scan_args(["--json"]), Some((None, 20, 2)));
         for target in ["d:", r"D:\", "d:/"] {
-            assert_eq!(scan_args(["--top", "7", target, "--depth", "0", "--json"]), Some(('D', 7, 0)));
+            assert_eq!(scan_args(["--top", "7", target, "--depth", "0", "--json"]), Some((Some('D'), 7, 0)));
         }
+        assert_eq!(scan_args(["--top", "10", "--restore"]), Some((None, 10, 2)));
+        assert_eq!(scan_args(["--purge-old"]), Some((None, 20, 2)));
+        assert_eq!(scan_args(["d:", "--purge-old"]), Some((Some('D'), 20, 2)));
         for target in [r"D:\folder", "1:", "D", r"\\server\share", ""] {
             assert_eq!(scan_args([target]), None);
         }
         assert_eq!(scan_args(["C:", "D:"]), None);
         assert_eq!(scan_args(["--depth", r"D:\"]), None);
+    }
+
+    #[test]
+    fn empty_quarantine_list_is_ignored() {
+        let d = env::temp_dir().join(format!("rs-du-test-qlist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let missing = d.join("missing.tsv");
+        let empty = d.join("empty.tsv");
+        let filled = d.join("filled.tsv");
+        fs::write(&empty, "").unwrap();
+        fs::write(&filled, "1\tC:\\a\tC:\\.rs-du-quarantine\\1\\a\n").unwrap();
+        assert!(!clean::non_empty_list(&missing));
+        assert!(!clean::non_empty_list(&empty));
+        assert!(clean::non_empty_list(&filled));
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
