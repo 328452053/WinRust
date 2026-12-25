@@ -54,7 +54,7 @@ impl Adapter {
             return t!("Не подключено", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено").into();
         }
         match (self.internet, self.ipv4.first()) {
-            (Some(true), _) => t!("Интернет", "Internet", ja: "インターネット", pt: "Internet", zh: "互联网", es: "Internet", tr: "İnternet", tw: "網際網路", uk: "Інтернет").into(),
+            (Some(true), _) => t!("Интернет", "Internet", ja: "インターネット", pt: "Internet", zh: "互联网", es: "Internet", tr: "İnternet", tw: "網際網路", uk: "Інтернет", fr: "Internet", de: "Internet", tr: "İnternet").into(),
             (_, Some((ip, _))) if apipa(ip) && self.ipv6.is_empty() => t!("Нет адреса (DHCP)", "No address (DHCP)", ja: "アドレスなし (DHCP)", pt: "Sem endereço (DHCP)", zh: "无地址 (DHCP)", es: "Sin dirección (DHCP)", de: "Keine Adresse (DHCP)", fr: "Aucune adresse (DHCP)", tr: "Adres yok (DHCP)", tw: "無位址 (DHCP)", uk: "Немає адреси (DHCP)").into(),
             (Some(false), _) => t!("Без интернета", "No internet", ja: "インターネットなし", pt: "Sem internet", zh: "无法访问互联网", es: "Sin internet", de: "Kein Internet", fr: "Pas d’accès à Internet", tr: "İnternet yok", tw: "無網際網路存取", uk: "Без інтернету").into(),
             _ => t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(),
@@ -71,7 +71,7 @@ impl Adapter {
     /// (label, value) rows of the expanded adapter.
     pub fn details(&self) -> Vec<(String, String)> {
         let join = |v: Vec<String>| if v.is_empty() { "—".to_string() } else { v.join(", ") };
-        let mut out = vec![(t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", es: "Descripción", de: "Beschreibung", tr: "Açıklama", tw: "描述", uk: "Опис").to_string(), self.desc.clone())];
+        let mut out = vec![(t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", es: "Descripción", de: "Beschreibung", tr: "Açıklama", tw: "描述", uk: "Опис", fr: "Description", de: "Beschreibung", tr: "Açıklama").to_string(), self.desc.clone())];
         if self.up {
             // an unplugged adapter keeps a link-local address and Windows' placeholder DNS: noise, not shown
             out.push(("IPv4".into(), join(self.ipv4.iter().map(|(ip, p)| format!("{ip}/{p}")).collect())));
