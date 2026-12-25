@@ -82,7 +82,7 @@ pub fn start_real_taskmgr(args: &str, elevate: bool) -> bool {
 /// explorer.exe, который после закрытия диалога висит ещё десятки секунд (своё время жизни COM-сервера).
 pub fn run_task(cmd: &str) -> bool {
     use winapi::um::processthreadsapi::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW};
-    let cmd = cmd.trim();
+    let cmd = &expand(cmd.trim());
     if cmd.is_empty() {
         return false;
     }
@@ -97,9 +97,37 @@ pub fn run_task(cmd: &str) -> bool {
             CloseHandle(pi.hThread);
             return true;
         }
-        let (op, file) = (wide("open"), wide(cmd));
-        winapi::um::shellapi::ShellExecuteW(null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) as usize > 32
+        let open = |file: &str, args: &str| {
+            let (op, file, args) = (wide("open"), wide(file), wide(args));
+            winapi::um::shellapi::ShellExecuteW(null_mut(), op.as_ptr(), file.as_ptr(), args.as_ptr(), std::ptr::null(), 1) as usize > 32
+        };
+        // "chrome https://…": only the shell knows where such a program is (App Paths), and it wants its arguments apart
+        open(cmd, "") || split_args(cmd).is_some_and(|(file, args)| open(file, args))
     }
+}
+
+/// The program and its arguments, when there are any.
+fn split_args(cmd: &str) -> Option<(&str, &str)> {
+    let (file, args) = match cmd.strip_prefix('"') {
+        Some(rest) => rest.split_once('"')?,
+        None => cmd.split_once(' ')?,
+    };
+    let args = args.trim();
+    (!args.is_empty()).then_some((file, args))
+}
+
+/// `%VARIABLES%` put in; unknown ones stay as typed.
+fn expand(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some((before, after)) = rest.split_once('%') {
+        out += before;
+        match after.split_once('%').and_then(|(name, tail)| Some((std::env::var(name).ok().filter(|_| !name.is_empty())?, tail))) {
+            Some((value, tail)) => { out += &value; rest = tail; }
+            None => { out.push('%'); rest = after; }
+        }
+    }
+    out + rest
 }
 
 // ---------- запуск с обычными правами ----------
@@ -152,3 +180,22 @@ pub fn run_unelevated(donors: &[u32], cmdline: &str) -> bool {
     false
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_line_is_split_into_program_and_arguments() {
+        assert_eq!(split_args("msedge https://example.com /x"), Some(("msedge", "https://example.com /x")));
+        assert_eq!(split_args(r#""C:\My Apps\a.exe"  -v"#), Some((r"C:\My Apps\a.exe", "-v")));
+        assert_eq!(split_args("msedge"), None);
+        assert_eq!(split_args(r#""C:\My Apps\a.exe""#), None);
+    }
+
+    #[test]
+    fn known_variables_are_put_in() {
+        let path = std::env::var("PATH").unwrap();
+        assert_eq!(expand("a %PATH% b"), format!("a {path} b"));
+        assert_eq!(expand("50% %no such one% %%"), "50% %no such one% %%");
+    }
+}
