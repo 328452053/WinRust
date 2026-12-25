@@ -3,7 +3,7 @@
 // Left/Right, Space, Backspace, PgUp/PgDn: previous / next    Home/End: first / last    wheel: zoom    pub(crate) drag: pan
 // + / -: zoom    F11: full screen, Esc leaves it
 // double click, F: fit <-> 100%    1: 100%    R / Shift+R: turn right / left    Del: to the Recycle Bin    Esc: close
-// Moving the mouse shows buttons for previous, rotate and next.
+// Moving the mouse shows buttons for previous, rotate and next. A right click opens a menu; Ctrl+C copies the picture.
 // Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
 // Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
 mod album;
@@ -12,6 +12,7 @@ mod cache;
 mod decode;
 mod frame;
 mod full;
+mod menu;
 mod render;
 mod wndproc;
 use std::{
@@ -277,6 +278,8 @@ mod tests {
             assert_eq!(photo_key_action(&t, VK_SUBTRACT as u32, mods), Some(KeyAction::Zoom(false)));
         }
         assert_eq!(photo_key_action(&t, VK_F11 as u32, 0), Some(KeyAction::FullScreen));
+        assert_eq!(photo_key_action(&t, b'C' as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Copy));
+        assert_eq!(photo_key_action(&t, b'C' as u32, 0), None);
 
         // Rebinding another tool to PgDn / PgUp / 0 does not disable PhotoView's keys
         let mut other = t;
