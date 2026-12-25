@@ -19,7 +19,7 @@ use std::{
 mod common;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, NAMED, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
+use winrust_common::search::{Exclude, NAMED, NAMED_ALL, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -29,11 +29,13 @@ use windows_sys::Win32::{
 
 mod index;
 mod install;
+mod links;
 mod ntfs;
 mod search;
 mod watch;
 use index::*;
 use install::*;
+use links::*;
 use ntfs::*;
 use search::*;
 
@@ -53,13 +55,14 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
+    winrust_common::mem::enable_privilege("SeBackupPrivilege"); // `names_of` also opens files closed to SYSTEM
     let h = open_volume(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     let t = Instant::now();
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.
     let (idx, usn, loaded) = match load_saved(drive, &j) {
         Some((idx, usn)) => (idx, usn, true),
-        None => (scan(h)?, j.NextUsn, false),
+        None => (scan(drive, h)?, j.NextUsn, false),
     };
     unsafe { CloseHandle(h) };
     eprintln!("{}", if loaded {
@@ -139,7 +142,7 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
         return Err(winrust_common::t!("использование: rs --bench <запрос>", "usage: rs --bench <term>", zh: "用法：rs --bench <关键词>", ja: "使い方: rs --bench <検索語>", pt: "Uso: rs --bench <termo>", cs: "Použití: rs --bench <výraz>", de: "Aufruf: rs --bench <Suchbegriff>", fr: "Utilisation : rs --bench <terme>", tr: "Kullanım: rs --bench <terim>", ko: "사용법: rs --bench <검색어>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>", es: "uso: rs --bench <term>").into());
     }
     let h = open_volume(drive)?;
-    let idx = scan(h);
+    let idx = scan(drive, h);
     unsafe { CloseHandle(h) };
     let idx = idx?;
     for _ in 0..5 {
@@ -243,7 +246,7 @@ fn main() {
         let t = Instant::now();
         let idx = open_volume(d)
             .and_then(|h| {
-                let r = scan(h);
+                let r = scan(d, h);
                 unsafe { CloseHandle(h) };
                 r
             })

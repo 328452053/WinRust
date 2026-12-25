@@ -169,7 +169,7 @@ pub(crate) fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclud
 }
 
 /// The reply to a file manager's request `\u{2}folder\u{2}\u{2}text` (common/src/search/folder.rs): everything below the folder with
-/// `text`, lowercase, in its name. Empty when there is too much of it.
+/// `text`, lowercase, in its name; `NAMED_ALL` says that nothing is missing. Empty when there is too much of it.
 pub(crate) fn list_named(idx: &Index, drive: char, folder: &str, text: &str, rules: &[Exclude]) -> String {
     let folder = folder.replace('/', "\\").to_lowercase();
     // without the drive: `C:\Users\Docs` -> ["users", "docs"]
@@ -178,7 +178,7 @@ pub(crate) fn list_named(idx: &Index, drive: char, folder: &str, text: &str, rul
     if recs.len() > NAMED_MAX { return String::new(); }
     recs.sort_unstable();
     let paths: Vec<String> = recs.into_iter().map(|rec| full_path(idx, drive, rec)).collect();
-    format!("{NAMED}\n{}", paths.join("\n"))
+    format!("{}\n{}", if idx.complete() { NAMED_ALL } else { NAMED }, paths.join("\n"))
 }
 
 /// Whether record `rec` lies below the folder with these lowercase names; no path is built.

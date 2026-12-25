@@ -1,5 +1,7 @@
 use crate::*;
 
+mod snapshot;
+
 /// Compact file index. A file's slot is its MFT record number (the low 48 bits of the FRN; the sequence
 /// number is dropped), so lookup is a plain Vec index. Names live in one byte arena instead of one
 /// String each. ~12 bytes per slot + the name bytes, about a third of a HashMap<u64, (u64, String)>.
@@ -13,6 +15,16 @@ pub(crate) struct Ent {
 
 const _: () = assert!(size_of::<Ent>() == 10);
 
+/// One more name of a file that has several (hard links). `ents` holds the first.
+#[derive(Clone, Copy)]
+#[repr(C, packed(2))]
+pub(crate) struct Link {
+    rec: u32,
+    name: Ent,
+}
+
+const _: () = assert!(size_of::<Link>() == 14);
+
 #[derive(Default)]
 pub(crate) struct Index {
     pub(crate) ents: Vec<Ent>,
@@ -20,9 +32,15 @@ pub(crate) struct Index {
     live: usize,
     pub(crate) garbage: usize, // arena bytes owned by deleted/renamed entries
     settled: bool,             // after shrink() or a snapshot load: grow in fixed chunks, not by half
+    links: Vec<Link>,          // sorted by record
+    pub(crate) doubt: Vec<u64>, // file references whose names changed in a way the journal does not tell: read again by `resolve`
+    pub(crate) lost: bool,     // some names are missing for good (no room, or the links could not be read): never written to disk
+    pub(crate) current: bool,  // the journal is read up to its end
 }
 
-pub(crate) const MAGIC: &[u8; 8] = b"RSIDX001";
+/// Slots from here on are `links`, those below are record numbers.
+const LINKS: u32 = MAX_REC as u32;
+
 pub(crate) const REC_MASK: u64 = (1 << 48) - 1;
 pub(crate) const MAX_REC: usize = 1 << 28; // ignore absurd record numbers rather than allocating for them
 pub(crate) const MAX_ARENA: usize = u32::MAX as usize;
@@ -37,11 +55,88 @@ impl Index {
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.live
+        self.live + self.links.len()
     }
 
+    /// Whether every name on the drive is in here, up to what happened in the last moment.
+    pub(crate) fn complete(&self) -> bool {
+        self.current && !self.lost && self.doubt.is_empty()
+    }
+
+    /// The only name of a file: it takes the place of all it had.
     pub(crate) fn insert(&mut self, frn: u64, parent: u64, name: &str) {
+        self.drop_links((frn & REC_MASK) as u32);
         self.insert_with_limit(frn, parent, name, MAX_ARENA);
+        self.lost |= self.get((frn & REC_MASK) as u32) != Some(((parent & REC_MASK) as u32, name));
+    }
+
+    /// Where the further names of a record are in `links`.
+    fn links_of(&self, rec: u32) -> std::ops::Range<usize> {
+        let from = self.links.partition_point(|l| l.rec < rec);
+        from..from + self.links[from..].iter().take_while(|l| l.rec == rec).count()
+    }
+
+    pub(crate) fn has_links(&self, frn: u64) -> bool {
+        !self.links_of((frn & REC_MASK) as u32).is_empty()
+    }
+
+    fn drop_links(&mut self, rec: u32) {
+        let at = self.links_of(rec);
+        self.garbage += self.links.drain(at).map(|l| l.name.len as usize).sum::<usize>();
+    }
+
+    /// One more name of a file that is in the index; the one it has already is passed over. `sort_links` must follow.
+    pub(crate) fn add_link(&mut self, frn: u64, parent: u64, name: &str) {
+        let (rec, parent) = ((frn & REC_MASK) as u32, (parent & REC_MASK) as u32);
+        if name.is_empty() || self.get(rec).is_none_or(|has| has == (parent, name)) {
+            return;
+        }
+        if !arena_fits(self.arena.len(), name.len(), MAX_ARENA) {
+            self.compact();
+        }
+        if !arena_fits(self.arena.len(), name.len(), MAX_ARENA) || self.links.len() >= (u32::MAX - LINKS) as usize {
+            self.lost = true;
+            return;
+        }
+        if self.links.len() == self.links.capacity() {
+            self.links.reserve_exact(self.slack(1 << 12, self.links.len()));
+        }
+        let name = Ent { parent, off: self.push_name(name), len: name.len() as u16 };
+        self.links.push(Link { rec, name });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn links_size(&self) -> usize { self.links.capacity() * size_of::<Link>() }
+
+    pub(crate) fn sort_links(&mut self) {
+        self.links.sort_by_key(|l| l.rec);
+    }
+
+    /// All names of some files, as the disk has them now. The table is gone through once for all of them.
+    pub(crate) fn set_names(&mut self, mut files: Vec<(u64, Vec<(u64, String)>)>) {
+        files.sort_unstable_by_key(|f| f.0 & REC_MASK);
+        let garbage = &mut self.garbage;
+        self.links.retain(|l| {
+            let stays = files.binary_search_by_key(&u64::from(l.rec), |f| f.0 & REC_MASK).is_err();
+            if !stays { *garbage += l.name.len as usize; }
+            stays
+        });
+        for (frn, names) in &files {
+            if let Some((parent, name)) = names.first() { self.insert(*frn, *parent, name); }
+        }
+        for (frn, names) in &files {
+            for (parent, name) in names.iter().skip(1) { self.add_link(*frn, *parent, name); }
+        }
+        self.sort_links();
+    }
+
+    fn push_name(&mut self, name: &str) -> u32 {
+        if self.arena.capacity() - self.arena.len() < name.len() {
+            self.arena.reserve_exact(self.slack(1 << 20, self.arena.len()));
+        }
+        let off = self.arena.len() as u32; // the callers checked MAX_ARENA
+        self.arena.extend_from_slice(name.as_bytes());
+        off
     }
 
     fn insert_with_limit(&mut self, frn: u64, parent: u64, name: &str, arena_limit: usize) {
@@ -69,9 +164,6 @@ impl Index {
                 return;
             }
         }
-        let Ok(off) = u32::try_from(self.arena.len()) else {
-            return;
-        };
         if rec >= self.ents.len() {
             if rec >= self.ents.capacity() {
                 self.ents.reserve_exact(rec + 1 - self.ents.len() + self.slack(1 << 16, self.ents.len()));
@@ -84,10 +176,7 @@ impl Index {
         } else {
             self.live += 1;
         }
-        if self.arena.capacity() - self.arena.len() < name.len() {
-            self.arena.reserve_exact(self.slack(1 << 20, self.arena.len()));
-        }
-        self.arena.extend_from_slice(name.as_bytes());
+        let off = self.push_name(name);
         self.ents[rec] = Ent { parent: (parent & REC_MASK) as u32, off, len: name.len() as u16 };
         // a dead name is kept until it is an eighth of the arena (was a third: ~4 MB held for nothing on a busy disk)
         if self.garbage > (2 << 20) && self.garbage * 8 > self.arena.len() {
@@ -102,6 +191,7 @@ impl Index {
     }
 
     pub(crate) fn remove(&mut self, frn: u64) {
+        self.drop_links((frn & REC_MASK) as u32);
         if let Some(e) = self.ents.get_mut((frn & REC_MASK) as usize) {
             if e.len > 0 {
                 self.garbage += e.len as usize;
@@ -116,18 +206,22 @@ impl Index {
         unsafe { std::str::from_utf8_unchecked(&self.arena[e.off as usize..e.off as usize + e.len as usize]) }
     }
 
-    /// (parent record, name) of a live record.
-    pub(crate) fn get(&self, rec: u32) -> Option<(u32, &str)> {
-        self.ents.get(rec as usize).filter(|e| e.len > 0).map(|e| (e.parent, self.name(e)))
+    /// (parent record, name) of a live slot: a record number, or a further name of a file as `par_filter_map` gives it.
+    pub(crate) fn get(&self, slot: u32) -> Option<(u32, &str)> {
+        let e = match slot.checked_sub(LINKS) {
+            Some(i) => self.links.get(i as usize).map(|l| l.name),
+            None => self.ents.get(slot as usize).copied(),
+        };
+        e.filter(|e| e.len > 0).map(|e| (e.parent, self.name(&e)))
     }
 
-    /// `f(record number, name)` over every live entry, split across all cores; results keep record order.
+    /// `f(slot, name)` over every live name, split across all cores; results keep the order of the slots.
     pub(crate) fn par_filter_map<T: Send>(&self, f: impl Fn(u32, &str) -> Option<T> + Sync) -> Vec<T> {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
         let chunk = self.ents.len().div_ceil(threads).max(1);
         std::thread::scope(|s| {
             let f = &f;
-            let jobs: Vec<_> = self
+            let mut jobs: Vec<_> = self
                 .ents
                 .chunks(chunk)
                 .enumerate()
@@ -138,13 +232,17 @@ impl Index {
                     })
                 })
                 .collect();
+            jobs.extend(self.links.chunks(chunk).enumerate().map(|(ci, c)| {
+                s.spawn(move || c.iter().enumerate().filter_map(|(i, l)| f(LINKS + (ci * chunk + i) as u32, self.name(&{ l.name }))).collect())
+            }));
             jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
         })
     }
 
     pub(crate) fn compact(&mut self) {
         let mut arena = Vec::with_capacity(self.arena.len().saturating_sub(self.garbage));
-        for e in self.ents.iter_mut().filter(|e| e.len > 0) {
+        // references into the packed table are fine: `Ent` has the same packing
+        for e in self.ents.iter_mut().filter(|e| e.len > 0).chain(self.links.iter_mut().map(|l| &mut l.name)) {
             let s = e.off as usize;
             let off = u32::try_from(arena.len()).expect("live arena fits in u32");
             arena.extend_from_slice(&self.arena[s..s + e.len as usize]);
@@ -154,70 +252,19 @@ impl Index {
         self.garbage = 0;
     }
 
-    /// Snapshot file: header, then the slots, then the name arena. `jid`/`usn` = the journal position the
-    /// snapshot is consistent with, so a later run can replay only what changed since.
-    pub(crate) fn write_to(&self, w: &mut impl Write, jid: u64, usn: i64) -> io::Result<()> {
-        w.write_all(MAGIC)?;
-        for v in [jid, usn as u64, self.ents.len() as u64, self.arena.len() as u64, self.live as u64] {
-            w.write_all(&v.to_le_bytes())?;
-        }
-        for e in &self.ents {
-            w.write_all(&e.parent.to_le_bytes())?;
-            w.write_all(&e.off.to_le_bytes())?;
-            w.write_all(&e.len.to_le_bytes())?;
-            w.write_all(&[0, 0])?;
-        }
-        w.write_all(&self.arena)
-    }
-
-    /// Inverse of write_to. None for anything that is not a fully consistent snapshot: the arena is read
-    /// back through `from_utf8_unchecked`, so every live name is re-validated here.
-    pub(crate) fn read_from(b: &[u8]) -> Option<(Index, u64, i64)> {
-        const HEADER: usize = 8 + 5 * 8;
-        if b.len() < HEADER || &b[..8] != MAGIC {
-            return None;
-        }
-        let num = |i: usize| u64::from_le_bytes(b[8 + i * 8..16 + i * 8].try_into().unwrap());
-        let (jid, usn) = (num(0), num(1) as i64);
-        let n_ents = usize::try_from(num(2)).ok()?;
-        let arena_len = usize::try_from(num(3)).ok()?;
-        let live = usize::try_from(num(4)).ok()?;
-        if n_ents > MAX_REC || arena_len > MAX_ARENA {
-            return None;
-        }
-        let table_end = HEADER.checked_add(n_ents.checked_mul(12)?)?;
-        if table_end.checked_add(arena_len) != Some(b.len()) {
-            return None;
-        }
-        let arena = b[table_end..].to_vec();
-        let (mut ents, mut seen, mut used) = (Vec::with_capacity(n_ents), 0usize, 0usize);
-        for c in b[HEADER..table_end].as_chunks::<12>().0 {
-            let e = Ent { parent: u32::from_le_bytes(c[0..4].try_into().unwrap()), off: u32::from_le_bytes(c[4..8].try_into().unwrap()), len: u16::from_le_bytes(c[8..10].try_into().unwrap()) };
-            if e.len > 0 {
-                let end = (e.off as usize).checked_add(e.len as usize)?;
-                let name = arena.get(e.off as usize..end)?;
-                std::str::from_utf8(name).ok()?;
-                seen += 1;
-                used = used.checked_add(e.len as usize)?;
-            }
-            ents.push(e);
-        }
-        let garbage = arena_len.checked_sub(used)?;
-        (seen == live).then_some((Index { ents, arena, live, garbage, settled: true }, jid, usn))
-    }
-
     /// Drop the slack left by growth; call once after the initial scan.
     pub(crate) fn shrink(&mut self) {
         self.compact();
         self.ents.shrink_to_fit();
         self.arena.shrink_to_fit();
+        self.links.shrink_to_fit();
         self.settled = true;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{*, snapshot::{HEADER, MAGIC}};
 
     #[test]
     fn scan_grows_by_half_then_in_chunks() {
@@ -243,7 +290,7 @@ mod tests {
     fn raw_snapshot(n_ents: u64, arena_len: u64, live: u64, ents: &[(u32, u32, u16)], arena: &[u8]) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(MAGIC);
-        for v in [1u64, 2, n_ents, arena_len, live] {
+        for v in [1u64, 2, n_ents, arena_len, live, 0, 0] {
             b.extend_from_slice(&v.to_le_bytes());
         }
         for &(parent, off, len) in ents {
@@ -258,7 +305,6 @@ mod tests {
 
     #[test]
     fn read_from_rejects_overflowing_arena_len() {
-        const HEADER: usize = 8 + 5 * 8;
         assert!(Index::read_from(&raw_snapshot(0, u64::MAX, 0, &[], &[])).is_none());
         assert!(Index::read_from(&raw_snapshot(0, (usize::MAX - HEADER + 1) as u64, 0, &[], &[])).is_none());
         // HEADER + 1 * 12 + (usize::MAX - 11) wraps to HEADER == b.len() under unchecked arithmetic

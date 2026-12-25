@@ -41,7 +41,15 @@ pub(crate) fn records(b: &[u8], mut f: impl FnMut(u64, u64, u32, String)) {
     }
 }
 
-pub(crate) fn scan(h: HANDLE) -> Result<Index, String> {
+/// All names on the drive.
+pub(crate) fn scan(drive: char, h: HANDLE) -> Result<Index, String> {
+    let mut idx = enumerate(h)?;
+    learn_links(drive, h, &mut idx);
+    Ok(idx)
+}
+
+/// One name of every file.
+pub(crate) fn enumerate(h: HANDLE) -> Result<Index, String> {
     let mut idx = Index::new();
     let mut med = MFT_ENUM_DATA_V0 { StartFileReferenceNumber: 0, LowUsn: 0, HighUsn: i64::MAX };
     let mut buf = vec![0u8; 1 << 20];
@@ -118,12 +126,15 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
         Ok(h) => h,
         Err(e) => return eprintln!("{e}"),
     };
-    let mask = USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE | USN_REASON_RENAME_NEW_NAME;
+    let mask = USN_REASON_HARD_LINK_CHANGE | USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE | USN_REASON_RENAME_NEW_NAME;
+    let at_end = |usn| journal(h).is_ok_and(|j| usn >= j.NextUsn);
     let mut buf = vec![0u8; 1 << 16];
     let (jid, mut usn) = {
-        let g = lock(sh);
+        let mut g = lock(sh);
+        g.idx.current = at_end(g.usn); // on a quiet drive the first read below waits for the next change
         (g.jid, g.usn)
     };
+    resolve(h, sh);
     loop {
         let rd = READ_USN_JOURNAL_DATA_V0 { StartUsn: usn, ReasonMask: mask, ReturnOnlyOnClose: 0, Timeout: 1, BytesToWaitFor: 1, UsnJournalID: jid };
         let mut n = 0u32;
@@ -139,17 +150,14 @@ pub(crate) fn tail(drive: char, sh: &Mutex<Shared>) {
         usn = i64::from_le_bytes(b[..8].try_into().unwrap());
         let mut g = lock(sh);
         if b.len() > 8 {
-            records(b, |frn, parent, reason, name| {
-                if reason & USN_REASON_FILE_DELETE != 0 {
-                    g.idx.remove(frn);
-                } else {
-                    g.idx.insert(frn, parent, &name);
-                }
-            });
+            records(b, |frn, parent, reason, name| apply(&mut g.idx, frn, parent, reason, &name));
         }
         g.usn = usn;
+        let wait = caught_up(from, usn, buf.len());
+        g.idx.current = wait || at_end(usn);
         drop(g);
-        if caught_up(from, usn, buf.len()) {
+        resolve(h, sh);
+        if wait {
             thread::sleep(GATHER);
         }
     }
@@ -178,12 +186,13 @@ pub(crate) fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
         if catch_unwind(AssertUnwindSafe(|| tail(drive, &sh))).is_err() {
             lock(&sh).saved = Some(i64::MAX); // half a change may be in it: not written to disk, scanned again below
         }
+        lock(&sh).idx.current = false; // nobody follows the journal until then
         backoff = next_backoff(backoff, t0.elapsed());
         thread::sleep(Duration::from_secs(backoff)); // never spin or hammer a resetting disk
         loop {
             match open_volume(drive).and_then(|h| {
                 // cursor first, then scan: nothing is missed
-                let r = journal(h).and_then(|j| scan(h).map(|idx| (idx, j)));
+                let r = journal(h).and_then(|j| scan(drive, h).map(|idx| (idx, j)));
                 unsafe { CloseHandle(h) };
                 r
             }) {
@@ -220,11 +229,11 @@ pub(crate) fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::R
     let mut bytes = Vec::new();
     {
         let mut g = lock(sh);
-        if g.saved.is_some_and(|at| g.usn - at < SAVE_STEP) {
+        if g.idx.lost || g.saved.is_some_and(|at| g.usn - at < SAVE_STEP) {
             return Ok(());
         }
         // Reserve exactly one snapshot, transiently. A failed allocation leaves `saved` as it was.
-        bytes.try_reserve_exact(48 + 12 * g.idx.ents.len() + g.idx.arena.len()).map_err(io::Error::other)?;
+        bytes.try_reserve_exact(g.idx.snapshot_len()).map_err(io::Error::other)?;
         g.idx.write_to(&mut bytes, g.jid, g.usn)?;
         g.saved = Some(g.usn);
     }
