@@ -124,7 +124,7 @@ impl Data {
         if out.is_empty() {
             out.push(t!("Всё в порядке: ни один процесс не потребляет заметно больше обычного.", "All good: no process uses noticeably more than usual.", ja: "問題なし: 通常より大幅に多く使用しているプロセスはありません。", pt: "Tudo certo: nenhum processo usa visivelmente mais que o normal.", zh: "一切正常：没有进程的占用明显高于平时。", es: "Todo bien: ningún proceso usa bastante más de lo normal.", de: "Alles in Ordnung: Kein Prozess verbraucht spürbar mehr als üblich.", fr: "Tout va bien : aucun processus n’utilise sensiblement plus de ressources que d’habitude.", tr: "Her şey yolunda: hiçbir işlem normalden belirgin biçimde fazla kaynak kullanmıyor.", tw: "一切正常：沒有任何處理程序的資源佔用明顯高於平時。", uk: "Усе гаразд: жоден процес не споживає помітно більше звичайного.").into());
         }
-        if self.cpu_prev_fold.is_some() && drv < 5.0 {
+        if self.cpu_has_prev && drv < 5.0 {
             out.push(tf!("Драйверы в норме: DPC {:.1}%, прерывания {:.1}% времени ЦП.", "Drivers are fine: DPC {:.1}%, interrupts {:.1}% of CPU time.", ja: "ドライバーは正常: DPC {:.1}%、割り込み {:.1}% (CPU 時間に対して)。", pt: "Drivers em ordem: DPC {:.1}%, interrupções {:.1}% do tempo da CPU.", zh: "驱动程序正常：DPC 占 {:.1}%，中断占 CPU 时间的 {:.1}%。", es: "Los controladores están bien: DPC {:.1}%, interrupciones {:.1}% del tiempo de CPU.", de: "Treiber sind in Ordnung: DPC {:.1} %, Interrupts {:.1} % der CPU-Zeit.", fr: "Les pilotes fonctionnent normalement : DPC { :.1} %, interruptions { :.1} % du temps processeur.", tr: "Sürücüler iyi durumda: DPC %{:.1}, kesmeler CPU süresinin %{:.1} kadarı.", tw: "驅動程式正常：DPC 佔 {:.1}%，中斷佔 CPU 時間的 {:.1}%。", uk: "Драйвери в нормі: DPC {:.1}%, переривання {:.1}% часу ЦП.", self.dpc_pct, self.intr_pct));
         }
         if self.is_admin {
@@ -160,6 +160,24 @@ mod boot_tests {
         log.slow = vec![("onedrive.exe".into(), "Microsoft OneDrive".into(), 2100)];
         let h = super::boot_hint(&log).unwrap();
         assert!(h.contains("последняя 41 с") && h.contains("Предыдущие: 52 с") && h.contains("Microsoft OneDrive (+2,1 с)"), "{h}");
+    }
+
+    #[test]
+    fn driver_hint_follows_cpu_has_prev_and_threshold() {
+        let mut d = crate::data::Data::new(crate::store::Settings::default());
+        d.cpu_has_prev = false;
+        d.dpc_pct = 0.2;
+        d.intr_pct = 0.1;
+        assert!(!d.hints().iter().any(|h| h.contains("DPC")));
+
+        d.cpu_has_prev = true;
+        assert!(d.hints().iter().any(|h| h.contains("Драйверы в норме") && h.contains("DPC 0.2%")));
+
+        d.dpc_pct = 4.0;
+        d.intr_pct = 1.5;
+        let hs = d.hints();
+        assert!(hs.iter().any(|h| h.contains("Драйверы заняли")));
+        assert!(!hs.iter().any(|h| h.contains("Драйверы в норме")));
     }
 }
 

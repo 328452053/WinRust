@@ -1,6 +1,6 @@
 //! Медленная часть такта: опрос процессов, сети и счётчиков PDH, 15–45 мс (замер на этом ПК). В окне она идёт в своём
 //! потоке, иначе прокрутка и наведение замирали бы на каждом такте; `Data::apply` забирает готовое.
-use super::{Data, slow::{Slow, SlowSample}, warm};
+use super::{Data, cpu::{CpuReader, CpuSample}, slow::{Slow, SlowSample}, warm};
 use crate::perf;
 use std::{sync::{Arc, Mutex, MutexGuard}, time::Instant};
 use sysinfo::{Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -11,6 +11,7 @@ pub struct Sources {
     pub(super) nets: Networks,
     pub(super) perf: Option<perf::Perf>,
     pub(super) prev: Instant,
+    pub(super) cpu: CpuReader,
     pub(super) slow: Slow,
 }
 
@@ -19,6 +20,7 @@ pub struct Gathered {
     pub(super) dt: f64,
     /// Сколько прошло на самом деле: байты накоплены за всё это время (пауза, сон).
     pub(super) real: f64,
+    pub(super) cpu: CpuSample,
     pub(super) sample: perf::Sample,
     pub(super) slow: SlowSample,
 }
@@ -32,17 +34,17 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
     let real = s.prev.elapsed().as_secs_f64().max(0.3);
     let dt = real.min(5.0);
     s.prev = Instant::now();
-    s.sys.refresh_cpu_usage();
     s.sys.refresh_memory();
     let kind = ProcessRefreshKind::nothing()
-        .with_cpu()
         .with_memory()
         .with_disk_usage()
         .with_exe(UpdateKind::OnlyIfNotSet)
         .with_cmd(UpdateKind::OnlyIfNotSet);
     s.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+    // Use kernel processor counters + GetProcessTimes instead of sysinfo's per-process GetSystemTimes (#2298).
+    let cpu = s.cpu.read(s.sys.processes().keys().map(|p| p.as_u32()));
     s.nets.refresh(true);
-    Gathered { dt, real, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
+    Gathered { dt, real, cpu, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
 }
 
 impl Data {

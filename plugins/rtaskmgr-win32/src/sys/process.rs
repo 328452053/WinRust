@@ -175,6 +175,24 @@ pub fn process_user(pid: u32) -> Option<String> {
 }
 
 
+/// Creation time and kernel+user CPU time (100 ns units) of a process.
+pub fn process_cpu_time(pid: u32) -> Option<(u64, u64)> {
+    use winapi::{shared::minwindef::FILETIME, um::processthreadsapi::GetProcessTimes};
+    with_proc(pid, PROCESS_QUERY_LIMITED_INFORMATION, |h| unsafe {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut create, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
+        if GetProcessTimes(h, &mut create, &mut exit, &mut kernel, &mut user) == 0 {
+            return None;
+        }
+        Some((filetime_u64(create), filetime_u64(kernel) + filetime_u64(user)))
+    })
+    .flatten()
+}
+
+pub(super) fn filetime_u64(t: winapi::shared::minwindef::FILETIME) -> u64 {
+    ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64
+}
+
 /// Завершает процесс (TerminateProcess).
 pub fn kill(pid: u32) -> bool {
     use winapi::um::{processthreadsapi::TerminateProcess, winnt::PROCESS_TERMINATE};

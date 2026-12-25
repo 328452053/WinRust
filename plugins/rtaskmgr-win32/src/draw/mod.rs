@@ -416,4 +416,40 @@ mod tests {
         let off = tray_desc(NONE);
         assert!(!off.contains("Ctrl+Alt+T") && !off.contains("none"), "{off}");
     }
+
+    #[test]
+    fn cpu_perf_views_cover_all_modes_and_kernel_times() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.refresh();
+        let g = gather(&d.sources());
+        d.apply(g);
+        assert!(!d.cpu_brand.is_empty() && d.cpu_count > 0);
+        assert!(!d.series.cores.is_empty() && d.series.cores.len() == d.series.core_kernel.len());
+        let logical = d.cpu_count.to_string();
+        for cpu_graph in [0u8, 1, 2] {
+            for kernel_times in [false, true] {
+                for summary in [false, true] {
+                    d.cfg.cpu_graph = cpu_graph;
+                    d.cfg.kernel_times = kernel_times;
+                    d.cfg.summary = summary;
+                    for items in [perf_items(&d), perf_items_for(&d, Some(PerfKind::Cpu))] {
+                        let cpu = &items[0];
+                        assert_eq!(cpu.kind, PerfKind::Cpu);
+                        if cpu_graph == 1 {
+                            assert_eq!(cpu.layout, GLayout::Tiles);
+                            assert_eq!(cpu.graphs.len(), d.series.cores.len());
+                        } else {
+                            assert_eq!(cpu.layout, GLayout::Single);
+                            assert_eq!(cpu.graphs.len(), 1);
+                        }
+                        assert!(cpu.graphs.iter().all(|gr| gr.shade.is_some() == kernel_times));
+                        assert!(cpu.thumb.is_some());
+                        assert_eq!(cpu.device, d.cpu_brand);
+                        assert!(cpu.facts.iter().any(|(_, v)| v == &logical));
+                        assert_eq!(perf_metrics(&d, PerfKind::Cpu), cpu.metrics());
+                    }
+                }
+            }
+        }
+    }
 }

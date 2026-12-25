@@ -7,9 +7,10 @@ use std::{
     time::Instant,
 };
 use store::Rule;
-use sysinfo::{Networks, Pid, System};
+use sysinfo::{CpuRefreshKind, Networks, Pid, System};
 
 mod assess;
+mod cpu;
 mod gather;
 mod hints;
 mod refresh;
@@ -174,13 +175,8 @@ pub struct Data {
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
     pub want_gpu_temp: bool,
-    /// Счётчики процессоров прошлого и текущего такта: два буфера, которые меняются местами, без выделения памяти на такт.
-    cpu_prev: Vec<sys::Spi>,
-    cpu_now: Vec<sys::Spi>,
-    /// Счётчики прошлого такта, сложенные по всем процессорам (None — прошлого замера нет).
-    cpu_prev_fold: Option<sys::Spi>,
-    /// Загрузка каждого логического процессора за такт: (всего %, из них в режиме ядра %).
-    pub core_load: Vec<(f32, f32)>,
+    /// Есть ли замер счётчиков процессоров с прошлого такта.
+    pub(super) cpu_has_prev: bool,
     /// Доля времени ЦП в DPC и прерываниях (работа драйверов), % за последний такт
     pub dpc_pct: f32,
     pub intr_pct: f32,
@@ -213,18 +209,23 @@ impl Data {
     }
 
     fn new_inner(cfg: store::Settings, is_admin: bool) -> Data {
+        let mut sys = System::new().expect("sysinfo");
+        sys.refresh_cpu_list(CpuRefreshKind::nothing());
+        let cpu_count = sys.cpus().len();
+        let cpu_brand = sys.cpus().first().map_or(String::new(), |c| c.brand().trim().to_string());
         Data {
             src: Arc::new(Mutex::new(gather::Sources {
-                sys: System::new().expect("sysinfo"),
+                sys,
                 nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
                 perf: None,
                 prev: Instant::now(),
+                cpu: Default::default(),
                 slow: Default::default(),
             })),
             mem_used: 0,
             mem_total: 0,
-            cpu_brand: String::new(),
-            cpu_count: 0,
+            cpu_brand,
+            cpu_count,
             procs: vec![],
             ema: HashMap::new(),
             svcs: vec![],
@@ -263,10 +264,7 @@ impl Data {
             nics: vec![],
             user_cache: HashMap::new(),
             want_gpu_temp: false,
-            cpu_prev: vec![],
-            cpu_now: vec![],
-            cpu_prev_fold: None,
-            core_load: vec![],
+            cpu_has_prev: false,
             dpc_pct: 0.0,
             intr_pct: 0.0,
             hung: vec![],
@@ -402,15 +400,27 @@ mod tests {
     #[test]
     fn refresh_fills_processes_and_series() {
         let mut d = Data::new(store::Settings::default());
+        assert!(d.cpu_count > 0);
+        assert!(!d.cpu_brand.is_empty());
         d.refresh();
+        assert!(d.series.cpu.is_empty());
+        assert!(d.series.cores.is_empty());
+        assert!(d.cpu_has_prev);
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let src = d.sources(); // as the window does it: read on another thread, taken in on this one
         let g = std::thread::spawn(move || gather(&src)).join().unwrap();
         d.apply(g);
+        assert!(d.cpu_count > 0 && !d.cpu_brand.is_empty() && d.cpu_has_prev);
+        assert!((0.0..=100.0).contains(&d.cpu_total) && (0.0..=100.0).contains(&d.cpu_kernel));
         assert!(d.procs.len() > 20);
         assert!(d.procs.iter().any(|p| p.pid == std::process::id()));
+        assert!(d.procs.iter().all(|p| (0.0..=100.0).contains(&p.cpu)));
+        assert!(d.ema.contains_key(&std::process::id()));
         assert_eq!(d.series.cpu.len(), 1); // первый замер отбрасывается
+        assert_eq!(d.series.kernel.len(), 1);
+        assert!(!d.series.cores.is_empty() && d.series.cores.len() == d.series.core_kernel.len());
+        assert!(d.series.cores.iter().all(|q| q.len() == 1) && d.series.core_kernel.iter().all(|q| q.len() == 1));
         assert!(d.meminfo.processes > 0);
-        assert!(!d.hints().is_empty());
+        assert!(d.hints().iter().any(|h| h.contains("DPC")));
     }
 }

@@ -4,7 +4,7 @@ use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, gather
 
 impl Data {
     /// Вносит готовый опрос. Возвращает сообщения от правил (их показывает интерфейс).
-    pub fn apply(&mut self, Gathered { dt, real, sample, slow }: Gathered) -> Vec<String> {
+    pub fn apply(&mut self, Gathered { dt, real, cpu, sample, slow }: Gathered) -> Vec<String> {
         let src = self.src.clone();
         let src = gather::lock(&src);
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
@@ -18,13 +18,8 @@ impl Data {
         let first = self.ticks == 1; // первый замер у sysinfo неточный — не рисуем его
         let (used, total) = (src.sys.used_memory(), src.sys.total_memory().max(1));
         (self.mem_used, self.mem_total) = (used, src.sys.total_memory());
-        self.cpu_count = src.sys.cpus().len();
-        if self.cpu_brand.is_empty() {
-            self.cpu_brand = src.sys.cpus().first().map_or(String::new(), |c| c.brand().trim().to_string());
-        }
         self.mem_pct = (100.0 * used as f64 / total as f64) as f32;
-        let cores = src.sys.cpus().len().max(1) as f32;
-        let cur: HashMap<u32, f32> = src.sys.processes().values().map(|p| (p.pid().as_u32(), p.cpu_usage() / cores)).collect();
+        let cur = cpu.proc_cpu;
         self.ema.retain(|k, _| cur.contains_key(k));
         let ema = (1.0 - (-dt / EMA_SECS).exp()) as f32;
         for (k, v) in &cur {
@@ -36,19 +31,9 @@ impl Data {
         }
         self.sample = sample;
         self.meminfo = perf::mem_info();
-        // один запрос к ядру на такт: из него и доля драйверов, и загрузка каждого процессора с временем ядра
-        // общая загрузка берётся из тех же счётчиков, что и по процессорам и время ядра: иначе общий график и плитки
-        // расходились бы; sysinfo остаётся запасным путём, если ядро не ответило
-        let now = sys::cpu_times_each(&mut self.cpu_now).then(|| sys::fold_cpu_times(&self.cpu_now));
-        self.cpu_total = if first { 0.0 } else { src.sys.global_cpu_usage() };
-        self.core_load.clear();
-        if let (Some(fa), Some(fb)) = (self.cpu_prev_fold, now) {
-            (self.dpc_pct, self.intr_pct) = sys::dpc_share(sys::totals(&fa), sys::totals(&fb));
-            (self.cpu_total, self.cpu_kernel) = sys::core_load(&fa, &fb);
-            self.core_load.extend(self.cpu_prev.iter().zip(&self.cpu_now).map(|(x, y)| sys::core_load(x, y)));
-        }
-        self.cpu_prev_fold = now;
-        std::mem::swap(&mut self.cpu_prev, &mut self.cpu_now);
+        (self.dpc_pct, self.intr_pct) = (cpu.dpc_pct, cpu.intr_pct);
+        (self.cpu_total, self.cpu_kernel) = (cpu.total, cpu.kernel);
+        self.cpu_has_prev = cpu.has_prev;
         self.hung = slow.hung;
         for g in self.gpus.iter_mut() {
             g.temp = slow.temps.get(&g.adapter.luid).copied();
@@ -114,9 +99,6 @@ impl Data {
             },
             |n| (n.rx, n.tx),
         );
-        // счётчики ядра точнее и дают время в режиме ядра; без них остаётся sysinfo, но тогда и слоя ядра нет
-        let per_core: Vec<f32> = if self.core_load.is_empty() { src.sys.cpus().iter().map(|c| c.usage()).collect() } else { self.core_load.iter().map(|c| c.0).collect() };
-        let per_core_kernel: Vec<f32> = self.core_load.iter().map(|c| c.1).collect();
         if !first {
             let s = &mut self.series;
             push(&mut s.cpu, self.cpu_total);
@@ -128,14 +110,15 @@ impl Data {
             push(&mut s.rx, (rx * 8.0 / 1000.0) as f32);
             push(&mut s.tx, (tx * 8.0 / 1000.0) as f32);
             push(&mut s.gpu, self.sample.gpu_total);
-            let _ = &s;
-            s.cores.resize_with(per_core.len(), VecDeque::new);
-            for (q, v) in s.cores.iter_mut().zip(per_core) {
-                push(q, v);
+            // счётчики ядра дают и общую загрузку, и время в режиме ядра; без них остаются нули
+            let n = if cpu.cores.is_empty() { self.cpu_count } else { cpu.cores.len() };
+            s.cores.resize_with(n, VecDeque::new);
+            for (i, q) in s.cores.iter_mut().enumerate() {
+                push(q, cpu.cores.get(i).map_or(0.0, |c| c.0));
             }
-            s.core_kernel.resize_with(per_core_kernel.len(), VecDeque::new);
-            for (q, v) in s.core_kernel.iter_mut().zip(per_core_kernel) {
-                push(q, v);
+            s.core_kernel.resize_with(cpu.cores.len(), VecDeque::new);
+            for (q, c) in s.core_kernel.iter_mut().zip(&cpu.cores) {
+                push(q, c.1);
             }
         }
 
@@ -240,5 +223,46 @@ mod tests {
         let old = || [(2, None), (7, Some(String::from("editor")))].into_iter();
         assert_eq!(process_titles(None, old()), HashMap::from([(7, String::from("editor"))]));
         assert!(process_titles(Some(HashMap::new()), old()).is_empty());
+    }
+
+    #[test]
+    fn apply_updates_cpu_series_ema_and_empty_core_fallback() {
+        use super::super::cpu::CpuSample;
+        let mut d = Data::new(store::Settings::default());
+        d.ema.insert(999, 50.0);
+        let mk = |cpu| Gathered { dt: 1.0, cpu, sample: Default::default(), slow: Default::default() };
+
+        // Tick 1 is discarded from series, but seeds ema and cpu_has_prev.
+        d.apply(mk(CpuSample { proc_cpu: HashMap::from([(10, 0.0)]), has_prev: true, ..Default::default() }));
+        assert!(d.cpu_has_prev && d.series.cpu.is_empty() && d.series.cores.is_empty());
+        assert!(d.ema.contains_key(&10) && !d.ema.contains_key(&999));
+
+        // Tick 2 writes populated CPU and per-core series.
+        d.apply(mk(CpuSample {
+            proc_cpu: HashMap::from([(10, 12.5), (20, 0.0)]),
+            total: 42.0,
+            kernel: 15.0,
+            cores: vec![(30.0, 10.0), (54.0, 20.0)],
+            dpc_pct: 1.2,
+            intr_pct: 0.4,
+            has_prev: true,
+        }));
+        assert_eq!((d.cpu_total, d.cpu_kernel, d.dpc_pct, d.intr_pct, d.cpu_has_prev), (42.0, 15.0, 1.2, 0.4, true));
+        assert_eq!(d.series.cpu.back().copied(), Some(42.0));
+        assert_eq!(d.series.kernel.back().copied(), Some(15.0));
+        assert_eq!(d.series.cores.len(), 2);
+        assert_eq!(d.series.cores[0].back().copied(), Some(30.0));
+        assert_eq!(d.series.cores[1].back().copied(), Some(54.0));
+        assert_eq!(d.series.core_kernel.len(), 2);
+        assert_eq!(d.series.core_kernel[0].back().copied(), Some(10.0));
+        assert_eq!(d.series.core_kernel[1].back().copied(), Some(20.0));
+        assert!(d.ema.contains_key(&10) && d.ema.contains_key(&20));
+
+        // Tick 3 with empty cores falls back to 0.0 per logical CPU and clears core_kernel.
+        d.apply(mk(CpuSample::default()));
+        assert!(!d.cpu_has_prev);
+        assert_eq!(d.series.cores.len(), d.cpu_count);
+        assert!(d.series.cores.iter().all(|q| q.back().copied() == Some(0.0)));
+        assert!(d.series.core_kernel.is_empty());
     }
 }
