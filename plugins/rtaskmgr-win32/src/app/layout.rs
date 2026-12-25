@@ -4,6 +4,7 @@ use super::*;
 
 /// Asks for the paint that found the state in use.
 pub const REPAINT_TIMER: usize = 78;
+pub const TOAST_TIMER: usize = 79;
 
 impl App {
     // ================= раскладка =================

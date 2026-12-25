@@ -126,6 +126,12 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
                 Some(0)
             },
+            WM_TIMER if w == TOAST_TIMER => {
+                unsafe { KillTimer(hwnd, w) };
+                a.ui.borrow_mut().toast = None;
+                a.invalidate();
+                Some(0)
+            }
             WM_TIMER if w == 77 => {
                 a.on_tip_timer(hwnd);
                 Some(0)

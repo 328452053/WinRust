@@ -20,7 +20,7 @@ mod navigate;
 mod row_actions;
 
 pub use columns::HeadDrag;
-pub use layout::REPAINT_TIMER;
+pub use layout::{REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
 #[cfg(test)]
