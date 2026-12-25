@@ -39,7 +39,10 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
     // resizable, pointer on an edge; physical pixels (topbar itself is only system aware)
     match snapview::edge_target(w) {
         Some((snapview::Edge::Max, _)) => _ = ShowWindow(w, SW_MAXIMIZE),
-        Some((_, r)) => snapview::put(w, r),
+        Some((_, r)) => {
+            arrow::remember_drag(w);
+            snapview::put(w, r);
+        }
         None => {}
     }
     snap_group::refresh();

@@ -125,6 +125,11 @@ pub(crate) unsafe fn start(w: HWND) {
     SetTimer(p, TIMER, TICK_MS, None);
 }
 
+/// The dragged window's rectangle when its drag started.
+pub(crate) fn from() -> [i32; 4] {
+    FROM.get().into()
+}
+
 /// The drag ended (or must be given up): the preview goes away and the watch stops.
 pub(crate) unsafe fn stop() {
     DRAG.set(None);

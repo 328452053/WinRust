@@ -128,6 +128,28 @@ unsafe fn to_monitor(w: HWND, state: crate::winkeys::State, from: [i32; 4], to: 
 unsafe fn remember(w: HWND) {
     let mut r: RECT = zeroed();
     GetWindowRect(w, &mut r);
+    remember_rect(w, r);
+}
+
+/// The same for a window the mouse snaps: its place before the drag. A maximized one took its normal size back when the
+/// drag began: that one. One dragged from a slot to another keeps the way back it has.
+pub(super) unsafe fn remember_drag(w: HWND) {
+    use crate::winkeys::{State, state_of};
+    let Some((_, _, all)) = work_areas_of(w) else { return };
+    let mut r: RECT = zeroed();
+    GetWindowRect(w, &mut r);
+    let from = snapview::from();
+    let tol = 16 * windows_sys::Win32::UI::HiDpi::GetDpiForWindow(w).max(96) as i32 / 96;
+    if !all.iter().any(|&(work, _)| crate::winkeys::covers(from, work)) {
+        if all.iter().any(|&(work, _)| state_of(false, from, work, tol) != State::Normal) {
+            return;
+        }
+        r = RECT { left: from[0], top: from[1], right: from[2], bottom: from[3] };
+    }
+    remember_rect(w, r);
+}
+
+unsafe fn remember_rect(w: HWND, r: RECT) {
     BEFORE_SNAP.with_borrow_mut(|v| {
         v.retain(|&(x, _)| IsWindow(x) != 0 && x != w);
         v.push((w, r));
