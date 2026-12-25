@@ -81,7 +81,7 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
 
 /// Opens `p` from the address bar or the left pane: network paths connect on a worker (the server and the login box
 /// can wait), virtual/portable/archive folders load directly, bare commands like `cmd` or `code .` run in the current
-/// folder, and everything else opens right away (`go`).
+/// folder, a file's path opens the file, and everything else opens right away (`go`).
 pub(super) fn open_path(h: HWND, p: PathBuf) {
     let request = wm::NETWORK_NAV.bump();
     let (server, share) = (unc_server(&p), unc_share(&p));
@@ -99,6 +99,8 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
             };
             let _ = wm::NET.post(hw as isize, (request, p, result));
         });
+    } else if p.is_absolute() && !remote(&p) && p.is_file() && zipx::split_zip(&p).is_none() {
+        unsafe { activate(h, p, false) }; // a file's path opens the file, as in Explorer
     // a full path is no command: `go` reads it on a worker, asking here would freeze the window on a mapped drive that is offline
     } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
         go(h, p);
