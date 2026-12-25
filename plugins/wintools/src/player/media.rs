@@ -116,6 +116,14 @@ pub(super) fn load_subs(h: HWND, p: &Path) {
 
 /// Several files make a playlist of their own; one .m3u is read as a list; one file brings its folder.
 pub(super) fn open_all(h: HWND, mut files: Vec<PathBuf>) {
+    // subtitles dropped on a film belong to it
+    if files.len() == 1 && files[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("srt")) && PLAYER.with_borrow(Option::is_some) {
+        return load_subs(h, &files[0]);
+    }
+    if files.len() > 1 {
+        files.retain(|f| is_media(f)); // a whole album comes with its cover and texts
+        if files.is_empty() { return; }
+    }
     if files.len() == 1 && files[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("m3u") || e.eq_ignore_ascii_case("m3u8")) {
         let dir = files[0].parent().map(Path::to_path_buf).unwrap_or_default();
         files = read_text(&files[0]).map(|t| m3u(&t, &dir)).unwrap_or_default();
