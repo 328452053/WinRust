@@ -133,6 +133,7 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
 mod clipboard;
 mod draw;
 mod layout;
+pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
 mod store;

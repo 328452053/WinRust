@@ -163,9 +163,54 @@ pub(in crate::fly) unsafe fn open_mixer() {
     }));
     if let Some(w) = existing {
         bring(w);
-    } else if Command::new(mixer).creation_flags(NO_WINDOW).spawn().is_err() {
-        open(&wide("ms-settings:apps-volume"));
+        return;
     }
+    match Command::new(mixer).creation_flags(NO_WINDOW).spawn() {
+        Ok(child) => _ = crate::shared::spawn(move || unsafe { place_mixer(child) }),
+        Err(_) => open(&wide("ms-settings:apps-volume")),
+    }
+}
+
+/// SndVol opens at the screen's top left corner whatever position its command line names (#2737): its window is moved
+/// to the pointer, which has just clicked the button. Waits for the window, so not on the bar's thread.
+unsafe fn place_mixer(mut child: std::process::Child) {
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+    use windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext;
+    SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2: real pixels on every monitor
+    let mut pt: POINT = zeroed();
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetCursorPos(&mut pt) == 0 || GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return; }
+    for _ in 0..400 {
+        if !matches!(child.try_wait(), Ok(None)) { return; } // it handed over to a mixer that was already open
+        let mut w = null_mut();
+        loop {
+            w = FindWindowExW(null_mut(), w, null(), null());
+            if w.is_null() { break; }
+            if crate::pid_of(w) != child.id() || IsWindowVisible(w) == 0 { continue; }
+            let mut r: RECT = zeroed();
+            if GetWindowRect(w, &mut r) == 0 { return; }
+            let (x, y) = mixer_origin(pt, r.right - r.left, r.bottom - r.top, mi.rcWork);
+            SetWindowPos(w, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Over the pointer and centered on it, inside the work area: next to the bar on whichever side it is.
+fn mixer_origin(pt: POINT, w: i32, h: i32, work: RECT) -> (i32, i32) {
+    crate::hist::clamp_to_work(pt.x - w / 2, pt.y - h, w, h, work)
+}
+
+#[test]
+fn the_mixer_opens_by_the_pointer_and_clear_of_the_bar() {
+    let at = |x, y, work| mixer_origin(POINT { x, y }, 500, 350, work);
+    let bottom = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+    assert_eq!(at(1000, 900, bottom), (750, 550));
+    assert_eq!(at(1850, 1060, bottom), (1412, 682)); // the tray of a bar at the bottom
+    assert_eq!(at(1850, 20, RECT { left: 0, top: 40, right: 1920, bottom: 1080 }), (1412, 48)); // a bar at the top
+    assert_eq!(at(-50, 1060, RECT { left: -1920, top: 0, right: 0, bottom: 1040 }), (-508, 682)); // a monitor on the left
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -43,7 +43,7 @@ pub(super) fn fit_image(w: i32, h: i32, max_w: i32, max_h: i32) -> (i32, i32) {
 }
 
 /// Clamps a `(w, h)` popup into the monitor's work area `work` with an 8px margin.
-pub(super) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32, i32) {
+pub(crate) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32, i32) {
     let min_x = work.left + 8;
     let max_x = (work.right - w - 8).max(min_x);
     let min_y = work.top + 8;
