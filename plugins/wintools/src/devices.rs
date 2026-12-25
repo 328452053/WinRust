@@ -67,6 +67,8 @@ fn load() {
     let present = if HIDDEN.get() { 0 } else { DIGCF_PRESENT };
     let set = unsafe { SetupDiGetClassDevsW(null(), null(), null_mut(), DIGCF_ALLCLASSES | present) };
     SET.set(set);
+    let mut root = 0;
+    unsafe { CM_Locate_DevNodeW(&mut root, null(), CM_LOCATE_DEVNODE_NORMAL) };
     let mut devs = vec![];
     for i in 0.. {
         let mut d: SP_DEVINFO_DATA = unsafe { std::mem::zeroed() };
@@ -74,9 +76,15 @@ fn load() {
         if unsafe { SetupDiEnumDeviceInfo(set, i, &mut d) } == 0 {
             break;
         }
+        if d.DevInst == root {
+            continue; // what all the others hang from, no device of its own: nameless, Windows' list leaves it out as well
+        }
         let mut name = property(set, &d, SPDRP_FRIENDLYNAME);
         if name.is_empty() {
             name = property(set, &d, SPDRP_DEVICEDESC);
+        }
+        if name.is_empty() {
+            name = t!("Неизвестное устройство", "Unknown device", ja: "不明なデバイス", pt: "Dispositivo desconhecido", zh: "未知设备", es: "Dispositivo desconocido", de: "Unbekanntes Gerät", fr: "Périphérique inconnu", tr: "Bilinmeyen aygıt", tw: "未知的裝置", ko: "알 수 없는 장치", uk: "Невідомий пристрій").into();
         }
         let (mut status, mut problem) = (0, 0);
         // no status at all = the device is not there now
