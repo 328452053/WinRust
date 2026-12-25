@@ -243,6 +243,14 @@ impl Drop for DesktopGuard {
 /// an earlier instance is still initializing or waiting in `wait_for_explorer`, leaving two
 /// `rs-desktop` windows fighting over `HWND_BOTTOM` on every click and drag.
 pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
+    // A desktop started from an elevated parent (topbar or a task) refuses Wallpaper Engine's 0x052C request and
+    // SetParent (UIPI, #840): start a session-user `--desktop` instead, and let this elevated one exit.
+    if winrust_common::proc::elevated() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = winrust_common::launch::executable_args(&exe, &["--desktop"]);
+        }
+        return None;
+    }
     claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
         FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
     })
