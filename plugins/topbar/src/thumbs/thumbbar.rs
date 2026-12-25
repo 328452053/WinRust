@@ -79,9 +79,9 @@ pub(crate) unsafe fn receive(wp: HWND, lp: LPARAM, add: bool) {
         }
         all.retain(|(_, b)| !b.is_empty());
     });
-    let pv = super::preview_state::PVWND.get(); // a preview already up repaints with the new buttons
+    let pv = super::preview_state::PVWND.get(); // a preview already up takes the new buttons
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
-        InvalidateRect(pv, null(), 0);
+        PostMessageW(pv, super::PV_MEDIA_REFRESH, 0, 0);
     }
 }
 

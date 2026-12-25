@@ -131,6 +131,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if media != had_media {
                 layout_with_media(hwnd, cards, cx, media, tb);
             } else if had_media.iter().any(|&b| b) {
+                PV.with_borrow_mut(|p| p.tb = tb);
                 InvalidateRect(hwnd, null(), 0);
             }
         }
