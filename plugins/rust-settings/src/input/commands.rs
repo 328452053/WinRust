@@ -58,7 +58,9 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
             }
             c => {
-                APP.with_borrow_mut(|a| a.armed = None);
+                if !matches!(c, Cmd::BarAction(6)) { // the reset asks twice as well
+                    APP.with_borrow_mut(|a| a.armed = None);
+                }
                 match c {
                     Cmd::Vpn(v) => {
                         let name = v.name.clone();
