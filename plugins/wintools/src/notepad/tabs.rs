@@ -113,12 +113,11 @@ pub(super) fn save(ask: bool) -> bool {
                 match external_choice(main, &name(&d)) {
                     Choice::Cancel => return false,
                     Choice::Reload => {
-                        let ok = reload(&mut d, on_disk);
-                        if ok {
+                        if reload(&mut d, on_disk) {
                             unsafe { KillTimer(main_h(), SAVE_TIMER) };
                             persist_session();
                         }
-                        return ok;
+                        return false; // nothing was saved: a tab that was closing stays, with the text it asked to see
                     }
                     Choice::Compare => {
                         if let Some((old, _)) = decode(&on_disk) {
