@@ -70,12 +70,16 @@ pub(super) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         let mut typed = TYPED.lock().unwrap();
         match k.vkCode as u16 {
             VK_BACK => _ = typed.pop(),
-            VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CAPITAL => {}
+            VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CAPITAL | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU => {}
             _ if (down(VK_CONTROL) && !down(VK_MENU)) || (down(VK_MENU) && !down(VK_CONTROL)) || down(VK_LWIN) || down(VK_RWIN) => typed.clear(),
             vk => {
                 let mut state = [0u8; 256];
                 if down(VK_SHIFT) {
                     state[VK_SHIFT as usize] = 0x80;
+                }
+                if down(VK_CONTROL) && down(VK_MENU) { // AltGr: @ { [ on many layouts
+                    state[VK_CONTROL as usize] = 0x80;
+                    state[VK_MENU as usize] = 0x80;
                 }
                 if GetKeyState(VK_CAPITAL as i32) & 1 != 0 {
                     state[VK_CAPITAL as usize] = 1;
