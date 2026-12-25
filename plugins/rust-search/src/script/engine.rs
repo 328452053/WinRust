@@ -19,6 +19,9 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.disable_symbol("eval");
     // Override Rhai's built-in parse_json, which evaluates input as Rhai code when `metadata` is off.
     e.register_fn("parse_json", |s: &str| -> Res<Dynamic> { json::parse(s).map_err(|err| format!("parse_json: {err}").into()) });
+    // Override Rhai's built-in sleep(i64)/sleep(f64): it is a CorePackage function (not a keyword), blocks threads, and panics on huge floats.
+    e.register_fn("sleep", |_: i64| -> Res<()> { Err("sleep is disabled".into()) });
+    e.register_fn("sleep", |_: f64| -> Res<()> { Err("sleep is disabled".into()) });
     {
         let c = ctx.clone();
         e.on_print(move |s| c.log(s));
@@ -55,16 +58,16 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     // settings the user edits (the store's gear opens the file) and the mod's own memory
     {
         let c = ctx.clone();
-        e.register_fn("setting", move |key: &str, default: Dynamic| -> Dynamic {
+        e.register_fn("setting", move |key: &str, default: Dynamic| -> Res<Dynamic> {
             let f = c.settings_file();
             let mut kv = kv_read(&f);
             match kv.iter().find(|(k, _)| k == key) {
-                Some((_, v)) => value_of(v.clone(), default),
+                Some((_, v)) => Ok(value_of(v.clone(), default)),
                 None => {
-                    let d = text_of(&default);
+                    let d = text_of(&default).ok_or("setting: value is nested too deep")?;
                     kv.push((key.to_string(), d.clone()));
                     kv_write(&f, &kv, &format!("# {}: change the values, the mod reads them the next time it uses them\n", c.name));
-                    value_of(d, default)
+                    Ok(value_of(d, default))
                 }
             }
         });
@@ -73,12 +76,14 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         e.register_fn("parse_float", |n: f64| n);
         e.register_fn("parse_float", |n: i64| n as f64);
         let c = ctx.clone();
-        e.register_fn("save", move |key: &str, value: Dynamic| {
+        e.register_fn("save", move |key: &str, value: Dynamic| -> Res<()> {
+            let text = text_of(&value).ok_or("save: value is nested too deep")?;
             let f = c.file("data", "txt");
             let mut kv = kv_read(&f);
             kv.retain(|(k, _)| k != key);
-            kv.push((key.to_string(), escape(&text_of(&value))));
+            kv.push((key.to_string(), escape(&text)));
             kv_write(&f, &kv, "");
+            Ok(())
         });
         let c = ctx.clone();
         e.register_fn("load", move |key: &str, default: Dynamic| -> Dynamic {
