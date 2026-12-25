@@ -199,7 +199,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::AppsSort => {
-                        BY_DATE.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                        if let Ok(mut order) = APP_ORDER.lock() { *order = order.next(); }
                         ping();
                     }
                     Cmd::Install | Cmd::InstallPicked => {

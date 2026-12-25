@@ -2,11 +2,15 @@
 
 use super::*;
 
-/// Version, size and install date, whatever of them the program registered (#357); a program without EstimatedSize
-/// gets the size of its install folder once the background measurement has read it (#2080).
+/// The registered size; a program without EstimatedSize gets the size of its install folder once the background
+/// measurement has read it (#2080). 0: not known.
+fn app_size(a: &ext::App) -> u32 {
+    if a.kb != 0 { a.kb } else { ext::app_kb(&a.location).unwrap_or(0) }
+}
+
+/// Version, size and install date, whatever of them the program registered (#357).
 pub(crate) fn app_info(a: &ext::App) -> String {
-    let kb = if a.kb != 0 { a.kb } else { ext::app_kb(&a.location).unwrap_or(0) };
-    super::app_meta::info_text(&a.version, kb, &a.date)
+    super::app_meta::info_text(&a.version, app_size(a), &a.date)
 }
 
 pub(crate) fn filter_apps(a: &mut App, text: &str) {
@@ -15,17 +19,23 @@ pub(crate) fn filter_apps(a: &mut App, text: &str) {
     (a.scroll, a.hover, a.armed) = (0, None, None);
 }
 
-pub(crate) fn apps_rows(apps: &[ext::App], query: &str, by_date: bool) -> Vec<Row> {
+pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<Row> {
     let mut list: Vec<_> = apps.iter().filter(|a| query.is_empty() || a.search_name.contains(query)).collect();
     let count = if query.is_empty() { apps.len().to_string() } else { format!("{} / {}", list.len(), apps.len()) };
     let mut rows = vec![Row::Header(tf!("Установленные программы: {}", "Installed programs: {}", ja: "インストール済みのプログラム: {}", pt: "Programas instalados: {}", zh: "已安装程序：{}", es: "Programas instalados: {}", de: "Installierte Programme: {}", fr: "Programmes installés\u{00a0}: {}", tr: "Kurulu programlar: {}", tw: "已安裝程式：{}", uk: "Установлені програми: {}", count))];
-    let order = if by_date { t!("по дате установки", "install date", ja: "インストール日", pt: "data de instalação", zh: "安装日期", es: "fecha de instalación", de: "nach Installationsdatum", fr: "date d’installation", tr: "kurulum tarihi", tw: "安裝日期", uk: "за датою встановлення") } else { t!("по имени", "name", ja: "名前", pt: "nome", zh: "名称", es: "nombre", de: "nach Name", fr: "nom", tr: "ad", tw: "名稱", uk: "за назвою") };
-    rows.push(Row::Item(t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування").into(), order.into(), Cmd::AppsSort));
+    let label = match order {
+        AppOrder::Date => t!("по дате установки", "install date", ja: "インストール日", pt: "data de instalação", zh: "安装日期", es: "fecha de instalación", de: "nach Installationsdatum", fr: "date d’installation", tr: "kurulum tarihi", tw: "安裝日期", uk: "за датою встановлення"),
+        AppOrder::Size => t!("по размеру", "size", ja: "サイズ", pt: "tamanho", zh: "大小", es: "tamaño", de: "nach Größe", fr: "taille", tr: "boyut", tw: "大小", uk: "за розміром"),
+        AppOrder::Name => t!("по имени", "name", ja: "名前", pt: "nome", zh: "名称", es: "nombre", de: "nach Name", fr: "nom", tr: "ad", tw: "名稱", uk: "за назвою"),
+    };
+    rows.push(Row::Item(t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування").into(), label.into(), Cmd::AppsSort));
     if list.is_empty() && !query.is_empty() {
         rows.push(Row::Info(t!("Ничего не найдено", "No matching apps", ja: "該当するアプリはありません", pt: "Nenhum aplicativo encontrado", zh: "没有匹配的应用", es: "No se encontraron aplicaciones", de: "Keine passenden Apps", fr: "Aucune application trouvée", tr: "Eşleşen uygulama yok", tw: "沒有符合的應用程式", ko: "일치하는 앱 없음", uk: "Нічого не знайдено").into(), String::new()));
     }
-    if by_date {
-        list.sort_by(|a, b| b.date.cmp(&a.date)); // newest first, undated last
+    match order {
+        AppOrder::Name => {} // the list comes sorted by name
+        AppOrder::Date => list.sort_by(|a, b| b.date.cmp(&a.date)), // newest first, undated last
+        AppOrder::Size => list.sort_by_cached_key(|a| std::cmp::Reverse(app_size(a))), // largest first, unknown last
     }
     rows.extend(list.into_iter().map(|a| Row::Item(a.name.clone(), app_info(a), Cmd::Uninstall(a.uninstall.clone(), a.icon.clone()))));
     rows
@@ -141,7 +151,8 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
                 return Some(vec![Row::Header(t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…").into())]);
             };
             ext::measure_app_sizes(list, ping);
-            Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed))))
+            let order = APP_ORDER.lock().map_or(AppOrder::Name, |o| *o);
+            Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, order)))
         }
         WU_PAGE => Some(wu_rows()),
         DEFAULT_APPS_PAGE => Some(default_apps::rows()),

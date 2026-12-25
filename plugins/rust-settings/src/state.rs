@@ -67,7 +67,17 @@ pub(crate) const ABOUT_PAGE: usize = 14;
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
 
-pub(crate) static BY_DATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The order of the installed programs; a click on "Sort by" goes to the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AppOrder { Name, Date, Size }
+
+impl AppOrder {
+    pub(crate) fn next(self) -> Self {
+        match self { Self::Name => Self::Date, Self::Date => Self::Size, Self::Size => Self::Name }
+    }
+}
+
+pub(crate) static APP_ORDER: std::sync::Mutex<AppOrder> = std::sync::Mutex::new(AppOrder::Name);
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
 pub(crate) const ICONS: [(&str, u32); 15] = [

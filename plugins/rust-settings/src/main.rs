@@ -208,8 +208,8 @@ mod tests {
         let mut a = App { scroll: 120, armed: Some("Beta".into()), hover: Some(2), ..App::default() };
         filter_apps(&mut a, "  ÉDIT  ");
         assert_eq!((a.scroll, a.armed, a.hover), (0, None, None));
-        for (by_date, first) in [(false, "Alpha Éditeur"), (true, "Éditeur Pro")] {
-            let rows = apps_rows(&apps, &a.app_query, by_date);
+        for (order, first) in [(AppOrder::Name, "Alpha Éditeur"), (AppOrder::Date, "Éditeur Pro")] {
+            let rows = apps_rows(&apps, &a.app_query, order);
             assert_eq!(rows.len(), 4);
             assert!(matches!(&rows[0], Row::Header(s) if s.contains("2 / 3")));
             assert!(matches!(&rows[2], Row::Item(name, _, Cmd::Uninstall(cmd, _)) if name == first && cmd == &format!("remove {first}")));
@@ -217,11 +217,21 @@ mod tests {
     }
 
     #[test]
+    fn size_order_puts_the_largest_first_and_unknown_sizes_last() {
+        let sized = |name: &str, kb: u32| ext::App { kb, ..program(name, "") };
+        let apps = [sized("Alpha", 0), sized("Beta", 20), sized("Gamma", 3000), sized("Omega", 20)];
+        let rows = apps_rows(&apps, "", AppOrder::Size);
+        let names: Vec<_> = rows[2..].iter().map(|r| if let Row::Item(name, ..) = r { name.as_str() } else { "" }).collect();
+        assert_eq!(names, ["Gamma", "Beta", "Omega", "Alpha"]); // the same size: by name
+        assert_eq!([AppOrder::Name, AppOrder::Date, AppOrder::Size].map(AppOrder::next), [AppOrder::Date, AppOrder::Size, AppOrder::Name]);
+    }
+
+    #[test]
     fn search_includes_late_entries_and_no_match_is_inert() {
         let apps: Vec<_> = (0..501).map(|i| program(&format!("Tool {i:03}"), "")).collect();
-        assert_eq!(apps_rows(&apps, "", false).len(), 503);
-        assert!(matches!(&apps_rows(&apps, "500", false)[2], Row::Item(name, _, _) if name == "Tool 500"));
-        assert!(matches!(&apps_rows(&apps, "missing", false)[..], [Row::Header(_), Row::Item(_, _, Cmd::AppsSort), Row::Info(_, _)]));
+        assert_eq!(apps_rows(&apps, "", AppOrder::Name).len(), 503);
+        assert!(matches!(&apps_rows(&apps, "500", AppOrder::Name)[2], Row::Item(name, _, _) if name == "Tool 500"));
+        assert!(matches!(&apps_rows(&apps, "missing", AppOrder::Name)[..], [Row::Header(_), Row::Item(_, _, Cmd::AppsSort), Row::Info(_, _)]));
     }
 
     #[test]
