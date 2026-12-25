@@ -93,13 +93,21 @@ pub(super) fn draw_entry(d: &DRAWITEMSTRUCT) {
 pub(super) fn load(h: HWND) {
     let all = history().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
     let today = now()[..10].to_string();
-    ENTRIES.set(entries(&all, &today, &yesterday()));
     let list = LIST.get() as HWND;
+    // the window came to the front and nothing is new: the list stays under the pointer as it is
+    thread_local!(static SHOWN: std::cell::RefCell<Option<(isize, String, String)>> = const { std::cell::RefCell::new(None) });
+    let shown = Some((list as isize, today.clone(), all.clone()));
+    if SHOWN.replace(shown.clone()) == shown {
+        return;
+    }
+    let top = send(list, LB_GETTOPINDEX, 0, 0);
+    ENTRIES.set(entries(&all, &today, &yesterday()));
     send(list, WM_SETREDRAW, 0, 0);
     send(list, LB_RESETCONTENT, 0, 0);
     for _ in 0..ENTRIES.with_borrow(Vec::len) {
         send(list, LB_ADDSTRING, 0, 0);
     }
+    send(list, LB_SETTOPINDEX, top as usize, 0);
     send(list, WM_SETREDRAW, 1, 0);
     unsafe {
         ShowWindow(list, if ENTRIES.with_borrow(Vec::is_empty) { SW_HIDE } else { SW_SHOW });
