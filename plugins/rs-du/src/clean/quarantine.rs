@@ -62,7 +62,14 @@ pub(super) fn parse(text: &str, drive: char) -> Vec<Row> {
 fn manifest(drive: char) -> Option<(PathBuf, Vec<Row>)> {
     let m = mpath(drive);
     match read_list(&m) {
-        Ok(text) => { let rows = parse(&text, drive); Some((m, rows)) }
+        Ok(text) => {
+            let rows = parse(&text, drive);
+            // an unplugged or locked volume looks like "nothing left": saving then would forget what it holds (#2652)
+            if !rows.is_empty() {
+                if let Err(e) = fs::metadata(qroot(drive)) { eprintln!("{}: {e}", qroot(drive).display()); return None; }
+            }
+            Some((m, rows))
+        }
         Err(e) => { eprintln!("{}: {e}", m.display()); None }
     }
 }
@@ -111,3 +118,19 @@ pub fn restore(drive: char) {
     save(&m, &keep);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unavailable_drive_keeps_its_list() {
+        let Some(drive) = ('A'..='Z').find(|d| fs::metadata(format!(r"{d}:\")).is_err()) else { return };
+        let row = format!("1\tC:\\gone.txt\t{}\n", qroot(drive).join(r"1\0_gone.txt").display());
+        fs::write(mpath(drive), &row).unwrap();
+        restore(drive);
+        purge(drive, true);
+        assert_eq!(fs::read_to_string(mpath(drive)).unwrap(), row);
+        fs::remove_file(mpath(drive)).unwrap();
+    }
+}
