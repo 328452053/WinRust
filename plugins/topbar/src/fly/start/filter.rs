@@ -1,7 +1,7 @@
 //! Start menu search filtering, Windows recent history, and keyboard/Enter target selection.
 
 use super::*;
-use winrust_common::apps::score_pre;
+use winrust_common::apps::{Query, score_query};
 use super::catalog::grouped;
 use super::favorites::pin_alive;
 use super::layout::pick_recent;
@@ -111,7 +111,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
-    let q = QUERY.with_borrow(|q| q.to_lowercase());
+    let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
     let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
     let mut seg = Seg { at: 0, n: 0, new: 0 };
@@ -158,18 +158,17 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     } else {
         // typed in the wrong layout: those matches come after the direct ones
         let fq = flip_layout(&q);
-        let q_chars = q.chars().count();
-        let fq_chars = fq.chars().count();
         let same_layout = fq == q;
+        let (q, fq) = (Query::new(&q), Query::new(&fq));
         let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage_map| apps
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.is_group)
             .filter_map(|(i, a)| {
                 // a Chinese name's pinyin (full and initials) matches after its own letters
-                let s = score_pre(&a.lower, &a.initials, &q, q_chars)
-                    .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_pre(full, ini, &q, q_chars)).min().map(|s| s + 4))
-                    .or_else(|| if same_layout { None } else { score_pre(&a.lower, &a.initials, &fq, fq_chars).map(|s| s + 4) })?;
+                let s = score_query(&a.lower, &a.initials, &q)
+                    .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_query(full, ini, &q)).min().map(|s| s + 4))
+                    .or_else(|| if same_layout { None } else { score_query(&a.lower, &a.initials, &fq).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
                 Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
             })

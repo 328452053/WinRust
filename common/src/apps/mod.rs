@@ -124,14 +124,14 @@ pub fn rank_level(score: u8) -> u8 {
 
 /// A lower-case query made ready once for [`score_query`]: its words joined by single spaces and every char count, so
 /// scoring each app of the catalog builds and counts nothing again.
-struct Query<'a> {
+pub struct Query<'a> {
     whole: String,
     whole_chars: usize,
     terms: Vec<(&'a str, usize)>,
 }
 
 impl<'a> Query<'a> {
-    fn new(lower_q: &'a str) -> Self {
+    pub fn new(lower_q: &'a str) -> Self {
         let terms: Vec<(&str, usize)> = lower_q.split_whitespace().map(|t| (t, t.chars().count())).collect();
         let whole = terms.iter().map(|t| t.0).collect::<Vec<_>>().join(" ");
         Self { whole_chars: whole.chars().count(), whole, terms }
@@ -140,7 +140,7 @@ impl<'a> Query<'a> {
 
 /// [`score_pre`] for the whole query; a query of several words that does not match as a whole still matches (as 3) when
 /// every word does on its own ("code visual").
-fn score_query(lower: &str, initials: &str, q: &Query) -> Option<u8> {
+pub fn score_query(lower: &str, initials: &str, q: &Query) -> Option<u8> {
     score_pre(lower, initials, &q.whole, q.whole_chars)
         .or_else(|| (q.terms.len() > 1 && q.terms.iter().all(|&(t, n)| score_pre(lower, initials, t, n).is_some())).then_some(3))
 }
