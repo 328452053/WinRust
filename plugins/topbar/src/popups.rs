@@ -46,14 +46,14 @@ use vol_osd::{vol_osd_fill_width, vol_osd_glyph};
 pub(super) unsafe fn tip_text(h: i32) -> String {
     match h {
         TOOLS => t!("Инструменты", "Tools", tw: "工具", uk: "Інструменти", es: "Herramientas").into(),
-        SEARCH => t!("Search", "Search", tw: "搜尋", zh: "搜索", es: "Buscar", uk: "Пошук").into(),
+        SEARCH => t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", de: "Suchen", fr: "Rechercher", tr: "Ara", ko: "검색", tw: "搜尋", zh: "搜索", es: "Buscar", uk: "Пошук").into(),
         TRASH => t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(),
         TASKVIEW => t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", zh: "任务视图", uk: "Подання завдань").into(),
         BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", tw: "通知", uk: "Сповіщення").into(),
         POW_R | POW_S | POW_H => crate::power_name(h).into(),
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура").into(),
-        0 => t!("Start", "Start", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск").into(),
-        TAPP => t!("Hidden icons", "Hidden icons", tw: "隱藏的圖示", zh: "隐藏的图标", es: "Iconos ocultos", uk: "Приховані значки").into(),
+        0 => t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", de: "Start", fr: "Démarrer", tr: "Başlat", ko: "시작", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск").into(),
+        TAPP => t!("Скрытые значки", "Hidden icons", ja: "隠れているアイコン", pt: "Ícones ocultos", de: "Ausgeblendete Symbole", fr: "Icônes cachées", tr: "Gizli simgeler", ko: "숨겨진 아이콘", tw: "隱藏的圖示", zh: "隐藏的图标", es: "Iconos ocultos", uk: "Приховані значки").into(),
         GEAR if crate::winrust_settings().is_some() => t!("Настройки WinRust", "WinRust Settings", ja: "WinRust の設定", pt: "Configurações do WinRust", zh: "WinRust 设置", es: "Configuración de WinRust", de: "WinRust-Einstellungen", fr: "Paramètres de WinRust", tr: "WinRust ayarları", tw: "WinRust 設定", ko: "WinRust 설정", uk: "Налаштування WinRust").into(),
         GEAR => t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置", es: "Configuración de la barra", de: "Leisteneinstellungen", fr: "Paramètres de la barre", tr: "Çubuk ayarları", tw: "工作列設定", ko: "작업 표시줄 설정", uk: "Налаштування панелі").into(),
         SHOWDESK => t!("Показать рабочий стол", "Show desktop", ja: "デスクトップを表示", pt: "Mostrar a área de trabalho", zh: "显示桌面", es: "Mostrar escritorio", de: "Desktop anzeigen", fr: "Afficher le bureau", tr: "Masaüstünü göster", tw: "顯示桌面", uk: "Показати робочий стіл").into(),
@@ -75,7 +75,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         VOL_I => vol_tip(),
         DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
         BAT_I => match BAT.get() {
-            (p, ac) if p >= 0 => tf!("Battery {p}%{}", "Battery {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", if ac { t!(" · plugged in", " · plugged in", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente") } else { "" }),
+            (p, ac) if p >= 0 => tf!("Батарея {p}%{}", "Battery {p}%{}", ja: "バッテリー {p}%{}", pt: "Bateria {p}%{}", zh: "电量 {p}%{}", de: "Akku {p} %{}", fr: "Batterie {p}\u{00A0}%{}", tr: "Pil %{p}{}", ko: "배터리 {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", if ac { t!(" · от сети", " · plugged in", ja: " · 電源接続", pt: " · na tomada", zh: " · 已接通电源", de: " · Netzbetrieb", fr: " · sur secteur", tr: " · fişe takılı", ko: " · 전원 연결됨", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente") } else { "" }),
             _ => String::new(),
         },
         t if t > TAPP && t < TAPP + 100 => bar_idx().get((t - TAPP - 1) as usize).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|i| i.tip.clone()))).unwrap_or_default(),
@@ -97,9 +97,9 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
 
 pub(super) fn vol_tip() -> String {
     match VOL.get() {
-        (v, false) if v >= 0 => tf!("Volume {v}%", "Volume {v}%", tw: "音量 {v}%", zh: "音量 {v}%", es: "Volumen {v}%", uk: "Гучність {v}%"),
-        (_, true) => t!("Muted", "Muted", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").into(),
-        _ => t!("Volume", "Volume", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність").into(),
+        (v, false) if v >= 0 => tf!("Громкость {v}%", "Volume {v}%", ja: "音量 {v}%", pt: "Volume {v}%", de: "Lautstärke {v} %", fr: "Volume {v}\u{00A0}%", tr: "Ses %{v}", ko: "볼륨 {v}%", tw: "音量 {v}%", zh: "音量 {v}%", es: "Volumen {v}%", uk: "Гучність {v}%"),
+        (_, true) => t!("Без звука", "Muted", ja: "ミュート", pt: "Sem som", de: "Stumm", fr: "Muet", tr: "Sessiz", ko: "음소거", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку").into(),
+        _ => t!("Громкость", "Volume", ja: "音量", pt: "Volume", de: "Lautstärke", fr: "Volume", tr: "Ses", ko: "볼륨", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність").into(),
     }
 }
 
