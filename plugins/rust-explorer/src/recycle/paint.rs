@@ -103,7 +103,7 @@ pub(super) fn progress_text() -> String {
 pub(super) fn summary() -> String {
     if LOADING.get() { return progress_text(); }
     ALL.with_borrow(|v| {
-        if v.is_empty() { return t!("Пусто", "Empty", ja: "空です", pt: "Vazia", zh: "空", es: "Vaciar", de: "Leer", fr: "Vider", tr: "Boşalt", tw: "空", uk: "Порожньо").to_string(); }
+        if v.is_empty() { return t!("Пусто", "Empty", ja: "空です", pt: "Vazia", zh: "空", es: "Vacía", de: "Leer", fr: "Vide", tr: "Boş", tw: "空", uk: "Порожньо").to_string(); }
         let shown = ITEMS.with_borrow(|s| s.len());
         if shown != v.len() { return tf!("Найдено: {} из {}", "{} of {} items", ja: "{} / {} 個の項目", pt: "{} de {} itens", zh: "{} / {} 个项目", es: "{} de {} elementos", de: "{} von {} Elementen", fr: "{} sur {} éléments", tr: "{} / {} öğe", tw: "{} / {} 個項目", uk: "Знайдено: {} із {}", shown, v.len()); }
         let total: u64 = v.iter().map(|i| i.size).sum();
