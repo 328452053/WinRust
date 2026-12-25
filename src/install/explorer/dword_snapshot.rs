@@ -64,15 +64,22 @@ pub(crate) fn backup_and_set<'a>(
     new: u32,
     read: impl Fn(Dword<'a>) -> Result<Option<u32>, String>,
     write: impl Fn(Dword<'a>, u32) -> Result<(), String>,
+    remove: impl Fn(Dword<'a>) -> Result<(), String>,
 ) -> Result<bool, String> {
     let Some(old) = read(setting)? else { return Ok(false) };
     if old == new {
         return Ok(false);
     }
-    if read(backup)?.is_none() {
+    let created_backup = read(backup)?.is_none();
+    if created_backup {
         write(backup, old)?;
     }
-    write(setting, new)?;
+    if let Err(err) = write(setting, new) {
+        if created_backup {
+            let _ = remove(backup);
+        }
+        return Err(err);
+    }
     Ok(true)
 }
 
@@ -131,8 +138,13 @@ mod tests {
             Ok(())
         }
 
+        fn remove(&self, key: Dword<'static>) -> Result<(), String> {
+            self.values.borrow_mut().remove(&key);
+            Ok(())
+        }
+
         fn apply(&self, new: u32) -> Result<bool, String> {
-            backup_and_set(START, BACKUP, new, |key| Ok(self.get(key)), |key, value| self.write(key, value))
+            backup_and_set(START, BACKUP, new, |key| Ok(self.get(key)), |key, value| self.write(key, value), |key| self.remove(key))
         }
 
         fn undo(&self) -> Result<bool, String> {
@@ -308,9 +320,28 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_setting_write_removes_a_newly_created_backup() {
+        let reg = Registry { write_error: Some(START), ..Registry::default() };
+        reg.values.borrow_mut().insert(START, 2);
+        assert!(reg.apply(3).is_err());
+        assert_eq!(reg.get(START), Some(2));
+        assert_eq!(reg.get(BACKUP), None);
+    }
+
+    #[test]
+    fn a_failed_setting_write_preserves_a_preexisting_backup() {
+        let reg = Registry { write_error: Some(START), ..Registry::default() };
+        reg.values.borrow_mut().insert(START, 3);
+        reg.values.borrow_mut().insert(BACKUP, 2);
+        assert!(reg.apply(4).is_err());
+        assert_eq!(reg.get(START), Some(3));
+        assert_eq!(reg.get(BACKUP), Some(2));
+    }
+
+    #[test]
     fn a_read_error_is_not_treated_as_a_missing_value() {
         let reg = Registry::default();
-        let result = backup_and_set(START, BACKUP, 4, |_| Err("access denied".into()), |key, value| reg.write(key, value));
+        let result = backup_and_set(START, BACKUP, 4, |_| Err("access denied".into()), |key, value| reg.write(key, value), |key| reg.remove(key));
         assert!(result.is_err());
         assert!(reg.values.borrow().is_empty());
     }
