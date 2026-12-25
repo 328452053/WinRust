@@ -135,7 +135,8 @@ fn toggle_connection(id: String, name: String, connect: bool, done: impl FnOnce(
             .and_then(|b| b.BluetoothAddress())
             .map(format_mac)
             .unwrap_or_default();
-        let accepted = unsafe { audio_ks(&mac, &name, connect) }.unwrap_or(0) > 0;
+        // by address first: the name alone also fits a second headset of the same model
+        let accepted = [(mac.as_str(), ""), ("", name.as_str())].iter().any(|(mac, name)| unsafe { audio_ks(mac, name, connect) }.unwrap_or(0) > 0);
         let msg = if accepted {
             if connect {
                 tf!("Подключаю «{}»…", "Connecting \"{}\"…", ja: "「{}」に接続しています…", pt: "Conectando \"{}\"…", zh: "正在连接“{}”…", es: "Conectando «{}»…", de: "„{}“ wird verbunden …", fr: "Connexion de « {} »…", tr: "\"{}\" bağlanıyor…", tw: "正在連線「{}」…", uk: "Підключаю «{}»…", name)
