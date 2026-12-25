@@ -56,7 +56,7 @@ pub(super) unsafe fn text_width(dc: HDC, font: isize, s: &str) -> i32 {
     }
 }
 
-fn inset(r: RECT, n: i32) -> RECT {
+pub(crate) fn inset(r: RECT, n: i32) -> RECT {
     RECT { left: r.left + n, top: r.top + n, right: r.right - n, bottom: r.bottom - n }
 }
 

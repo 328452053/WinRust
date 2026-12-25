@@ -108,7 +108,7 @@ unsafe fn gradient(g: *mut GpGraphics, r: RECT, from: u32, to: u32, d: i32, acro
     }
 }
 
-unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, width: f32, d: i32) {
+pub(super) unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, width: f32, d: i32) {
     unsafe {
         let mut pen = null_mut();
         if GdipCreatePen1(argb(color, a), width, UnitPixel, &mut pen) != Ok || pen.is_null() {

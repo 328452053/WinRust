@@ -141,8 +141,12 @@ pub(super) fn grid_cols(area_logical: i32) -> usize {
     }
 }
 
+pub(crate) fn card_count() -> usize {
+    shown_cards().len()
+}
+
 /// Card `idx` for a view scrolled by `scroll` (device px).
-pub(super) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
+pub(crate) fn card_rect(idx: usize, cw: i32, dpi: i32, scroll: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
     let (start_x, end) = col(cw, dpi);
     let area_w = end - start_x;

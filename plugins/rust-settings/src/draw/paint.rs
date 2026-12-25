@@ -50,6 +50,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             } else {
                 paint_rows(mem, a, t, view, scroll, hover, &mut ink);
             }
+            keys::paint(mem, a, &t, cw, scroll);
             RestoreDC(mem, saved);
             glass::fade(mem, view, 1.0 - come);
             (ink.clip, ink.alpha) = (rc, 1.0);

@@ -28,6 +28,7 @@ pub(crate) struct App {
     pub(crate) scroll: i32,       // how far the rows are scrolled up, logical px
     pub(crate) nav_scroll: i32,   // how far the sidebar is scrolled up, logical px
     pub(crate) hover: Option<usize>, // the clickable row (or part of the overview) under the pointer
+    pub(crate) keyed: Option<usize>, // the one Tab went to, see keys.rs
     pub(crate) nav_hover: Option<sidebar::Nav>,
     pub(crate) nav_query: String, // what the sidebar's search looks for
     pub(crate) prompt: Option<Prompt>, // the bottom bar asks for a Wi-Fi password or a hidden network's name
