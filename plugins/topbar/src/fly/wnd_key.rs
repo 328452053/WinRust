@@ -20,6 +20,33 @@ fn type_char(t: &mut String, c: u32, clip: Option<String>, max: usize) {
     }
 }
 
+/// Handles a character typed into the Wi-Fi password prompt.
+/// Reads the clipboard before borrowing `pass` so re-entrant UI messages during delayed rendering cannot invalidate a borrow.
+fn wifi_pass_char<FClip, FJoin>(
+    pass: &RefCell<Option<(usize, String, windows_sys::core::GUID)>>,
+    nets: &RefCell<Vec<Net>>,
+    c: u32,
+    read_clip: FClip,
+    join: FJoin,
+) where
+    FClip: FnOnce() -> Option<String>,
+    FJoin: FnOnce(&Net, &str, &windows_sys::core::GUID),
+{
+    if c == 13 {
+        if let Some((i, p, g)) = pass.take() {
+            let nets = nets.borrow();
+            if let Some(net) = nets.get(i) {
+                join(net, &p, &g);
+            }
+        }
+    } else {
+        let clip = read_clip();
+        if let Some(p) = pass.borrow_mut().as_mut() {
+            type_char(&mut p.1, c, clip, 256);
+        }
+    }
+}
+
 /// The whole character a WM_CHAR completes: an emoji comes as two messages, one half of it in each.
 fn typed_char(unit: u16) -> Option<u32> {
     thread_local!(static FIRST: Cell<Option<u16>> = const { Cell::new(None) });
@@ -143,14 +170,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
                 handle_group_rename_char(hw, c);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
-                if c == 13 {
-                    if let Some((i, p, g)) = PASS.take() {
-                        NETS.with_borrow(|n| wifi_join(&n[i], &p, &g));
-                    }
-                } else if let Some(p) = PASS.with_borrow_mut(|p| p.as_mut().map(|p| &mut p.1 as *mut String)) {
-                    let clip = pasted(hw, c, 256);
-                    type_char(&mut *p, c, clip, 256);
-                }
+                PASS.with(|pass| {
+                    NETS.with(|nets| {
+                        wifi_pass_char(pass, nets, c, || pasted(hw, c, 256), |net, p, g| wifi_join(net, p, g));
+                    });
+                });
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {
@@ -230,4 +254,101 @@ fn a_field_takes_words_back_and_no_control_characters() {
     let mut key = String::from("secret");
     type_char(&mut key, 127, None, 256);
     assert!(key.is_empty());
+}
+
+#[cfg(test)]
+mod wifi_pass_tests {
+    use super::*;
+    use windows_sys::core::GUID;
+
+    fn sample_net(ssid: &str, g: u128) -> Net {
+        Net {
+            ssid: ssid.into(),
+            raw: ssid.as_bytes().to_vec(),
+            q: 80,
+            secure: true,
+            profile: None,
+            connected: false,
+            auth: 7,
+            g: GUID::from_u128(g),
+            adapter: String::new(),
+            ways: Vec::new(),
+            conn: None,
+        }
+    }
+
+    #[test]
+    fn reentrant_clear_during_clipboard_fetch_is_safe() {
+        let pass = RefCell::new(Some((0, String::from("abc"), GUID::from_u128(1))));
+        let nets = RefCell::new(vec![sample_net("home", 1)]);
+        wifi_pass_char(
+            &pass,
+            &nets,
+            22,
+            || {
+                // Simulate re-entrant close()/open_panel() clearing PASS while GetClipboardData pumps messages.
+                pass.replace(None);
+                Some(String::from("pasted"))
+            },
+            |_, _, _| panic!("join must not run on paste"),
+        );
+        assert!(pass.borrow().is_none());
+    }
+
+    #[test]
+    fn enter_with_oob_network_index_skips_join_without_panic() {
+        let pass = RefCell::new(Some((3, String::from("secret"), GUID::from_u128(1))));
+        let nets = RefCell::new(vec![sample_net("home", 1)]);
+        let mut joined = false;
+        wifi_pass_char(
+            &pass,
+            &nets,
+            13,
+            || panic!("clipboard must not be read on Enter"),
+            |_, _, _| joined = true,
+        );
+        assert!(!joined);
+        assert!(pass.borrow().is_none());
+    }
+
+    #[test]
+    fn enter_with_valid_network_joins_and_clears_prompt() {
+        let g = 0x1234_5678_9abc_def0_1111_2222_3333_4444u128;
+        let pass = RefCell::new(Some((0, String::from("hunter2"), GUID::from_u128(g))));
+        let nets = RefCell::new(vec![sample_net("office", g)]);
+        let mut joined = None;
+        wifi_pass_char(
+            &pass,
+            &nets,
+            13,
+            || panic!("clipboard must not be read on Enter"),
+            |net, p, guid| joined = Some((net.ssid.clone(), p.to_string(), guid.data1)),
+        );
+        assert_eq!(joined, Some((String::from("office"), String::from("hunter2"), 0x1234_5678)));
+        assert!(pass.borrow().is_none());
+    }
+
+    #[test]
+    fn typing_and_pasting_into_wifi_password_respects_cap_and_filters_controls() {
+        let pass = RefCell::new(Some((0, String::new(), GUID::from_u128(1))));
+        let nets = RefCell::new(vec![sample_net("home", 1)]);
+        for ch in ['a', 'b', 'c'] {
+            wifi_pass_char(&pass, &nets, ch as u32, || None, |_, _, _| panic!("join must not run"));
+        }
+        wifi_pass_char(
+            &pass,
+            &nets,
+            22,
+            || Some(format!("\t12\r\n{}", "x".repeat(300))),
+            |_, _, _| panic!("join must not run"),
+        );
+        let text = pass.borrow().as_ref().unwrap().1.clone();
+        assert_eq!(text.chars().count(), 256);
+        assert!(text.starts_with("abc12xxx"));
+        assert!(!text.chars().any(char::is_control));
+
+        // Backspace removes the last character even at the 256-char cap.
+        wifi_pass_char(&pass, &nets, 8, || None, |_, _, _| panic!("join must not run"));
+        assert_eq!(pass.borrow().as_ref().unwrap().1.chars().count(), 255);
+    }
 }
