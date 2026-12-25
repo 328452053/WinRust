@@ -135,7 +135,8 @@ pub(super) fn give_to_open_window() -> bool {
 pub(super) fn shell_select(h: isize, p: PathBuf) {
     let h = h as HWND;
     let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return };
-    if !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { load(h, dir.to_path_buf()); }
+    // search results list other rows than the folder itself
+    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { load(h, dir.to_path_buf()); }
     select_row(&name.to_string_lossy());
     unsafe {
         if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
