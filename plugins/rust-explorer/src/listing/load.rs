@@ -121,7 +121,8 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
     if !desk() {
         let (folder_sort, folder_view) = folders::for_dir(&dir); // each folder has its own sort and view
         set_sort(folder_sort);
-        if !ui::searching() && !ui::recent() && !this_pc(&dir) && !in_zip() {
+        // a view picked in a search or an archive is not remembered: it stays until the window goes elsewhere
+        if !this_pc(&dir) && (moved || !ui::searching() && !in_zip()) {
             apply_folder_view(folder_view.1, folder_view.0);
         }
         if moved { remember_scroll(); }

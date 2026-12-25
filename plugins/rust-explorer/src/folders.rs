@@ -3,7 +3,7 @@
 //! score, day of the last visit and path, tab-separated. The old 4-column format (without the view) is still read.
 //! A cache in memory avoids re-reading the whole file on every navigation; only a changed file stamp reloads it.
 
-use std::{collections::HashMap, sync::{Mutex, MutexGuard, OnceLock, atomic::{AtomicBool, Ordering::{AcqRel, Release}}}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashMap, hash::{DefaultHasher, Hash, Hasher}, sync::{Mutex, MutexGuard, OnceLock, atomic::{AtomicBool, Ordering::{AcqRel, Release}}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 use super::*;
 
@@ -110,7 +110,6 @@ struct Cache {
 
 static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
 static FLUSHING: AtomicBool = AtomicBool::new(false);
-static LAST_CHANGED: Mutex<Option<String>> = Mutex::new(None);
 
 fn cache() -> &'static Mutex<Cache> {
     CACHE.get_or_init(|| Mutex::new(Cache { v: Vec::new(), index: HashMap::new(), stamp: None, dirty: false }))
@@ -198,9 +197,8 @@ fn edit_entry(from: HWND, dir: &Path, today: u32, edit: impl FnOnce(&mut Folder)
     } else {
         c.dirty = true;
     }
-    *LAST_CHANGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
     drop(c);
-    broadcast(from);
+    broadcast(from, id(&key));
 }
 
 pub(super) fn changed_msg() -> u32 {
@@ -208,21 +206,29 @@ pub(super) fn changed_msg() -> u32 {
     *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustFoldersChanged").as_ptr()) })
 }
 
-fn broadcast(from: HWND) {
-    let m = changed_msg();
-    if m != 0 { unsafe { PostMessageW(HWND_BROADCAST, m, from as usize, 0); } }
+/// A folder in a message to the other windows: each of them is a process of its own, so a path in memory does not reach it.
+fn id(key: &str) -> isize {
+    let mut h = DefaultHasher::new();
+    key.hash(&mut h);
+    h.finish() as isize
 }
 
-pub(super) fn changed_path_is(dir: &Path) -> bool {
-    let p = LAST_CHANGED.lock().unwrap_or_else(|e| e.into_inner());
-    p.as_deref().is_some_and(|s| same_path(s, &dir.to_string_lossy()))
+fn broadcast(from: HWND, folder: isize) {
+    let m = changed_msg();
+    if m != 0 { unsafe { PostMessageW(HWND_BROADCAST, m, from as usize, folder); } }
 }
+
+/// Whether the `lp` of a `changed_msg` is about `dir`.
+pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(&norm(&dir.to_string_lossy())) }
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
     static DEFAULT: OnceLock<(bool, i32)> = OnceLock::new();
     *DEFAULT.get_or_init(|| (thumbs_marker().exists(), saved_thumb_size()))
 }
+
+/// A details view is saved without a picture size (0): the icons it can be switched to get the usual one.
+fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if size == 0 { usual } else { size }) }
 
 /// The order and view `dir` is shown in, in one cache lookup.
 /// Sort defaults to Downloads newest first and the rest by name; view defaults to `default_view()`.
@@ -232,7 +238,7 @@ pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
     match c.index.get(&norm(&dir.to_string_lossy())) {
         Some(&i) => {
             let f = &c.v[i];
-            (f.sort.unwrap_or(default_sort), f.view.unwrap_or_else(default_view))
+            (f.sort.unwrap_or(default_sort), f.view.map_or_else(default_view, |v| sized(v, default_view().1)))
         }
         None => (default_sort, default_view()),
     }
@@ -304,9 +310,18 @@ mod tests {
         assert_eq!(parse_view("t256"), Some((true, 256)));
         assert_eq!(parse_view("t16"), Some((true, viewmode::SMALL)));
         assert_eq!(parse_view("t999"), None);
+        assert_eq!(sized(parse_view("d").unwrap(), 96), (false, 96));
+        assert_eq!(sized((true, 256), 96), (true, 256));
         assert_eq!(parse_view("-"), None);
         assert_eq!(format_view(Some((false, 96))), "d");
         assert_eq!(format_view(Some((true, 96))), "t96");
+    }
+
+    #[test]
+    fn a_change_names_its_folder_to_the_other_windows() {
+        let lp = id(&norm(r"C:\Users\Me\Pictures"));
+        assert!(changed_is(lp, Path::new(r"c:\users\me\pictures\")));
+        assert!(!changed_is(lp, Path::new(r"C:\Users\Me\Music")));
     }
 
     #[test]
