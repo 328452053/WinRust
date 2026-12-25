@@ -74,7 +74,7 @@ pub(super) fn power_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
 /// Win7 Start's left-column rows: (pinned rows, total rows). Pins show only while nothing is typed.
 pub(super) fn win7_rows() -> (usize, usize) {
     let q_empty = QUERY.with_borrow(|q| q.is_empty());
-    let pin_n = if q_empty { lock_pins().items.len() } else { 0 };
+    let pin_n = visible_pin_count(q_empty);
     (pin_n, pin_n + filtered().len())
 }
 

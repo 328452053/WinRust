@@ -31,7 +31,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     let apps = lock_apps();
     let pin_items = lock_pins().items.clone();
     // Pins show in the list only while nothing is typed: a search lists matches alone.
-    let pin_n = if q_empty { pin_items.len() } else { 0 };
+    let pin_n = visible_pin_count(q_empty).min(pin_items.len());
 
     // ---- Left column: pinned apps + all programs, clipped to the list area above the search box ----
     let clip = RECT { left: sc(MARGIN - 4), top: sc(TOP_MARGIN), right: sc(MARGIN + LEFT_W + 4), bottom: sc(rows_bottom(h)) };
@@ -170,14 +170,14 @@ unsafe fn draw_row(dc: HDC, rc: RECT, sel: bool, hot: bool, p: &Pal) {
 unsafe fn draw_pinned_item(dc: HDC, rc: RECT, item: &crate::start_pins::StartItem, apps: &[crate::fly::start::AppEntry], f_txt: HFONT, f_glyph: HFONT) {
     let px = icon_px();
     let icon_of = |path: &str| -> HICON {
-        apps.iter().find(|a| a.path_str.eq_ignore_ascii_case(path)).map_or(null_mut(), |a| cached_icon(&a.path, px))
+        apps.iter().find(|a| a.path_str.eq_ignore_ascii_case(path)).map_or_else(|| cached_icon(&wide(path), px), |a| cached_icon(&a.path, px))
     };
     let label = |right: i32| RECT { left: rc.left + sc(52), top: rc.top, right: rc.right - sc(right), bottom: rc.bottom };
     match item {
         crate::start_pins::StartItem::App(path) => {
-            let Some(app) = apps.iter().find(|a| a.path_str == *path) else { return };
-            draw_row_icon(dc, rc, cached_icon(&app.path, px), px);
-            text(dc, &app.name, label(12), pal().text, DT_LEFT | DT_VCENTER);
+            // a pinned file or program need not be in the app list
+            draw_row_icon(dc, rc, icon_of(path), px);
+            text(dc, &app_name_for_path(apps, path), label(12), pal().text, DT_LEFT | DT_VCENTER);
         }
         crate::start_pins::StartItem::Group { name, apps: members } => {
             draw_row_icon(dc, rc, members.first().map_or(null_mut(), |p| icon_of(p)), px);
