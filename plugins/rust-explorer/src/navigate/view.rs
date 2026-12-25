@@ -26,6 +26,15 @@ pub(crate) fn apply_folder_view(size: i32, thumbs: bool) {
     if thumbs { cancel_dir_sizes(); }
 }
 
+/// The window came to a monitor with another scaling: the pictures are asked for again at their new size. Call before
+/// `ui::restyle`, which spaces them. A search still streaming in keeps its size: new pictures would stop it.
+pub(crate) fn rescale_thumbs() {
+    if !ST.with_borrow(|st| st.thumbs) || ui::sc(view_size()) == thumb() || search_live() { return; }
+    reset_thumbs();
+    apply_folder_view(view_size(), true);
+    ST.with_borrow_mut(|st| st.rows.iter_mut().chain(st.hidden.iter_mut().flatten()).for_each(|r| r.thumb = -2));
+}
+
 pub(crate) fn toggle_view(h: HWND) {
     if this_pc(&cur_dir()) && !ui::searching() { return; }
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
