@@ -189,7 +189,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 }
             },
             7 => {
-                if !crate::quick::set_night_light(!crate::quick::night_light().unwrap_or(false)) {
+                let on = !crate::quick::night_light().unwrap_or(false);
+                if crate::quick::night_strengths() {
+                    // WinRust Settings takes a moment to switch its own filter: not on the panel's thread
+                    crate::shared::spawn(move || {
+                        crate::quick::set_night_light(on);
+                        radios_changed();
+                    });
+                } else if !crate::quick::set_night_light(on) {
                     open(&wide("ms-settings:nightlight")); // no state of its own yet (never set up) or an unknown layout
                     close();
                 } else {
