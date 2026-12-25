@@ -104,19 +104,19 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             } else {
                 t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший")
             };
-            text(dc, why, RECT { right: rem_every(w).left - sc(4), ..r(20, CAL_H + 6, w, CAL_H + 34) }, WARN, DT_LEFT);
+            text(dc, why, r(20, CAL_H + 6, w - 20, CAL_H + 34), WARN, DT_LEFT);
         } else {
             text(dc, &day_heading(picked, page.picked_day.as_ref()), RECT { right: rem_every(w).left - sc(4), ..r(20, CAL_H + 6, w, CAL_H + 34) }, pal().text, DT_LEFT);
-        }
-        g(Act::RemEvery, rem_every(w), pal().bg, pal().hover, sc(8));
-        match every_label(REM_EVERY.get()) {
-            "" => {
-                SelectObject(dc, f_gs);
-                text(dc, "\u{E8EE}", rem_every(w), pal().dim, DT_CENTER); // repeat
-            }
-            label => {
-                SelectObject(dc, f_small);
-                text(dc, label, rem_every(w), pal().accent, DT_CENTER);
+            g(Act::RemEvery, rem_every(w), pal().bg, pal().hover, sc(8));
+            match every_label(REM_EVERY.get()) {
+                "" => {
+                    SelectObject(dc, f_gs);
+                    text(dc, "\u{E8EE}", rem_every(w), pal().dim, DT_CENTER); // repeat
+                }
+                label => {
+                    SelectObject(dc, f_small);
+                    text(dc, label, rem_every(w), pal().accent, DT_CENTER);
+                }
             }
         }
         let (inp, add) = (rem_input(w), rem_add(w));

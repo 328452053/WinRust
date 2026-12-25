@@ -60,7 +60,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if CAL_MINI.get() {
                 return v; // the month alone: no reminders, no notifications under it
             }
-            v.push((rem_every(w), Act::RemEvery));
+            if !REM_PAST.get() { // the warning has the whole line
+                v.push((rem_every(w), Act::RemEvery));
+            }
             v.push((rem_add(w), Act::RemAdd));
             let page = calendar_page();
             v.extend((0..page.reminders.len().min(REM_ROWS)).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
