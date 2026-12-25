@@ -16,7 +16,7 @@ pub use stale::{
 };
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
-    is_fullscreen_or_busy, no_release_for_cpu, parse_apply_uri, parse_manifest_version, parse_ver,
+    is_fullscreen_or_busy, is_up_to_date, no_release_for_cpu, parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
 };
 
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
@@ -247,6 +247,17 @@ mod tests {
         assert!(friendly_update_error("curl: (28) Operation timed out").contains("ожидания"));
         assert!(friendly_update_error("curl: (7) Failed to connect").contains("подключиться"));
         assert!(friendly_update_error("HTTP 503 Service Unavailable").contains("недоступны"));
+    }
+
+    #[test]
+    fn an_up_to_date_note_is_known_in_any_language() {
+        assert!(is_up_to_date(&up_to_date("v0.8.9")));
+        for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально"] {
+            assert!(is_up_to_date(n), "{n}");
+        }
+        for n in ["", "v0.8.9: обновлено topbar.exe", "v0.8.9: up to date; topbar.exe: hash does not match the manifest", "Update available: v0.9.0", "ERROR up to date"] {
+            assert!(!is_up_to_date(n), "{n}");
+        }
     }
 
     #[test]

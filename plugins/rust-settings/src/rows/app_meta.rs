@@ -7,9 +7,18 @@ pub(super) fn size_text(kb: u32) -> String {
     if kb == 0 { String::new() } else if kb < MB { format!("{kb} KB") } else if kb < GB { format!("{:.1} MB", kb as f64 / MB as f64) } else { format!("{:.2} GB", kb as f64 / GB as f64) }
 }
 
-/// `YYYYMMDD` as registered, or empty when the program did not say (or wrote something else).
-fn date_text(raw: &str) -> String {
-    if raw.len() == 8 && raw.bytes().all(|c| c.is_ascii_digit()) { format!("{}-{}-{}", &raw[..4], &raw[4..6], &raw[6..]) } else { String::new() }
+/// The registered date as `YYYY-MM-DD`, for the row and for sorting. Windows asks for `YYYYMMDD`, some installers write the
+/// dashes themselves. Empty when the program did not say or wrote no possible date ("20262031").
+pub(super) fn date_text(raw: &str) -> String {
+    let b = raw.trim().as_bytes();
+    let digits = match b {
+        [y @ .., b'-', m1, m2, b'-', d1, d2] if y.len() == 4 => [y, &[*m1, *m2, *d1, *d2]].concat(),
+        _ => b.to_vec(),
+    };
+    if digits.len() != 8 || !digits.iter().all(u8::is_ascii_digit) { return String::new(); }
+    let d = String::from_utf8_lossy(&digits);
+    let possible = ("01"..="12").contains(&&d[4..6]) && ("01"..="31").contains(&&d[6..]);
+    if possible { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { String::new() }
 }
 
 /// The parts of one program's row value that it registered; unknown parts stay out.
@@ -44,9 +53,12 @@ mod tests {
     }
 
     #[test]
-    fn only_an_eight_digit_install_date_is_shown() {
+    fn only_a_possible_install_date_is_shown() {
         assert_eq!(date_text("20240131"), "2024-01-31");
-        assert_eq!(date_text("2024-01-31"), "");
+        assert_eq!(date_text("2026-12-20"), "2026-12-20"); // Roblox
+        assert_eq!(date_text("20262031"), ""); // Discord: no month 20
+        assert_eq!((date_text("20260010"), date_text("20260100"), date_text("20260132")), Default::default());
+        assert_eq!((date_text("2024/01/31"), date_text("-2024-1-31"), date_text("дата"), date_text("")), Default::default());
         assert_eq!(date_text("202401"), "");
         assert_eq!(date_text("2024013x"), "");
     }

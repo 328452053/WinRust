@@ -171,7 +171,9 @@ pub fn exe_from_command(cmd: &str) -> Option<String> {
         rest.split('"').next()?.to_string()
     } else {
         let l = c.to_ascii_lowercase();
-        let end = l.find(".exe").map(|i| i + 4).unwrap_or(c.len());
+        let ends = || l.match_indices(".exe").map(|(i, _)| i + 4);
+        // the .exe that ends a word: a folder can be called "my.exe.d"
+        let end = ends().find(|&e| l[e..].chars().next().is_none_or(char::is_whitespace)).or_else(|| ends().next()).unwrap_or(c.len());
         c[..end].to_string()
     };
     (!path.is_empty() && path.contains('\\')).then_some(path)
@@ -315,6 +317,10 @@ mod tests {
     fn exe_extraction() {
         assert_eq!(exe_from_command(r#""C:\Program Files\X\x.exe" --silent"#).as_deref(), Some(r"C:\Program Files\X\x.exe"));
         assert_eq!(exe_from_command(r"C:\Tools\a.exe -k b").as_deref(), Some(r"C:\Tools\a.exe"));
+        assert_eq!(exe_from_command(r"C:\Tools\my.exe.d\run.exe /x").as_deref(), Some(r"C:\Tools\my.exe.d\run.exe"));
+        assert_eq!(exe_from_command(r"C:\Apps\foo.executor\bar.exe").as_deref(), Some(r"C:\Apps\foo.executor\bar.exe"));
+        assert_eq!(exe_from_command(r"C:\a.exe /run C:\b.exe").as_deref(), Some(r"C:\a.exe"));
+        assert_eq!(exe_from_command(r"C:\a.exe/s").as_deref(), Some(r"C:\a.exe"));
         assert_eq!(exe_from_command("cmd /c foo"), None);
     }
 

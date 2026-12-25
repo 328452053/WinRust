@@ -88,7 +88,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 fn localize_saved_note(note: &str) -> String {
     if note.is_empty() {
         String::new()
-    } else if note == "Up to date" {
+    } else if i18n::install::is_up_to_date(note) {
         t!("Установлена последняя версия", "Everything is up to date", ja: "最新バージョンです", pt: "Tudo atualizado", zh: "已是最新版本", es: "Todo está actualizado", de: "Alles auf dem neuesten Stand", fr: "Tout est à jour", tr: "Her şey güncel", tw: "已是最新版本", ko: "최신 버전입니다", uk: "Усе оновлено до останньої версії").into()
     } else if let Some(v) = note.strip_prefix("Update available: ") {
         tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}")

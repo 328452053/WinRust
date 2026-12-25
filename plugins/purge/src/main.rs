@@ -102,9 +102,12 @@ fn onedrive_setup() -> Option<PathBuf> {
 
 fn edge_setup() -> Option<PathBuf> {
     let base = PathBuf::from(env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into())).join(r"Microsoft\Edge\Application");
-    let mut vs: Vec<PathBuf> = fs::read_dir(base).ok()?.flatten().map(|e| e.path().join(r"Installer\setup.exe")).filter(|p| p.is_file()).collect();
-    vs.sort();
-    vs.pop()
+    newest(fs::read_dir(base).ok()?.flatten().map(|e| e.path()).filter(|d| d.join(r"Installer\setup.exe").is_file())).map(|d| d.join(r"Installer\setup.exe"))
+}
+
+/// The folder named by the highest version: by number, since as text "9" comes after "10".
+fn newest(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    dirs.max_by_key(|d| d.file_name().and_then(|n| winrust_common::install::parse_ver(&n.to_string_lossy())))
 }
 
 fn plan(od: bool, edge: bool) {
@@ -229,6 +232,14 @@ mod tests {
         for n in ["Microsoft.WindowsStore", "windows.immersivecontrolpanel", "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "Microsoft.WindowsCalculator", "Microsoft.XboxIdentityProvider", "MicrosoftWindows.Client.CBS", "Microsoft.VCLibs.140.00", "Microsoft.Windows.Photos", "Facebook.Muse", "Contoso.NetflixRemote.Pro"] {
             assert!(!is_junk(n), "{n}");
         }
+    }
+
+    #[test]
+    fn the_newest_edge_is_found_by_number() {
+        let pick = |v: &[&str]| newest(v.iter().map(PathBuf::from));
+        assert_eq!(pick(&["140.0.3485.54", "140.0.3485.9"]), Some("140.0.3485.54".into()));
+        assert_eq!(pick(&["99.0.1.1", "100.0.0.0", "SetupMetrics"]), Some("100.0.0.0".into()));
+        assert_eq!(pick(&[]), None);
     }
 
     #[test]

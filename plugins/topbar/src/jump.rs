@@ -81,10 +81,17 @@ fn scan(files: &[(SystemTime, PathBuf)], exe: &str, stem: &str) -> Vec<Group> {
     vec![]
 }
 
-/// The file names `stem` somewhere, ANSI or UTF-16, any case (ASCII letters).
+/// The file names `stem` (lower case) somewhere, ANSI or UTF-16, any case.
 fn mentions(data: &[u8], stem: &str) -> bool {
     let w: Vec<u8> = stem.encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
-    contains_ci(data, stem.as_bytes()) || contains_ci(data, &w)
+    contains_ci(data, stem.as_bytes()) || if stem.is_ascii() { contains_ci(data, &w) } else { contains_wide(data, stem) }
+}
+
+/// `stem` (lower case) in UTF-16 text at any offset, the case of every letter ignored: "яндекс" is in "Яндекс.exe".
+fn contains_wide(hay: &[u8], stem: &str) -> bool {
+    let n: Vec<u16> = stem.encode_utf16().collect();
+    let lower = |c: u16| char::from_u32(c as u32).and_then(|c| c.to_lowercase().next()).map_or(c, |l| l as u16); // half a pair stays
+    hay.windows(n.len() * 2).any(|x| x.as_chunks::<2>().0.iter().zip(&n).all(|(c, &want)| lower(u16::from_le_bytes(*c)) == want))
 }
 
 /// `n` in `hay`, ASCII case ignored, without a lower-case copy of `hay`: only the spots that start with `n`'s first
@@ -249,6 +256,14 @@ fn icon(path: &str, idx: i32) -> HICON {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exe_is_found_whatever_the_case_of_its_letters() {
+        let file = |name: &str| -> Vec<u8> { [7u8].into_iter().chain(format!(r"C:\Apps\{name}.exe").encode_utf16().flat_map(u16::to_le_bytes)).collect() };
+        assert!(mentions(&file("Яндекс"), "яндекс") && mentions(&file("ÉDITEUR"), "éditeur"));
+        assert!(mentions(&file("Telegram"), "telegram") && mentions(b"C:\\TELEGRAM.EXE", "telegram"));
+        assert!(!mentions(&file("Яндекс"), "яндексы") && !mentions(&file("Telegram"), "яндекс") && !mentions(&[], "яндекс"));
+    }
 
     #[test]
     fn variables_are_replaced_once() {

@@ -2,6 +2,7 @@
 
 use super::{BUSY, PIN_SHOWN, refresh, with};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use winrust_common::bt::{format_mac, matches_bt_endpoint};
 use windows::{
     Devices::{
         Bluetooth::BluetoothDevice,
@@ -71,14 +72,6 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
         refresh(|| {});
         done();
     });
-}
-
-fn format_mac(addr: u64) -> String {
-    format!("{addr:012X}")
-}
-
-fn matches_bt_endpoint(dev_id: &str, label: &str, mac: &str, name: &str) -> bool {
-    (!mac.is_empty() && dev_id.to_ascii_uppercase().contains(mac)) || (!name.is_empty() && label.contains(name))
 }
 
 /// Asks the Bluetooth audio driver to connect or disconnect a paired headset or speaker (#768):
@@ -180,19 +173,4 @@ pub fn unpair(id: String, done: impl FnOnce() + Send + 'static) {
         refresh(|| {});
         done();
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{format_mac, matches_bt_endpoint};
-
-    #[test]
-    fn formats_and_matches_bt_endpoint_by_mac_or_name() {
-        let mac = format_mac(0x0011_2233_AABB);
-        assert_eq!(mac, "00112233AABB");
-        let topo = r"{2}.\\?\BTHENUM#{0000111e-0000-1000-8000-00805f9b34fb}_LOCALMFG&0002#7&1234&0&00112233aabb_C00000000#";
-        assert!(matches_bt_endpoint(topo, "Renamed Headset", &mac, "Buds FE"));
-        assert!(matches_bt_endpoint("other", "Speakers (Buds FE)", "FFEEDDCCBBAA", "Buds FE"));
-        assert!(!matches_bt_endpoint("other", "Realtek Audio", &mac, "Buds FE"));
-    }
 }

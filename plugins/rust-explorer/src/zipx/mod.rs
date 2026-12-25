@@ -105,6 +105,7 @@ mod huffman;
 mod inflate;
 mod made;
 pub use made::Made;
+mod names;
 mod pick;
 pub use pick::size_of;
 mod read;
@@ -117,7 +118,7 @@ pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
 #[cfg(test)]
-use read::{CP437_HIGH, decode_name};
+use names::{CP437_HIGH, decode_name};
 
 /// A name from an archive as Windows can store it: other systems allow `a?.txt`, `foo.` and `nul`.
 fn plain_name(name: &str) -> String {
@@ -341,6 +342,23 @@ mod tests {
             let mut got = vec![];
             z.by_name(n).unwrap().read_to_end(&mut got).unwrap();
             assert_eq!(got, fs::read(d.join(f)).unwrap(), "{n}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_archive_after_other_data_opens() {
+        let d = tmp("sfx");
+        fs::write(d.join("a.txt"), sample(5000, 23)).unwrap();
+        for limit in [u32::MAX as u64, 100] { // 100: with a ZIP64 directory
+            let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap()).with_limit(limit);
+            w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
+            w.finish().unwrap();
+            fs::write(d.join("sfx.zip"), [noise(3000), fs::read(d.join("o.zip")).unwrap()].concat()).unwrap();
+            assert_eq!(list_dir(&d.join("sfx.zip"), "").unwrap().len(), 1, "limit {limit}");
+            let out = d.join(format!("back{limit}"));
+            extract(&d.join("sfx.zip"), &out, |_| {}, |_| true).unwrap();
+            assert_eq!(fs::read(d.join("a.txt")).unwrap(), fs::read(out.join("a.txt")).unwrap(), "limit {limit}");
         }
         let _ = fs::remove_dir_all(&d);
     }

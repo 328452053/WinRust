@@ -222,6 +222,14 @@ mod tests {
     }
 
     #[test]
+    fn date_order_reads_dashes_and_puts_impossible_dates_last() {
+        let apps = [program("Discord", "20262031"), program("Old", "20261115"), program("Roblox", "2026-12-20"), program("Undated", "")];
+        let rows = apps_rows(&apps, "", AppOrder::Date);
+        let names: Vec<_> = rows[2..].iter().map(|r| if let Row::Item(name, ..) = r { name.as_str() } else { "" }).collect();
+        assert_eq!(names, ["Roblox", "Old", "Discord", "Undated"]);
+    }
+
+    #[test]
     fn size_order_puts_the_largest_first_and_unknown_sizes_last() {
         let sized = |name: &str, kb: u32| ext::App { kb, ..program(name, "") };
         let apps = [sized("Alpha", 0), sized("Beta", 20), sized("Gamma", 3000), sized("Omega", 20)];

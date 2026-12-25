@@ -1,4 +1,4 @@
-use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::names::decode_name; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
 use std::borrow::Cow;
@@ -43,10 +43,16 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
     let at = (0..tail.len().saturating_sub(21)).rev().find(|&i| u32_at(&tail, i) == 0x0605_4b50).ok_or_else(|| bad(winrust_common::t!("Это не ZIP-архив", "not a ZIP archive", zh: "文件不是 ZIP 压缩包", tw: "檔案不是 ZIP 壓縮檔", ja: "ZIP ファイルではありません", pt: "Não é um arquivo ZIP", cs: "Nejde o archiv ZIP", es: "No es un archivo ZIP", de: "Kein ZIP-Archiv", fr: "Ce fichier n’est pas une archive ZIP", tr: "ZIP arşivi değil", ko: "ZIP 파일이 아닙니다", uk: "Це не ZIP-архів")))?;
     let eocd = end - tail_len + at as u64;
     let (mut count, mut size, mut start) = (u16_at(&tail, at + 10) as u64, u32_at(&tail, at + 12) as u64, u32_at(&tail, at + 16) as u64);
+    let mut dir_end = eocd; // what stands right after the directory
     if (count == 0xFFFF || size == U32_MAX || start == U32_MAX) && eocd >= 20 {
         let loc = read_at(f, eocd - 20, 20)?;
         if u32_at(&loc, 0) == 0x0706_4b50 {
-            let z = read_at(f, u64_at(&loc, 8), 56)?;
+            dir_end = u64_at(&loc, 8);
+            let mut z = read_at(f, dir_end, 56)?;
+            if u32_at(&z, 0) != 0x0606_4b50 && eocd >= 76 { // moved by data before the archive: it stands right before its locator
+                dir_end = eocd - 76;
+                z = read_at(f, dir_end, 56)?;
+            }
             if u32_at(&z, 0) != 0x0606_4b50 {
                 return Err(bad(winrust_common::t!("Каталог ZIP64 повреждён", "broken ZIP64 directory", zh: "ZIP64 目录已损坏", tw: "ZIP64 目錄已損毀", ja: "ZIP64 ディレクトリが破損しています", pt: "Diretório ZIP64 danificado", cs: "Poškozený adresář ZIP64", es: "Directorio ZIP64 dañado", de: "ZIP64-Verzeichnis beschädigt", fr: "Répertoire ZIP64 endommagé", tr: "ZIP64 dizini bozuk", ko: "ZIP64 디렉터리 손상", uk: "Каталог ZIP64 пошкоджено")));
             }
@@ -56,7 +62,10 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
     if size > 1 << 30 {
         return Err(bad(winrust_common::t!("Центральный каталог слишком велик", "central directory is too big", zh: "压缩包中央目录过大", tw: "壓縮檔中央目錄過大", ja: "中央ディレクトリが大きすぎます", pt: "Diretório central muito grande", cs: "Příliš velký centrální adresář", es: "Directorio central demasiado grande", de: "Zentrales Verzeichnis zu groß", fr: "Répertoire central trop volumineux", tr: "Merkez dizin çok büyük", ko: "중앙 디렉터리가 너무 큽니다", uk: "Центральний каталог завеликий")));
     }
-    let cd = read_at(f, start, size as usize)?;
+    // A self-extracting archive has a program before it, and its offsets may not count that: then the directory is not at `start`.
+    let in_place = count == 0 || read_at(f, start, 4).is_ok_and(|b| u32_at(&b, 0) == 0x0201_4b50);
+    let before = if in_place { 0 } else { dir_end.saturating_sub(start.saturating_add(size)) };
+    let cd = read_at(f, start + before, size as usize)?;
     let mut i = 0usize;
     for _ in 0..count {
         if i + 46 > cd.len() || u32_at(&cd, i) != 0x0201_4b50 {
@@ -93,41 +102,11 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
             }
             x = &x[4 + sz..];
         }
+        e.offset = e.offset.saturating_add(before);
         visit(decode_name(&cd[i + 46..i + 46 + nl], flags, code_page), e);
         i += 46 + nl + el + cl;
     }
     Ok(())
-}
-
-pub(super) const CP437_HIGH: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
-
-/// Preserve UTF-8 first. Windows tools write unflagged names in the system's OEM code page (936 in China, 866 in
-/// Russia, 850 in Western Europe): try it strictly, then retain the ZIP CP437 fallback.
-pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> {
-    #[cfg(not(windows))]
-    let _ = code_page;
-    match std::str::from_utf8(b) {
-        Ok(s) => Cow::Borrowed(s),
-        Err(_) if flags & 0x800 != 0 => String::from_utf8_lossy(b),
-        Err(_) => {
-            #[cfg(windows)]
-            if !matches!(code_page, 0 | 437 | 65001) {
-                use windows_sys::Win32::Globalization::{MB_ERR_INVALID_CHARS, MultiByteToWideChar};
-                // Each input byte contributes at most one UTF-16 unit in these code pages.
-                let mut wide = vec![0u16; b.len()];
-                if let Ok(len) = i32::try_from(b.len()) {
-                    let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
-                    if written > 0 {
-                        if let Ok(name) = String::from_utf16(&wide[..written as usize]) {
-                            return Cow::Owned(name);
-                        }
-                    }
-                }
-            }
-            let high: Vec<char> = CP437_HIGH.chars().collect();
-            Cow::Owned(b.iter().map(|&c| if c < 0x80 { c as char } else { high[c as usize - 0x80] }).collect())
-        }
-    }
 }
 
 /// The path of an entry under `out`, or None for one that would land outside it (zip-slip) or has no name.

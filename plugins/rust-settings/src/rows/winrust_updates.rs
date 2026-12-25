@@ -17,7 +17,7 @@ pub(super) static WR_CHECK: std::sync::Mutex<Option<WrCheck>> = std::sync::Mutex
 fn localize_saved_note(note: &str) -> String {
     if note.is_empty() {
         String::new()
-    } else if note == "Up to date" {
+    } else if winrust_common::install::is_up_to_date(note) {
         t!("Установлена последняя версия", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新", ko: "최신 상태입니다", uk: "Встановлено останню версію").into()
     } else if let Some(v) = note.strip_prefix("Update available: ") {
         tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}")

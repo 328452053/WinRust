@@ -34,7 +34,7 @@ pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<
     }
     match order {
         AppOrder::Name => {} // the list comes sorted by name
-        AppOrder::Date => list.sort_by(|a, b| b.date.cmp(&a.date)), // newest first, undated last
+        AppOrder::Date => list.sort_by_cached_key(|a| std::cmp::Reverse(super::app_meta::date_text(&a.date))), // newest first, undated last
         AppOrder::Size => list.sort_by_cached_key(|a| std::cmp::Reverse(app_size(a))), // largest first, unknown last
     }
     rows.extend(list.into_iter().map(|a| Row::Item(a.name.clone(), app_info(a), Cmd::Uninstall(a.uninstall.clone(), a.icon.clone()))));

@@ -1,6 +1,6 @@
 //! Release version parsing, friendly update error formatting, and unelevated GitHub check.
 use super::write_update_state;
-use crate::t;
+use crate::{t, tf};
 
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
@@ -63,6 +63,21 @@ pub fn parse_manifest_version(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// What the updater logs and saves when there was nothing to replace.
+pub fn up_to_date(version: &str) -> String {
+    tf!("{}: всё актуально", "{}: up to date", ja: "{}: 最新です", pt: "{}: atualizado", zh: "{}：已是最新", es: "{}: al día", de: "{}: auf dem neuesten Stand", fr: "{} : à jour", tr: "{}: güncel", tw: "{}：已是最新版本", uk: "{}: усе актуально", version)
+}
+
+/// How `up_to_date` ends in each language: the saved note stays in the language of the moment it was written.
+const UP_TO_DATE: [&str; 11] = ["всё актуально", "up to date", "最新です", "atualizado", "已是最新", "al día", "auf dem neuesten Stand", "à jour", "güncel", "已是最新版本", "усе актуально"];
+
+/// A saved update note or log line that says "nothing to update", in whatever language it was written.
+pub fn is_up_to_date(note: &str) -> bool {
+    note == "Up to date" || !note.is_empty() && note.split("; ").all(|n| {
+        n.split_once([':', '：']).is_some_and(|(v, rest)| parse_ver(v.trim()).is_some() && UP_TO_DATE.contains(&rest.trim()))
+    })
 }
 
 /// Turns raw curl / HTTP / network / updater errors into concise, user-friendly messages.

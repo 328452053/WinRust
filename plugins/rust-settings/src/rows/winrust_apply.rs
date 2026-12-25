@@ -118,12 +118,12 @@ pub(crate) fn run_winrust_apply(version: String) {
         let (disk_ts, _, disk_note) = winrust_common::install::read_update_state();
         let fresh_disk_err = disk_ts.is_some_and(|ts| ts >= started_at)
             && !disk_note.is_empty()
-            && disk_note != "Up to date"
+            && !winrust_common::install::is_up_to_date(&disk_note)
             && !disk_note.starts_with("Update available:");
         let log_note = winrust_common::install::read_last_install_log_autoupdate().unwrap_or_default();
         let err_detail = if fresh_disk_err {
             winrust_common::install::friendly_update_error(&disk_note)
-        } else if !log_note.is_empty() && !log_note.ends_with("up to date") {
+        } else if !log_note.is_empty() && !winrust_common::install::is_up_to_date(&log_note) {
             winrust_common::install::friendly_update_error(&log_note)
         } else if used_legacy && !winrust_common::install::autoupdate_enabled() {
             t!(
