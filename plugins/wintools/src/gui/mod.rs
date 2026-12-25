@@ -145,6 +145,9 @@ pub fn apply_icon(h: HWND) {
     set_relaunch_icon(h, id);
 }
 
+/// Added to the virtual key of a Ctrl+Shift shortcut in `keys`.
+pub const SHIFT: u16 = 0x100;
+
 /// Shows the window and pumps messages. `keys`: (Ctrl held, virtual key, command id) sent to the window as WM_COMMAND.
 pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
     set_identity(main);
@@ -156,7 +159,10 @@ pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
         while winrust_common::msg::next(&mut m) {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0; // AltGr is Ctrl+Alt: it types letters
             if m.message == WM_KEYDOWN && GetAncestor(m.hwnd, GA_ROOT) == main {
-                if let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == m.wParam) {
+                // Ctrl+Shift+letter or Tab is a shortcut of its own; a digit or a sign needs Shift in some layouts
+                let shift = ctrl && GetKeyState(VK_SHIFT as i32) < 0 && (m.wParam == VK_TAB as usize || (0x41..=0x5A).contains(&m.wParam));
+                let key = m.wParam | if shift { SHIFT as usize } else { 0 };
+                if let Some(k) = keys.iter().find(|k| k.0 == ctrl && k.1 as usize == key) {
                     send(main, WM_COMMAND, k.2, 0);
                     continue;
                 }
