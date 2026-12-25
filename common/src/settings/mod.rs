@@ -109,7 +109,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:sound" => Some(Own::Page("sound")),
         "ms-settings:personalization" | "ms-settings:colors" | "ms-settings:personalization-colors" | "ms-settings:themes" => Some(Own::Page("personalization")),
         "ms-settings:powersleep" | "ms-settings:storagesense" | "ms-settings:batterysaver" => Some(Own::Page("power")),
-        "ms-settings:network-status" | "ms-settings:network-wifi" | "ms-settings:network-wifisettings" | "ms-settings:network-vpn" | "ms-settings:network-proxy" | "ms-settings:network-mobilehotspot" => Some(Own::Page("network")),
+        "ms-settings:network" | "ms-settings:network-status" | "ms-settings:network-wifi" | "ms-settings:network-wifisettings" | "ms-settings:network-vpn" | "ms-settings:network-proxy" | "ms-settings:network-mobilehotspot" => Some(Own::Page("network")),
         "ms-settings:bluetooth" | "ms-settings:network-airplanemode" => Some(Own::Page("bluetooth")),
         "ms-settings:appsfeatures" => Some(Own::Page("apps")),
         "ms-settings:windowsupdate" => Some(Own::Page("update")),
@@ -257,6 +257,7 @@ mod tests {
         assert_eq!(own_page("MS-Settings:Sound"), Some(Own::Page("sound")));
         assert_eq!(own_page("ms-settings:themes"), Some(Own::Page("personalization")));
         assert_eq!(own_page("ms-settings:powersleep"), Some(Own::Page("power")));
+        assert_eq!(own_page("ms-settings:network"), Some(Own::Page("network"))); // the Win+X menu, the bar's network icon
         assert_eq!(own_page("ms-settings:network-status"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:personalization-background"), None);
         assert_eq!(own_page("ms-settings:network-wifi"), Some(Own::Page("network")));
