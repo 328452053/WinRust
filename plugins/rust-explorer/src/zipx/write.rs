@@ -290,7 +290,7 @@ pub(super) fn from_dos(t: (u16, u16)) -> Option<SystemTime> {
     t100.checked_sub(116_444_736_000_000_000).map(|x| UNIX_EPOCH + Duration::from_nanos(x * 100))
 }
 
-pub(super) fn set_mtime(path: &Path, t: SystemTime) {
+pub(crate) fn set_mtime(path: &Path, t: SystemTime) {
     use std::os::windows::fs::OpenOptionsExt;
     // FILE_FLAG_BACKUP_SEMANTICS lets a folder be opened too
     if let Ok(f) = fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(fs::exact(path)) {

@@ -1,5 +1,5 @@
 //! Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big files),
-//! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z. Progress shows in the status line (`status_text`),
+//! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z / TAR / RAR. Progress shows in the status line (`status_text`),
 //! the end comes to the window as WM_JOB.
 use std::{
     path::Path,
@@ -238,6 +238,7 @@ pub fn toggle_pause() -> bool {
 mod archive;
 mod copy;
 mod delete;
+mod tar_rar;
 mod under;
 mod volume;
 mod walk;
@@ -923,7 +924,7 @@ mod tests {
         assert!(same_volume(Path::new(r"C:\a"), Path::new(r"c:\b\c")));
         assert!(!same_volume(Path::new(r"C:\a"), Path::new(r"D:\a")));
         assert_eq!(zip_name(Path::new(r"a\b\c.txt")), "a/b/c.txt");
-        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && !is_archive(Path::new("z.rar")));
+        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && !is_archive(Path::new("z.txt")));
     }
 
     #[test]

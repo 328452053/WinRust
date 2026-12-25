@@ -5,7 +5,7 @@ use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
 
-// ---------- ZIP / 7z ----------
+// ---------- ZIP / 7z / TAR / RAR ----------
 
 /// Files at most this big are compressed on worker threads in memory; bigger ones are streamed by the writer itself.
 const PAR_MAX: u64 = 64 << 20;
@@ -95,7 +95,7 @@ fn write_zip(file: std::fs::File, from: &[PathBuf], dest: &Path, entries: &[Entr
 }
 
 pub fn is_archive(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z"))
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z")) || tar_rar::stem(p).is_some()
 }
 
 /// Unpacks each archive into a new folder named after it, in the folder given with it.
@@ -107,7 +107,7 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
         for (a, dir) in &archives {
             if !p.wait() { return Ok(JobProduct::None); }
             p.set_current(a);
-            let stem = a.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let stem = tar_rar::stem(a).unwrap_or_else(|| a.file_stem().unwrap_or_default().to_string_lossy().into_owned());
             let out = free_name(dir, &stem, true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
@@ -165,6 +165,7 @@ pub(super) fn extract_one(archive: &Path, out: &Path) -> Result<(), String> {
 
 fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> {
     if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
+    if tar_rar::stem(archive).is_some() { return tar_rar::extract(archive, out, p); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
         // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP

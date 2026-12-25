@@ -114,9 +114,8 @@ use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
 pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare, Writer, dos_time};
-#[cfg(test)]
-use write::{set_mtime};
 #[cfg(test)]
 use read::{CP437_HIGH, decode_name};
 
