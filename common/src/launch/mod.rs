@@ -21,7 +21,7 @@ pub use job::leave_job;
 pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
 pub use session::has_session_user_token;
 
-use paths::{cpl_target, exe_target, ext_of, line_params, quoted_arg, script_line, shortcut_line};
+use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, quoted_arg, script_line, shortcut_line};
 use session::as_session_user;
 use std::{path::Path, process::Command};
 
@@ -84,11 +84,7 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::{os::windows::process::CommandExt, process::Stdio};
     let dir = exe_dir(exe);
     if elevated() {
-        let mut cmdline = quoted_arg(&exe.to_string_lossy());
-        for arg in args {
-            cmdline.push(' ');
-            cmdline.push_str(&quoted_arg(arg));
-        }
+        let cmdline = args_cmdline(exe, args);
         return as_session_user(&cmdline, dir.as_deref())
             || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).current_dir_opt(dir.as_deref()).spawn().is_ok();
     }
@@ -98,6 +94,13 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
         c.current_dir(d);
     }
     c.spawn().is_ok()
+}
+
+/// Opens `path` selected in Windows Explorer using the desktop user's normal token.
+pub fn explorer_select(path: &str) -> bool {
+    let Some(arg) = explorer_select_arg(path) else { return false; };
+    let explorer = system_program("explorer.exe");
+    executable_cmdline(Path::new(&explorer), &arg)
 }
 
 trait CommandDirExt {
@@ -252,7 +255,7 @@ fn shell_execute_args(file: &str, args: &str) -> bool {
 mod tests {
     use super::{
         console_exe, exe_dir, file_command_lines, is_program, subsystem_at,
-        paths::{cpl_target, exe_target, line_params, script_line, shortcut_line, system32_dir, system_program_with, windows_dir},
+        paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, line_params, script_line, shortcut_line, system32_dir, system_program_with, windows_dir},
         system_program, url,
     };
     use std::path::Path;
@@ -383,5 +386,46 @@ mod tests {
         let file = format!(r"C:\{}.txt", "x".repeat(33_000));
         let lines = file_command_lines(r"c:\app\app.exe", "", &[file, "second.txt".to_string()]);
         assert_eq!(lines.len(), 2, "each of the two goes on its own line");
+    }
+
+    #[test]
+    fn explorer_select_arg_handles_spaces_trailing_slashes_roots_and_quotes() {
+        assert_eq!(explorer_select_arg(r"C:\Windows\notepad.exe").as_deref(), Some(r#"/select,"C:\Windows\notepad.exe""#));
+        assert_eq!(explorer_select_arg(r"C:\Program Files\My App\app.exe").as_deref(), Some(r#"/select,"C:\Program Files\My App\app.exe""#));
+        assert_eq!(explorer_select_arg(r"C:\Users\Alice\a, b\file.txt").as_deref(), Some(r#"/select,"C:\Users\Alice\a, b\file.txt""#));
+        assert_eq!(explorer_select_arg(r"C:\Users\Alice\My Folder\").as_deref(), Some(r#"/select,"C:\Users\Alice\My Folder""#));
+        assert_eq!(explorer_select_arg(r"D:\Projects\WinRust\\\").as_deref(), Some(r#"/select,"D:\Projects\WinRust""#));
+        assert_eq!(explorer_select_arg(r"C:\").as_deref(), Some(r"/select,C:\"));
+        assert_eq!(explorer_select_arg(r"C:\\").as_deref(), Some(r"/select,C:\"));
+        assert_eq!(explorer_select_arg(r"\\?\C:\").as_deref(), Some(r"/select,\\?\C:\"));
+        assert_eq!(explorer_select_arg(r#"C:\Users\Alice\bad"name\file.txt"#).as_deref(), Some(r#"/select,"C:\Users\Alice\badname\file.txt""#));
+        assert_eq!(explorer_select_arg(r#""C:\Users\Alice\My Folder\""#).as_deref(), Some(r#"/select,"C:\Users\Alice\My Folder""#));
+        assert_eq!(explorer_select_arg(r#"C:\foo" /e,"C:\Windows"#).as_deref(), Some(r#"/select,"C:\foo /e,C:\Windows""#));
+        assert_eq!(explorer_select_arg(r"\\server\share\dir\").as_deref(), Some(r#"/select,"\\server\share\dir""#));
+        assert_eq!(explorer_select_arg(r"\").as_deref(), Some(r"/select,\"));
+        assert_eq!(explorer_select_arg(""), None);
+        assert_eq!(explorer_select_arg("   "), None);
+        assert_eq!(explorer_select_arg(r#"" ""#), None);
+    }
+
+    #[test]
+    fn args_cmdline_quotes_rust_explorer_select_targets() {
+        let rx = Path::new(r"C:\Program Files\rust-explorer\rust-explorer.exe");
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\Program Files\My App\app.exe"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Program Files\My App\app.exe""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\Users\Alice\My Folder\"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Users\Alice\My Folder\\""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r"C:\"]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\\""#
+        );
+        assert_eq!(
+            args_cmdline(rx, &["--select", r#"C:\Users\Alice\a"b\file.txt"#]),
+            r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--select" "C:\Users\Alice\a\"b\file.txt""#
+        );
     }
 }

@@ -169,6 +169,36 @@ pub(super) fn line_params(line: &str) -> String {
     line.strip_prefix('"').and_then(|r| r.find('"').map(|i| r[i + 1..].trim().to_string())).unwrap_or_default()
 }
 
+/// Command line for `exe` followed by Windows-quoted `args`.
+pub(super) fn args_cmdline(exe: &Path, args: &[&str]) -> String {
+    let mut cmdline = quoted_arg(&exe.to_string_lossy());
+    for arg in args {
+        cmdline.push(' ');
+        cmdline.push_str(&quoted_arg(arg));
+    }
+    cmdline
+}
+
+/// Formats the `/select,...` argument for Windows `explorer.exe`.
+/// Strips quotes (invalid in Windows paths) and trims trailing backslashes so nothing escapes the closing quote;
+/// a bare drive root (`C:\`) stays unquoted since it ends in `\` and has no spaces or commas.
+pub(super) fn explorer_select_arg(path: &str) -> Option<String> {
+    let clean: String = path.chars().filter(|&c| c != '"').collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let trimmed = clean.trim_end_matches('\\');
+    let bare = trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).as_bytes();
+    if bare.len() == 2 && bare[0].is_ascii_alphabetic() && bare[1] == b':' && clean.ends_with('\\') {
+        Some(format!("/select,{trimmed}\\"))
+    } else if trimmed.is_empty() {
+        Some("/select,\\".into())
+    } else {
+        Some(format!("/select,\"{trimmed}\""))
+    }
+}
+
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
 pub(super) fn quoted_arg(arg: &str) -> String {
     let mut out = String::from("\"");

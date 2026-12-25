@@ -31,6 +31,15 @@ mod tests {
             parse(&["--select=C:\\Program", "Files\\App\\app.exe"]),
             (PathBuf::from("C:\\Program Files\\App"), Some("app.exe".into()))
         );
+        assert_eq!(
+            parse(&["--select", "C:\\Program Files\\My App\\app.exe"]),
+            (PathBuf::from("C:\\Program Files\\My App"), Some("app.exe".into()))
+        );
+        assert_eq!(
+            parse(&["--select", "D:\\Projects\\WinRust\\"]),
+            (PathBuf::from("D:\\Projects"), Some("WinRust".into()))
+        );
+        assert_eq!(parse(&["--select", "C:\\"]), (PathBuf::from("C:\\"), None));
         assert_eq!(parse(&["D:\\Folder\\"]), (PathBuf::from("D:\\Folder"), None));
         assert_eq!(parse(&["C:\\"]), (PathBuf::from("C:\\"), None));
     }
