@@ -83,11 +83,12 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             0
         }
         WM_MOUSEWHEEL => {
-            let up = (wp >> 16) as i16 > 0;
+            let steps = crate::bar_input::wheel_notches(i32::MIN + 1, wp); // a touchpad sends many small parts of a notch
+            let by = 3 * steps.unsigned_abs() as usize;
             let total_rows = current_items().len().div_ceil(COLS);
             let vis = VISIBLE_ROWS.get();
             let cur = SCROLL.get();
-            let next = if up { cur.saturating_sub(3) } else { (cur + 3).min(total_rows.saturating_sub(vis)) };
+            let next = if steps > 0 { cur.saturating_sub(by) } else { (cur + by).min(total_rows.saturating_sub(vis)) };
             if next != cur {
                 SCROLL.set(next);
                 InvalidateRect(hw, null(), 0);
