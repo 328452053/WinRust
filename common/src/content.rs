@@ -139,30 +139,46 @@ fn each_thread(f: impl Fn() + Sync) {
 
 /// A file the cache rules out is not even opened.
 fn grep(files: &[File], phrase: &str, cache: &Mutex<Cache>, alive: impl Fn() -> bool + Sync, found: impl Fn(&[String]) + Sync) -> Vec<String> {
-    let (next, hit_count, hits) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
+    let (next, hit_count) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let ordered = Mutex::new((0, vec![None; files.len()], Vec::new()));
     each_thread(|| {
         while alive() && hit_count.load(Relaxed) < LIMIT {
-            let Some(f) = files.get(next.fetch_add(1, Relaxed)) else { break };
-            let known = cache.lock().unwrap_or_else(|e| e.into_inner()).may_hold(f.path, f.stamp, phrase);
-            if known == Some(false) {
-                continue;
+            let i = next.fetch_add(1, Relaxed);
+            let Some(f) = files.get(i) else { break };
+            let matched = file_matches(f, phrase, cache);
+            // Indices are assigned in order. After LIMIT matches, no unassigned file
+            // can rank ahead of all of them, but earlier reads must still finish.
+            if matched {
+                hit_count.fetch_add(1, Relaxed);
             }
-            let Some(text) = extract::text(f.path) else { continue };
-            if known.is_none() {
-                let bloom = bloom(&text);
-                cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, f.stamp, bloom);
-            }
-            if text.contains(phrase) {
-                let mut h = hits.lock().unwrap_or_else(|e| e.into_inner());
-                h.push(f.path.to_string());
-                hit_count.store(h.len(), Relaxed);
-                found(&h);
+            let mut state = ordered.lock().unwrap_or_else(|e| e.into_inner());
+            let (cursor, completed, hits) = &mut *state;
+            completed[i] = Some(matched);
+            // Publish only the contiguous completed prefix, regardless of read order.
+            while hits.len() < LIMIT {
+                let Some(Some(matched)) = completed.get(*cursor) else { break };
+                if *matched {
+                    hits.push(files[*cursor].path.to_string());
+                    found(hits);
+                }
+                *cursor += 1;
             }
         }
     });
-    let mut out = hits.into_inner().unwrap_or_else(|e| e.into_inner());
-    out.truncate(LIMIT);
-    out
+    ordered.into_inner().unwrap_or_else(|e| e.into_inner()).2
+}
+
+fn file_matches(f: &File, phrase: &str, cache: &Mutex<Cache>) -> bool {
+    let known = cache.lock().unwrap_or_else(|e| e.into_inner()).may_hold(f.path, f.stamp, phrase);
+    if known == Some(false) {
+        return false;
+    }
+    let Some(text) = extract::text(f.path) else { return false };
+    if known.is_none() {
+        let bloom = bloom(&text);
+        cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, f.stamp, bloom);
+    }
+    text.contains(phrase)
 }
 
 /// Which three-byte sequences a text holds, one bit each: about 4 bits per different sequence, so some false yes and
@@ -316,6 +332,68 @@ mod tests {
         assert_eq!(back.may_hold(b, stamp(b), "hay"), Some(true));
         assert!(Cache::from_bytes(&c.to_bytes()[..20]).files.is_empty());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn grep_publishes_ordered_prefixes_at_the_limit() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("winrust-grep-limit-{}-{}", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();
+        let now = SystemTime::now();
+        let paths: Vec<_> = (0..=LIMIT).map(|i| {
+            let path = dir.join(format!("{i:03}.txt"));
+            let mut f = fs::File::create(&path).unwrap();
+            use std::io::Write;
+            f.write_all(b"needle").unwrap();
+            if i == 0 {
+                f.write_all(&vec![b'x'; 8 << 20]).unwrap();
+            }
+            drop(f);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(i as u64 * 10)).unwrap();
+            path.to_str().unwrap().to_owned()
+        }).collect();
+        let reversed: Vec<_> = paths.iter().rev().map(String::as_str).collect();
+        let files = newest_first(&reversed, &|| true);
+        let sorted: Vec<_> = files.iter().map(|f| f.path).collect();
+        let cache = Mutex::new(Cache::default());
+        let mut runs = Vec::new();
+        for count in [LIMIT + 1, LIMIT, 1] {
+            for _ in 0..2 {
+                let callbacks = Mutex::new(Vec::new());
+                let hits = grep(&files[..count], "needle", &cache, || true, |h| callbacks.lock().unwrap().push(h.to_vec()));
+                runs.push((count, hits, callbacks.into_inner().unwrap()));
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(sorted, paths.iter().map(String::as_str).collect::<Vec<_>>());
+        for (count, hits, callbacks) in runs {
+            assert_eq!(hits, paths[..count.min(LIMIT)]);
+            assert_eq!(callbacks.len(), hits.len());
+            for (i, prefix) in callbacks.iter().enumerate() {
+                assert_eq!(prefix, &hits[..=i]);
+            }
+        }
+    }
+
+    #[test]
+    fn grep_advances_past_cached_misses_and_files_that_disappear() {
+        let dir = std::env::temp_dir().join(format!("winrust-grep-misses-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let paths: Vec<_> = ["cached.txt", "missing.txt", "match.txt"].iter().map(|name| dir.join(name)).collect();
+        fs::write(&paths[0], "haystack").unwrap();
+        fs::write(&paths[1], "needle").unwrap();
+        fs::write(&paths[2], "needle").unwrap();
+        let names: Vec<_> = paths.iter().map(|p| p.to_str().unwrap()).collect();
+        let mut files = newest_first(&names, &|| true);
+        files.sort_by_key(|f| names.iter().position(|p| *p == f.path).unwrap());
+        let cache = Mutex::new(Cache::default());
+        assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [names[1], names[2]]);
+        fs::remove_file(&paths[1]).unwrap();
+        let callbacks = Mutex::new(Vec::new());
+        let hits = grep(&files, "needle", &cache, || true, |h| callbacks.lock().unwrap().push(h.to_vec()));
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(hits, [names[2]]);
+        assert_eq!(callbacks.into_inner().unwrap(), vec![hits]);
     }
 
     #[test]
