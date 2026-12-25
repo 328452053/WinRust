@@ -3,7 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, Ordering::Relaxed},
+    atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}},
 };
 use std::time::{Duration, Instant, SystemTime};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
@@ -21,7 +21,39 @@ pub const ROWS: usize = 3;
 
 /// None: not read yet or Windows does not let us.
 pub static LIST: Mutex<Option<Vec<Note>>> = Mutex::new(None);
-static BUSY: AtomicBool = AtomicBool::new(false);
+
+/// How many notification jobs are in flight. Timer ticks start only when it is 0; forced actions (`opened`, `dismiss`,
+/// `clear`) always add one, so a tick never runs beside a forced read and the last job to finish clears busy.
+struct Busy(AtomicUsize);
+
+/// Releases one in-flight slot when the job ends or is dropped because the thread could not start.
+struct BusyGuard(&'static AtomicUsize);
+
+impl Busy {
+    const fn new() -> Self {
+        Self(AtomicUsize::new(0))
+    }
+
+    /// For a timer tick: `None` while any job is in flight, without changing the count.
+    fn try_enter(&'static self) -> Option<BusyGuard> {
+        self.0.compare_exchange(0, 1, Acquire, Relaxed).ok()?;
+        Some(BusyGuard(&self.0))
+    }
+
+    /// For a forced read, even while another job is still running.
+    fn enter(&'static self) -> BusyGuard {
+        self.0.fetch_add(1, Acquire);
+        BusyGuard(&self.0)
+    }
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Release);
+    }
+}
+
+static BUSY: Busy = Busy::new();
 
 /// One line out of a toast's text elements.
 fn one_line(parts: &[String]) -> String {
@@ -91,10 +123,14 @@ fn refresh_list(force: bool) {
 
 /// Timer ticks share a cache. Opening the calendar and user actions force a read.
 fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool) {
-    if !force && BUSY.swap(true, Relaxed) {
-        return;
-    }
-    let started = crate::shared::spawn(move || {
+    let guard = if force {
+        BUSY.enter()
+    } else {
+        let Some(guard) = BUSY.try_enter() else { return };
+        guard
+    };
+    crate::shared::spawn(move || {
+        let _busy = guard;
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         if let Some(f) = f {
             if let Ok(l) = UserNotificationListener::Current() {
@@ -102,11 +138,7 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool
             }
         }
         refresh_list(force);
-        if !force { BUSY.store(false, Relaxed); }
     });
-    if !started && !force {
-        BUSY.store(false, Relaxed);
-    }
 }
 
 pub fn refresh() {
@@ -194,7 +226,9 @@ pub fn welcome() -> bool {
 /// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll(pop: bool) {
-    crate::shared::spawn_one(&BUSY, move || {
+    let Some(guard) = BUSY.try_enter() else { return };
+    crate::shared::spawn(move || {
+        let _busy = guard;
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
         refresh_list(false);
         let new = LIST.lock().unwrap().as_ref().map(|v| fresh(&mut SEEN.lock().unwrap(), v)); // also without `pop`: what came meanwhile is no news later
@@ -329,5 +363,39 @@ mod tests {
     #[test]
     fn toast_lines_become_one() {
         assert_eq!(super::one_line(&["Title".into(), "two\r\n lines".into(), String::new()]), "Title two lines");
+    }
+
+    #[test]
+    fn timer_ticks_skip_while_any_job_is_in_flight() {
+        static BUSY: super::Busy = super::Busy::new();
+        let tick = BUSY.try_enter().unwrap();
+        assert!(BUSY.try_enter().is_none()); // a second tick does not start another read
+        let forced = BUSY.enter(); // opening or dismissing runs anyway
+        assert!(BUSY.try_enter().is_none());
+        drop(tick);
+        assert!(BUSY.try_enter().is_none()); // the forced job is still in flight
+        drop(forced);
+        assert!(BUSY.try_enter().is_some()); // all finished: ticks run again
+    }
+
+    #[test]
+    fn busy_clears_only_when_the_last_forced_job_finishes() {
+        static BUSY: super::Busy = super::Busy::new();
+        let first = BUSY.enter();
+        let second = BUSY.enter();
+        drop(first);
+        assert!(BUSY.try_enter().is_none());
+        drop(second);
+        assert!(BUSY.try_enter().is_some());
+    }
+
+    #[test]
+    fn a_worker_closed_before_it_starts_releases_busy() {
+        static BUSY: super::Busy = super::Busy::new();
+        let guard = BUSY.try_enter().unwrap();
+        // shared::spawn drops the closure when Windows refuses the thread, and the guard with it.
+        let worker = move || { let _busy = guard; };
+        drop(worker);
+        assert!(BUSY.try_enter().is_some());
     }
 }
