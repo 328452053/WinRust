@@ -18,7 +18,7 @@ pub fn run() {
         let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
         crate::ui::dark_title(h);
         winrust_common::icons::apply(h, 1);
-        ShowWindow(h, SW_SHOWNORMAL);
+        crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
         let mut msg: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);
