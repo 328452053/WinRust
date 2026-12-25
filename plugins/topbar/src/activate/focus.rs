@@ -53,6 +53,15 @@ pub(crate) unsafe fn note_minimize(w: HWND) {
     }
 }
 
+/// Minimizes a window as the Windows taskbar does: the app gets the command and can act on it, for example go to the tray
+/// (#2319). A window that may not be sent it (an administrator's program) is minimized directly.
+pub(crate) unsafe fn minimize(w: HWND) {
+    note_minimize(w);
+    if PostMessageW(w, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) == 0 {
+        ShowWindowAsync(w, SW_MINIMIZE);
+    }
+}
+
 /// Switches to a window (Alt+Tab, its button, a preview, a menu). A maximized one comes back maximized in a single step; any
 /// other minimized one goes through SwitchToThisWindow, the call Windows' own Alt+Tab makes: it activates and restores in one
 /// step. Restoring first and activating after made a fullscreen game get the foreground, lose it to the previous window and
@@ -215,8 +224,7 @@ pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
     match grouping::group_click_action(mode, &ordered, active_fg, last) {
         None => false,
         Some(grouping::GroupClickAction::Minimize(w)) => {
-            note_minimize(w);
-            ShowWindowAsync(w, SW_MINIMIZE);
+            minimize(w);
             true
         }
         Some(grouping::GroupClickAction::Focus(w)) => {

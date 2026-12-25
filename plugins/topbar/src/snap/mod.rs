@@ -123,8 +123,7 @@ pub(super) unsafe fn win_num(n: usize) {
     let fg = GetForegroundWindow();
     let Some(w) = buttons::next_in_group(&wins, fg) else { return };
     if wins.len() == 1 && w == fg {
-        note_minimize(w);
-        ShowWindowAsync(w, SW_MINIMIZE);
+        minimize(w);
     } else {
         bring(w);
     }

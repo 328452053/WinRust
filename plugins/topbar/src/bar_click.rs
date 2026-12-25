@@ -167,8 +167,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                     if press.is_some_and(|p| p.repeats(w as usize)) { return; }
                     let fg = GetForegroundWindow();
                     if wins.contains(&fg) && IsIconic(fg) == 0 {
-                        note_minimize(fg);
-                        ShowWindowAsync(fg, SW_MINIMIZE); // never wait for the app: a busy one held the bar
+                        minimize(fg); // never waits for the app: a busy one held the bar
                     } else {
                         bring(w);
                     }
