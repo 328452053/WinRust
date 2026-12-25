@@ -212,6 +212,11 @@ pub fn msg() -> u32 {
     }
 }
 
+/// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
+pub fn bar_settings_msg() -> u32 {
+    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
+}
 
 #[cfg(test)]
 mod tests {

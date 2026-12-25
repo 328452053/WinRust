@@ -65,6 +65,10 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
     v.push(choice(t!("Затемнять после ухода курсора", "Dim after the mouse leaves", ja: "ポインターが離れてから暗くするまで", pt: "Escurecer após o mouse sair", zh: "鼠标离开后延迟变暗", cs: "Ztmavit po opuštění myší", es: "Atenuar al retirar el ratón", de: "Nach Verlassen mit der Maus abdunkeln", fr: "Assombrir après le départ du curseur", tr: "Fare ayrıldıktan sonra karart", tw: "滑鼠離開後延遲變暗", ko: "마우스가 떠난 후 어둡게 하기", uk: "Затемнювати після відходу курсора"), &delays, crate::dim::delay_opt(), |opt_v| {
         crate::set_opt(Opt::DimDelay, opt_v);
     }));
+    if let Some(exe) = crate::winrust_settings() {
+        v.push(head("WinRust"));
+        v.push(Row::new(crate::tip_text(crate::GEAR), Kind::Action, move |_| _ = i18n::launch::program(&exe.to_string_lossy())));
+    }
     v
 }
 

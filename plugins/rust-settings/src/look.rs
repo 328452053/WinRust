@@ -13,6 +13,21 @@ fn write_denied_note() {
     note(t!("Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust.", "This setting cannot be written yet: update and restart the WinRust taskbar.", ja: "この設定はまだ書き込めません。WinRust タスクバーを更新して再起動してください。", pt: "Ainda não é possível gravar: atualize e reinicie a barra WinRust.", zh: "暂时无法写入：请更新并重启 WinRust 任务栏。", es: "Aún no se puede guardar: actualiza y reinicia la barra de WinRust.", de: "Noch nicht beschreibbar: WinRust-Taskleiste aktualisieren und neu starten.", fr: "Écriture impossible : mettez à jour et relancez la barre WinRust.", tr: "Henüz yazılamıyor: WinRust çubuğunu güncelleyip yeniden başlatın.", tw: "暫時無法寫入：請更新並重新啟動 WinRust 工作列。", ko: "아직 쓸 수 없습니다. WinRust 작업 표시줄을 업데이트하고 다시 시작하세요.", uk: "Цей параметр поки закритий для запису: оновіть і перезапустіть панель завдань WinRust.").to_string());
 }
 
+/// The bar's window, null when it is not running.
+pub(super) fn bar() -> HWND {
+    unsafe { FindWindowW(wide("topbar").as_ptr(), null()) }
+}
+
+/// Asks the bar for its own settings window; it may come to the front, as the click was here.
+pub(super) fn bar_settings() {
+    unsafe {
+        let (bar, mut pid) = (bar(), 0);
+        GetWindowThreadProcessId(bar, &mut pid);
+        AllowSetForegroundWindow(pid);
+        PostMessageW(bar, st::bar_settings_msg(), 0, 0);
+    }
+}
+
 /// The icons' variant, the corners and the rows of the bar's settings, `Op::Look(N)`.
 pub(super) fn bar_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {

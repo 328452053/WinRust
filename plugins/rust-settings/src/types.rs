@@ -140,6 +140,7 @@ pub(crate) const LANGS: [winrust_common::Lang; 13] = [winrust_common::Lang::En, 
 #[derive(Clone)]
 pub(crate) enum Cmd {
     Vpn(ext::Vpn),
+    BarSettings, // the bar's own settings window, with the rest of its options
     CleanTemp,
     EmptyBin,
     /// Check for a newer WinRust without admin rights (read-only).
