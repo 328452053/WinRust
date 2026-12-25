@@ -29,16 +29,16 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
     let ql = q.to_lowercase();
     let mut v = vec![];
     // the mod store: "mods", "мод", "store", "магазин"
-    let first = ql.split(' ').next().unwrap_or("");
-    if ["mod", "mods", "мод", "моды", "модов", "моди", "модів", "store", "магазин"].contains(&first) {
+    // the whole query: "report 2024" looks for a file
+    if ["mod", "mods", "мод", "моды", "модов", "моди", "модів", "store", "магазин"].contains(&ql.as_str()) {
         store_rows(&mut v);
         return v;
     }
-    if ["issue", "report", "баг", "ошибка", "проблема", "issue"].contains(&first) {
+    if ["issue", "report", "баг", "ошибка", "проблема", "issue"].contains(&ql.as_str()) {
         v.push(row(t!("Сообщить о проблеме", "Report an issue", ja: "問題を報告", pt: "Reportar problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"), t!("Откроет GitHub с заполненным шаблоном", "Opens GitHub with a filled-in template", ja: "テンプレート付きで GitHub を開く", pt: "Abre o GitHub com um modelo preenchido", zh: "打开 GitHub 并填写模板", cs: "Otevře GitHub s předvyplněnou šablonou", es: "Abre GitHub con una plantilla rellenada", de: "Öffnet GitHub mit einer ausgefüllten Vorlage", fr: "Ouvre GitHub avec un modèle prérempli", tr: "GitHub’ı doldurulmuş bir şablonla açar", tw: "開啟 GitHub 並填入範本", ko: "채워진 템플릿으로 GitHub를 엽니다", uk: "Відкриє GitHub із заповненим шаблоном"), "\u{E90F}", "issue"));
         return v;
     }
-    if ["app", "apps", "приложение", "приложения", "магазин приложений"].contains(&first) {
+    if ["app", "apps", "приложение", "приложения", "магазин приложений"].contains(&ql.as_str()) {
         v.push(row(t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), t!("Одобренные проекты WinRust", "Approved WinRust projects", ja: "承認済み WinRust プロジェクト", pt: "Projetos WinRust aprovados", zh: "已批准的 WinRust 项目", cs: "Schválené projekty WinRust", es: "Proyectos aprobados de WinRust", de: "Freigegebene WinRust-Projekte", fr: "Projets WinRust approuvés", tr: "Onaylanmış WinRust projeleri", tw: "已核准的 WinRust 專案", ko: "승인된 WinRust 프로젝트", uk: "Схвалені проєкти WinRust"), "\u{E719}", "apps"));
         return v;
     }
@@ -331,6 +331,8 @@ mod tests {
         assert_eq!(acts("mods")[0], "store");
         assert_eq!(acts("магазин")[0], "store");
         assert!(!acts("modem").contains(&"store".to_string()), "only the whole word opens the store");
+        assert!(!acts("store hours").contains(&"store".to_string()), "a longer query looks for a file");
+        assert_ne!(acts("report 2024"), acts("report"));
         assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
         assert_eq!(store_act("run:x"), None);
     }
