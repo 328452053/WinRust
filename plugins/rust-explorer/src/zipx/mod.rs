@@ -371,11 +371,19 @@ mod tests {
     fn unflagged_gbk_names_on_chinese_windows() {
         let gbk = b"\xd7\xee\xd0\xc2\xb0\xe6.txt";
         assert_eq!(decode_name(gbk, 0, 936), "\u{6700}\u{65b0}\u{7248}.txt");
-        assert_eq!(decode_name(gbk, 0, 1252), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
+        assert_eq!(decode_name(gbk, 0, 437), "\u{256b}\u{3b5}\u{2568}\u{252c}\u{2591}\u{b5}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0, 936), "caf\u{e9}.txt");
         assert_eq!(decode_name("\u{6700}\u{65b0}\u{7248}.txt".as_bytes(), 0x800, 936), "\u{6700}\u{65b0}\u{7248}.txt");
         assert_eq!(decode_name("\u{e9}.txt".as_bytes(), 0, 936), "\u{e9}.txt");
         assert_eq!(decode_name(b"caf\x82.txt", 0x800, 936), "caf\u{fffd}.txt");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unflagged_names_in_the_system_oem_code_page() {
+        assert_eq!(decode_name(b"\x8f\xe0\xa8\xa2\xa5\xe2.txt", 0, 866), "Привет.txt");
+        assert_eq!(decode_name(b"\xb7 table.txt", 0, 850), "À table.txt");
+        assert_eq!(decode_name("Привет.txt".as_bytes(), 0, 866), "Привет.txt");
     }
 
     #[test]
