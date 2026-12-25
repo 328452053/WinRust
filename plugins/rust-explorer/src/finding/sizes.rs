@@ -112,6 +112,14 @@ pub(crate) fn fill_known_sizes(dir: &Path, rows: &mut [Row]) {
     }
 }
 
+/// Refresh counts the folders again: a folder's time says nothing about what changed deeper in it. Without automatic
+/// sizes the ones asked for by hand stay.
+pub(crate) fn forget_sizes() {
+    if !auto_sizes_marker().exists() { return; }
+    if let Ok(mut sizes) = sizes().lock() { sizes.clear(); }
+    cancel_dir_sizes(); // a walk that gave up at its limit counts as under way until then
+}
+
 /// Remembers a folder size that arrived from a walker, with the write time ticks the row was read with.
 pub(crate) fn remember_size(path: &Path, time: u64, bytes: u64) {
     if time == 0 { return; } // no time on the row: nothing to check a later listing against
