@@ -181,6 +181,12 @@ pub fn nav_init(h: HWND) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
     }
     if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None }); }
+    let favorites = labels::folders();
+    if !favorites.is_empty() {
+        let folded = labels::folded();
+        v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None });
+        if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None })); }
+    }
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
     let drives = drive_inventory();
@@ -201,8 +207,12 @@ pub fn nav_init(h: HWND) {
 
 /// Not a folder: the left-pane row that opens the "Map network drive" dialog.
 pub const MAPDRIVE: &str = "::mapdrive";
+/// Not a folder either: the row that folds and unfolds the labelled folders below it.
+pub const FAVORITES: &str = "::favorites";
+/// Rows below "Favorites"; no other row has this glyph.
+pub(crate) const FAVORITE_GLYPH: &str = "\u{E735}";
 /// A row of the pane that is no folder: nothing can be dropped on it and it has no menu.
-pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT }
+pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
 
 pub fn nav_path(i: usize) -> Option<PathBuf> {
     NAV.with_borrow(|n| n.get(i).map(|x| x.path.clone()).filter(|p| !p.as_os_str().is_empty()))

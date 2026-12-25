@@ -27,7 +27,7 @@ fn file() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))
 }
 
-fn normalize(path: &Path) -> Option<PathBuf> {
+pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     let text = path.to_str()?;
     if text.contains(['\r', '\n', '\0']) { return None; }
     if let Some(server) = unc_server_root(text) {
@@ -136,10 +136,10 @@ impl Action {
     }
 }
 
-struct EditLock(HANDLE);
+pub(crate) struct EditLock(HANDLE);
 
 impl EditLock {
-    fn acquire() -> io::Result<Self> {
+    pub(crate) fn acquire() -> io::Result<Self> {
         let name = crate::w(r"Local\WinRust.RustExplorer.QuickAccessEdit");
         let handle = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
         if handle.is_null() { return Err(io::Error::last_os_error()); }

@@ -33,6 +33,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
         if real && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
         if pinned { add(MENU_PIN, "\u{E718}", pins::Action::Unpin.label()); }
         if let Some((id, label)) = onedrive { add(id, "\u{E753}", label); }
+        let _spots = real.then(|| labels::append(m, path));
         menu::sep(m);
         if real {
             add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
@@ -51,6 +52,7 @@ fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
     let mut extra = vec![];
     if pinned { extra.push((MENU_PIN, pins::Action::Unpin.label())); }
     extra.extend(onedrive);
+    if path.is_absolute() { extra.push((MENU_LABEL, labels::menu_label())); }
     sh::show(h, &paths, &extra, (!extra.is_empty()).then_some(at), false)
 }
 
@@ -81,6 +83,8 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
     match picked {
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => open_nav(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => tab_open(path.clone()),
+        Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &path, Some(at)),
+        Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &path, id),
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),
         Ok(sh::MenuChoice::Custom(c @ (MENU_HIDE_ONEDRIVE | MENU_SHOW_ONEDRIVE))) => {
             if let Err(e) = ui::set_onedrive_hidden(c == MENU_HIDE_ONEDRIVE) {

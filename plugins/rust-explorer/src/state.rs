@@ -168,6 +168,8 @@ pub(crate) const MENU_RUNAS: u32 = 0x901C;
 pub(crate) const MENU_EDIT: u32 = 0x901D;
 pub(crate) const MENU_SHORTCUT: u32 = 0x901E;
 pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
+pub(crate) const MENU_LABEL: u32 = 0x9020;
+pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 
 
 
