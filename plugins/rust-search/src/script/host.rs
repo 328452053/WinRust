@@ -72,11 +72,28 @@ impl Host for NullHost {
     }
 }
 
-/// What `open()` may open: web pages, Windows settings pages, shell folders, existing folders and documents. Never a
-/// program or a script (an .exe, a shortcut, a .bat ...): a script mod must not be able to run code outside the sandbox.
+/// What `open()` may open: web pages, Windows settings pages, shell folders, existing folders and safe documents or
+/// media. Never a program, installer, script, or unknown handler: a script mod must not run code outside the sandbox.
 pub fn may_open(t: &str) -> bool {
-    let l = t.trim().to_ascii_lowercase();
-    if l.starts_with("https://") || l.starts_with("http://") || l.starts_with("ms-settings:") {
+    may_open_for(t, &Perms::default())
+}
+
+/// Like [`may_open`], also requiring `https://` and a host declared in `perms.net` whenever the mod holds sensitive
+/// read permissions (`clipboard`, `windows`, `system`, or `net:`) so data cannot be exfiltrated via URL query strings.
+pub fn may_open_for(t: &str, perms: &Perms) -> bool {
+    let trimmed = t.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return false;
+    }
+    let l = trimmed.to_ascii_lowercase();
+    if l.starts_with("https://") {
+        let Some(host) = url_host(&l) else { return false };
+        return !perms.reads_sensitive() || perms.net.iter().any(|n| n == &host);
+    }
+    if let Some(rest) = l.strip_prefix("http://") {
+        return !perms.reads_sensitive() && host_of(rest).is_some();
+    }
+    if l.starts_with("ms-settings:") {
         return true;
     }
     if let Some(folder) = l.strip_prefix("shell:") {
@@ -88,11 +105,16 @@ pub fn may_open(t: &str) -> bool {
     if l.as_bytes().iter().take(2).filter(slash).count() == 2 || l.ends_with('.') || l.get(2..).is_some_and(|r| r.contains(':')) {
         return false;
     }
-    const RUNS: &[&str] = &[
-        "exe", "com", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "msp", "scr", "pif", "lnk", "url", "reg", "hta", "cpl", "msc", "jar", "appref-ms", "application", "settingcontent-ms", "library-ms", "search-ms", "py", "pyw", "ws", "diagcab",
+    const SAFE_EXTS: &[&str] = &[
+        "txt", "md", "log", "json", "csv", "tsv", "xml", "yaml", "yml", "toml", "ini", "cfg",
+        "pdf", "rtf", "epub",
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "tif", "tiff", "avif", "heic",
+        "mp3", "mp4", "wav", "flac", "ogg", "m4a", "aac", "mkv", "webm", "avi", "mov",
+        "docx", "xlsx", "pptx", "odt", "ods", "odp",
+        "zip", "7z", "tar", "gz",
     ];
-    let p = std::path::Path::new(t.trim());
-    p.is_absolute() && (p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| !RUNS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))))
+    let p = std::path::Path::new(trimmed);
+    p.is_absolute() && (p.is_dir() || (p.is_file() && p.extension().is_some_and(|e| SAFE_EXTS.contains(&e.to_string_lossy().to_ascii_lowercase().as_str()))))
 }
 
 // ---------------------------------------------------------------- permissions
@@ -132,6 +154,11 @@ pub fn perms_of(src: &str) -> Perms {
 }
 
 impl Perms {
+    /// True when the mod can read host or network data that must not be leaked to undeclared `open()` URLs.
+    pub fn reads_sensitive(&self) -> bool {
+        self.clipboard || self.windows || self.system || !self.net.is_empty()
+    }
+
     /// One line per permission, in words, for the store's install dialog.
     pub fn describe(&self) -> Vec<String> {
         let mut v = vec![];
@@ -162,12 +189,15 @@ pub(super) fn need(ok: bool, perm: &str) -> Res<()> {
     }
 }
 
-/// The host of an https URL, lower case.
-pub(super) fn url_host(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://")?;
+fn host_of(rest: &str) -> Option<String> {
     let host = rest.split(['/', '?', '#']).next()?;
     // no user@, \ or %xx: nothing curl could read differently than this does
     let (host, port) = host.split_once(':').unwrap_or((host, ""));
     (!host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) && port.chars().all(|c| c.is_ascii_digit())).then(|| host.to_ascii_lowercase())
+}
+
+/// The host of an https URL, lower case.
+pub(super) fn url_host(url: &str) -> Option<String> {
+    host_of(url.strip_prefix("https://")?)
 }
 

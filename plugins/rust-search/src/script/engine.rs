@@ -36,12 +36,12 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         e.register_get(n, move |x: &mut f64| *x * m as f64);
     }
 
-    // always allowed
-    let h = host.clone();
+    // always allowed (web URLs also require net:<host> when the mod holds sensitive permissions)
+    let (h, pp) = (host.clone(), p.clone());
     e.register_fn("open", move |t: &str| -> bool {
-        let ok = may_open(t);
+        let ok = may_open_for(t, &pp);
         if ok {
-            h.open(t);
+            h.open(t.trim());
         }
         ok
     });
