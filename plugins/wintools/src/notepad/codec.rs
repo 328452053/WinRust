@@ -55,7 +55,8 @@ pub fn decode(b: &[u8]) -> Option<(String, Enc)> {
         [0xFE, 0xFF, rest @ ..] => (utf16(rest, u16::from_be_bytes)?, Enc::Utf16Be),
         _ => match std::str::from_utf8(b) {
             Ok(s) => (s.to_string(), Enc::Utf8),
-            Err(_) => (ansi_to_string(b), Enc::Ansi),
+            // the system code page cannot read some bytes (always so when it is UTF-8): saving would write \u{FFFD} over them
+            Err(_) => (Some(ansi_to_string(b)).filter(|s| !s.contains('\u{FFFD}'))?, Enc::Ansi),
         },
     };
     (!r.0.contains('\0')).then_some(r)
@@ -73,6 +74,13 @@ pub(super) fn nul_preview(bytes: &[u8]) -> Option<String> {
         || s.chars().any(|c| c.is_control() && !matches!(c, '\0' | '\r' | '\n' | '\t'))
     { return None; }
     Some(s.replace('\0', "\u{2400}"))
+}
+
+/// Text the system code page cannot read whole: some of its bytes come out as \u{FFFD}.
+pub(super) fn bad_bytes_preview(b: &[u8]) -> Option<String> {
+    let s = ansi_to_string(b);
+    let bad = s.matches('\u{FFFD}').count();
+    (bad > 0 && bad <= s.len() / 8 && !s.chars().any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))).then_some(s)
 }
 
 pub fn encode(s: &str, e: Enc) -> Option<Vec<u8>> {

@@ -1,4 +1,4 @@
-use super::codec::{Enc, MAX, decode, encode, mostly_lf, nul_preview, write_atomic};
+use super::codec::{Enc, MAX, bad_bytes_preview, decode, encode, mostly_lf, nul_preview, write_atomic};
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
 use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
@@ -251,6 +251,11 @@ pub(super) fn open(p: PathBuf) {
         if let Some(preview) = nul_preview(&bytes) {
             let file = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
             let title = tf!("Только чтение (␀ = NUL) - {file}", "Read-only preview (␀ = NUL) - {file}", tw: "唯讀預覽（␀ = NUL） - {file}", uk: "Лише читання (␀ = NUL) - {file}", es: "Vista previa de solo lectura (␀ = NUL) - {file}");
+            return read_only_view(main, &title, &preview);
+        }
+        if let Some(preview) = bad_bytes_preview(&bytes) {
+            let file = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+            let title = tf!("Только чтение (\u{FFFD} = неизвестный символ) - {file}", "Read-only preview (\u{FFFD} = unknown character) - {file}", tw: "唯讀預覽（\u{FFFD} = 未知字元） - {file}", uk: "Лише читання (\u{FFFD} = невідомий символ) - {file}", es: "Vista previa de solo lectura (\u{FFFD} = carácter desconocido) - {file}");
             return read_only_view(main, &title, &preview);
         }
         return info(main, &tf!("{}: это не текстовый файл", "{}: not a text file", tw: "{}: 這不是文字檔案", uk: "{}: це не текстовий файл", es: "{}: no es un archivo de texto", p.display()));
