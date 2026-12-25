@@ -246,6 +246,12 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
             return;
         }
         recent::rename(&old, &dst);
+        let pins = winrust_common::search::pins();
+        if winrust_common::search::is_pinned(&pins, &old) { // the pin follows the file
+            let _ = winrust_common::search::toggle_pin(&old);
+            if !winrust_common::search::is_pinned(&pins, &dst) { let _ = winrust_common::search::toggle_pin(&dst); }
+            st(|s| s.pins = winrust_common::search::pins());
+        }
     }
     end_rename(h, Some(dst));
 }
