@@ -59,6 +59,10 @@ pub(super) unsafe fn paint_rows(
             paint_menu_list(dc, rc, cl, crt, i, f_menu, f_small, f_gs, hits, hov);
             continue;
         }
+        if let Kind::PosPicker = r.kind {
+            paint_pos_picker(dc, rc, cl, crt, i, f_small, hits);
+            continue;
+        }
         // Reverse hit testing gives the choice chips priority over their enclosing row.
         hits.push((rc, Hit::Row(i)));
         if let Kind::Field = r.kind {
@@ -158,7 +162,7 @@ pub(super) unsafe fn paint_rows(
             }
             Kind::Danger => label_c = i18n::style::BAD,
             Kind::Head | Kind::Note | Kind::Field => {}
-            Kind::MenuList => {} // the picture draws itself (and its own chips) above
+            Kind::MenuList | Kind::PosPicker => {} // drawn with their own hit targets above
         }
         let hint = if r.confirm && ARMED.get() { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıkla", tw: "再按一下以確認", ko: "한 번 더 눌러 확인", uk: "Натисніть ще раз, щоб підтвердити") } else { r.hint.as_str() };
         let mut hint_w = 0;
@@ -239,5 +243,41 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         }
         SelectObject(dc, f_menu);
         text(dc, &crate::fly::menus::bar_menu_label(*item, op), RECT { left: row.left + sc(14), right, ..row }, if danger { i18n::style::BAD } else if !shown_now { mix(p.text, p.bg, 0.55) } else { p.text }, DT_LEFT);
+    }
+}
+
+unsafe fn paint_pos_picker(dc: HDC, rc: RECT, cl: i32, crt: i32, row_i: usize, f_small: HFONT, hits: &mut Vec<(RECT, Hit)>) {
+    use i18n::style::{self as st, Side};
+    let p = pal();
+    let cur = if crate::at_top() { Side::Top } else { st::side() };
+    let sides = [Side::Bottom, Side::Top, Side::Left, Side::Right];
+    let gap = sc(14);
+    let cw = ((crt - cl - sc(32) - gap * 3) / 4).clamp(sc(64), sc(132));
+    let (scr_bg, strip_c, dot_c) = if style().light() { (mix(p.bg, rgb(255, 255, 255), 0.7), mix(p.bg, p.text, 0.14), mix(p.text, p.bg, 0.35)) } else { (rgb(8, 10, 14), rgb(36, 40, 48), rgb(175, 182, 196)) };
+    SelectObject(dc, f_small);
+    for (k, &s) in sides.iter().enumerate() {
+        let x0 = cl + sc(16) + k as i32 * (cw + gap);
+        let mon = RECT { left: x0, top: rc.top + sc(12), right: x0 + cw, bottom: rc.top + sc(76) };
+        let sel = s == cur;
+        let b = sc(if sel { 2 } else { 1 });
+        let inn = RECT { left: mon.left + b, top: mon.top + b, right: mon.right - b, bottom: mon.bottom - b };
+        let (bar, horiz) = match s {
+            Side::Bottom => (RECT { top: inn.bottom - sc(12), ..inn }, true),
+            Side::Top => (RECT { bottom: inn.top + sc(12), ..inn }, true),
+            Side::Left => (RECT { right: inn.left + sc(13), ..inn }, false),
+            Side::Right => (RECT { left: inn.right - sc(13), ..inn }, false),
+        };
+        fill(dc, mon, if sel { p.accent } else { mix(p.text, p.bg, 0.72) }, rr(14));
+        fill(dc, inn, scr_bg, rr(11));
+        fill(dc, bar, strip_c, rr(6));
+        let (d, dg) = (sc(4), sc(3));
+        let span = d * 5 + dg * 4;
+        for m in 0..5 {
+            let (dx, dy) = if horiz { ((bar.left + bar.right - span) / 2 + m * (d + dg), (bar.top + bar.bottom - d) / 2) }
+                else { ((bar.left + bar.right - d) / 2, (bar.top + bar.bottom - span) / 2 + m * (d + dg)) };
+            fill(dc, RECT { left: dx, top: dy, right: dx + d, bottom: dy + d }, dot_c, d);
+        }
+        text(dc, side_name(s), RECT { left: x0, top: mon.bottom + sc(4), right: x0 + cw, bottom: rc.bottom - sc(4) }, if sel { p.text } else { p.dim }, DT_CENTER);
+        hits.push((RECT { left: x0, top: rc.top, right: x0 + cw, bottom: rc.bottom }, Hit::Chip(row_i, k)));
     }
 }

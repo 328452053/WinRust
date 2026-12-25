@@ -45,7 +45,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..)) {
+                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -58,8 +58,9 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
                 }
             });
+            let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };
             match row {
-                Row::Header(_) => {}
+                Row::Header(_) | Row::Hint(..) => {}
                 Row::Menu(e) => {
                     ink.body(14.5, &e.name, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                     switch(i, inner, r, Some(e.on));
@@ -74,7 +75,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::Switch(label, value, _) => {
                     let v = value_switch(i, value);
-                    ink.body(14.5, label, inner, if v.is_some() { t.fg } else { t.dim }, DT_LEFT);
+                    let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { inner };
+                    row_label(ink, label, hint, r, lr, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
                     switch(i, inner, r, v);
                 }
                 Row::Info(label, value) => {
@@ -110,16 +112,16 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     });
                 }
                 Row::Cycle(label, value, op) => {
-                    ink.body(14.5, label, inner, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, DT_LEFT);
                     let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
                     let vr = RECT { right: inner.right - if chev { p(22) } else { 0 }, ..inner };
                     let open = a.pick.as_ref().is_some_and(|pk| pk.row == i);
                     let value = value_text(i, *value);
                     let list = listed(*op);
+                    let fw = if list { (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5) } else { 0 };
+                    let lr = if hint.is_some() && list { RECT { right: (inner.right - fw - p(10)).max(inner.left), ..inner } } else { inner };
+                    row_label(ink, label, hint, r, lr, if matches!(op, Op::Hidden) { t.accent } else { t.fg }, t.dim, &p);
                     if list {
-                        // a value picked from a list sits in a field
-                        let w = (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5);
-                        let f = RECT { left: inner.right - w, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
+                        let f = RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
                         glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
                     }
                     let vr = RECT { left: inner.right - (inner.right - inner.left) * 3 / 5 + p(12), right: vr.right - if list { p(4) } else { 0 }, ..vr };
@@ -135,11 +137,9 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let glyph = if ad.wifi { "\u{E701}" } else { "\u{E839}" };
                     ink.icon(16.0, glyph, RECT { right: inner.left + p(22), ..inner }, if lit { t.accent } else { t.dim }, DT_CENTER);
                     let tl = inner.left + p(34);
-                    let st = ad.status();
-                    let sw = text_width(mem, small, &st);
+                    let st = ad.status(); let sw = text_width(mem, small, &st);
                     let right = inner.right - p(22) - sw - p(18);
-                    ink.body(14.5, &ad.name, RECT { left: tl, top: r.top + p(7), right, bottom: r.top + p(29) }, t.fg, DT_LEFT);
-                    ink.body(12.0, &ad.summary(), RECT { left: tl, top: r.top + p(27), right, bottom: r.bottom - p(7) }, t.dim, DT_LEFT);
+                    row_label(ink, &ad.name, Some(&ad.summary()), r, RECT { left: tl, right, ..inner }, t.fg, t.dim, &p);
                     let sr = RECT { right: inner.right - p(22), ..inner };
                     ink.body(12.0, &st, sr, t.dim, DT_RIGHT);
                     let dot = p(7);
@@ -200,11 +200,9 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let avail = (inner.right - inner.left - p(38)).max(0);
                     let vw = text_width(mem, body, &value).min(avail / 2);
                     let lw = text_width(mem, body, label).min((avail - vw).max(avail / 2));
-                    ink.body(14.5, label, RECT { right: inner.left + lw, ..inner }, if armed { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
-                    let default = match cmd {
-                        Cmd::DefaultApps(_, done) => Some(*done),
-                        _ => None,
-                    };
+                    let lr = RECT { right: if hint.is_some() { (inner.right - p(28) - vw).max(inner.left + lw) } else { inner.left + lw }, ..inner };
+                    row_label(ink, label, hint, r, lr, if armed { winrust_common::style::BAD } else { t.fg }, t.dim, &p);
+                    let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
                     let color = if armed { winrust_common::style::BAD } else if default == Some(true) { winrust_common::style::GOOD } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
                     ink.body(14.5, &value, RECT { left: inner.left + lw + p(16), right: inner.right - p(22), ..inner }, color, DT_RIGHT);
                     // a finished default shows a check; a row that still needs setup keeps the arrow
@@ -225,6 +223,16 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
                     picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(winrust_common::wallpaper::stamp));
                     RestoreDC(mem, sv);
+                }
+                Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),
+                Row::BarMenuItem(ci, sep, first) => topbar_opts::barmenu_ui::paint_row(mem, ink, r, *ci, *sep, *first, &t, a.dpi),
+                Row::BarPreview(_, k) | Row::BarPosition(k) => {
+                    let (top, sv, whole) = (r.top - p(ROW_H * *k as i32), SaveDC(mem), ink.clip);
+                    IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
+                    ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
+                    let pr = RECT { left: r.left, top, right: r.right, bottom: top + p(ROW_H * 2) };
+                    if let Row::BarPreview(kind, _) = row { topbar_opts::preview::paint(mem, ink, pr, *kind, &t, a.dpi); } else { topbar_opts::position_ui::paint_position(mem, ink, pr, &t, a.dpi); }
+                    (ink.clip, _) = (whole, RestoreDC(mem, sv));
                 }
                 Row::Styles(k) | Row::Swatches(k) => {
                     // drawn whole in each of its two rows, clipped to it

@@ -202,25 +202,24 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if lang_slot() > 0 {
         glow(dc, LANG, hot == LANG, cell(tb.left, sc(lang_slot())), pal().bg, pal().hover, sc(8));
     }
+    let (x, devs) = (tb.left + sc(lang_slot()), crate::devbat::list());
+    let has_grp = net_slot() > 0 || vol_slot() > 0 || BAT.get().0 >= 0 || !devs.is_empty();
     let grp = RECT { left: tb.left + sc(lang_slot() + 2), top, right: tb.right, bottom: bot };
     let (tg, pg) = (hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || fly::is_open(fly::Kind::Quick)), press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)));
-    if tg > 0.01 || pg > 0.0 {
-        fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8));
-    }
-    let x = tb.left + sc(lang_slot());
+    if has_grp && (tg > 0.01 || pg > 0.0) { fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8)); }
     SelectObject(dc, f_bold);
-    if lang_slot() > 0 {
-        paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text);
-    }
+    if lang_slot() > 0 { paint_language(dc, cell(tb.left, sc(lang_slot())), pal().text); }
     if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph); }
     SelectObject(dc, f_glyph);
-    let (vol, muted) = VOL.get();
-    let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
     let xv = x + sc(net_slot());
-    text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+    if vol_slot() > 0 {
+        let (vol, muted) = VOL.get();
+        let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
+        text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
+    }
     let (pct, ac) = BAT.get();
     if pct >= 0 {
-        let x = xv + sc(SYS_VOL);
+        let x = xv + sc(vol_slot());
         let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
         let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
         let by = mid - bh / 2;
@@ -232,8 +231,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
     }
     // the connected devices' batteries (mouse, headset, controller) after the PC's own
-    let mut xd = xv + sc(SYS_VOL) + if pct >= 0 { sc(SYS_BAT) } else { 0 };
-    for d in crate::devbat::list() {
+    let mut xd = xv + sc(vol_slot()) + if pct >= 0 { sc(SYS_BAT) } else { 0 };
+    for d in devs {
         SelectObject(dc, f_glyph);
         text(dc, d.glyph, cell(xd, sc(22)), pal().text, DT_CENTER);
         SelectObject(dc, f_txt);
@@ -242,13 +241,15 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
 
     // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
-    let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-    glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-    let (tm, dt) = clock_texts();
-    SelectObject(dc, f_bold);
-    text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-    SelectObject(dc, f_small);
-    text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    if l.clock.1 > l.clock.0 {
+        let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
+        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+        let (tm, dt) = clock_texts();
+        SelectObject(dc, f_bold);
+        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
+        SelectObject(dc, f_small);
+        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
     if win7() && !vert() {

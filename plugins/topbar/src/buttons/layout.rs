@@ -150,7 +150,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         // in Win7 the clock's right padding is the show-desktop strip itself (layout() left room for it)
         return if mac_dock() { NONE } else { SHOWDESK };
     }
-    if x >= l.clock.0 {
+    if x >= l.clock.0 && l.clock.1 > l.clock.0 {
         return CLOCK;
     }
     if x >= l.power.0 {
@@ -162,21 +162,23 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             let st = mac::status().0;
             return if d < st.lang {
                 LANG
-            } else if d < st.cuts.0 {
+            } else if net_slot() > 0 && d < st.cuts.0 {
                 WIFI_I
             } else if d >= st.dev_cut {
                 DEV_I
-            } else if d < st.cuts.1 || BAT.get().0 < 0 {
+            } else if vol_slot() > 0 && (d < st.cuts.1 || BAT.get().0 < 0) {
                 VOL_I
-            } else {
+            } else if BAT.get().0 >= 0 {
                 BAT_I
+            } else {
+                NONE
             };
         }
-        let (lw, ww) = (sc(lang_slot()), sc(net_slot()));
-        let vol_end = lw + ww + sc(SYS_VOL);
+        let (lw, ww, vw) = (sc(lang_slot()), sc(net_slot()), sc(vol_slot()));
+        let vol_end = lw + ww + vw;
         let bat_end = vol_end + if BAT.get().0 >= 0 { sc(SYS_BAT) } else { 0 };
         let devs = !vert() && !devbat::list().is_empty();
-        return if d < lw { LANG } else if d < lw + ww { WIFI_I } else if d < vol_end { VOL_I } else if d < bat_end || (!devs && BAT.get().0 >= 0) { BAT_I } else if devs { DEV_I } else { NONE };
+        return if d < lw { LANG } else if ww > 0 && d < lw + ww { WIFI_I } else if vw > 0 && d < vol_end { VOL_I } else if BAT.get().0 >= 0 && (d < bat_end || !devs) { BAT_I } else if devs { DEV_I } else { NONE };
     }
     if x >= l.wid.0 {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };

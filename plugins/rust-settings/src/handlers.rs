@@ -58,8 +58,10 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 overview::at(a, rc.right, x, y).map(|p| p.0)
             } else if a.page == SECURITY_PAGE && security::is_home() {
                 security::card_at(rc.right, a.dpi, a.scroll, x, y)
+            } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+                topbar_opts::card_at(rc.right, a.dpi, a.scroll, x, y)
             } else {
-                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_))))
+                a.pages.get(a.page).and_then(|pg| row_at_scrolled(a, rc.right, x, y).filter(|&i| !matches!(pg.rows[i], Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder)))
             };
             let changed = std::mem::replace(&mut a.hover, now) != now;
             if changed {
@@ -130,6 +132,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
                     security::close_view();
+                    topbar_opts::close_view();
                     go_home(hwnd);
                 }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
@@ -139,20 +142,16 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Cmd(cmd)) => {
                 let label = APP.with_borrow(|a| row_at_scrolled(a, rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32).and_then(|i| match a.pages.get(a.page)?.rows.get(i)? {
                     Row::Item(l, ..) => Some(l.clone()),
+                    Row::Hint(inner, _) => match inner.as_ref() { Row::Item(l, ..) => Some(l.clone()), _ => None },
                     _ => None,
                 }));
                 run_cmd(hwnd, &label.unwrap_or_default(), cmd);
             }
-            Some(Act::Gallery(x, slot)) => {
-                let (l, r) = col(rc.right, APP.with_borrow(|a| a.dpi));
-                look::pick_style(x, l, r, slot);
-                InvalidateRect(hwnd, null(), 0);
-            }
-            Some(Act::Swatch(x)) => {
-                let (l, r) = col(rc.right, APP.with_borrow(|a| a.dpi));
-                look::pick_color(hwnd, x, l, r);
-                InvalidateRect(hwnd, null(), 0);
-            }
+            Some(Act::Gallery(x, slot)) => { look::pick_style(x, col(rc.right, APP.with_borrow(|a| a.dpi)).0, col(rc.right, APP.with_borrow(|a| a.dpi)).1, slot); InvalidateRect(hwnd, null(), 0); }
+            Some(Act::Swatch(x)) => { look::pick_color(hwnd, x, col(rc.right, APP.with_borrow(|a| a.dpi)).0, col(rc.right, APP.with_borrow(|a| a.dpi)).1); InvalidateRect(hwnd, null(), 0); }
+            Some(Act::BarPos(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::pick_position(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
+            Some(Act::PowerPill(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::click_power_order(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
+            Some(Act::BarMenuChip(ci, first, x)) => { let dpi = APP.with_borrow(|a| a.dpi); if topbar_opts::barmenu_ui::click_row(x, col(rc.right, dpi).1, dpi, ci, first) { refresh_page(hwnd); } }
             Some(Act::Arr(x, y)) => {
                 let started = APP.with_borrow_mut(|a| {
                     let bx = arr_box(a, rc.right)?;
@@ -187,6 +186,12 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             Some(Act::SecCard(idx)) => {
                 if security::click_card(hwnd, idx) {
+                    APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+                    refresh_page(hwnd);
+                }
+            }
+            Some(Act::TopbarCard(idx)) => {
+                if topbar_opts::click_card(idx) {
                     APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
                     refresh_page(hwnd);
                 }
@@ -236,35 +241,16 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 SetWindowTextW(search, wide("").as_ptr());
                 SetFocus(search);
             }
-            VK_BACK if APP.with_borrow(|a| !a.home && a.prompt.is_none()) => {
-                if APP.with_borrow(|a| a.page == SECURITY_PAGE) && !security::is_home() {
-                    security::close_view();
-                    APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
-                    refresh_page(hwnd);
-                } else {
-                    go_home(hwnd);
-                }
-            }
+            VK_BACK if APP.with_borrow(|a| !a.home && a.prompt.is_none()) => if !close_subview(hwnd) { go_home(hwnd); },
             VK_ESCAPE => {
-                if APP.with_borrow(|a| a.pending > 0) {
-                    finish_confirm(hwnd, false);
-                } else if APP.with_borrow(|a| a.prompt.is_some()) {
-                    close_prompt(hwnd);
-                    InvalidateRect(hwnd, null(), 0);
-                } else if APP.with_borrow(|a| !a.home && a.page == SECURITY_PAGE) && !security::is_home() {
-                    security::close_view();
-                    APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
-                    refresh_page(hwnd);
-                } else if APP.with_borrow(|a| !a.home) {
-                    go_home(hwnd);
-                } else {
-                    DestroyWindow(hwnd);
-                }
+                if APP.with_borrow(|a| a.pending > 0) { finish_confirm(hwnd, false); }
+                else if APP.with_borrow(|a| a.prompt.is_some()) { close_prompt(hwnd); InvalidateRect(hwnd, null(), 0); }
+                else if !close_subview(hwnd) { if APP.with_borrow(|a| !a.home) { go_home(hwnd); } else { DestroyWindow(hwnd); } }
             }
             VK_RETURN if APP.with_borrow(|a| a.pending > 0) => finish_confirm(hwnd, true),
             k @ (VK_TAB | VK_RETURN | VK_SPACE | VK_LEFT | VK_RIGHT) => _ = keys::press(hwnd, k),
             k @ (VK_UP | VK_DOWN) => {
-                let to = APP.with_borrow(|a| if a.home { a.page } else if k == VK_UP { a.page.saturating_sub(1) } else { (a.page + 1).min(a.pages.len() - 1) });
+                let to = APP.with_borrow(|a| if a.home { a.page } else { step_page(a.page, a.pages.len(), k == VK_UP, page_visible) });
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }
@@ -279,4 +265,24 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
             _ => {}
         }
         0
+}
+
+fn step_page(cur: usize, len: usize, up: bool, visible: impl Fn(usize) -> bool) -> usize {
+    if len == 0 { return cur; }
+    let mut i = cur.min(len - 1);
+    while let Some(n) = if up { i.checked_sub(1) } else { (i + 1 < len).then_some(i + 1) } {
+        if visible(n) { return n; }
+        i = n;
+    }
+    cur
+}
+
+#[cfg(test)]
+#[test]
+fn arrow_keys_skip_hidden_topbar_page() {
+    let vis = |i| page_visible_with(i, false);
+    assert_eq!(step_page(PERSONAL_PAGE, PAGE_KEYS.len(), false, vis), MENU_PAGE);
+    assert_eq!(step_page(MENU_PAGE, PAGE_KEYS.len(), true, vis), PERSONAL_PAGE);
+    assert_eq!(step_page(0, PAGE_KEYS.len(), true, vis), 0);
+    assert_eq!(step_page(PAGE_KEYS.len() - 1, PAGE_KEYS.len(), false, vis), PAGE_KEYS.len() - 1);
 }

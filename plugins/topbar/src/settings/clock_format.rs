@@ -43,6 +43,11 @@ fn save(f: Format) {
     unsafe { relook(false); second::invalidate(); }
 }
 
+pub(crate) fn reload() -> bool {
+    let next = load();
+    CURRENT.replace(next) != next
+}
+
 pub(super) fn reset() {
     if CURRENT.get() != Format::default() { save(Format::default()); }
 }
@@ -120,14 +125,20 @@ pub(super) fn label() -> &'static str {
 
 pub(super) fn rows() -> Vec<Row> {
     let f = CURRENT.get();
-    let system = t!("По умолчанию", "Default", tw: "預設", zh: "默认", ja: "既定", ko: "기본값", de: "Standard", fr: "Par défaut", es: "Predeterminado", pt: "Padrão", cs: "Výchozí", tr: "Varsayılan", uk: "Типово");
+    let system = t!("Системный", "System default", tw: "系統預設", zh: "系统默认", ja: "システム既定", ko: "시스템 기본값", de: "Systemstandard", fr: "Système", es: "Predeterminado", pt: "Padrão", cs: "Výchozí", tr: "Sistem", uk: "Системний");
     let (a, b) = unsafe { clock_texts() };
+    let hidden = crate::opt(Opt::NoClock) != 0;
+    let preview = if hidden { t!("Часы скрыты на панели", "Clock hidden on the taskbar", zh: "任务栏上的时钟已隐藏", tw: "工作列上的時鐘已隱藏", es: "Reloj oculto en la barra", ja: "タスクバーの時計は非表示です", pt: "Relógio oculto na barra", uk: "Годинник приховано на панелі").into() } else if b.is_empty() { a } else { format!("{a}\n{b}") };
     let mut rows = vec![
         head(t!("Пример", "Preview", tw: "預覽", zh: "预览", ja: "プレビュー", ko: "미리 보기", de: "Vorschau", fr: "Aperçu", es: "Vista previa", pt: "Prévia", cs: "Náhled", tr: "Önizleme", uk: "Перегляд")),
-        Row::new(if b.is_empty() { a } else { format!("{a}\n{b}") }, Kind::Note, |_| {}),
+        Row::new(preview, Kind::Note, |_| {}),
+        toggle(t!("Показывать часы на панели", "Show clock on the taskbar", zh: "在任务栏显示时钟", tw: "在工作列顯示時鐘", es: "Mostrar el reloj en la barra", ja: "タスクバーに時計を表示", pt: "Mostrar relógio na barra", uk: "Показувати годинник на панелі"), !hidden, || {
+            flip(Opt::NoClock);
+            unsafe { relook(true); }
+        }),
         choice(t!("Время", "Time", tw: "時間", zh: "时间", ja: "時刻", ko: "시간", de: "Zeit", fr: "Heure", es: "Hora", pt: "Hora", cs: "Čas", tr: "Zaman", uk: "Час"), &[(0, system.into()), (12, "12 h".into()), (24, "24 h".into())], f.hour,
             move |hour| save(Format { hour, ..f })),
-        choice(t!("Дата", "Date", tw: "日期", zh: "日期", ja: "日付", ko: "날짜", de: "Datum", fr: "Date", es: "Fecha", pt: "Data", cs: "Datum", tr: "Tarih", uk: "Дата"), &[(0, system.into()), (1, "Y-M-D".into()), (2, "D/M/Y".into()), (3, t!("ROC", "ROC", tw: "民國", zh: "民国", ja: "民国", ko: "ROC", de: "ROC", fr: "ROC", es: "ROC", pt: "ROC", cs: "ROC", tr: "ROC", uk: "ROC").into())], f.date,
+        choice(t!("Дата", "Date", tw: "日期", zh: "日期", ja: "日付", ko: "날짜", de: "Datum", fr: "Date", es: "Fecha", pt: "Data", cs: "Datum", tr: "Tarih", uk: "Дата"), &[(0, system.into()), (1, "Y-M-D".into()), (2, "D/M/Y".into()), (3, t!("ROC (Миньго)", "ROC (Minguo)", tw: "民國", zh: "民国", ja: "民国", ko: "ROC", de: "ROC", fr: "ROC", es: "ROC (Minguo)", pt: "ROC (Minguo)", cs: "ROC", tr: "ROC", uk: "ROC (Міньґо)").into())], f.date,
             move |date| save(Format { date, ..f })),
     ];
     if f.hour != 0 {

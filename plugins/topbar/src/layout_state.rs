@@ -200,8 +200,8 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         LANG => l.sys.0 + sc(lang_slot()) / 2,
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) / 2,
-        VOL_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(SYS_VOL) / 2,
-        BAT_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(SYS_VOL) + sc(SYS_BAT) / 2,
+        VOL_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(vol_slot()) / 2,
+        BAT_I => l.sys.0 + sc(lang_slot()) + sc(net_slot()) + sc(vol_slot()) + sc(SYS_BAT) / 2,
         DEV_I if mac_dock() => {
             let st = mac::status().0;
             l.sys.0 + (st.dev_cut + st.w) / 2

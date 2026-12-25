@@ -27,6 +27,21 @@ pub(crate) const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task
 pub(crate) fn winrust_settings() -> Option<PathBuf> {
     std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
 }
+/// Redirects "Bar settings" to WinRust Settings' Topbar page when installed; falls back to the built-in window.
+pub(crate) unsafe fn open_bar_settings() {
+    if !winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &["topbar"])) {
+        bar_settings();
+    }
+}
+/// Registers shell and Settings IPC messages on the main bar window and allows them through UIPI.
+pub(crate) unsafe fn register_bar_msgs(hwnd: HWND) {
+    TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
+    OPEN_BAR_SETTINGS_MSG.set(RegisterWindowMessageW(wide("WinRustOpenBarSettings").as_ptr()));
+    RELOAD_OPTS_MSG.set(RegisterWindowMessageW(wide("WinRustReloadBarOpts").as_ptr()));
+    ChangeWindowMessageFilterEx(hwnd, TB_MSG.get(), MSGFLT_ALLOW, null_mut());
+    ChangeWindowMessageFilterEx(hwnd, OPEN_BAR_SETTINGS_MSG.get(), MSGFLT_ALLOW, null_mut());
+    ChangeWindowMessageFilterEx(hwnd, RELOAD_OPTS_MSG.get(), MSGFLT_ALLOW, null_mut());
+}
 pub(crate) const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
 pub(crate) const POW_R: i32 = -15; // Restart button next to the clock (#173)
 pub(crate) const POW_S: i32 = -16; // Shut down button
@@ -129,8 +144,8 @@ pub(crate) struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer }
-pub(crate) const OPTS: [(Opt, &str); 90] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer }
+pub(crate) const OPTS: [(Opt, &str); 92] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -210,6 +225,8 @@ pub(crate) const OPTS: [(Opt, &str); 90] = [
     (Opt::DimStrength, "topbar-dim-strength.txt"),
     (Opt::DimDelay, "topbar-dim-delay.txt"),
     (Opt::NoNet, "topbar-no-network.txt"), // 1: no network icon in the system group; the volume icon opens the same panel
+    (Opt::NoSound, "topbar-no-sound.txt"), // 1: no sound/volume icon in the system group
+    (Opt::NoClock, "topbar-no-clock.txt"), // 1: no clock on the primary bar
     (Opt::WheelWindow, "topbar-wheel-window.txt"), // 1: the wheel over an app's button minimizes, restores and maximizes its window (#1927)
     (Opt::NoChargeAnim, "topbar-no-charge-animation.txt"), // 1: the battery stands still while charging, its level with a bolt (#1508)
     (Opt::StartProgram, "topbar-start-program.txt"), // the program Start opens instead of ours, a command line (not a number like the others)
@@ -245,6 +262,8 @@ thread_local! {
     pub(crate) static WIFI: Cell<i32> = const { Cell::new(-1) }; // signal quality 0..100, -1 = not on wifi
     pub(crate) static INET: Cell<bool> = const { Cell::new(true) }; // Windows sees a way to the internet (any adapter)
     pub(crate) static TB_MSG: Cell<u32> = const { Cell::new(0) }; // "TaskbarCreated"
+    pub(crate) static OPEN_BAR_SETTINGS_MSG: Cell<u32> = const { Cell::new(0) }; // "WinRustOpenBarSettings"
+    pub(crate) static RELOAD_OPTS_MSG: Cell<u32> = const { Cell::new(0) }; // "WinRustReloadBarOpts"
     pub(crate) static EXP_TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // explorer's taskbar we registered with
     pub(crate) static OVERLAYS: RefCell<Vec<(HWND, HICON)>> = const { RefCell::new(Vec::new()) };
     pub(crate) static FLASH: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) }; // windows asking for attention (FlashWindowEx) until activated (#129)

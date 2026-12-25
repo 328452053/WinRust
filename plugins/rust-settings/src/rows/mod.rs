@@ -14,7 +14,7 @@ mod winrust_updates;
 pub(super) use devices::{
     bars, bt_rows, display_rows, network_rows, power_rows, sound_rows, toggle_row,
 };
-pub(super) use pages::{drive_used_text, pages};
+pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, topbar_installed};
 #[cfg(test)]
 pub(super) use system::apps_rows;
 pub(super) use system::{dynamic, filter_apps, menu_rows, shortcuts_rows, wu_rows, wu_status};

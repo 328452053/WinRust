@@ -65,6 +65,8 @@ pub(crate) fn stick() -> bool {
     STICK.load(Relaxed) == 1
 }
 
+pub(crate) fn reload_stick() { STICK.store(0xFF, Relaxed); }
+
 pub(crate) fn set_stick(on: bool) {
     STICK.store(on as u8, Relaxed);
     let _ = std::fs::write(stick_file(), if on { "1" } else { "0" });

@@ -113,27 +113,26 @@ pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct
     let wifi_w = (size as f32 * 1.25).round() as i32;
     let pill = if has_lang { lang + r(2.0) } else { 0 };
     let x0 = pill + pad;
-    let vol = x0 + if has_net { wifi_w + gap } else { 0 };
-    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (if has_net { vol - gap / 2 } else { 0 }, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
+    let has_vol = vol_w > 0;
+    let vol = x0 + if has_net { wifi_w + if has_vol { gap } else { 0 } } else { 0 };
+    let mut st = Status { lang, pill, wifi: (x0 + wifi_w / 2, size), vol, bat: (-1, r(22.0), r(11.0)), cuts: (if has_net { x0 + wifi_w + gap / 2 } else { 0 }, i32::MAX), dev_cut: i32::MAX, ..Default::default() };
     let mut end = vol + vol_w;
     if let Some(pw) = pct_w {
-        st.bat.0 = end + gap;
+        st.bat.0 = end + if has_net || has_vol { gap } else { 0 };
         st.cuts.1 = st.bat.0 - gap / 2;
         st.pct = st.bat.0 + st.bat.1 + r(2.5) + r(5.5); // after the battery's nub
         end = st.pct + pw;
     }
     let (dev_gw, dev_gap) = (r(16.0), r(3.5));
     for (i, &dw) in dev_pct_ws.iter().take(MAX_DEVS).enumerate() {
-        let gx = end + gap;
-        if i == 0 {
-            st.dev_cut = gx - gap / 2;
-        }
+        let gx = end + if i > 0 || has_net || has_vol || pct_w.is_some() { gap } else { 0 };
+        if i == 0 { st.dev_cut = gx - gap / 2; }
         let px = gx + dev_gw + dev_gap;
         st.devs[i] = DevSlot { glyph: gx, glyph_w: dev_gw, pct: px };
         st.dev_n = i + 1;
         end = px + dw;
     }
-    st.w = end + pad;
+    st.w = if has_net || has_vol || pct_w.is_some() || st.dev_n > 0 { end + pad } else { pill };
     st
 }
 
@@ -148,7 +147,7 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let pct = BAT.get().0;
     let devs = crate::devbat::list();
     let u = side().1 * crate::SCALE.get();
-    let shown = [Opt::NoLang, Opt::NoNet].map(|o| crate::opt(o) == 0);
+    let shown = [Opt::NoLang, Opt::NoNet, Opt::NoSound].map(|o| crate::opt(o) == 0);
     let key = crate::FONTS.get()[0].1 ^ key_of((pct, u.to_bits(), &devs, shown)) | 1;
     let (k, st, ink) = STATUS.get();
     if k == key {
@@ -172,7 +171,7 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
     let dev_ws: Vec<i32> = devs.iter().take(MAX_DEVS).map(|d| text_size(dc, f_small, &format!("{}%", d.pct)).0).collect();
     SelectObject(dc, old);
     DeleteDC(dc);
-    let st = status_layout_devs(u, ink[1], pw, &dev_ws, shown);
+    let st = status_layout_devs(u, if shown[2] { ink[1] } else { 0 }, pw, &dev_ws, [shown[0], shown[1]]);
     STATUS.set((key, st, ink));
     (st, ink)
 }

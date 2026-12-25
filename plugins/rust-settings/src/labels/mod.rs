@@ -32,8 +32,12 @@ pub(super) fn gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64)
 }
 
-/// The page a name or an ms-settings: address points at; the first page when nothing matches.
+/// The page a name or an ms-settings: address points at; the first page when nothing matches or the page is hidden.
 pub(super) fn page_for(arg: &str) -> usize {
+    page_for_with(arg, topbar_installed())
+}
+
+pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     let a = arg.to_ascii_lowercase();
     // "ms-settings:defaultapps" also contains another page's word "apps"
     if a.contains("defaultapps") {
@@ -43,7 +47,8 @@ pub(super) fn page_for(arg: &str) -> usize {
     if a.contains("winrust") {
         return WINRUST_UPDATE_PAGE;
     }
-    PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0)
+    let idx = PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0);
+    if page_visible_with(idx, has_topbar) { idx } else { 0 }
 }
 
 pub(super) fn res_text() -> String {

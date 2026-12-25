@@ -83,6 +83,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         return 0;
     }
+    if msg != 0 && msg == OPEN_BAR_SETTINGS_MSG.get() { settings::bar_settings(); return 0; }
+    if msg != 0 && msg == RELOAD_OPTS_MSG.get() { reload_bar_opts(hwnd, wp); return 0; }
     match msg {
         WM_INPUT => {
             touchpad::input(lp);
@@ -266,4 +268,29 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
+}
+
+unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
+    let rd = |f: &str| std::fs::read_to_string(options::appdata_file(f)).ok().and_then(|s| s.trim().parse::<u32>().ok());
+    let raw = OPTS.map(|(_, f)| rd(f));
+    let mut next = raw.map(|v| v.unwrap_or(0));
+    next[Opt::IslandRest as usize] = raw[Opt::IslandRest as usize].or_else(|| raw[Opt::IslandSlim as usize].filter(|&v| v != 0).map(|_| 0)).or_else(|| raw[Opt::IslandKeepOpen as usize].filter(|&v| v != 0).map(|_| 2)).unwrap_or(0);
+    next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
+    let vals = options::opt_vals();
+    let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
+    let diff = |o: Opt| old[o as usize] != next[o as usize];
+    let clock_changed = settings::clock_format::reload();
+    snap::reload_stick();
+    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
+    if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
+    if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
+    if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) { fly::preview_start_settings(); }
+    if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
+    if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::AppIconPx) { reload_icons(); }
+    if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
+    if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) { refresh_buttons(); }
+    second::invalidate();
+    if clock_changed || old != next { relook(true); }
 }

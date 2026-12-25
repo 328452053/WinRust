@@ -48,6 +48,16 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
     }
 }
 
+/// Draws a row label, optionally stacked with a muted subtitle inside `ROW_H`.
+pub(super) fn row_label(ink: &mut Ink, label: &str, hint: Option<&str>, r: RECT, lr: RECT, fg: u32, dim: u32, p: &dyn Fn(i32) -> i32) {
+    if let Some(h) = hint.filter(|s| !s.is_empty()) {
+        ink.body(14.5, label, RECT { top: r.top + p(7), bottom: r.top + p(29), ..lr }, fg, DT_LEFT);
+        ink.body(12.0, h, RECT { top: r.top + p(27), bottom: r.bottom - p(7), ..lr }, dim, DT_LEFT);
+    } else {
+        ink.body(14.5, label, lr, fg, DT_LEFT);
+    }
+}
+
 /// Width of one line of `s` in `font` (device px).
 pub(super) unsafe fn text_width(dc: HDC, font: isize, s: &str) -> i32 {
     unsafe {
@@ -71,7 +81,7 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 
 /// Only a page inside a page (a view of Security) needs a way back: the sidebar leads everywhere else.
 pub(super) fn show_back(a: &App) -> bool {
-    !a.home && a.page == SECURITY_PAGE && !security::is_home()
+    !a.home && ((a.page == SECURITY_PAGE && !security::is_home()) || (a.page == TOPBAR_PAGE && !topbar_opts::is_home()))
 }
 
 pub(super) fn back_rect(cw: i32, dpi: i32) -> RECT {

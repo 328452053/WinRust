@@ -45,6 +45,9 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 security::close_view();
                 security::forget();
             }
+            if i == TOPBAR_PAGE {
+                topbar_opts::close_view();
+            }
         });
         // Reads below can pump messages: the first paint of the page must already know that it is new.
         fx::FX.with_borrow_mut(|f| f.enter());
@@ -80,14 +83,36 @@ pub(crate) unsafe fn start_drag(hwnd: HWND, dial: Dial, l: i32, r: i32, x: i32) 
     unsafe { SetCapture(hwnd) };
 }
 
-/// Back to the overview (or from a Security sub-page to its cards).
-pub(crate) unsafe fn go_home(hwnd: HWND) {
-    unsafe {
-        if APP.with_borrow(|a| !a.home && a.page == SECURITY_PAGE) && !security::is_home() {
+/// Closes a Security or Topbar sub-page back to its card grid.
+pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
+    let closed = APP.with_borrow(|a| {
+        if a.home {
+            return false;
+        }
+        if a.page == SECURITY_PAGE && !security::is_home() {
             security::close_view();
-            APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+            return true;
+        }
+        if a.page == TOPBAR_PAGE && !topbar_opts::is_home() {
+            topbar_opts::close_view();
+            return true;
+        }
+        false
+    });
+    if closed {
+        APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+        unsafe {
             refresh_page(hwnd);
             InvalidateRect(hwnd, null(), 0);
+        }
+    }
+    closed
+}
+
+/// Back to the overview (or from a Security / Topbar sub-page to its cards).
+pub(crate) unsafe fn go_home(hwnd: HWND) {
+    unsafe {
+        if close_subview(hwnd) {
             return;
         }
         close_prompt(hwnd);
@@ -117,6 +142,8 @@ pub(crate) fn view_max(a: &App, cw: i32, ch: i32) -> i32 {
         overview::max_scroll(cw, ch, a.dpi)
     } else if a.page == SECURITY_PAGE && security::is_home() {
         security::home_max_scroll(cw, ch, a.dpi.max(1))
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        topbar_opts::home_max_scroll(cw, ch, a.dpi.max(1))
     } else {
         max_scroll(a.pages.get(a.page).map_or(0, |p| p.rows.len()), ch * 96 / a.dpi.max(1))
     }

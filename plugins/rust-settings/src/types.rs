@@ -38,6 +38,10 @@ pub(crate) enum Row {
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
     Preview(u8),
+    /// Wraps a row with a muted second-line description inside `ROW_H`.
+    Hint(Box<Row>, String),
+    /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
+    BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool),
 }
 
 /// What a slider sets.
@@ -115,6 +119,8 @@ pub(crate) enum Op {
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
     Look(u8), // a setting of the WinRust bar, see look.rs
+    BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
+    BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
     LiveScreen, // which display the video rows below act on
@@ -140,7 +146,6 @@ pub(crate) const LANGS: [winrust_common::Lang; 13] = [winrust_common::Lang::En, 
 #[derive(Clone)]
 pub(crate) enum Cmd {
     Vpn(ext::Vpn),
-    BarSettings, // the bar's own settings window, with the rest of its options
     CleanTemp,
     EmptyBin,
     /// Check for a newer WinRust without admin rights (read-only).
@@ -174,6 +179,8 @@ pub(crate) enum Cmd {
     /// Removes a video file owned by WinRust after a second click.
     RemoveVideo(String),
     ResetColors,
+    OpenPage(usize),
+    BarAction(u8),
     UiFont,
     ResetUiFont,
     /// Opens Windows Settings > Default apps on the page of this registered app; `true`: it is already the default.
@@ -193,8 +200,6 @@ pub(crate) enum Cmd {
     /// Removes a Defender path exclusion after a second click.
     RemoveExclusion(String),
 }
-
-
 pub(crate) struct Page {
     pub(crate) title: String,
     pub(crate) rows: Vec<Row>,
@@ -235,8 +240,7 @@ pub(crate) enum Prompt {
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
 }
-
-/// The colours of the shared WinRust style (the topbar settings window picks it), derived once per paint, see `theme`.
+/// The colours of the shared WinRust style, derived once per paint.
 #[derive(Clone, Copy)]
 pub(crate) struct Theme {
     pub(crate) bg: u32,
@@ -287,4 +291,6 @@ pub(crate) enum Act {
     Wifi(wifi::Net),
     Adapter(String),
     SecCard(usize),
+    TopbarCard(usize),
+    BarPos(i32), PowerPill(i32), BarMenuChip(u8, bool, i32),
 }

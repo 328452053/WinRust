@@ -126,6 +126,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let heights: Vec<_> = rs.iter().map(|r| match r.kind {
             Kind::Note => ROW.max(wrapped_h(dc, &r.label, crt - cl - sc(8)) + 20),
             Kind::MenuList => menu_preview_h(),
+            Kind::PosPicker => 104,
             _ => ROW,
         }).collect();
         tops = row_tops(&heights);

@@ -69,7 +69,6 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             std::thread::spawn(move || note(ext::dial(&name, v.pbk.as_deref()).map_or_else(|e| e, |_| tf!("VPN «{}» подключён", "VPN \"{}\" connected", ja: "VPN「{}」に接続しました", pt: "VPN \"{}\" conectada", zh: "VPN“{}”已连接", es: "VPN «{}» conectada", de: "VPN „{}“ verbunden", fr: "VPN « {} » connecté", tr: "VPN \"{}\" bağlandı", tw: "VPN「{}」已連線", uk: "VPN «{}» підключено", name))));
                         }
                     }
-                    Cmd::BarSettings => look::bar_settings(),
                     Cmd::CleanTemp => {
                         say(t!("Очистка…", "Cleaning…", ja: "クリーンアップ中…", pt: "Limpando…", zh: "正在清理…", es: "Limpiando…", de: "Bereinigung läuft …", fr: "Nettoyage…", tr: "Temizleniyor…", tw: "正在清理…", uk: "Очищення…").into());
                         ext::clean_temp(note);
@@ -77,6 +76,21 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::ResetColors => {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
+        }
+        Cmd::OpenPage(p) => {
+            goto(hwnd, p);
+            return;
+        }
+        Cmd::BarAction(id) => {
+            if id == 6 && !once_more(label) { return; }
+            if id == 1 {
+                topbar_opts::cards::open_bar_menu();
+                APP.with_borrow_mut(|a| { (a.scroll, a.hover, a.armed) = (0, None, None); });
+                refresh_page(hwnd);
+                return;
+            }
+            if let Some(m) = topbar_opts::editors::run_action(hwnd, id) { say(m); }
+            if matches!(id, 0 | 5 | 6 | 10..=25 | 30..=45) { refresh_page(hwnd); }
         }
         Cmd::UiFont => {
             let cur = winrust_common::style::ui_face();

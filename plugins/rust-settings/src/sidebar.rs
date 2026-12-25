@@ -19,12 +19,16 @@ pub(super) enum Nav {
     User,
 }
 
-/// The lines for `query`: every page when it is empty, else what the search finds.
-pub(super) fn entries(pages: &[Page], query: &str) -> Vec<find::Hit> {
+/// The lines for `query`: every visible page when it is empty, else what the search finds.
+pub(super) fn entries_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> bool) -> Vec<find::Hit> {
     if query.trim().is_empty() {
-        return (0..pages.len()).map(|page| find::Hit { page, section: String::new(), name: String::new() }).collect();
+        return (0..pages.len()).filter(|&i| visible(i)).map(|page| find::Hit { page, section: String::new(), name: String::new() }).collect();
     }
-    find::hits(pages, query)
+    find::hits_with(pages, query, visible)
+}
+
+pub(super) fn entries(pages: &[Page], query: &str) -> Vec<find::Hit> {
+    entries_with(pages, query, page_visible)
 }
 
 /// The text of a line; rows with the same name are told apart by their section.
@@ -284,11 +288,12 @@ mod tests {
     #[test]
     fn an_empty_search_lists_every_page_and_equal_names_show_their_section() {
         let mut p = pages();
-        assert_eq!(entries(&p, "  ").len(), p.len());
+        assert_eq!(entries_with(&p, "  ", |_| true).len(), p.len());
+        assert_eq!(entries_with(&p, "  ", |i| page_visible_with(i, false)).len(), p.len() - 1);
         p[1].rows = ["Вывод", "Ввод"].iter().flat_map(|h| [Row::Header((*h).into()), Row::Info("Громкость".into(), String::new())]).collect();
-        let list = entries(&p, "громк");
+        let list = entries_with(&p, "громк", |_| true);
         assert_eq!(list.iter().map(|e| line_text(e, &list, &p)).collect::<Vec<_>>(), ["Громкость · Вывод", "Громкость · Ввод"]);
-        let one = entries(&p, "цвет");
+        let one = entries_with(&p, "цвет", |_| true);
         assert_eq!(line_text(&one[0], &one, &p), "Цвет");
     }
 
@@ -303,7 +308,7 @@ mod tests {
         for dpi in [96, 120, 144, 192] {
             let p = |v: i32| v * dpi / 96;
             let a = App { pages: pages(), dpi, ..App::default() };
-            let (ch, n) = (p(720), a.pages.len());
+            let (ch, n) = (p(720), entries(&a.pages, &a.nav_query).len());
             let hit = |y: i32| at(&a, p(SIDE / 2), y, ch);
             assert_eq!((hit(p(40)), hit(p(100)), hit(ch - p(30))), (Some(Nav::Logo), Some(Nav::Search), Some(Nav::User)));
             for i in 0..n as i32 {

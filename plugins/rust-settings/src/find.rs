@@ -12,7 +12,8 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
         Row::Optional(_, title, _) => Some(title),
-        Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_) => None,
+        Row::Hint(inner, _) => label(inner),
+        Row::Arrange(_) | Row::Styles(_) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => None,
     }
 }
 
@@ -35,12 +36,12 @@ pub(super) struct Hit {
     pub name: String,
 }
 
-/// What answers `query`: matching pages first, then settings, the closest ones on top.
-pub(super) fn hits(pages: &[Page], query: &str) -> Vec<Hit> {
+/// What answers `query`: matching visible pages first, then settings, the closest ones on top.
+pub(super) fn hits_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> bool) -> Vec<Hit> {
     let query = query.trim().to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut hits: Vec<(u8, Hit)> = vec![];
-    for (page, pg) in pages.iter().enumerate().filter(|_| !words.is_empty()) {
+    for (page, pg) in pages.iter().enumerate().filter(|(i, _)| !words.is_empty() && visible(*i)) {
         if rank(&words, &pg.title, "", "").is_some() || PAGE_KEYS[page].iter().any(|k| k.starts_with(&query)) {
             hits.push((0, Hit { page, section: String::new(), name: String::new() }));
         }
@@ -48,7 +49,11 @@ pub(super) fn hits(pages: &[Page], query: &str) -> Vec<Hit> {
             let views = security::view_titles().into_iter().filter_map(|name| Some((rank(&words, &name, "", &pg.title)?, name)));
             hits.extend(views.map(|(n, name)| (n, Hit { page, section: String::new(), name })));
         }
-        if matches!(page, SECURITY_PAGE | APPS_PAGE) {
+        if page == TOPBAR_PAGE {
+            let views = topbar_opts::view_titles().into_iter().filter_map(|name| Some((rank(&words, &name, "", &pg.title)?, name)));
+            hits.extend(views.map(|(n, name)| (n, Hit { page, section: String::new(), name })));
+        }
+        if matches!(page, SECURITY_PAGE | TOPBAR_PAGE | APPS_PAGE) {
             continue;
         }
         let mut section = "";
@@ -95,6 +100,11 @@ pub(super) unsafe fn open(hwnd: HWND, page: usize, section: String, name: String
             refresh_page(hwnd);
             return;
         }
+        if page == TOPBAR_PAGE {
+            topbar_opts::open_view(&name);
+            refresh_page(hwnd);
+            return;
+        }
         APP.with_borrow_mut(|a| {
             if let Some(i) = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name)).filter(|_| !name.is_empty()) {
                 a.scroll = ROW_H * (i as i32 - 1).max(0); // the row above it, often its header, shows too
@@ -123,7 +133,14 @@ mod tests {
 
     /// The results as (label, section, page).
     fn found(q: &str) -> Vec<(String, String, usize)> {
-        hits(&pages(), q).into_iter().map(|h| (h.name, h.section, h.page)).collect()
+        hits_with(&pages(), q, |_| true).into_iter().map(|h| (h.name, h.section, h.page)).collect()
+    }
+
+    #[test]
+    fn hidden_topbar_page_is_omitted_from_search() {
+        let v = pages();
+        assert!(hits_with(&v, "остров", |i| page_visible_with(i, false)).is_empty());
+        assert_eq!(hits_with(&v, "остров", |i| page_visible_with(i, true)).len(), 1);
     }
 
     fn names(q: &str) -> Vec<String> {

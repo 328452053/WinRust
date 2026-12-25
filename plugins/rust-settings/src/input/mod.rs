@@ -42,12 +42,19 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
         if a.page == SECURITY_PAGE && security::is_home() {
             return security::card_at(cw, a.dpi, a.scroll, x, y).map(Act::SecCard);
         }
+        if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+            return topbar_opts::card_at(cw, a.dpi, a.scroll, x, y).map(Act::TopbarCard);
+        }
         let rows = &a.pages.get(a.page)?.rows;
-        match rows.get(row_at_scrolled(a, cw, x, y)?)? {
+        let idx = row_at_scrolled(a, cw, x, y)?;
+        let row = match rows.get(idx)? {
+            Row::Hint(inner, _) => inner.as_ref(),
+            r => r,
+        };
+        match row {
             Row::Cycle(_, _, op) if listed(*op) => {
-                let i = row_at_scrolled(a, cw, x, y)?;
-                let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * i as i32) - p(a.scroll));
-                Some(Act::Pick(*op, i, RECT { left, top, right: right - p(12), bottom: top + p(ROW_H) - p(8) }))
+                let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));
+                Some(Act::Pick(*op, idx, RECT { left, top, right: right - p(12), bottom: top + p(ROW_H) - p(8) }))
             }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src) => {
@@ -58,7 +65,10 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
             Row::Swatches(_) => Some(Act::Swatch(x)),
-            Row::Preview(_) => None,
+            Row::Preview(_) | Row::BarPreview(..) => None,
+            Row::BarPosition(_) => Some(Act::BarPos(x)),
+            Row::PowerOrder => Some(Act::PowerPill(x)),
+            Row::BarMenuItem(ci, _, first) => Some(Act::BarMenuChip(*ci, *first, x)),
             Row::Toggle { key, name, on_when, default, .. } => {
                 let on = is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default);
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
@@ -68,7 +78,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
-            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) => None,
+            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) | Row::Hint(..) => None,
         }
     })
 }
@@ -142,6 +152,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
+        Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         _ => {}
     }
 }
@@ -165,7 +176,7 @@ mod nav;
 
 pub(super) use commands::{run_cmd, sync_ui_font_row};
 pub(super) use nav::{
-    clamp_scroll, go_home, goto, refresh_page, start_drag, view_max,
+    clamp_scroll, close_subview, go_home, goto, refresh_page, start_drag, view_max,
 };
 
 #[cfg(test)]

@@ -162,7 +162,7 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
     let armed = ARMED.replace(false);
     if r.confirm && !armed {
         ARMED.set(true);
-    } else if opt.is_some() || !matches!(r.kind, Kind::Choice(..) | Kind::MenuList) {
+    } else if opt.is_some() || !matches!(r.kind, Kind::Choice(..) | Kind::MenuList | Kind::PosPicker) {
         (r.act)(opt.unwrap_or(0));
     }
     if IsWindow(h) == 0 {

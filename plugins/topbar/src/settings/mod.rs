@@ -25,6 +25,7 @@ enum Kind {
     Head,
     Note, // a paragraph under the rows: wraps, and its row grows to fit it
     MenuList, // the Bar menu editor's picture of the menu: it grows to fit the menu it draws
+    PosPicker, // four clickable monitor previews for taskbar edge (Bottom, Top, Left, Right)
     Radio(bool),
     Toggle(bool),
     Choice(Vec<String>, Option<usize>), // chips at the right end, the current one lit
