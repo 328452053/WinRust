@@ -35,6 +35,7 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("README", false), 6);
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
+        assert_eq!(stem_utf16_len(r"C:\v1.0\report.pdf", false), 6); // a search hit
     }
 
     #[test]
