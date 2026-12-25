@@ -80,6 +80,9 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let m = media();
     let playing = m.as_ref().is_some_and(|m| m.playing);
     let t = now();
+    if ST.with_borrow(|s| t < s.out_until) {
+        return true; // a screenshot is being taken
+    }
     let cov = covered();
     let show = alerting();
     let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {

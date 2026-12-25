@@ -214,6 +214,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     ST.with_borrow_mut(|s| {
                         (s.hover, s.pinned, s.block, s.alpha, s.shown) = (false, false, true, 0.0, false);
                         s.hud = None;
+                        s.out_until = now() + 500; // the next step would show it again before the copy
                     });
                     ShowWindow(h, SW_HIDE);
                     SetTimer(h, SNIP_TIMER, 120, None);

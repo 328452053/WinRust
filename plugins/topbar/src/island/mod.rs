@@ -159,6 +159,7 @@ struct State {
     bright: Option<i32>,
     no_lcd: bool,
     last_bright: u64,
+    out_until: u64, // a screenshot is being taken: stay hidden until this tick
 }
 
 thread_local! {
@@ -166,7 +167,7 @@ thread_local! {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hud: None, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
-        no_lcd: false, last_bright: 0,
+        no_lcd: false, last_bright: 0, out_until: 0,
     }) };
 }
 thread_local! {
