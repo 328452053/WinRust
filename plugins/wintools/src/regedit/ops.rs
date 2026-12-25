@@ -38,6 +38,13 @@ pub(super) fn import(h: HWND) {
     }
 }
 
+/// Does the key shown have a value called `name`? The registry ignores the case of every letter, not only of A-Z.
+fn taken(name: &str) -> bool {
+    use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
+    let name = w(name);
+    SHOWN.with_borrow(|v| v.iter().any(|v| unsafe { CompareStringOrdinal(w(&v.0).as_ptr(), -1, name.as_ptr(), -1, 1) == CSTR_EQUAL }))
+}
+
 pub(super) fn rename(h: HWND) {
     let (item, path) = current();
     if item == 0 {
@@ -46,7 +53,7 @@ pub(super) fn rename(h: HWND) {
     if unsafe { GetFocus() } == list_h() {
         let Some((old, ty, data)) = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())) else { return };
         let Some(new) = prompt(h, t!("Новое имя значения", "New value name", tw: "新值名稱", uk: "Нова назва значення", es: "Nombre del nuevo valor"), &old).filter(|n| !n.eq_ignore_ascii_case(&old)) else { return };
-        if SHOWN.with_borrow(|v| v.iter().any(|v| v.0.eq_ignore_ascii_case(&new))) {
+        if taken(&new) {
             return info(h, t!("Такое значение уже есть", "That value already exists", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe"));
         }
         if !backup(h, &path) {
@@ -121,7 +128,7 @@ pub(super) fn new_value(h: HWND, ty: u32) {
     }
     let Some(name) = prompt(h, t!("Имя нового значения", "New value name", tw: "新值名稱", uk: "Назва нового значення", es: "Nombre del nuevo valor"), "") else { return };
     // never overwrite by accident
-    if SHOWN.with_borrow(|v| v.iter().any(|v| v.0.eq_ignore_ascii_case(&name))) {
+    if taken(&name) {
         return info(h, t!("Такое значение уже есть", "That value already exists", tw: "該值已存在", uk: "Таке значення вже існує", es: "Ese valor ya existe"));
     }
     let empty = match ty {
@@ -220,3 +227,14 @@ pub(super) fn new_key(h: HWND) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_name_is_taken_in_any_letter_case() {
+        SHOWN.set(vec![("Путь".into(), 1, vec![]), ("Path".into(), 1, vec![])]);
+        assert!(taken("путь") && taken("PATH"));
+        assert!(!taken("Пути") && !taken("Path2") && !taken(""));
+    }
+}
