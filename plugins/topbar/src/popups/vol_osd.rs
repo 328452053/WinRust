@@ -1,6 +1,12 @@
-//! Tooltip fonts and volume OSD pill layout and painting.
+//! Tooltip fonts and volume/brightness OSD pill layout and painting.
 
 use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OsdKind {
+    Volume,
+    Brightness(i32),
+}
 
 pub(super) unsafe fn tip_font() -> HFONT {
     hint_font(sc(12))
@@ -61,9 +67,62 @@ pub(super) fn vol_osd_pos(
     (x, y)
 }
 
-unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
-    let (vol, muted) = VOL.get();
-    let vol = vol.max(0);
+/// Positions and shows the bottom-center 204x52 OSD pill for volume or brightness.
+pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
+    shot::forget_notice();
+    thumb_drop();
+    TIP_BTNS.set(Vec::new());
+    liquid::forget(tw);
+    TIP_OSD.set(Some(kind));
+    let (w, h) = (sc(204), sc(52));
+    if mac() {
+        SetWindowRgn(tw, null_mut(), 1);
+    } else {
+        SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+    }
+    mac_glass(tw);
+    let bar = BAR.load(Relaxed) as HWND;
+    let at_bottom_bar = !vert() && !at_top();
+    let bar_visible = !bar.is_null()
+        && IsWindowVisible(bar) != 0
+        && (!mac_dock() || BAR_P.get() > 0.0)
+        && bar_off() < bar_h();
+    let [left, top, right, bottom] = barmon::rect(); // the bar's monitor, not always the main one
+    let (x, y) = vol_osd_pos(
+        right - left,
+        bottom - top,
+        w,
+        h,
+        at_bottom_bar,
+        bar_visible,
+        bar_top() + bar_off() - top,
+        sc(12),
+        sc(48),
+    );
+    SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(tw, null(), 0);
+}
+
+pub(super) unsafe fn show_brightness_osd(bar: HWND, level: i32) -> bool {
+    let tw = TIPWND.get();
+    if tw.is_null() || tip_suppressed() || crate::island::alerting() {
+        return false;
+    }
+    KillTimer(bar, 2);
+    show_osd_pill(tw, OsdKind::Brightness(level.clamp(0, 100)));
+    SetTimer(bar, 6, 1200, None);
+    true
+}
+
+unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
+    let (glyph, icon_color, level, muted) = match kind {
+        OsdKind::Volume => {
+            let (vol, muted) = VOL.get();
+            let vol = vol.max(0);
+            (vol_osd_glyph(vol, muted), if muted { pal().dim } else { pal().text }, vol, muted)
+        }
+        OsdKind::Brightness(level) => ("\u{E706}", pal().text, level.clamp(0, 100), false),
+    };
     let f_glyph = CreateFontW(
         -sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
         wide(winrust_common::style::icon_face()).as_ptr(),
@@ -71,7 +130,7 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
     let of = SelectObject(dc, f_glyph);
     SetBkMode(dc, TRANSPARENT as i32);
     let icon_rc = RECT { left: sc(14), top: 0, right: sc(42), bottom: h };
-    text(dc, vol_osd_glyph(vol, muted), icon_rc, if muted { pal().dim } else { pal().text }, DT_CENTER);
+    text(dc, glyph, icon_rc, icon_color, DT_CENTER);
     SelectObject(dc, of);
     DeleteObject(f_glyph);
 
@@ -82,13 +141,13 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
     let track_bg = mix(pal().bg, pal().text, if style().light() { 0.20 } else { 0.22 });
     fill(dc, track_rc, track_bg, track_h);
 
-    let fw = vol_osd_fill_width(right - left, track_h, vol, muted);
+    let fw = vol_osd_fill_width(right - left, track_h, level, muted);
     if fw > 0 {
         fill(dc, RECT { right: left + fw, ..track_rc }, pal().accent, track_h);
     }
 }
 
-pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
+pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind) {
     if r.right <= 0 || r.bottom <= 0 {
         return;
     }
@@ -103,7 +162,7 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
         let old = SelectObject(dc, bmp);
         let _frame = liquid::frame(dc, bits, r.right, r.bottom);
         liquid::base(hwnd, bits, r.right, r.bottom, sc(16), liquid::Mat::Panel, false);
-        paint_vol_osd_content(dc, r.right, r.bottom);
+        paint_vol_osd_content(dc, r.right, r.bottom, kind);
         drop(_frame);
         liquid::present(hwnd, dc, bits, r.right, r.bottom);
         SelectObject(dc, old);
@@ -123,7 +182,7 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT) {
     let rad = rr(16);
     fill(dc, r, border, rad);
     fill(dc, RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 }, pal().bg, (rad - 2).max(0));
-    paint_vol_osd_content(dc, r.right, r.bottom);
+    paint_vol_osd_content(dc, r.right, r.bottom, kind);
     BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bmp);

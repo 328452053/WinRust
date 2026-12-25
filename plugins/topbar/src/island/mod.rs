@@ -28,7 +28,7 @@ pub(crate) use feed::{keys, note, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 use layout::*;
-pub(crate) use layout::{alerting, hud_on, preview_size, SIZES};
+pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
 use tick::*;
 pub(crate) use wnd::wake;

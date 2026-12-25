@@ -8,7 +8,7 @@ static VOL_OSD_PENDING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     pub(super) static TIPWND: Cell<HWND> = const { Cell::new(null_mut()) };
     static TIP: RefCell<String> = const { RefCell::new(String::new()) };
-    static TIP_VOL_OSD: Cell<bool> = const { Cell::new(false) };
+    static TIP_OSD: Cell<Option<OsdKind>> = const { Cell::new(None) };
     static TIP_BTNS: RefCell<Vec<(RECT, shot::NoticeBtn)>> = const { RefCell::new(Vec::new()) }; // the notice's buttons and their rects
     static TIP_THUMB: RefCell<Option<(String, HBITMAP)>> = const { RefCell::new(None) }; // the notice's picture, loaded once per file
     static TRAY_MENU_OWNER: Cell<u32> = const { Cell::new(0) };
@@ -21,6 +21,7 @@ thread_local! {
 }
 
 
+mod bright_osd;
 mod fly_wnd;
 mod notice;
 mod notice_draw;
@@ -31,6 +32,7 @@ mod vol_osd;
 use notice::thumb_drop;
 use notice_draw::notice_geo;
 use overflow::FlyPress;
+pub(crate) use bright_osd::{brightness_osd_read, poll_brightness_osd};
 pub(crate) use fly_wnd::fly_proc;
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
 pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggle, tray_foreground_changed};
@@ -38,9 +40,9 @@ pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggl
 pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
 pub(crate) use tip_wnd::tip_proc;
 pub(crate) use vol_osd::request_vol_osd;
-use vol_osd::{tip_font, vol_osd_pos};
+use vol_osd::{OsdKind, show_brightness_osd, show_osd_pill, tip_font};
 #[cfg(test)]
-use vol_osd::{vol_osd_fill_width, vol_osd_glyph};
+use vol_osd::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
 
 /// Tooltip text of a bar element ("" = none).
 pub(super) unsafe fn tip_text(h: i32) -> String {
@@ -144,40 +146,11 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         if crate::island::alerting() {
             return false; // Dynamic Island HUD already shows volume changes
         }
-        shot::forget_notice();
-        liquid::forget(tw);
-        TIP_VOL_OSD.set(true);
-        let (w, h) = (sc(204), sc(52));
-        if mac() {
-            SetWindowRgn(tw, null_mut(), 1);
-        } else {
-            SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
-        }
-        mac_glass(tw);
-        let bar = BAR.load(Relaxed) as HWND;
-        let at_bottom_bar = !vert() && !at_top();
-        let bar_visible = !bar.is_null()
-            && IsWindowVisible(bar) != 0
-            && (!mac_dock() || BAR_P.get() > 0.0)
-            && bar_off() < bar_h();
-        let [left, top, right, bottom] = barmon::rect(); // the bar's monitor, not always the main one
-        let (x, y) = vol_osd_pos(
-            right - left,
-            bottom - top,
-            w,
-            h,
-            at_bottom_bar,
-            bar_visible,
-            bar_top() + bar_off() - top,
-            sc(12),
-            sc(48),
-        );
-        SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        InvalidateRect(tw, null(), 0);
+        show_osd_pill(tw, OsdKind::Volume);
         return true;
     }
     liquid::forget(tw);
-    TIP_VOL_OSD.set(false);
+    TIP_OSD.set(None);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     thumb_drop();
     let (dc, f) = (GetDC(tw), tip_font());
@@ -207,8 +180,8 @@ unsafe fn show_notice_bar(tw: HWND, cx: i32) -> bool {
     if !shot::notice_on() {
         return false;
     }
-    if TIP_VOL_OSD.replace(false) {
-        liquid::forget(tw); // the volume pill was up: the notice would be drawn as one, and clicks would go through it
+    if TIP_OSD.replace(None).is_some() {
+        liquid::forget(tw); // an OSD pill was up: the notice would be drawn as one, and clicks would go through it
     }
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
@@ -275,7 +248,7 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
         return; // a screenshot's notice stays its time: the pointer may cross the dock on its way to it
     }
     KillTimer(bar, 6);
-    TIP_VOL_OSD.set(false);
+    TIP_OSD.set(None);
     TIP_BTNS.set(Vec::new());
     thumb_drop();
     let tw = TIPWND.get();
@@ -309,6 +282,7 @@ mod vol_osd_tests {
         assert_eq!(vol_osd_fill_width(130, 4, 50, false), 65);
         assert_eq!(vol_osd_fill_width(130, 4, 100, false), 130);
         assert_eq!(vol_osd_fill_width(130, 4, 140, false), 130);
+        assert_eq!(vol_osd_fill_width(130, 4, -5, false), 0);
         assert_eq!(vol_osd_fill_width(0, 4, 50, false), 0);
     }
 

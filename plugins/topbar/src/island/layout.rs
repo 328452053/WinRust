@@ -28,7 +28,7 @@ pub(super) fn rest_mode() -> u32 {
     crate::opt(Opt::IslandRest).min(2)
 }
 /// It shows changes by itself.
-pub(super) fn alerts_enabled(setting: u32, island: bool) -> bool {
+pub(crate) fn alerts_enabled(setting: u32, island: bool) -> bool {
     setting == 2 || (setting == 0 && island)
 }
 

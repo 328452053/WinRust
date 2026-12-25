@@ -110,6 +110,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == LANG_TIMER => {
             refresh_lang();
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
+            popups::poll_brightness_osd();
         }
         _ if wp == 9 => _ = InvalidateRect(hwnd, null(), 0), // the next charging bar
         _ if wp == 4 => {
