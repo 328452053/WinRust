@@ -28,12 +28,12 @@ jobs:
             // removes backticks, quotes, whitespace, concatenation and separators too
             const sq = lower.replace(/[`'"\s+&;]/g, '');
             // \b on the unsquashed copy: "confirm" and "firmware" do not count as irm
-            const exec = /\b(iex|invoke-expression)\b/.test(unq);
+            const execToken = /\b(iex|invoke-expression)\b/.test(unq);
             const fetchToken = new RegExp(`\\b(${FETCH})\\b`).test(unq);
             // squashed copy, but each token must start at the start or after a non-letter: "i`e`x" / "i`rm" match, "confirm" -> "firm" does not
             const glued = /(?:^|[^a-z])(iex|invoke-expression)(?:[^a-z]|$)/.test(sq) &&
               new RegExp(`(?:^|[^a-z])(${FETCH})`).test(sq);
-            const strong = (exec && fetchToken) || glued ||
+            const strong = (execToken && fetchToken) || glued ||
               /\s-e(c|nc|ncodedcommand)?\s+[a-z0-9+\/=]{20,}/i.test(c.body) ||
               /\bmshta\s+["']?https?:/i.test(c.body);
             if (!strong && !bad.test(c.body)) return;
