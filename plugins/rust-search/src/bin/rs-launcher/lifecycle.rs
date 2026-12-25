@@ -113,9 +113,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
         s.set_stale(!run && !s.text.is_empty());
-        if matches!(s.purge, Some(Purge::Confirm { .. })) {
-            s.purge = None;
-        }
+        if matches!(s.purge, Some(Purge::Confirm { .. })) { s.purge = None; next_purge_seq(); }
         (s.top, s.sel, s.sel_f, s.caret) = (0, 0, 0.0, true);
         s.th = target_height(s);
         if winrust_common::motion::enabled() {

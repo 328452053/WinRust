@@ -84,8 +84,10 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_PURGE => {
-            let p = *Box::from_raw(lp as *mut Purge);
-            set_purge(h, Some(p));
+            let msg = *Box::from_raw(lp as *mut PurgeMsg);
+            if let Some(p) = take_if_current(msg) {
+                set_purge(h, Some(p));
+            }
             0
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if copy_path_key(wp as u32) => 0,
