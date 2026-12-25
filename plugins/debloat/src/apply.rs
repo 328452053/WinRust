@@ -8,6 +8,7 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, Write},
+    path::PathBuf,
 };
 use winrust_common::{
     t, tf,
@@ -70,11 +71,21 @@ pub(crate) fn plan(g: Group) {
     }
 }
 
-struct Log(File);
+struct Log(File, PathBuf);
 
 impl Log {
     fn line(&mut self, s: &str) -> Result<(), String> {
         writeln!(self.0, "{s}").and_then(|_| self.0.flush()).map_err(|e| e.to_string())
+    }
+
+    fn len(&self) -> u64 {
+        self.0.metadata().map_or(0, |m| m.len())
+    }
+
+    /// Takes back the lines after `len`: what they undo did not happen. An empty undo file is removed at the end, so the
+    /// group does not show as applied.
+    fn cut(&self, len: u64) {
+        let _ = OpenOptions::new().write(true).open(&self.1).and_then(|f| f.set_len(len));
     }
 }
 
@@ -153,11 +164,11 @@ pub(crate) fn can_replace_updaters(winget_present: bool) -> Result<(), String> {
 
 fn apply_updaters(log: &mut Log) -> Result<u32, String> {
     can_replace_updaters(has_winget())?;
-    let mut failed = apply_services(&upd_services(), log)?;
-    failed += apply_tasks(UPD_TASKS, log)?;
+    // our task first: without it the apps' own updaters have to stay on
     if task_enabled(WINGET_TASK).is_some() {
         println!("{}", tf!("пропуск {WINGET_TASK}: уже есть", "skip   {WINGET_TASK}: already there", ja: "スキップ {WINGET_TASK}: すでにあります", pt: "ignorar {WINGET_TASK}: já existe", zh: "跳过   {WINGET_TASK}：已存在", es: "omite  {WINGET_TASK}: ya existe", de: "überspr. {WINGET_TASK}: bereits vorhanden", fr: "ignoré   {WINGET_TASK} : déjà présent", tr: "atla   {WINGET_TASK}: zaten var", tw: "略過   {WINGET_TASK}：已存在", uk: "пропуск {WINGET_TASK}: уже є"));
     } else {
+        let before = log.len();
         log.line(&format!("newtask|{WINGET_TASK}"))?;
         // as the signed-in user (winget is a per-user app), elevated so installers do not ask; no window (conhost --headless).
         // Nothing is looked up in folders the user can write (PATH, the WindowsApps alias, their PowerShell modules): a planted
@@ -176,10 +187,13 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
              Register-ScheduledTask -TaskPath '\\WinRust\\' -TaskName 'Update apps' -Action $a -Trigger $t -Settings $s -Principal $p -Force -ErrorAction Stop | Out-Null"
         );
         let ok = ps(&script).0;
-        failed += !ok as u32;
         println!("{}", tf!("{0}  {WINGET_TASK}: еженедельно winget upgrade --all (в воскресенье в 12:00 или при следующем запуске)", "{0}  {WINGET_TASK}: weekly winget upgrade --all (Sunday 12:00, or at the next start)", ja: "{0}  {WINGET_TASK}: 毎週 winget upgrade --all (日曜 12:00、または次回起動時)", pt: "{0}  {WINGET_TASK}: winget upgrade --all semanalmente (domingo às 12:00 ou na próxima inicialização)", zh: "{0}  {WINGET_TASK}：每周 winget upgrade --all（周日 12:00，或下次启动时）", es: "{0}  {WINGET_TASK}: winget upgrade --all semanal (domingo 12:00, o en el próximo inicio)", de: "{0}  {WINGET_TASK}: wöchentlich winget upgrade --all (sonntags 12:00 Uhr oder beim nächsten Start)", fr: "{0}  {WINGET_TASK} : mise à jour hebdomadaire avec winget upgrade --all (dimanche à 12 :00, ou au prochain démarrage)", tr: "{0}  {WINGET_TASK}: haftalık winget upgrade --all (Pazar 12.00 veya sonraki açılışta)", tw: "{0}  {WINGET_TASK}：每週執行 winget upgrade --all（週日 12:00，或於下次啟動時）", uk: "{0}  {WINGET_TASK}: щотижнево winget upgrade --all (щонеділі о 12:00 або під час наступного запуску)", done(ok)));
+        if !ok {
+            log.cut(before);
+            return Ok(1);
+        }
     }
-    Ok(failed)
+    Ok(apply_services(&upd_services(), log)? + apply_tasks(UPD_TASKS, log)?)
 }
 
 fn apply_defender(log: &mut Log) -> Result<u32, String> {
@@ -190,6 +204,7 @@ fn apply_defender(log: &mut Log) -> Result<u32, String> {
         println!("{}", t!("пропуск новых исключений нет", "skip   nothing new to exclude", ja: "スキップ 新しく除外するものはありません", pt: "ignorar nada novo para excluir", zh: "跳过   没有新的排除项", es: "omite  nada nuevo que excluir", de: "überspr. keine neuen Ausschlüsse", fr: "ignoré   rien de nouveau à exclure", tr: "atla   yeni istisna yok", tw: "略過   沒有新的排除項目", uk: "пропуск: нових винятків немає"));
         return Ok(0);
     }
+    let before = log.len();
     for p in &paths {
         log.line(&format!("mpx|path|{p}"))?;
     }
@@ -205,6 +220,10 @@ fn apply_defender(log: &mut Log) -> Result<u32, String> {
         cmd += &format!(" -ExclusionProcess {}", list(&procs));
     }
     let ok = ps(&cmd).0;
+    if !ok {
+        let _ = ps(&cmd.replacen("Add-", "Remove-", 1)); // in case a part of them got in
+        log.cut(before);
+    }
     for p in paths.iter().map(String::as_str).chain(procs.iter().copied()) {
         println!("{}", tf!("{0}  исключить {1}", "{0}  exclude {1}", ja: "{0}  除外 {1}", pt: "{0}  excluir {1}", zh: "{0}  排除 {1}", es: "{0}  excluir {1}", de: "{0}  Ausschluss {1}", fr: "{0}  exclusion {1}", tr: "{0}  istisna {1}", tw: "{0}  排除 {1}", uk: "{0}  виключити {1}", done(ok), p));
     }
@@ -243,7 +262,7 @@ pub(crate) fn apply(g: Group) -> Result<(), String> {
     let _ = run("icacls.exe", &[&d, "/setowner", "*S-1-5-32-544", "/Q"]);
     let _ = run("icacls.exe", &[&d, "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/Q"]);
     let f = OpenOptions::new().create(true).append(true).open(&path).map_err(|e| tf!("{}: {e}", "{}: {e}", ja: "{}: {e}", pt: "{}: {e}", zh: "{}: {e}", es: "{}: {e}", fr: "{} : {e}", tw: "{}：{e}", uk: "{}: {e}", path.display()))?;
-    let mut log = Log(f);
+    let mut log = Log(f, path.clone());
     let result = (|| Ok::<u32, String>(match g {
         Group::Base => {
             let failed = apply_services(&services(), &mut log)? + apply_regs(&regs(), &mut log)?;
