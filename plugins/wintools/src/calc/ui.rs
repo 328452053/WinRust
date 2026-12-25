@@ -1,4 +1,4 @@
-use super::{eval::{FUNCS, categories, clean, convert, show, calc}, num::Num};
+use super::{eval::{categories, clean, convert, show, calc}, keys::press, num::Num};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
@@ -161,53 +161,6 @@ pub(super) fn layout(h: HWND) {
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
 }
 
-/// `s` with the other sign: "-(…)" around it, or taken off when that bracket closes at the very end.
-pub(super) fn negated(s: &str) -> String {
-    let whole = |r: &&str| {
-        let mut depth = 0;
-        r.chars().all(|c| {
-            depth += i32::from(c == '(') - i32::from(c == ')');
-            depth >= 0
-        })
-    };
-    s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).filter(whole).map_or_else(|| format!("-({s})"), str::to_string)
-}
-
-/// Update memory with `M+` / `M−`, keeping the previous value if the result overflows `f64`.
-pub(super) fn memory_step(stored: Num, v: Num, add: bool) -> Num {
-    let next = if add { stored.add(v) } else { stored.sub(v) };
-    if next.v.is_finite() { next } else { stored }
-}
-
-pub(super) fn press(h: HWND, key: &str) {
-    let s = text(item(FIELD));
-    match key {
-        "C" => put(""),
-        "=" => equals(h),
-        "⌫" => put(&s.chars().take(s.chars().count().saturating_sub(1)).collect::<String>()),
-        "±" => put(&negated(&s)),
-        "MC" => STORED.set(Num::default()),
-        "MR" => put(&format!("{s}{}", STORED.get().show())),
-        "M+" | "M−" => {
-            if let Some(v) = calc(&s) {
-                STORED.set(memory_step(STORED.get(), v, key == "M+"));
-            }
-        }
-        k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
-        "A" | "B" | "C " | "D" | "E" | "F" => {
-            put(&with_hex_digit(&s, &key.trim().to_lowercase()));
-        }
-        k => put(&format!("{s}{k}")),
-    }
-}
-
-/// `s` with a hex digit typed after it: it continues the open 0x literal, or makes one of the digits before it (1, F = 0x1f).
-pub(super) fn with_hex_digit(s: &str, digit: &str) -> String {
-    if s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit())) { return format!("{s}{digit}"); }
-    let head = s.trim_end_matches(|c: char| c.is_ascii_digit());
-    format!("{head}0x{}{digit}", &s[head.len()..])
-}
-
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
@@ -283,8 +236,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     };
                     press(h, key);
                     unsafe { SetFocus(item(FIELD)) };
-                    let n = text(item(FIELD)).encode_utf16().count();
-                    send(item(FIELD), EM_SETSEL, n, n as isize);
                 }
                 _ => {}
             }

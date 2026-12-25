@@ -15,7 +15,7 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `gui/` | the Win32 wrappers every tool uses: window, controls (`controls.rs`), dialogs (`dialogs.rs`) |
 | `theme/`, `anim.rs`, `draw.rs`, `look_order.rs` | painting in the style from `common::style` (`theme/mod.rs`, `theme/paint.rs`); motion; hand-painted surfaces; RichEdit look order |
 | `notepad/`, `richedit.rs` | tabbed RichEdit editor (`mod.rs`, `actions.rs`, `codec.rs`, `conflict.rs`, `state.rs`, `tabs.rs`, `wrap.rs`) and the declarations `windows-sys` lacks |
-| `calc/` | standard, scientific, programmer, converter (`mod.rs`, `eval.rs`, `num.rs`: whole numbers kept exact, `ui.rs`) |
+| `calc/` | standard, scientific, programmer, converter (`mod.rs`, `eval.rs`, `keys.rs`: what the buttons type, `num.rs`: whole numbers kept exact, `ui.rs`) |
 | `regedit/`, `regsearch.rs`, `regperm.rs` | registry editor (`mod.rs`, `ops.rs`, `value.rs`, `multi.rs`, `address.rs`: the path field), search, permissions |
 | `events.rs`, `events/message.rs` | event log viewer, the publisher's text of an event |
 | `devices.rs`, `devices/menu.rs`, `disks/` | Device Manager and its right-click menu, Disk Management (`disks/mod.rs`, `disks/ops.rs`, the picture in `disks/map.rs`) |

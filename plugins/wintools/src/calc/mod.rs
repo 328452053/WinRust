@@ -1,6 +1,7 @@
 //! Standard, scientific, programmer and unit converter modes, with history and memory.
 use crate::gui::*;
 mod eval;
+mod keys;
 mod num;
 mod ui;
 
@@ -24,7 +25,7 @@ fn after_result(r: &str, s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, num::Num, ui::{memory_step, negated, show_converted, with_hex_digit}};
+    use super::{eval::{calc_with, clean, convert, eval, show}, keys::{memory_step, negated, with_hex_digit}, num::Num, ui::show_converted};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
