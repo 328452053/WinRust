@@ -191,8 +191,16 @@ pub(super) fn position_and_duration(p: &IMFPMediaPlayer) -> (i64, i64) {
 }
 
 
+/// While a film plays, Windows neither turns the screen off nor goes to sleep. It holds for this thread until it is taken back.
+fn keep_awake(on: bool) {
+    use windows_sys::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+    if AWAKE.replace(on) != on {
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | if on { ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { 0 }) };
+    }
+}
+
 pub(super) fn tick(h: HWND) {
-    let Some(p) = player() else { return };
+    let Some(p) = player() else { return keep_awake(false) };
     let (pos, len) = position_and_duration(&p);
     let seek_drag = UI.with_borrow(|u| u.drag == Some(Part::Seek));
     let line = SUBS.with_borrow(|s| s.iter().find(|c| c.0 <= pos && pos < c.1).map(|c| c.2.clone()).unwrap_or_default());
@@ -215,6 +223,7 @@ pub(super) fn tick(h: HWND) {
     } else {
         PLAYING.set(st == MFP_MEDIAPLAYER_STATE_PLAYING);
     }
+    keep_awake(PLAYING.get() && SCREEN.with_borrow(|s| *s == ScreenKind::Video));
     // MFPlay reports a bad file only through a callback; nothing loaded after 5 s means the same
     if WAIT.get() > 0 {
         if state(&p) != MFP_MEDIAPLAYER_STATE_EMPTY || len > 0 {
