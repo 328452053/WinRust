@@ -1,6 +1,7 @@
 //! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
 mod actions;
 mod codec;
+mod context;
 mod conflict;
 mod print;
 mod session;

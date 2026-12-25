@@ -3,6 +3,7 @@
 use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::HDC};
 
 const WM_USER: u32 = 0x400;
+pub const EM_CANPASTE: u32 = WM_USER + 50;
 pub const EM_EXGETSEL: u32 = WM_USER + 52;
 pub const EM_EXLIMITTEXT: u32 = WM_USER + 53;
 pub const EM_EXSETSEL: u32 = WM_USER + 55;
