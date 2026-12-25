@@ -44,9 +44,14 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                     continue;
                 }
                 let pn = String::from_utf16_lossy(&n.strProfileName[..n.strProfileName.iter().position(|&c| c == 0).unwrap_or(0)]);
-                let net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
+                let mut net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
                 match out.iter_mut().find(|o| o.ssid == net.ssid) {
-                    Some(o) if o.q < net.q => *o = net,
+                    // a stronger entry of the same name may come without the saved profile: it still belongs to the network
+                    Some(o) if o.q < net.q => {
+                        net.profile = net.profile.or(o.profile.take());
+                        net.connected |= o.connected;
+                        *o = net;
+                    }
                     Some(_) => {}
                     None => out.push(net),
                 }
