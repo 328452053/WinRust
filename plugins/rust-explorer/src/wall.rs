@@ -7,6 +7,32 @@ pub fn fill_src(bw: i32, bh: i32, cw: i32, ch: i32) -> (i32, i32, i32, i32) {
     ((bw - sw) / 2, (bh - sh) / 2, sw, sh)
 }
 
+/// How the picture is laid over the screens, as Windows' own choice says (#2707). The other fits (center, stretch, fit) are
+/// drawn as "fill".
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fit { Fill, Span, Tile }
+
+/// `WallpaperStyle` and `TileWallpaper` of `Control Panel\Desktop`, both texts: 22 = span; tile is style 0 with the tile flag.
+pub fn fit_of(style: Option<&str>, tile: Option<&str>) -> Fit {
+    match (style.map_or("0", str::trim), tile.map_or("0", str::trim)) {
+        ("22", _) => Fit::Span,
+        ("0" | "", "1") => Fit::Tile,
+        _ => Fit::Fill,
+    }
+}
+
+pub fn fit() -> Fit {
+    const KEY: &str = r"HKCU\Control Panel\Desktop";
+    let text = |name| winrust_common::reg::get_text(KEY, name);
+    fit_of(text("WallpaperStyle").as_deref(), text("TileWallpaper").as_deref())
+}
+
+/// Where the first tile starts along one axis of the virtual screen, which begins at `v` (0 or below): the tiles are
+/// counted from the primary monitor's corner, so a monitor to its left or above it gets a cut tile first. `b` = the tile.
+pub fn tile_start(v: i32, b: i32) -> i32 {
+    match (-v).rem_euclid(b.max(1)) { 0 => 0, r => r - b.max(1) }
+}
+
 /// Every monitor's rectangle, relative to the virtual screen's top-left (vx, vy).
 pub fn monitors(vx: i32, vy: i32) -> Vec<RECT> {
     unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut RECT, lp: isize) -> i32 {
@@ -19,8 +45,9 @@ pub fn monitors(vx: i32, vy: i32) -> Vec<RECT> {
 }
 
 /// The BMP for the whole virtual screen (vx, vy, cw x ch): scaled with "fill" onto each monitor on its own, so a second
-/// monitor of another size or aspect gets a whole picture too. 0 = no wallpaper file.
-pub fn load(vx: i32, vy: i32, cw: i32, ch: i32) -> isize {
+/// monitor of another size or aspect gets a whole picture too; "span" is one picture over all of them, "tile" repeats it
+/// at its own size. 0 = no wallpaper file.
+pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
     unsafe {
@@ -35,7 +62,16 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32) -> isize {
         PatBlt(ddc, 0, 0, cw, ch, BLACKNESS); // the gaps between monitors of different heights
         SetStretchBltMode(ddc, HALFTONE);
         let mut mons = monitors(vx, vy);
-        if mons.is_empty() { mons.push(RECT { left: 0, top: 0, right: cw, bottom: ch }); }
+        if mons.is_empty() || fit == Fit::Span { mons = vec![RECT { left: 0, top: 0, right: cw, bottom: ch }]; }
+        if fit == Fit::Tile {
+            let (bw, bh) = (bm.bmWidth.max(1), bm.bmHeight.max(1));
+            for y in (tile_start(vy, bh)..ch).step_by(bh as usize) {
+                for x in (tile_start(vx, bw)..cw).step_by(bw as usize) {
+                    BitBlt(ddc, x, y, bw, bh, sdc, 0, 0, SRCCOPY);
+                }
+            }
+            mons.clear();
+        }
         for m in mons {
             let (mw, mh) = (m.right - m.left, m.bottom - m.top);
             let (sx, sy, sw, sh) = fill_src(bm.bmWidth, bm.bmHeight, mw, mh);
@@ -65,5 +101,28 @@ mod tests {
         assert_eq!(super::fill_src(1920, 1080, 1080, 1080), (420, 0, 1080, 1080)); // square screen: the sides go
         assert_eq!(super::fill_src(1920, 1080, 2560, 1080), (0, 135, 1920, 810)); // ultrawide: top and bottom go
         assert_eq!(super::fill_src(100, 100, 0, 0).2, 100); // no division by zero
+    }
+
+    #[test]
+    fn windows_choice_of_span_and_tile_is_followed() {
+        use super::{Fit, fit_of};
+        assert_eq!(fit_of(Some("22"), Some("0")), Fit::Span);
+        assert_eq!(fit_of(Some("0"), Some("1")), Fit::Tile);
+        assert_eq!(fit_of(None, Some(" 1 ")), Fit::Tile);
+        assert_eq!(fit_of(Some("10"), Some("1")), Fit::Fill, "a stale tile flag next to another style");
+        for style in [None, Some("0"), Some("2"), Some("6"), Some("10"), Some("x")] {
+            assert_eq!(fit_of(style, Some("0")), Fit::Fill, "{style:?}");
+            assert_eq!(fit_of(style, None), Fit::Fill, "{style:?}");
+        }
+    }
+
+    #[test]
+    fn tiles_are_counted_from_the_primary_monitor() {
+        use super::tile_start;
+        assert_eq!(tile_start(0, 100), 0);
+        assert_eq!(tile_start(-200, 100), 0); // a whole number of tiles to the left
+        assert_eq!(tile_start(-150, 100), -50); // tiles at -50, 50, 150: one starts at the primary's corner
+        assert_eq!(tile_start(-30, 100), -70);
+        assert_eq!(tile_start(-30, 0), 0); // no division by zero
     }
 }

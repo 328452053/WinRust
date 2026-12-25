@@ -5,6 +5,7 @@ use super::*;
 
 thread_local! {
     pub(super) static WALL_STAMP: std::cell::RefCell<Option<(Option<PathBuf>, Option<std::time::SystemTime>)>> = const { std::cell::RefCell::new(None) };
+    static WALL_FIT: std::cell::Cell<Option<wall::Fit>> = const { std::cell::Cell::new(None) }; // how WALL was laid out
 }
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
@@ -15,8 +16,9 @@ pub(super) fn place_desk_list(list: HWND) {
 
 /// Renders the wallpaper for the current monitor layout (at start and when monitors change), freeing the old one.
 pub(super) fn reload_wall() {
-    let (vx, vy, cw, ch) = virt();
-    let old = WALL.replace((wall::load(vx, vy, cw, ch), cw, ch)).0;
+    let ((vx, vy, cw, ch), fit) = (virt(), wall::fit());
+    WALL_FIT.set(Some(fit));
+    let old = WALL.replace((wall::load(vx, vy, cw, ch, fit), cw, ch)).0;
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
 
@@ -26,17 +28,24 @@ pub(super) fn reload_wall() {
 pub(super) fn follow_wallpaper(h: HWND) {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(()); // each conversion reads the choice anew, so the last one is right
     static READY: AtomicBool = AtomicBool::new(false);
+    static CONVERTING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let now = winrust_common::wallpaper::stamp();
     if WALL_STAMP.replace(Some(now.clone())).is_some_and(|old| old != now) {
         let hw = h as isize;
+        CONVERTING.fetch_add(1, Relaxed);
         std::thread::spawn(move || {
             let _one = ONE.lock();
             winrust_common::wallpaper::bmp(true);
+            CONVERTING.fetch_sub(1, Relaxed);
             READY.store(true, Relaxed);
             unsafe { PostMessageW(hw as HWND, WM_TIMER, 7, 0) }; // the desktop's timer: back here at once
         });
     }
-    if READY.swap(false, Relaxed) {
+    // The same picture laid out another way (fill, span, tile) changes no file: asked here too (#2707). Not while a picture
+    // is being converted: reading the BMP then keeps the conversion from replacing it, and the old picture stays. The
+    // conversion's own reload below takes the new layout.
+    let refit = CONVERTING.load(Relaxed) == 0 && WALL_FIT.get().is_some_and(|old| old != wall::fit());
+    if READY.swap(false, Relaxed) || refit {
         reload_wall();
         unsafe { InvalidateRect(h, ptr::null(), 1) };
         let list = ST.with_borrow(|st| st.list);
