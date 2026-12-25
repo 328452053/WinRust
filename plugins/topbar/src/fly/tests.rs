@@ -384,6 +384,8 @@ mod flyout_pos_tests {
         assert_eq!(over_bar_x(Kind::Start, (-1410, -510), 640, true, 8), -1410);
         assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, false, 8), -1280); // the plain bar: its buttons are in the middle
         assert_eq!(over_bar_x(Kind::Cal, (-1410, -510), 330, true, 8), -848);
+        // the plain bar with its buttons at the left (#2481): from its edge, `place_at_bar` adds the margin
+        assert_eq!(over_bar_x(Kind::Start, (-1920, 0), 640, true, 8), -1920);
     }
 
     #[test]
