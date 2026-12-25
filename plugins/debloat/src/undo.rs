@@ -150,7 +150,10 @@ pub(crate) fn restore_entry(entry: UndoEntry<'_>) -> bool {
         UndoEntry::DefenderExclusion { kind, value } => restore_defender_exclusion(kind, value, ps),
         UndoEntry::HostsBlock => {
             let path = hosts_path();
-            let ok = read_hosts(&path).is_ok_and(|text| write_hosts(&path, &strip_block(&text)).is_ok());
+            let ok = read_hosts(&path).is_ok_and(|text| {
+                let new = strip_block(&text);
+                new == text || write_hosts(&path, &new).is_ok() // without the block there is nothing to undo
+            });
             let _ = run("ipconfig.exe", &["/flushdns"]);
             ok
         }

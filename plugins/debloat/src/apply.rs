@@ -244,6 +244,9 @@ fn apply_dns(log: &mut Log) -> Result<u32, String> {
     log.line("hosts|block")?;
     let new = format!("{}\r\n\r\n{}", text.trim_end_matches(['\r', '\n']), hosts_block());
     let ok = write_hosts(&path, new.trim_start_matches(['\r', '\n'])).is_ok();
+    if !ok && !read_hosts(&path).is_ok_and(|now| now.contains(HOSTS_BEGIN)) {
+        let _ = fs::write(undo_path(Group::Dns), ""); // nothing was changed: `apply` removes an empty undo file
+    }
     let _ = run("ipconfig.exe", &["/flushdns"]);
     println!("{}", tf!("{0}  hosts: заблокировано доменов: {1}", "{0}  hosts: {1} domains blocked", ja: "{0}  hosts: {1} 個のドメインをブロックしました", pt: "{0}  hosts: {1} domínios bloqueados", zh: "{0}  hosts：已拦截 {1} 个域名", es: "{0}  hosts: {1} dominios bloqueados", de: "{0}  hosts: {1} Domains blockiert", fr: "{0}  hosts : {1} domaines bloqués", tr: "{0}  hosts: {1} alan adı engellendi", tw: "{0}  hosts：已封鎖 {1} 個網域", uk: "{0}  hosts: заблоковано доменів: {1}", done(ok), BLOCK.len()));
     Ok(!ok as u32)

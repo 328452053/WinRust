@@ -149,7 +149,16 @@ pub(crate) fn read_hosts(path: &Path) -> io::Result<String> {
 }
 
 pub(crate) fn write_hosts(path: &Path, text: &str) -> io::Result<()> {
-    fs::write(path, text.chars().map(|c| c as u8).collect::<Vec<u8>>())
+    let bytes: Vec<u8> = text.chars().map(|c| c as u8).collect();
+    // protection tools like to make it read-only: that stays so afterwards
+    let Some(was) = fs::metadata(path).ok().map(|m| m.permissions()).filter(|p| p.readonly()) else { return fs::write(path, bytes) };
+    let mut open = was.clone();
+    #[allow(clippy::permissions_set_readonly_false)] // Windows only: the attribute
+    open.set_readonly(false);
+    fs::set_permissions(path, open)?;
+    let done = fs::write(path, bytes);
+    let _ = fs::set_permissions(path, was);
+    done
 }
 
 pub(crate) fn hosts_block() -> String {
