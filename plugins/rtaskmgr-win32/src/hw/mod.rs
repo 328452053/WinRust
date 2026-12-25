@@ -6,7 +6,7 @@ mod mem;
 
 #[cfg(test)]
 pub use disk::disk_info;
-pub use disk::{DiskInfo, disk_info_for, volumes_total};
+pub use disk::{DiskInfo, disk_info_for, has_page_file, volumes_total};
 pub use gpu::{GpuReg, Nvml, gpu_registry};
 #[cfg(test)]
 pub use mem::{Dimm, parse_smbios};
