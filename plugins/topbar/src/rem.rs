@@ -92,6 +92,10 @@ pub(crate) fn without_time(draft: &str) -> &str {
     if clock(first).is_some() { rest.trim_start() } else { draft }
 }
 
+fn word() -> &'static str {
+    t!("Напоминание", "Reminder", ja: "リマインダー", pt: "Lembrete", zh: "提醒", es: "Recordatorio", de: "Erinnerung", fr: "Rappel", tr: "Anımsatıcı", tw: "提醒", ko: "알림", uk: "Нагадування")
+}
+
 /// "15:30 call mum" → 15:30 on `day`; without a time: 09:00, or an hour from now when the day is today. None: nothing, or a `bad_time`.
 pub fn parse(input: &str, day: (i32, i32, i32), now: (i32, i32, i32, i32, i32)) -> Option<Rem> {
     let s: String = input.chars().map(|c| if c == '|' || c.is_control() { ' ' } else { c }).collect();
@@ -102,7 +106,7 @@ pub fn parse(input: &str, day: (i32, i32, i32), now: (i32, i32, i32, i32, i32)) 
     let (first, rest) = s.split_once(' ').unwrap_or((s, ""));
     let timed = clock(first);
     let ((h, m), text) = match timed {
-        Some(hm) => (hm, if rest.trim().is_empty() { "Reminder" } else { rest.trim() }),
+        Some(hm) => (hm, if rest.trim().is_empty() { word() } else { rest.trim() }),
         None => {
             let later = (now.3 * 60 + now.4 + 60).min(23 * 60 + 59);
             (if day == (now.0, now.1, now.2) { (later / 60, later % 60) } else { (9, 0) }, s)
@@ -187,7 +191,7 @@ fn ask(due: &[Rem]) -> Option<Snooze> {
         Button { id: 103, label: t!("Завтра", "Tomorrow", ja: "明日", pt: "Amanhã", zh: "明天", es: "Mañana", de: "Morgen", fr: "Demain", tr: "Yarın", tw: "明天", ko: "내일", uk: "Завтра"), color: None },
         Button { id: 104, label: t!("Готово", "Done", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Erledigt", fr: "Terminé", tr: "Tamam", tw: "完成", ko: "완료", uk: "Готово"), color: Some((pal().accent, on_accent())) },
     ];
-    let title = t!("Напоминание", "Reminder", ja: "リマインダー", pt: "Lembrete", zh: "提醒", es: "Recordatorio", de: "Erinnerung", fr: "Rappel", tr: "Anımsatıcı", tw: "提醒", ko: "알림", uk: "Нагадування");
+    let title = word();
     match unsafe { crate::ask_choice(std::ptr::null_mut(), ("\u{EA8F}", pal().accent), title, &lines.join("\n"), &buttons) } {
         104 => None,
         103 => Some(Snooze::Tomorrow),
