@@ -178,7 +178,25 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
     Some(work(m, strip(m, b), at_top()))
 }
 
-/// Hidden under a fullscreen window of its monitor, and with auto-hide while the pointer is away.
+thread_local! {
+    static KEPT: RefCell<HashMap<isize, u64>> = RefCell::new(HashMap::new()); // when each bar last had a reason to be on screen
+}
+
+/// A bar comes at once and leaves `delay` ms after its last reason to be there (`gone` ms ago), as the main one.
+fn stays(wanted: bool, shown: bool, gone: u64, delay: u64) -> bool {
+    wanted || (shown && gone < delay)
+}
+
+#[cfg(test)]
+#[test]
+fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {
+    assert!(stays(true, false, 9000, 2000));
+    assert!(stays(false, true, 1999, 2000));
+    assert!(!stays(false, true, 2000, 2000));
+    assert!(!stays(false, false, 10, 2000)); // a fullscreen window took it away meanwhile
+}
+
+/// Hidden under a fullscreen window of its monitor, and with auto-hide once the pointer has been away for the hide delay.
 pub(crate) unsafe fn update(main: HWND) {
     let list = bars();
     if list.is_empty() {
@@ -203,7 +221,14 @@ pub(crate) unsafe fn update(main: HWND) {
             i18n::style::AutoHide::Off => false,
         };
         dock::watch(w, dock && hides);
-        let show = !covered.contains(&m) && (!hides || over || fly::any_open());
+        let wanted = !hides || over || fly::open_on(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+        let now = crate::now_ms();
+        let last = KEPT.with_borrow_mut(|k| {
+            let at = k.entry(w as isize).or_insert(0);
+            if wanted { *at = now; }
+            *at
+        });
+        let show = !covered.contains(&m) && stays(wanted, shown, now.saturating_sub(last), crate::fullscreen::hide_delay());
         if show != shown {
             if show {
                 if crate::mac_dock() {
@@ -227,6 +252,7 @@ pub(crate) unsafe fn invalidate() {
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
         crate::drop_target::uninstall(w);
+        KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
         dock::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {

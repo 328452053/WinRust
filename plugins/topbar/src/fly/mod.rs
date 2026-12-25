@@ -231,6 +231,11 @@ pub fn any_open() -> bool {
     FLY.get().is_some()
 }
 
+/// A flyout is open on the monitor `m`: it keeps the bar there, and only that one.
+pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> bool {
+    current_hwnd().is_some_and(|h| MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == m)
+}
+
 pub(crate) fn current_hwnd() -> Option<HWND> {
     let h = FH.get();
     (!h.is_null() && FLY.get().is_some()).then_some(h)
