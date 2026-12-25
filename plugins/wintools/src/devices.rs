@@ -276,6 +276,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 
 pub fn run() {
     let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos"), 860, 600, proc, MAIN, 0);
+    keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }
 

@@ -288,6 +288,7 @@ pub fn run() {
     let h = window("wintools-events", t!("Просмотр событий", "Event Viewer", tw: "事件檢視器", uk: "Перегляд подій", es: "Visor de eventos"), 900, 620, proc, MAIN, 0);
     send(ctl_h(0), CB_SETCURSEL, 0, 0);
     load(h);
+    keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 2)]);
 }
 

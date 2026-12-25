@@ -234,6 +234,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 
 pub fn run() {
     let h = window("wintools-disks", t!("Управление дисками", "Disk Management", tw: "磁碟管理", uk: "Керування дисками", es: "Administración de discos"), 840, 640, proc, MAIN, 0);
+    keep_focus(h);
     crate::gui::run(h, &[(false, VK_F5, 4)]);
 }
 
