@@ -65,6 +65,14 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
     None
 }
 
+/// Alt+P (the preview pane of Windows' Explorer) and Alt+Shift+P (its details pane): here one pane is both. A shortcut the
+/// user has put on the key goes first.
+fn details_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> bool {
+    use winrust_common::shortcuts::{ALL, MOD_ALT, MOD_SHIFT, Tool};
+    vk == 0x50 && (mods == MOD_ALT || mods == MOD_ALT | MOD_SHIFT)
+        && !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(mods, vk))
+}
+
 /// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
 pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     use winrust_common::shortcuts::{self as sc, Action};
@@ -156,6 +164,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         unsafe { keyboard_menu(h, list) };
         return true;
     }
+    if !desk() && details_key(&sc::snapshot(), vk, mods) {
+        details::toggle(h);
+        return true;
+    }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
         if !desk() && matches!(vk, 0x31..=0x34 | 0x36) {
             if vk == 0x36 { set_thumbs(h, false); } else { set_thumb_size(h, [256, 96, 48, viewmode::SMALL][vk as usize - 0x31]); }
@@ -202,6 +214,17 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alt_p_is_the_details_pane_unless_the_user_took_it() {
+        use super::details_key;
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+        let mut t = defaults();
+        assert!(details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+        assert!(!details_key(&t, 0x50, 0) && !details_key(&t, 0x50, MOD_CONTROL) && !details_key(&t, 0x4F, MOD_ALT));
+        t[Action::ExplorerProperties as usize] = Shortcut::new(MOD_ALT, 0x50);
+        assert!(!details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+    }
+
     #[test]
     fn ctrl_n_opens_tab_and_ctrl_shift_n_creates_folder_by_default() {
         use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
