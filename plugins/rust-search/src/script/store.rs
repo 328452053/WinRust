@@ -1,5 +1,43 @@
-//! The text form of the values in a mod's settings and memory files. A value comes back as the kind of its `default`.
+//! A mod's settings and memory files, and the text form of the values in them. A value comes back as the kind of its `default`.
 use super::*;
+
+/// `key = value` lines, values as written: the settings file is the user's, so C:\new or \\server stay what they are.
+fn kv_line(l: &str) -> Option<(&str, &str)> {
+    let l = l.trim_start_matches('\u{FEFF}'); // Notepad and PowerShell may save UTF-8 with a BOM
+    let (k, v) = l.split_once('=').filter(|_| !l.trim_start().starts_with(['#', ';']))?;
+    Some((k.trim(), v.trim()))
+}
+
+pub(super) fn kv_read(f: &std::path::Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(f).unwrap_or_default().lines().filter_map(kv_line).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// Puts `kv` into the file and leaves every other line (the user's comments) as it is. A new file starts with `head`; one
+/// that cannot be read (UTF-16, ANSI, locked for a moment) is not touched.
+pub(super) fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str) {
+    let old = match std::fs::read_to_string(f) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => head.to_string(),
+        Err(_) => return,
+    };
+    let _ = std::fs::create_dir_all(f.parent().unwrap());
+    let line = |k: &str, v: &str| format!("{k} = {}\n", v.replace(['\r', '\n'], " "));
+    // a key that does not read back as itself (`#a`, `a=b`) would be added again on every call
+    let mut left: Vec<_> = kv.iter().filter(|(k, v)| kv_line(&line(k, v)).is_some_and(|l| l.0 == k)).collect();
+    let mut body = String::new();
+    for l in old.split_inclusive('\n') {
+        let new = kv_line(l).and_then(|(k, v)| {
+            let (key, value) = left.remove(left.iter().position(|x| x.0 == k)?);
+            (value != v).then(|| line(key, value))
+        });
+        body += new.as_deref().unwrap_or(l);
+    }
+    if !body.is_empty() && !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.extend(left.into_iter().map(|(k, v)| line(k, v)));
+    let _ = std::fs::write(f, body);
+}
 
 /// A list or a map as JSON, the rest as printed.
 pub(super) fn text_of(v: &Dynamic) -> String {
@@ -69,7 +107,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         load(src, Arc::new(NullHost), Ctx { name: name.into(), dir }).unwrap()
     }
-    fn write(f: PathBuf, text: &str) {
+    fn write(f: PathBuf, text: impl AsRef<[u8]>) {
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(f, text).unwrap();
     }
@@ -129,6 +167,38 @@ mod tests {
         assert_eq!(format!("{:?}", value_of(text_of(&m.clone().into()), Map::new().into())), format!("{:?}", Dynamic::from(m)));
         let long: Dynamic = (0..100_000i64).map(Dynamic::from).collect::<Array>().into();
         assert_eq!(value_of(text_of(&long), Array::new().into()).cast::<Array>().len(), 100_000, "the longest list a mod can make");
+    }
+
+    /// What a mod that asks for `city` and the new `unit` gets, and its settings file afterwards.
+    fn with_settings(name: &str, file: &[u8]) -> (String, Vec<u8>) {
+        let s = script(name, r#"command "x" { setting("city", "Moscow") + "|" + setting("unit", "C") }"#);
+        write(s.ctx.settings_file(), file);
+        (results(&s), std::fs::read(s.ctx.settings_file()).unwrap())
+    }
+
+    #[test]
+    fn a_new_setting_leaves_the_other_lines_alone() {
+        let (got, after) = with_settings("comments", b"# my note\r\ncity  =  London\r\n; unit = F");
+        assert_eq!((got.as_str(), String::from_utf8(after).unwrap().as_str()), ("x: London|C\n", "# my note\r\ncity  =  London\r\n; unit = F\nunit = C\n"));
+        let (got, after) = with_settings("bom", "\u{FEFF}city = London\r\nunit = F\r\n".as_bytes());
+        assert_eq!((got.as_str(), after.as_slice()), ("x: London|F\n", "\u{FEFF}city = London\r\nunit = F\r\n".as_bytes()));
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_back_does_not_pile_up() {
+        let s = script("keys", r##"command "x" { for k in ["#a", ";a", "a=b", " a", "a"] { setting(k, 1); save(k, 1); } }"##);
+        (0..3).for_each(|_| assert_eq!(results(&s), "x: \n"));
+        let read = |f| std::fs::read_to_string(f).unwrap();
+        assert_eq!((read(s.ctx.settings_file()).lines().skip(1).collect::<Vec<_>>(), read(s.ctx.file("data", "txt"))), (vec!["a = 1"], "a = 1\n".to_string()));
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_utf8_is_not_replaced() {
+        let utf16: Vec<u8> = "\u{FEFF}city = London\r\n".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        for (name, file) in [("utf16", utf16.as_slice()), ("ansi", b"city = M\xfcnchen\r\n")] {
+            let (_, after) = with_settings(name, file);
+            assert_eq!(after, file, "{name}: {}", String::from_utf8_lossy(&after));
+        }
     }
 
     /// Mods of the store folder that keep numbers, true / false and a list: every block runs twice, the second time from what was saved.

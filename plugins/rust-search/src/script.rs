@@ -42,7 +42,7 @@ pub use host::{Host, NullHost, Perms, Win, may_open, perms_of};
 pub use syntax::pre;
 use engine::engine;
 use host::{need, url_host};
-use store::{text_of, value_of};
+use store::{kv_read, kv_write, text_of, value_of};
 
 // ---------------------------------------------------------------- the registry a script fills when it loads
 
@@ -112,17 +112,6 @@ impl Ctx {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let _ = std::fs::write(&f, format!("{old}[{stamp}] {line}\n"));
     }
-}
-
-/// `key = value` lines, values as written: the settings file is the user's, so C:\new or \\server stay what they are.
-fn kv_read(f: &std::path::Path) -> Vec<(String, String)> {
-    std::fs::read_to_string(f).unwrap_or_default().lines().filter(|l| !l.trim_start().starts_with(['#', ';'])).filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))).collect()
-}
-
-fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str) {
-    let _ = std::fs::create_dir_all(f.parent().unwrap());
-    let body: String = kv.iter().map(|(k, v)| format!("{k} = {}\n", v.replace(['\r', '\n'], " "))).collect();
-    let _ = std::fs::write(f, format!("{head}{body}"));
 }
 
 /// The mod's own memory (`save` / `load`) holds any text on one line: \ and newlines escaped, and `\|` (nothing) at an end
