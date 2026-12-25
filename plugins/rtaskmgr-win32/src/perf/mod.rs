@@ -13,11 +13,10 @@ struct Counter(usize);
 
 pub struct Perf {
     query: usize, // PDH_HQUERY; usize по той же причине, что и у Counter
-    disk_time: Option<Counter>,
     disk_read: Option<Counter>,
     disk_write: Option<Counter>,
     disk_lat: Option<Counter>,
-    disk_time_a: Option<Counter>, // то же по каждому физическому диску (PhysicalDisk(*))
+    disk_idle_a: Option<Counter>, // по каждому физическому диску (PhysicalDisk(*))
     disk_read_a: Option<Counter>,
     disk_write_a: Option<Counter>,
     disk_lat_a: Option<Counter>,
@@ -71,7 +70,7 @@ pub struct Sample {
     pub mem_modified: u64,
     pub mem_standby: u64,
     pub mem_free: u64,
-    pub disk_active: f32, // %
+    pub disk_active: f32, // % of the busiest disk
     pub disk_read: f64,   // байт/с
     pub disk_write: f64,
     pub disk_ms: f32, // средний отклик, мс
@@ -107,11 +106,10 @@ impl Perf {
             };
             let p = Perf {
                 query: query as usize,
-                disk_time: add(r"\PhysicalDisk(_Total)\% Disk Time"),
                 disk_read: add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
                 disk_write: add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
                 disk_lat: add(r"\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"),
-                disk_time_a: add(r"\PhysicalDisk(*)\% Disk Time"),
+                disk_idle_a: add(r"\PhysicalDisk(*)\% Idle Time"),
                 disk_read_a: add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
                 disk_write_a: add(r"\PhysicalDisk(*)\Disk Write Bytes/sec"),
                 disk_lat_a: add(r"\PhysicalDisk(*)\Avg. Disk sec/Transfer"),
@@ -179,7 +177,6 @@ impl Perf {
     pub fn sample(&mut self) -> Sample {
         unsafe { PdhCollectQueryData(self.query as PDH_HQUERY) };
         let mut s = Sample {
-            disk_active: Self::value(&self.disk_time).clamp(0.0, 100.0) as f32,
             disk_read: Self::value(&self.disk_read),
             disk_write: Self::value(&self.disk_write),
             disk_ms: (Self::value(&self.disk_lat) * 1000.0) as f32,
@@ -189,26 +186,7 @@ impl Perf {
         // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
         gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
 
-        // физические диски: экземпляры вида «0 C:» или «1 D: E:»
-        let (act, rd, wr, lat) = (Self::array(&self.disk_time_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a));
-        let (rd, wr, lat): (HashMap<String, f64>, HashMap<String, f64>, HashMap<String, f64>) = (rd.into_iter().collect(), wr.into_iter().collect(), lat.into_iter().collect());
-        for (name, a) in act {
-            if name == "_Total" {
-                continue;
-            }
-            let (num, letters) = name.split_once(' ').unwrap_or((&name, ""));
-            if let Ok(number) = num.parse::<u32>() {
-                s.disks.push(DiskSample {
-                    number,
-                    letters: letters.to_string(),
-                    active: a.clamp(0.0, 100.0) as f32,
-                    rd: rd.get(&name).copied().unwrap_or(0.0),
-                    wr: wr.get(&name).copied().unwrap_or(0.0),
-                    ms: (lat.get(&name).copied().unwrap_or(0.0) * 1000.0) as f32,
-                });
-            }
-        }
-        s.disks.sort_by_key(|d| d.number);
+        disk::fold(Self::array(&self.disk_idle_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a), &mut s);
 
         // состав памяти
         s.mem_modified = Self::value(&self.mem_mod) as u64;
@@ -248,6 +226,7 @@ impl Drop for Perf {
 }
 
 
+mod disk;
 mod gpu;
 mod sysinfo;
 pub use sysinfo::{MemInfo, SysInfo, mem_info, static_info, uptime_secs};
