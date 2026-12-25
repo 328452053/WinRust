@@ -1,7 +1,7 @@
 //! Elevated WinRust update apply, restart, and runner helpers.
 
 use super::*;
-use super::winrust_updates::{WR_CHECK, WrCheck};
+use super::winrust_updates::{WR_CHECK, WrCheck, current_wr_state};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ElevatedErr {
@@ -192,6 +192,7 @@ pub(crate) fn run_winrust_apply(version: String) {
 
 /// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
 pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
+    let latest = current_wr_state().latest; // an update found before stays on offer
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -203,7 +204,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             is_error: false,
             prog_label: Some(msg.clone()),
             prog_pct: 40,
-            latest: None,
+            latest: latest.clone(),
             note: msg,
         });
     }
@@ -235,7 +236,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: true,
                 prog_label: None,
                 prog_pct: 0,
-                latest: None,
+                latest,
                 note: t!("Перезапуск отменён.", "Restart canceled.", ja: "再起動がキャンセルされました。", pt: "Reinício cancelado.", zh: "已取消重启。", es: "Reinicio cancelado.", de: "Neustart abgebrochen.", fr: "Redémarrage annulé.", tr: "Yeniden başlatma iptal edildi.", tw: "已取消重新啟動。", ko: "다시 시작이 취소되었습니다.", uk: "Перезапуск скасовано.").into(),
             },
             Ok(0) if !target_still_stale => WrCheck {
@@ -243,7 +244,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: false,
                 prog_label: None,
                 prog_pct: 100,
-                latest: None,
+                latest,
                 note: t!("Готово — обновлённые приложения перезапущены.", "Done — updated apps restarted.", ja: "完了 — 更新されたアプリを再起動しました。", pt: "Concluído — apps atualizados reiniciados.", zh: "完成 — 已重启更新后的应用。", es: "Listo — aplicaciones actualizadas reiniciadas.", de: "Fertig — aktualisierte Apps wurden neu gestartet.", fr: "Terminé — applications mises à jour redémarrées.", tr: "Tamamlandı — güncellenen uygulamalar yeniden başlatıldı.", tw: "完成 — 已重新啟動更新後的應用程式。", ko: "완료 — 업데이트된 앱을 다시 시작했습니다.", uk: "Готово — оновлені програми перезапущено.").into(),
             },
             _ => WrCheck {
@@ -251,7 +252,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 is_error: true,
                 prog_label: None,
                 prog_pct: 0,
-                latest: None,
+                latest,
                 note: t!("Не удалось перезапустить все приложения.", "Could not restart all apps.", ja: "一部のアプリを再起動できませんでした。", pt: "Não foi possível reiniciar todos os apps.", zh: "无法重启所有应用。", es: "No se pudieron reiniciar todas las aplicaciones.", de: "Nicht alle Apps konnten neu gestartet werden.", fr: "Impossible de redémarrer toutes les applications.", tr: "Tüm uygulamalar yeniden başlatılamadı.", tw: "無法重新啟動所有應用程式。", ko: "일부 앱을 다시 시작하지 못했습니다.", uk: "Не вдалося перезапустити всі програми.").into(),
             },
         };
