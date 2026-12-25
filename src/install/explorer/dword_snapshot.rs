@@ -89,6 +89,20 @@ pub(crate) fn restore<'a>(
     Ok(true)
 }
 
+/// Runs `restore` and, once it has put a value back, removes the saved values: the next call restores nothing, so what the
+/// user changes afterwards stays. After an error they are kept for a retry. `saved` starts with the value `restore` looks for.
+pub(crate) fn restore_once<'a>(
+    saved: [Dword<'a>; 2],
+    restore: impl FnOnce() -> Result<bool, String>,
+    remove: impl Fn(Dword<'a>) -> Result<(), String>,
+) -> Result<bool, String> {
+    if !restore()? {
+        return Ok(false);
+    }
+    saved.into_iter().try_for_each(remove)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +110,7 @@ mod tests {
 
     const START: Dword<'static> = ("Services\\Example", "Start");
     const BACKUP: Dword<'static> = ("Installer", "Example");
+    const STATE: Dword<'static> = ("Installer", "ExampleState");
 
     #[derive(Default)]
     struct Registry {
@@ -122,6 +137,16 @@ mod tests {
 
         fn undo(&self) -> Result<bool, String> {
             restore(START, BACKUP, |key| Ok(self.get(key)), |key, value| self.write(key, value))
+        }
+
+        fn give_back(&self, remove_error: Option<Dword<'static>>) -> Result<bool, String> {
+            restore_once([BACKUP, STATE], || self.undo(), |key| {
+                if remove_error == Some(key) {
+                    return Err("access denied".into());
+                }
+                self.values.borrow_mut().remove(&key);
+                Ok(())
+            })
         }
     }
 
@@ -239,6 +264,47 @@ mod tests {
         reg.values.borrow_mut().insert(START, 4);
         assert!(reg.undo().is_err());
         assert_eq!(reg.get(BACKUP), Some(3));
+    }
+
+    /// An older version saved Start = 3 and a running service, then disabled it.
+    fn trimmed() -> Registry {
+        let reg = Registry::default();
+        reg.write(START, 3).unwrap();
+        reg.apply(4).unwrap();
+        reg.write(STATE, 4).unwrap();
+        reg
+    }
+
+    #[test]
+    fn a_setting_is_given_back_once_and_later_changes_stay() {
+        let reg = trimmed();
+        assert!(reg.give_back(None).unwrap());
+        assert_eq!(reg.get(START), Some(3));
+        reg.write(START, 4).unwrap(); // the user disables the service
+        assert!(!reg.give_back(None).unwrap());
+        assert_eq!(reg.get(START), Some(4));
+        assert_eq!((reg.get(BACKUP), reg.get(STATE)), (None, None));
+    }
+
+    #[test]
+    fn a_failed_give_back_keeps_the_backup_and_is_tried_again() {
+        let mut reg = trimmed();
+        reg.write_error = Some(START);
+        assert!(reg.give_back(None).is_err());
+        assert_eq!((reg.get(BACKUP), reg.get(STATE)), (Some(3), Some(4)));
+        reg.write_error = None;
+        assert!(reg.give_back(Some(BACKUP)).is_err());
+        assert_eq!((reg.get(BACKUP), reg.get(STATE)), (Some(3), Some(4)));
+        assert!(reg.give_back(None).unwrap());
+    }
+
+    #[test]
+    fn a_saved_state_left_behind_restores_nothing() {
+        let reg = trimmed();
+        assert!(reg.give_back(Some(STATE)).is_err());
+        reg.write(START, 4).unwrap();
+        assert!(!reg.give_back(None).unwrap());
+        assert_eq!(reg.get(START), Some(4));
     }
 
     #[test]

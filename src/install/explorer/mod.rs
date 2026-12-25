@@ -9,7 +9,7 @@ mod dword_snapshot;
 mod guests;
 mod service_control;
 mod service_state;
-use dword_snapshot::{Dword, backup_and_set, restore};
+use dword_snapshot::{Dword, backup_and_set, restore, restore_once};
 use service_control::{change_start, current_state, ensure_state, is_stopped};
 use service_state::{ServiceState, restore_start_and_state};
 

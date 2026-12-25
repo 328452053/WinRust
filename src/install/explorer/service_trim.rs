@@ -115,10 +115,11 @@ fn restore_service_setting(name: &str) -> Result<bool, String> {
 /// Wi-Fi networks (#279).
 const NO_LONGER_TRIMMED: [&str; 3] = ["cbdhsvc", "PcaSvc", "lfsvc"];
 
-/// An update gives back what an older version turned off.
+/// An update gives back what an older version turned off, once: a service the user turns off later stays off.
 pub(super) fn give_back_services() {
     for name in NO_LONGER_TRIMMED {
-        soft(name, restore_service_setting(name).map(|_| ()));
+        let state = format!("{name}State");
+        soft(name, restore_once([(RX_STATE, name), (RX_STATE, &state)], || restore_service_setting(name), remove_dword).map(|_| ()));
     }
 }
 
