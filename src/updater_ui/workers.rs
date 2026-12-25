@@ -160,7 +160,8 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
             // Re-check after locking so a completed update cannot be overwritten with RowBadge::Updating.
             if df.load(Relaxed) { break; }
             s.prog_pct = pct;
-            let (id, label) = comps_anim[target_idx];
+            // no component found: the update goes on, only the bar moves
+            let Some(&(id, label)) = comps_anim.get(target_idx) else { drop(s); post(h); continue };
             if target_idx != cur_idx {
                 for &(prev_id, _) in comps_anim.iter().take(target_idx) {
                     s.row_state.insert(prev_id, RowBadge::Updated);
