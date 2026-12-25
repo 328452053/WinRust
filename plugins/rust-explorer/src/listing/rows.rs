@@ -93,7 +93,16 @@ pub(super) fn rows_sorted(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row
 }
 
 /// Like `rows_sorted`, keeping the OS error code when reading the target folder itself fails.
-pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Result<Vec<Row>, Option<i32>> {
+pub(super) fn rows_sorted_res(dir: &PathBuf, order: (usize, bool)) -> Result<Vec<Row>, Option<i32>> {
+    read_sorted(dir, order, false)
+}
+
+/// Refresh a real directory only. A failed network enumeration may stop partway through the listing.
+pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row>> {
+    read_sorted(dir, order, true).ok()
+}
+
+fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Result<Vec<Row>, Option<i32>> {
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
         let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
@@ -106,7 +115,7 @@ pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Resul
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
-    if !desk() {
+    if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
             let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
@@ -124,7 +133,12 @@ pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Resul
             Err(e) if n == 0 => return Err(e.raw_os_error()),
             Err(_) => continue,
         };
-        for e in rd.flatten() {
+        for entry in rd {
+            let e = match entry {
+                Ok(e) => e,
+                Err(e) if complete => return Err(e.raw_os_error()),
+                Err(_) => continue,
+            };
             let m = e.metadata().ok();
             // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
             let shown = !desk() && SHOW_HIDDEN.load(Relaxed);

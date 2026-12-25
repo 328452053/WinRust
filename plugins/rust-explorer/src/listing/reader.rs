@@ -5,10 +5,13 @@
 
 use super::{folder_path, locked};
 use super::load::{load_rows, show_folder};
-use super::rows::{rows_changed_from, rows_sorted, rows_sorted_res};
+use super::poll::{ScanGuard, View, network_due, network_path, snapshot};
+use super::rows::{rows_changed_from, rows_sorted, rows_sorted_complete, rows_sorted_res};
 use super::select::{selected, selection_indices};
 use crate::*;
+use std::cell::Cell;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
+use std::time::{Instant, SystemTime};
 
 /// How long the UI thread waits for a folder: most are read by then and open in one step.
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
@@ -19,8 +22,8 @@ pub(crate) enum Answer { Opened(Opened), Changed(Changed), Recent(finding::Recen
 /// The rows of a folder the user goes to; None = unreadable. `tab`: the closed tab that comes back with them.
 pub(crate) struct Opened { request: u32, trail: bool, tab: Option<Closed>, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>>, err: Option<i32> }
 
-/// The rows of the folder on screen, whose write time moved.
-pub(crate) struct Changed { era: u32, dir: PathBuf, now: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row> }
+/// A fresh snapshot of the folder on screen.
+pub(crate) struct Changed { view: View, now: Option<SystemTime>, rows: Vec<Row>, network: bool }
 
 /// Hands `v` to the waiting `rx`, or to `late` when nobody waits any more. A channel without room: a value is never left in it.
 fn hand_over<T>(tx: SyncSender<T>, v: T, late: impl FnOnce(T)) {
@@ -98,11 +101,12 @@ fn opened(h: HWND, o: Opened) {
     if o.trail { navigate::restore_scroll(&o.dir); } // back / forward: where the folder was left
 }
 
-/// A local folder's write time moves when something in it appears, vanishes or is renamed; polled, so no handle is held
-/// that would block renaming a parent or ejecting a drive.
-// shortcut: network folders (a dead share would hold the reader for minutes) and FAT drives (no folder times) still need F5
+thread_local! { static LAST_NETWORK_SCAN: Cell<Option<Instant>> = const { Cell::new(None) }; }
+
+/// Poll the active folder without keeping an open handle. A slow share has one worker of its own.
 pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
-    static BUSY: AtomicBool = AtomicBool::new(false);
+    static LOCAL_BUSY: AtomicBool = AtomicBool::new(false);
+    static NETWORK_BUSY: AtomicBool = AtomicBool::new(false);
     // a running copy / move / delete already owns the disks and reloads the list when it posts WM_JOB
     if RENAMING.load(Relaxed) || jobs::busy() { return; }
     let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
@@ -110,23 +114,30 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
         InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays
         details::refresh();
     }
-    if ui::searching() || this_pc(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
-    let root: PathBuf = dir.components().take(2).collect();
-    if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
-    if BUSY.swap(true, Relaxed) { return; }
-    if folder_dates::tick(&dir) {
+    if ui::searching() || this_pc(&dir) || sh::is_portable(&dir) || unc_server(&dir).is_some() { return; }
+    let Some(network) = network_path(&dir, ui::known_local_drive) else { return; };
+    let now = Instant::now();
+    if network && !network_due(LAST_NETWORK_SCAN.get(), now) { return; }
+    if !network && in_zip() { return; }
+    let Some(guard) = ScanGuard::claim(if network { &NETWORK_BUSY } else { &LOCAL_BUSY }) else { return; };
+    if network {
+        LAST_NETWORK_SCAN.set(Some(now));
+    } else if folder_dates::tick(&dir) {
         ABSORB_POLLS.set(0);
         SEEN_CHANGE.set(None);
     }
-    let (hw, era, seen, sort) = (h as isize, wm::LISTING.current(), SEEN_CHANGE.get(), sorted_by());
-    let started = std::thread::Builder::new().spawn(move || {
-        let now = changed_at(&dir);
-        if now != seen {
-            if let Some(rows) = rows_sorted(&dir, sort) { let _ = wm::ROWS.post(hw, Answer::Changed(Changed { era, dir, now, sort, rows })); }
+    let view = View { era: wm::LISTING.current(), dir, sort: sorted_by() };
+    let (hw, seen) = (h as isize, SEEN_CHANGE.get());
+    let _ = std::thread::Builder::new().spawn(move || {
+        let _guard = guard;
+        let read = || if network { rows_sorted_complete(&view.dir, view.sort) } else { rows_sorted(&view.dir, view.sort) };
+        if wm::LISTING.is_live(view.era)
+            && let Some((now, rows)) = snapshot(network, seen, || changed_at(&view.dir), read)
+            && wm::LISTING.is_live(view.era)
+        {
+            let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network }));
         }
-        BUSY.store(false, Relaxed);
     });
-    if started.is_err() { BUSY.store(false, Relaxed); }
 }}
 
 /// The folder still holds exactly the names on screen (folded groups included): nothing but our own rename happened.
@@ -143,9 +154,10 @@ fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed
 
 unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
-    if !wm::LISTING.is_live(c.era) || c.sort != sorted_by() || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
-    if c.now == SEEN_CHANGE.get() { return; }
-    if ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
+    let current = ST.with_borrow(|st| c.view.matches(wm::LISTING.current(), &st.dir, sorted_by()));
+    if !current || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
+    if !c.network && c.now == SEEN_CHANGE.get() { return; }
+    if !c.network && ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
         ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
         SEEN_CHANGE.set(c.now);
         return;
@@ -156,11 +168,11 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
         || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
         || put(list, LVM_GETEDITCONTROL, 0, 0) != 0;
     if busy { return; }
-    fill_known_sizes(&c.dir, &mut c.rows); // folder sizes that arrived since
+    fill_known_sizes(&c.view.dir, &mut c.rows); // folder sizes that arrived since
     // A folder's write time can move without changing any visible row (hidden/temp files, metadata noise);
     // skipping reload avoids wiping thumbnails and restarting folder-size walks every 1.5 s.
-    if !rows_changed_from(&c.dir, &c.rows) {
-        SEEN_CHANGE.set(c.now);
+    if !rows_changed_from(&c.view.dir, &c.rows) {
+        if !c.network { SEEN_CHANGE.set(c.now); }
         return;
     }
     // Only enumerate selected items when we actually need to replace the rows.
@@ -169,7 +181,8 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
         let i = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone())
     });
-    load_rows(h, c.dir, c.now, c.rows);
+    let seen = if c.network { SEEN_CHANGE.get() } else { c.now };
+    load_rows(h, c.view.dir, seen, c.rows, c.network);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
     for i in again {
         let mut item: LVITEMW = std::mem::zeroed();

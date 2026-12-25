@@ -136,7 +136,7 @@ pub(crate) fn load(h: HWND, dir: PathBuf) {
         return
     };
     if moved && !desk() { folders::visited(&dir); }
-    load_rows(h, dir, seen, rows);
+    load_rows(h, dir, seen, rows, false);
 }
 
 /// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
@@ -150,10 +150,10 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
     let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
     apply_folder_view(size, thumbs);
     folders::visited(&dir);
-    load_rows(h, dir, seen, rows);
+    load_rows(h, dir, seen, rows, false);
 }
 
-pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>) {
+pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool) {
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
@@ -189,7 +189,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         }
     }
     unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
-    shellwin::navigated(&dir);
+    if !network_refresh { shellwin::navigated(&dir); } // shell parsing can contact the server
     if !desk() { list_view(list, this_pc(&dir)); unsafe { ui::measure_columns(main_list, same) }; ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_dirty(); // the pane highlights where we are
@@ -212,7 +212,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         select_row(&child);
     }
     if !desk() {
-        maybe_auto_calc_folder_sizes(h, &dir);
+        if !network_refresh { maybe_auto_calc_folder_sizes(h, &dir); }
         details::refresh(); // a new folder or a new selection: the details pane follows
         unsafe { ui::status_dirty(h) }; // and so does the item count
     }

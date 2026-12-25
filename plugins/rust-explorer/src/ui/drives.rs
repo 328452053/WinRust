@@ -159,6 +159,11 @@ pub(crate) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u6
     DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(|d| (d.title.clone(), d.kind, d.cap)))
 }
 
+/// Classify from the sidebar's inventory without asking the filesystem again.
+pub(crate) fn known_local_drive(letter: u8) -> bool {
+    DRIVES.with_borrow(|drives| drives.iter().any(|d| d.root.as_bytes()[0].eq_ignore_ascii_case(&letter) && d.icon != SIID_DRIVENET))
+}
+
 pub fn drive_text(root: &str, column: i32) -> String {
     DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map_or_else(String::new, |d| match column {
         0 => d.title.clone(),
