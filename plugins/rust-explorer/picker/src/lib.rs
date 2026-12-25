@@ -119,6 +119,8 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                     set(STATUS,t!("Файл или папка недоступны","File or folder unavailable",ja:"ファイルまたはフォルダーが利用できません",pt:"Arquivo ou pasta indisponível",zh:"文件或文件夹不可用", es: "Archivo o carpeta no disponible",tw:"檔案或資料夾無法使用", uk: "Файл або тека недоступні"));
                 }
             }
+            // a list or button disabled while it had the focus leaves none behind
+            if GetFocus().is_null() && GetForegroundWindow()==h { SetFocus(control(LIST)); }
             back=false;
             continue;
         }
