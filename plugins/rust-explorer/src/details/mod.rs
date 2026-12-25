@@ -16,7 +16,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 const PROP_KEY: i32 = 7100; // hover / press easing key of the Properties button
 const GRIP_KEY: i32 = 7200; // hover easing key of the left-edge drag grip (its own window's hover map)
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
-const TIMER_DRAG: usize = 1; // coalesces pointer moves into 8 ms layout steps while the grip is dragged
+const TIMER_DRAG: usize = 1; // coalesces pointer moves into one layout step per screen frame while the grip is dragged
 use crate::wm::WM_PREVIEW;
 
 const W_DIP: i32 = 300; // default pane width

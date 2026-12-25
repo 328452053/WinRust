@@ -151,7 +151,7 @@ pub(crate) unsafe fn fly_toggle() {
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
     InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
     if animate {
-        SetTimer(w, 1, 15, None);
+        winrust_common::frames::next(w, 1);
     }
     SetForegroundWindow(w); // Escape dismisses the panel while it has focus
 }

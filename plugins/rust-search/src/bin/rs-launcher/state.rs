@@ -201,7 +201,7 @@ pub(crate) fn target_height(s: &St) -> f32 {
 
 pub(crate) unsafe fn start_anim(h: HWND) {
     if winrust_common::motion::enabled() {
-        SetTimer(h, T_ANIM, 15, None);
+        winrust_common::frames::next(h, T_ANIM);
     } else {
         step(h); // no easing: the new target applies right now, in this call
     }

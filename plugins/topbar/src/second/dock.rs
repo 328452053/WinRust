@@ -211,7 +211,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             SetTimer(hwnd, FOLLOW_TIMER, 1, None); // after the frame, not inside it
         }
         if crate::BUSY.get() {
-            SetTimer(hwnd, FRAME_TIMER, 16, None);
+            winrust_common::frames::next(hwnd, FRAME_TIMER); // as the main dock: a 16 ms timer armed per frame can take two ticks (31 ms)
         } else {
             KillTimer(hwnd, FRAME_TIMER);
         }

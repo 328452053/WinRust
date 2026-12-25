@@ -212,7 +212,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             SetTimer(hw, 1, 1000, None);
         }
         if animate || glass {
-            SetTimer(hw, 3, 15, None);
+            winrust_common::frames::next(hw, 3);
         }
     }
 }
