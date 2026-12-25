@@ -65,6 +65,12 @@ fn short(p: &str) -> String {
     if n <= 70 { p.to_string() } else { format!("…{}", p.chars().skip(n - 68).collect::<String>()) }
 }
 
+/// The files of a Store app are signed together, as a package, and many of them carry no signature of their own. Only Windows
+/// can write to this folder; `AppData\Local\Microsoft\WindowsApps` is not it. Both paths in lower case.
+fn in_store_package(exe: &str, windir: &str) -> bool {
+    windir.get(..2).and_then(|drive| exe.strip_prefix(drive)).is_some_and(|e| e.starts_with(r"\program files\windowsapps\"))
+}
+
 pub fn assess(f: &Facts) -> Vec<Reason> {
     let mut out = vec![];
     let mut add = |sev: u8, text: String| out.push(Reason { sev, text });
@@ -91,6 +97,7 @@ pub fn assess(f: &Facts) -> Vec<Reason> {
         if !in_windows {
             match f.sig {
                 Sig::Invalid => add(2, t!("Цифровая подпись файла недействительна или не вызывает доверия", "The file's digital signature is invalid or not trusted", ja: "ファイルのデジタル署名が無効、または信頼されていません", pt: "A assinatura digital do arquivo é inválida ou não é confiável", zh: "该文件的数字签名无效或不受信任", es: "La firma digital del archivo no es válida o no es de confianza", de: "Die digitale Signatur der Datei ist ungültig oder nicht vertrauenswürdig", fr: "La signature numérique du fichier est invalide ou non approuvée", tr: "Dosyanın dijital imzası geçersiz veya güvenilir değil", tw: "檔案的數位簽章無效或不受信任", uk: "Цифровий підпис файлу недійсний або не викликає довіри").into()),
+                Sig::Unsigned if in_store_package(&e, &windir_prefix) => {}
                 Sig::Unsigned if risky.is_some() => add(2, t!("Файл не подписан, а запущен из временной или пользовательской папки", "The file is unsigned and runs from a temporary or user folder", ja: "ファイルは署名されておらず、一時フォルダーまたはユーザー フォルダーから実行されています", pt: "O arquivo não é assinado e é executado de uma pasta temporária ou de usuário", zh: "该文件未签名，且从临时文件夹或用户文件夹运行", es: "El archivo no está firmado y se ejecuta desde una carpeta temporal o de usuario", de: "Die Datei ist nicht signiert und wird aus einem temporären oder Benutzerordner ausgeführt", fr: "Le fichier n’est pas signé et s’exécute depuis un dossier temporaire ou utilisateur", tr: "Dosya imzasız ve geçici ya da kullanıcı klasöründen çalışıyor", tw: "檔案未經簽署，且從暫存資料夾或使用者資料夾執行", uk: "Файл не підписаний і запущений із тимчасової або користувацької теки").into()),
                 Sig::Unsigned => add(1, t!("Файл не имеет цифровой подписи (издатель не подтверждён) — для самописных и портативных программ это нормально", "The file has no digital signature (publisher not verified) - normal for home-made and portable programs", ja: "ファイルにデジタル署名がありません (発行元が未確認) - 自作やポータブル プログラムでは普通のことです", pt: "O arquivo não tem assinatura digital (editor não verificado) - normal para programas caseiros e portáteis", zh: "该文件没有数字签名（发布者未验证）——自制和便携程序属于正常情况", es: "El archivo no tiene firma digital (editor sin verificar); es normal en programas caseros y portables", de: "Die Datei hat keine digitale Signatur (Herausgeber nicht überprüft) - normal für selbstgeschriebene und portable Programme", fr: "Le fichier ne possède pas de signature numérique (éditeur non vérifié) — situation normale pour les programmes faits maison et portables", tr: "Dosyanın dijital imzası yok (yayıncı doğrulanmamış); kişisel ve taşınabilir programlarda normal olabilir", tw: "檔案沒有數位簽章（未驗證發行者）——自製或可攜式程式屬於正常情況", uk: "Файл не має цифрового підпису (видавця не підтверджено) — для самописних і портативних програм це нормально").into()),
                 _ => {}
@@ -131,12 +138,18 @@ pub fn verify(path: &str) -> Sig {
         data.dwStateAction = WTD_STATEACTION_CLOSE;
         WinVerifyTrust(no_ui, &mut action, &mut data as *mut _ as *mut core::ffi::c_void);
         let _ = null::<u8>();
-        match rc as u32 {
-            0 => Sig::Signed,
-            0x800B0100 => Sig::Unsigned,         // TRUST_E_NOSIGNATURE
-            0x800B0003 | 0x800B0001 => Sig::Unknown, // формат файла не поддерживает подпись / нет провайдера
-            _ => Sig::Invalid,
-        }
+        verdict(rc as u32)
+    }
+}
+
+fn verdict(rc: u32) -> Sig {
+    match rc {
+        0 => Sig::Signed,
+        0x800B0100 => Sig::Unsigned,         // TRUST_E_NOSIGNATURE
+        0x800B0003 | 0x800B0001 => Sig::Unknown, // формат файла не поддерживает подпись / нет провайдера
+        0x80092003 => Sig::Unknown,          // CRYPT_E_FILE_ERROR: the file could not be read (no access, in use, gone)
+        _ if rc >> 16 == 0x8007 => Sig::Unknown, // a Win32 error of the same kind: nothing is known about the signature
+        _ => Sig::Invalid,
     }
 }
 
@@ -216,6 +229,34 @@ mod tests {
         assert_eq!(sev(&assess(&facts("tool.exe", r"C:\Tools\tool.exe", None, true, Sig::Invalid))), 2);
         // системные файлы из Windows подпись не проверяем (каталожные подписи) — не флагуем
         assert!(assess(&facts("notepad.exe", r"C:\Windows\notepad.exe", None, true, Sig::Unsigned)).is_empty());
+    }
+
+    #[test]
+    fn store_apps_are_signed_as_a_package() {
+        let dir = r"C:\Program Files\WindowsApps\Microsoft.WidgetsPlatformRuntime_1.6.19.0_x64__8wekyb3d8bbwe\WidgetService\WidgetService.exe";
+        assert!(assess(&facts("WidgetService.exe", dir, None, true, Sig::Unsigned)).is_empty());
+        assert_eq!(sev(&assess(&facts("WidgetService.exe", dir, None, true, Sig::Invalid))), 2, "a broken signature still counts");
+        // folders of that name where anybody can put a file
+        for exe in [r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\x.exe", r"D:\Program Files\WindowsApps\x.exe", r"C:\Program Files\WindowsAppsX\x.exe"] {
+            assert_eq!(sev(&assess(&facts("x.exe", exe, None, true, Sig::Unsigned))), 1, "{exe}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_no_bad_signature() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::env::temp_dir().join(format!("rtaskmgr-sig-{}.exe", std::process::id()));
+        std::fs::copy(std::env::current_exe().unwrap(), &f).unwrap();
+        let path = f.display().to_string();
+        assert_eq!(verify(&path), Sig::Unsigned);
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        assert_eq!(verify(&path), Sig::Unknown, "in use by another program");
+        drop(held);
+        std::fs::remove_file(&f).unwrap();
+        assert_eq!(verify(&path), Sig::Unknown, "gone");
+        assert_eq!(verdict(0x80070005), Sig::Unknown);
+        // changed after signing, not trusted, expired
+        assert_eq!([0x80096010, 0x800B0109, 0x800B0101].map(verdict), [Sig::Invalid; 3]);
     }
 
     #[test]
