@@ -240,6 +240,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 use winrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
                     run(hwnd, act);
+                } else if msg == WM_SYSKEYDOWN {
+                    return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
                 }
                 0
             }

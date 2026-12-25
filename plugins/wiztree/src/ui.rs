@@ -261,6 +261,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     if let Some(n) = all.iter().position(|&c| c == d) {
                         rescan(hwnd, all[(n + 1) % all.len()]);
                     }
+                } else if msg == WM_SYSKEYDOWN {
+                    return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
                 }
                 0
             }
