@@ -160,18 +160,19 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
             && IsWindowVisible(bar) != 0
             && (!mac_dock() || BAR_P.get() > 0.0)
             && bar_off() < bar_h();
+        let [left, top, right, bottom] = barmon::rect(); // the bar's monitor, not always the main one
         let (x, y) = vol_osd_pos(
-            GetSystemMetrics(SM_CXSCREEN),
-            GetSystemMetrics(SM_CYSCREEN),
+            right - left,
+            bottom - top,
             w,
             h,
             at_bottom_bar,
             bar_visible,
-            bar_top() + bar_off(),
+            bar_top() + bar_off() - top,
             sc(12),
             sc(48),
         );
-        SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(tw, null(), 0);
         return true;
     }
