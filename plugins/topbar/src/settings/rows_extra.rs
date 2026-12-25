@@ -37,6 +37,8 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         tile_windows();
     })
     .hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
+    preferences::switch("BlockF1", t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1"), false),
+    Row::new(t!("Проводник, Блокнот, 7-Zip, WinRAR и HelpPane. Сочетания с F1 остаются доступны.", "Explorer, Notepad, 7-Zip, WinRAR and HelpPane. Modified F1 shortcuts stay available.", tw: "適用於檔案總管、記事本、7-Zip、WinRAR 和 HelpPane。仍可使用含 F1 的組合鍵。"), Kind::Note, |_| {}),
     Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", es: "Atajos de teclado…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…"), Kind::Action, |_| {
         let _ = i18n::shortcuts::open_tool(None);
     })

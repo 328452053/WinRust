@@ -39,12 +39,17 @@ struct Row {
     kind: Kind,
     swatch: Option<u32>,
     confirm: bool, // a second click does it ("click again")
+    preference: Option<&'static str>,
     act: Rc<dyn Fn(usize)>, // the chip's index for a Choice, 0 otherwise
 }
 
 impl Row {
     fn new(label: impl Into<String>, kind: Kind, act: impl Fn(usize) + 'static) -> Row {
-        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, act: Rc::new(act) }
+        Row { label: label.into(), hint: String::new(), kind, swatch: None, confirm: false, preference: None, act: Rc::new(act) }
+    }
+    fn preference(mut self, key: &'static str) -> Row {
+        self.preference = Some(key);
+        self
     }
     fn hint(mut self, h: impl Into<String>) -> Row {
         self.hint = h.into();
@@ -102,6 +107,7 @@ mod draw;
 mod draw_rows;
 mod field;
 mod nav;
+mod preferences;
 mod reset;
 mod rows;
 mod rows_bar;

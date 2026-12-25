@@ -183,6 +183,8 @@ pub(super) fn remote_win(taken: bool, win: bool, down: bool, repeat: bool, alone
 
 /// Updates `REMOTE_FG` and `SENDINPUT_BLOCKED` on the UI thread so `kb_hook` never queries process or window state.
 pub(crate) unsafe fn update_remote_fg(fg: HWND) {
+    sync_help();
+    BLOCK_F1.store(false, Relaxed);
     init_synth();
     if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
         REMOTE_FG.store(false, Relaxed);
@@ -202,5 +204,6 @@ pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     let class = String::from_utf16_lossy(&cls[..n]);
     let exe = exe_of(fg);
     let file = exe.rsplit('\\').next().unwrap_or("");
+    BLOCK_F1.store(block_help(file), Relaxed);
     REMOTE_FG.store(is_remote_desktop_window(&class, file), Relaxed);
 }

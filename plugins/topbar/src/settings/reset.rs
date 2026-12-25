@@ -46,6 +46,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(true);
         }
         4 => {
+            preferences::reset();
             crate::set_stick(false);
             st::set_alttab_per_monitor(false);
             off!(Opt::OwnMonitor, Opt::MenuClick, Opt::PreviewDelay, Opt::GroupClick, Opt::MidNew, Opt::WheelWindow, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::NoToasts, Opt::NoLowBattery, Opt::SecondNoStart, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::DragCancel);
@@ -89,6 +90,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
 /// Every bar setting back to its default: the Reset section's row and its corner button.
 pub(super) unsafe fn reset_everything() {
     clock_format::reset();
+    preferences::reset();
     i18n::style::reset_all();
     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
     crate::barmon::set_chosen("");
