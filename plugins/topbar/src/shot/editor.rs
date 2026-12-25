@@ -5,7 +5,7 @@ use super::upload::{is_video};
 /// Puts a picture file on the clipboard as a bitmap (which the clipboard then owns).
 pub(super) unsafe fn copy_image(file: &std::path::Path) -> bool {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipCreateBitmapFromFile, GdipCreateHBITMAPFromBitmap, GdipDisposeImage, GpBitmap};
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
     let mut bm: *mut GpBitmap = null_mut();
     if GdipCreateBitmapFromFile(wide(&file.to_string_lossy()).as_ptr(), &mut bm) != 0 || bm.is_null() {
         return false;
@@ -17,7 +17,7 @@ pub(super) unsafe fn copy_image(file: &std::path::Path) -> bool {
         return false;
     }
     let mut ok = false;
-    if OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
+    if crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
         EmptyClipboard();
         ok = !SetClipboardData(2, hb as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
         CloseClipboard();

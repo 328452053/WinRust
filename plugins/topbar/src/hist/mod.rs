@@ -140,7 +140,7 @@ mod wnd;
 mod hist_tests;
 
 pub use clipboard::{KEY, READ, on_update, read_done};
-pub(crate) use clipboard::{get_text_capped, set_text};
+pub(crate) use clipboard::{get_text_capped, open as open_clipboard, set_text};
 use clipboard::PANEL_HW;
 use pack::Packed;
 pub use panel::show;
