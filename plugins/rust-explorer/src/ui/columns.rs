@@ -1,6 +1,5 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-use std::path::Path;
 
 /// Splits `total` px across three columns in proportion to `base`; the parts sum to `total` exactly.
 pub(crate) fn share(base: [i32; 3], total: i32) -> [i32; 3] {
@@ -188,10 +187,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {
                 fit(0, &friendly_date_in(date_text(r.time), &days), 18);
-                let kind = if search && Path::new(&r.name).is_absolute() {
-                    Path::new(&r.name).parent().map_or(String::new(), |p| p.to_string_lossy().into_owned())
-                } else { type_text(&r.name, r.dir) };
-                fit(1, &kind, 18);
+                fit(1, &type_text(&r.name, r.dir), 18);
                 if r.size != SIZE_UNKNOWN { fit(2, &size_text(r.size), 24); }
             }
         }

@@ -140,14 +140,17 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
     if !wm::LISTING.is_live(step.era) {
         return;
     }
-    let (list, n) = ST.with_borrow_mut(|st| {
+    let (list, n, first) = ST.with_borrow_mut(|st| {
+        let first = st.rows.is_empty() && !step.rows.is_empty();
         if !step.rows.is_empty() {
             st.rows.extend(step.rows);
         }
-        (st.list, st.rows.len())
+        (st.list, st.rows.len(), first)
     });
     const LVSICF_NOSCROLL: isize = 0x0002;
     put(list, LVM_SETITEMCOUNT, n, LVSICF_NOSCROLL);
+    // the columns were measured while the list was still empty
+    if first || step.done { unsafe { ui::measure_columns(list, true) }; }
     if step.done {
         SEARCH_LIVE.store(false, Relaxed);
         let more = local_search_note(&step.q, step.cut, step.flipped);
