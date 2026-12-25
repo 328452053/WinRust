@@ -19,6 +19,8 @@ use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
 use std::path::PathBuf;
 
 pub fn run(path: Option<PathBuf>) {
+    // "notepad notes.txt": the kept session is reopened from another folder, where the bare name is another file
+    let path = path.map(|p| std::path::absolute(&p).unwrap_or(p));
     // the file is already open in a running notepad: that window comes forward on its tab, no second copy of it (#685)
     if path.as_deref().is_some_and(hand_over) {
         return;

@@ -257,7 +257,8 @@ pub(super) fn load_session_in(dir: &Path) -> Option<SavedSession> {
             continue;
         }
         let text = if keep_text {
-            let Some(bytes) = read_bounded(&tab_file(dir, text_id)) else { continue };
+            // no size limit: this is unsaved text, and a file that opened under the limit can be larger as UTF-8
+            let Ok(bytes) = fs::read(tab_file(dir, text_id)) else { continue };
             let Ok(s) = String::from_utf8(bytes) else { continue };
             Some(s)
         } else {
@@ -331,6 +332,14 @@ mod tests {
         assert_eq!(got.tabs[1].disk.as_deref(), Some(b"orig".as_slice()));
         assert_eq!((got.tabs[2].text_id, got.tabs[2].base_id), (0, 0));
         assert!(!got.tabs[2].modified && got.tabs[2].text.is_none() && got.tabs[2].disk.is_none());
+    }
+
+    #[test]
+    fn unsaved_text_over_the_open_limit_comes_back() {
+        let dir = TempDir::new("large");
+        let tabs = vec![SaveTab { path: None, enc: Enc::Utf8, lf: false, modified: true, text: Payload::Write(1, "a".repeat(MAX as usize + 1)), disk: Payload::Absent }];
+        save_session_in(&dir.0, 0, &tabs).unwrap();
+        assert_eq!(load_session_in(&dir.0).unwrap().tabs[0].text.as_ref().map(String::len), Some(MAX as usize + 1));
     }
 
     #[test]
