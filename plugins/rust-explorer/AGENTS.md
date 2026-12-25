@@ -19,13 +19,13 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
-| `finding/` | search, folder sizes, network drives and the pane's "Recent files" (`mod.rs`, `gone.rs`, `net.rs`, `recent.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
+| `finding/` | search, folder sizes, network drives and the pane's "Recent files" (`mod.rs`, `gone.rs`, `indexed.rs` = answers of the rust-search service, on workers, `net.rs`, `recent.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
 | `handlers/` | the big arms of the window procedure. |
 | `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`, `tar_rar.rs`). |
 | `labels.rs` | colour labels of folders (#2191): the file, the menu, the "Favorites" of the left pane. |
 | `layouts/` | desktop icon history, manual checkpoints and undo restore. |
-| `listing/` | reading a folder into rows, sorting and grouping them; `reader.rs` reads away from the UI thread (`go` = browse to a folder, the 1.5 s poll), `load` reads at once. |
+| `listing/` | reading a folder into rows, sorting and grouping them; `reader.rs` reads away from the UI thread (`go`, `go_tab`, `reload`; work that needs the new rows goes into `go_then`/`reload_then`), `refresh.rs` is the 1.5 s poll and takes changed files in place, `load` reads at once, `relist` lays out the rows already read; `icon_groups.rs` fills the grouped icon view by differences, `pictures.rs` keeps pictures across reloads (128 MB at most). |
 | `main.rs` | module declarations, re-exports and `fn main()`. |
 | `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
@@ -41,7 +41,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). |
 | `progress/` | Windows 11 style file-operation progress dialog and `panel.rs`. |
 | `recycle/` | rust-explorer --bin: the Recycle Bin window (reads `$Recycle.Bin\<SID>\$I*`). |
-| `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by a background thread. |
+| `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by background threads, the row drawn last first. |
 | `sh/` | Shell COM integration: file ops, portable/MTP, clipboard/thumbs, context menu, drag-and-drop (`mod.rs`, `portable.rs`, `fileop.rs`, `rename_sink.rs`, `clip.rs`, `menu_util.rs`, `menu.rs`, `drop_util.rs`, `drop.rs`, `tab_drop.rs`). |
 | `share/` | Windows share dialog integration. |
 | `shellwin.rs` | Makes the file manager findable as a shell window (`SHOpenFolderAndSelectItems`). |
@@ -49,7 +49,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `startup.rs` | the command line and handing a folder to an open window. |
 | `state.rs` | shared types (`Row`, `Hist`, `Tab`, `State`), constants (`MENU_*`, `BIN`) and TLS state. |
 | `thumbq.rs` | which picture of a folder is made next: on-screen rows first (pure, tested). |
-| `ui/` | window look and controls (`mod.rs`, `frame.rs`, `thumb_rename.rs`, `list_draw.rs`, `groups.rs`, `columns.rs`, `marquee.rs`, `list_proc.rs`, `layout.rs`, `paint.rs`, `status.rs`, `tips.rs`, `chrome.rs`, `nav_pins.rs`, `drives.rs`, `drive_tiles.rs`, `nav_layout.rs`, `nav_paint.rs`, `tests.rs`). |
+| `ui/` | window look and controls (`mod.rs`, `frame.rs`, `thumb_rename.rs`, `list_draw.rs`, `overlays.rs` = shortcut arrows and item check boxes (#2759), `groups.rs`, `columns.rs`, `marquee.rs`, `list_proc.rs`, `layout.rs`, `paint.rs`, `status.rs`, `tips.rs`, `chrome.rs`, `nav_pins.rs`, `drives.rs`, `drive_tiles.rs`, `nav_layout.rs`, `nav_paint.rs`, `tests.rs`). |
 | `undo/` | Ctrl+Z / Ctrl+Y undo and redo of file operations. |
 | `viewmode.rs` | the named views (extra large, large, medium, small icons, details) and their menu. |
 | `wall.rs` | desktop wallpaper painting. |

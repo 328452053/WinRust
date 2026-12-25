@@ -1,6 +1,6 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::{auto_sizes_marker, group_by, sort_and_regroup, sort_rows};
+use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
 use crate::*;
 
 /// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
@@ -52,8 +52,8 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
     let n = resort(list, c, asc);
     unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
-    // a new era would also stop a search still streaming in; its list has no pictures to drop
-    if !search_live() { reset_thumbs(); }
+    // a new era would also stop a search still streaming in
+    if !search_live() { pictures::renumber(); }
     if ST.with_borrow(|st| st.thumbs) { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }

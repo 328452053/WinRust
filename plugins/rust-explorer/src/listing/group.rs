@@ -212,6 +212,6 @@ pub(crate) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     sort_rows(&mut st.rows, col, asc, by);
     st.groups = group_titles(&st.rows, by);
     st.hidden = insert_headers(&mut st.rows, &st.groups, &st.collapsed);
-    st.rows.iter_mut().for_each(|r| r.thumb = -2);
+    st.rows.iter_mut().filter(|r| r.thumb == -1).for_each(|r| r.thumb = -2); // asked for by its old number
     st.rows.len()
 }

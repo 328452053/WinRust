@@ -42,10 +42,10 @@ pub(crate) fn drop_hits(h: HWND, gone: HashSet<PathBuf>) {
     let (list, _, keep) = selected();
     put(list, LVM_CANCELEDITLABEL, 0, 0); // an open name box would stay where it is while the rows move, as a reload closes it
     let mark = usize::try_from(put(list, LVM_GETSELECTIONMARK, 0, 0)).ok().and_then(|i| ST.with_borrow(|st| st.rows.get(i).map(|r| r.name.clone())));
-    if !live { reset_thumbs(); }
+    if !live { listing::pictures::renumber(); }
     let n = ST.with_borrow_mut(|st| {
-        st.rows.retain(|r| !is_gone(r));
-        if !live { st.rows.iter_mut().for_each(|r| r.thumb = -2); }
+        listing::pictures::release(st.rows.extract_if(.., |r| is_gone(r)).map(|r| r.thumb).filter(|&t| t >= 0).collect());
+        st.rows.iter_mut().filter(|r| r.thumb == -1).for_each(|r| r.thumb = -2); // asked for by its old number
         st.labels.clear(); // kept by row number too
         st.rows.len()
     });

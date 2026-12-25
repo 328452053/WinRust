@@ -279,8 +279,8 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
 mod closed;
 mod tabs;
 mod view;
-pub(super) use closed::{Closed, tab_put_back, tab_reopen};
-pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select};
+pub(super) use closed::{Closed, tab_open_front, tab_put_back, tab_reopen};
+pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select, tab_show};
 pub(super) use view::{apply_folder_view, replace_normal_imagelist, rescale_thumbs, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]

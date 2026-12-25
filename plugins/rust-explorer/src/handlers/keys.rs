@@ -130,8 +130,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerPasteShortcut => if !this_pc(&dir) && !in_zip() {
                 let made = paste_shortcuts(h, &dir);
-                reload(h);
-                if !desk() && !made.is_empty() { select_paths(&made); }
+                reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
             }
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
@@ -145,8 +144,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 if showing_drives() { ui::nav_refresh(); }
                 forget_sizes();
                 let keep = if desk() { Vec::new() } else { paths.clone() };
-                reload(h);
-                if !desk() && !keep.is_empty() { select_paths(&keep); }
+                reload_then(h, move || if !desk() && !keep.is_empty() { unsafe { select_paths(&keep) } });
             }
             _ => return false,
         }

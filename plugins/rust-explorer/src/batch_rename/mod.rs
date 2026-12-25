@@ -32,8 +32,7 @@ pub(super) fn start(h: HWND) {
         let now: Vec<PathBuf> = done.iter().map(|(_, now)| now.clone()).collect();
         record(UndoAction::Renames(done));
         if desk() || !ui::searching() { // search results stay on screen, `run` gave them their new names
-            reload(h);
-            if !desk() { unsafe { select_paths(&now) }; }
+            reload_then(h, move || if !desk() { unsafe { select_paths(&now) } });
         }
     }
     if let Some(e) = error { warn(h, &e); }

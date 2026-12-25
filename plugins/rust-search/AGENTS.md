@@ -11,7 +11,8 @@ Installing it **disables Windows Search** and blocks SearchHost. Do not run `rs 
   answers queries over one named pipe per NTFS drive. `rs --install` makes the server a SYSTEM scheduled task. Index slot = MFT record number.
 - `rs-launcher.exe` (`src/bin/rs-launcher/`): the Alt+Space search card, Run mode, the mod runtime and the mod store window, split into focused submodules (`main`, `state`, `lifecycle`, `launch`, `mods`, `hotkeys`, `input`, `wndproc`, `menu`, `purge`, `format`, `ime`, `render_purge`, `render`).
 
-The client side of the pipe is in `common/src/search.rs`; topbar uses it too.
+The client side of the pipe is in `common/src/search/`; topbar uses it too. rust-explorer searches one folder with `\u{2}folder\u{2}\u{2}text`
+(`search/folder.rs`, answered by `search.rs::list_named`); with an older service it walks the folder itself.
 
 | File / folder under `src/` | What |
 |---|---|

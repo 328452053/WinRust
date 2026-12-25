@@ -43,6 +43,12 @@ impl Wildcard {
     }
 }
 
+/// Whether a file name matches the lowercase search text, as `walk_local_search` decides it.
+pub(super) fn matcher(q: &str) -> impl FnMut(&str) -> bool {
+    let mut wildcard = has_wildcards(q).then(|| Wildcard::new(q));
+    move |name| match &mut wildcard { Some(w) => w.matches(name), None => name.to_lowercase().contains(q) }
+}
+
 #[cfg(test)]
 pub(super) fn wildcard_match(name: &str, pattern: &str) -> bool {
     Wildcard::new(pattern).matches(name)

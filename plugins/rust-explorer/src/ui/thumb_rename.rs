@@ -188,7 +188,7 @@ pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, na
     let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-    let left = r.left + sc(16) + iw + sc(12);
+    let left = r.left + icon_x() + iw + sc(12);
     let right = (r.left + cw0 - sc(12)).max(left + sc(48));
     let eh = sc(20).min((r.bottom - r.top - sc(8)).max(sc(16)));
     let top = (r.top + r.bottom - eh) / 2;

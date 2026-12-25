@@ -42,13 +42,15 @@ impl View {
     }
 }
 
+/// The folder's time and what `read` finds; None = nothing to see: a local folder with the time `seen`, unless `look` asks for
+/// files changed in place.
 pub(super) fn snapshot<T>(
-    network: bool, seen: Option<SystemTime>, modified: impl FnOnce() -> Option<SystemTime>, read: impl FnOnce() -> Option<T>,
+    network: bool, look: bool, seen: Option<SystemTime>, modified: impl FnOnce() -> Option<SystemTime>, read: impl FnOnce() -> Option<T>,
 ) -> Option<(Option<SystemTime>, T)> {
     // Network folder times can stay unchanged. Always read the rows when a network poll is due.
     if network { return Some((None, read()?)); }
     let now = modified();
-    if now == seen { return None; }
+    if now == seen && !look { return None; }
     Some((now, read()?))
 }
 
@@ -129,11 +131,12 @@ mod tests {
         }
         let modified = || fs::metadata(&temp.0).and_then(|m| m.modified()).ok();
         let seen = modified();
-        assert_eq!(snapshot::<()>(false, seen, modified, || panic!("unchanged folder was read")), None);
+        assert_eq!(snapshot::<()>(false, false, seen, modified, || panic!("unchanged folder was read")), None);
+        assert_eq!(snapshot(false, true, seen, modified, || names(&temp.0)), Some((seen, vec![])), "asked to look all the same");
         fs::write(temp.0.join("local.txt"), b"test").unwrap();
         let now = modified();
         assert_ne!(seen, now);
-        assert_eq!(snapshot(false, seen, modified, || names(&temp.0)), Some((now, vec!["local.txt".into()])));
+        assert_eq!(snapshot(false, false, seen, modified, || names(&temp.0)), Some((now, vec!["local.txt".into()])));
     }
 
     #[test]
@@ -142,7 +145,7 @@ mod tests {
         let dir = temp.0.join("folder");
         fs::create_dir(&dir).unwrap();
         let seen = Some(SystemTime::UNIX_EPOCH);
-        let scan = || snapshot(true, seen, || panic!("network folder time was read"), || names(&dir));
+        let scan = || snapshot(true, false, seen, || panic!("network folder time was read"), || names(&dir));
         assert_eq!(scan(), Some((None, vec![])));
         fs::write(dir.join("new.txt"), b"test").unwrap();
         assert_eq!(scan(), Some((None, vec!["new.txt".into()])));

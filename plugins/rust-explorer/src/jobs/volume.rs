@@ -99,8 +99,8 @@ fn physical_disk(p: &Path) -> Option<u32> {
 }
 
 /// How many copy/delete threads the disks can take without starving the rest of the machine: one at a time on a
-/// spinning disk (or between two partitions of one physical disk), two when a probe could not tell, and the usual
-/// up-to-8 only when both ends are separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
+/// spinning disk, four within one SSD, two when a probe could not tell, and the usual up-to-8 only when both ends are
+/// separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
 /// streams, which is what made moving a big folder freeze the window and the taskbar.
 pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
     let probes: Vec<Option<bool>> = from.iter().map(|p| seek_probe(p)).collect();
@@ -115,7 +115,7 @@ pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
         // both ends are known SSDs: are they the same physical disk anyway?
         let (Some(a), Some(b)) = (from.first().and_then(|p| physical_disk(p)), physical_disk(to)) else { return 2 };
         if a == b {
-            return 1;
+            return 4; // measured on one SSD: 2 MB files copy 2 to 3 times as fast as with one thread, 16 KB ones 1.5 times
         }
     }
     // two separate SSDs: eight parallel streams, as before, at the background priority set on each worker

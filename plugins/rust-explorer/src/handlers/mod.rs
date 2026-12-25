@@ -91,6 +91,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             sh::start_thumbs(h as isize);
             THUMBS.store(thumbs, Relaxed);
             compact::set(compact_marker().exists());
+            ui::checks::load();
             load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
@@ -246,11 +247,12 @@ unsafe fn renamed(h: HWND, old: &str, from: &Path, new: &str, dir: &Path, is_dir
 /// Shows the new name of row `i` after the rename box closed: the grouped icon list keeps its items' text outside
 /// the callback, the rest ask for the text themselves on the repaint caused by `LVM_REDRAWITEMS`.
 pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
-    icon_groups_changed();
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
+        let name = shown_name(&name, false);
         let mut text = w(&name);
+        icon_group_label(i, name);
         let mut it: LVITEMW = std::mem::zeroed();
         it.mask = LVIF_TEXT;
         it.iItem = i as i32;

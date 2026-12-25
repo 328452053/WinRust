@@ -19,7 +19,7 @@ use std::{
 mod common;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
+use winrust_common::search::{Exclude, NAMED, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -507,6 +507,24 @@ mod tests {
         let out = list_files(&sample(), 'C', "c:\\users\u{2}txt", &[]);
         assert_eq!(out, "\u{2}ok\nC:\\Users\\Docs\\Report Final.TXT");
         assert_eq!(list_files(&sample(), 'C', "C:\\WinSxS\u{2}txt", &[]), "\u{2}ok\n");
+    }
+
+    #[test]
+    fn names_are_listed_below_one_folder_only() {
+        let ask = |request: &str, rules: &str| {
+            let mut lines: Vec<String> = list_files(&sample(), 'C', request, &parse_excludes(rules)).lines().map(String::from).collect();
+            if !lines.is_empty() { assert_eq!(lines.remove(0), "\u{2}named"); }
+            lines
+        };
+        assert_eq!(ask("c:\\users\u{2}\u{2}report f", ""), [r"C:\Users\Docs\Report Final.TXT"]);
+        assert_eq!(ask("C:\\USERS\\docs\\\u{2}\u{2}hosts", ""), [r"C:\Users\Docs\hosts"]);
+        assert!(ask("C:\\Users\\Docs\u{2}\u{2}docs", "").is_empty(), "the folder itself is not inside it");
+        assert!(ask("C:\\Use\u{2}\u{2}hosts", "").is_empty());
+        assert_eq!(ask("C:\\\u{2}\u{2}hosts", "\\WinSxS"), [r"C:\Users\Docs\hosts"]);
+        assert_eq!(list_files(&sample(), 'C', "C:\\\u{2}\u{2}", &[]), "");
+        let mut many = sample();
+        for i in 0..=NAMED_MAX as u64 { many.insert(100 + i, 6, &format!("many{i}")); }
+        assert_eq!(list_files(&many, 'C', "C:\\Users\u{2}\u{2}many", &[]), "", "the client walks the folder then");
     }
 
     #[test]

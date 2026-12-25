@@ -3,17 +3,14 @@ use super::*;
 use std::cell::{Cell};
 
 /// The grouped view's pictures are padded by a DPI-scaled amount, so its image list follows the DPI. A new list
-/// replaces the old one: the rows are marked to be asked for again.
+/// replaces the old one: `reset_thumbs` has the rows ask again.
 pub(crate) unsafe fn resize_group_images() {
     let (himl, glist) = ST.with_borrow(|s| (s.ghiml, s.glist));
     let (mut cx, mut cy) = (0, 0);
     let (w, h) = (thumb(), thumb() + sc(GROUP_HEAD_PAD));
     if himl == 0 || ImageList_GetIconSize(himl as _, &mut cx, &mut cy) == 0 || (cx, cy) == (w, h) { return; }
     let new = crate::replace_normal_imagelist(glist, himl, w, h);
-    ST.with_borrow_mut(|s| {
-        s.ghiml = new;
-        s.rows.iter_mut().for_each(|r| r.thumb = -2);
-    });
+    ST.with_borrow_mut(|s| s.ghiml = new);
     reset_thumbs();
 }
 
@@ -146,6 +143,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(list, &mut cr);
             draw_link_arrows(list, dc, cr, false);
+            checks::draw_all(list, dc);
             CDRF_DODEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,

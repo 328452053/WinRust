@@ -1,9 +1,9 @@
 //! rust-explorer: the icons of the file list. An icon that only the disk can tell (a program, a shortcut, a folder with its own
-//! picture) is read by a background thread; the row shows the general icon of its type until then, so drawing never waits.
+//! picture) is read by background threads, the row drawn last first; the row shows the general icon of its type until then, so drawing never waits.
 
 use super::*;
 use std::collections::HashMap;
-use std::sync::{OnceLock, mpsc};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 pub(super) const WM_ICON: u32 = WM_APP + 15; // worker -> window: wp = Box<Found>
 /// `Row.icon` of a row whose icon the worker is reading (-1 = nobody asked yet).
@@ -62,22 +62,45 @@ fn mark_asked(dir: &Path, i: usize, name: &str) -> bool {
     }))
 }
 
+/// How many icons are read at once: a program on a slow or sleeping disk must not hold up the others.
+const READERS: usize = 3;
+
+/// The icons to read. The last one asked for goes first: only rows on screen are drawn, so in a list scrolled past hundreds of
+/// programs those are the ones in view.
+struct Stack { asks: Mutex<Vec<Ask>>, more: Condvar }
+
+impl Stack {
+    fn push(&self, a: Ask) {
+        self.asks.lock().unwrap_or_else(|e| e.into_inner()).push(a);
+        self.more.notify_one();
+    }
+
+    /// The next icon of the listing `now()`; waits for one. Those of older listings are dropped.
+    fn next(&self, now: impl Fn() -> u32) -> Ask {
+        let mut asks = self.asks.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            while let Some(a) = asks.pop() { if a.0 == now() { return a; } }
+            asks = self.more.wait(asks).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+/// False: there is no thread to read it.
 fn ask(a: Ask) -> bool {
-    static WORK: OnceLock<mpsc::Sender<Ask>> = OnceLock::new();
-    WORK.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<Ask>();
-        std::thread::spawn(move || unsafe {
-            use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            for (era, h, dir, i, name, is_dir) in rx {
-                if !wm::LISTING.is_live(era) { continue; } // another folder by now
-                let icon = icon_of(&dir.join(&name), is_dir);
-                let found = Box::into_raw(Box::new(Found { dir, i, name, is_dir, icon }));
-                if PostMessageW(h as HWND, WM_ICON, found as usize, 0) == 0 { drop(Box::from_raw(found)); }
-            }
-        });
-        tx
-    }).send(a).is_ok()
+    static WORK: Stack = Stack { asks: Mutex::new(Vec::new()), more: Condvar::new() };
+    static READING: OnceLock<bool> = OnceLock::new();
+    let reading = *READING.get_or_init(|| (0..READERS).filter(|_| std::thread::Builder::new().spawn(|| unsafe {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        loop {
+            let (_, h, dir, i, name, is_dir) = WORK.next(|| wm::LISTING.current());
+            let icon = icon_of(&dir.join(&name), is_dir);
+            let found = Box::into_raw(Box::new(Found { dir, i, name, is_dir, icon }));
+            if PostMessageW(h as HWND, WM_ICON, found as usize, 0) == 0 { drop(Box::from_raw(found)); }
+        }
+    }).is_ok()).count() > 0);
+    if reading { WORK.push(a); }
+    reading
 }
 
 /// Puts an icon the worker read on its row; returns the row to repaint. Folding a date group moves rows without a new
@@ -133,6 +156,13 @@ mod tests {
         assert!(!needs_disk("a.txt", false) && !needs_disk("exe", false) && !needs_disk("a.exe.txt", false));
         assert_eq!(suffix(r"C:\a.b\README"), "");
         assert_eq!(suffix(".gitignore"), ".gitignore");
+    }
+
+    #[test]
+    fn the_icon_asked_for_last_is_read_first_and_old_listings_are_dropped() {
+        let q = Stack { asks: Mutex::new(Vec::new()), more: Condvar::new() };
+        for (era, i) in [(2, 0), (2, 1), (1, 2), (2, 3), (1, 4)] { q.push((era, 0, PathBuf::new(), i, String::new(), false)); }
+        assert_eq!([(); 3].map(|_| q.next(|| 2).3), [3, 1, 0]);
     }
 
     #[test]

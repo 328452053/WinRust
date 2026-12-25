@@ -238,8 +238,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             let made = make_shortcuts(h, paths, dir);
-            reload(h);
-            if !desk() && !made.is_empty() { unsafe { select_paths(&made); } }
+            reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
         }
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => {
             // WinRust's own SendTo-desktop action: the Shell's SendTo Desktop item is missing from the menu built off the

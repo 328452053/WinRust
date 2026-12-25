@@ -152,9 +152,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_TAB => {
                 let s = wm::TAB.take(wp);
                 if let Some((dir, name)) = parse_tab(s.strip_suffix('\0').unwrap_or(&s)) {
-                    tab_new();
-                    load(h, dir);
-                    if let Some(n) = name { select_row(&n); }
+                    tab_open_front(h, dir, move || if let Some(n) = name { select_row(&n) });
                     if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
                     winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
                 }
@@ -280,23 +278,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = wm::THUMB.take(wp);
-                let (list, himl, ghiml, grouped) = ST.with_borrow(|st| (st.list, st.himl, st.ghiml, st.grouped_icons));
-                // a picture made for the size before a Ctrl+wheel step does not fit the new image list
-                let mut bm: windows_sys::Win32::Graphics::Gdi::BITMAP = std::mem::zeroed();
-                windows_sys::Win32::Graphics::Gdi::GetObjectW(bmp as _, size_of::<windows_sys::Win32::Graphics::Gdi::BITMAP>() as i32, &mut bm as *mut _ as _);
-                if wm::LISTING.is_live(era) && bm.bmWidth == thumb() {
-                    // the grouped icon view has its own taller image list, which leaves room above the picture for the heading
-                    let idx = if grouped {
-                        let gb = sh::pad_group(bmp as _);
-                        let i = if gb.is_null() { -1 } else { ImageList_Add(ghiml as _, gb as _, ptr::null_mut()) };
-                        if !gb.is_null() { windows_sys::Win32::Graphics::Gdi::DeleteObject(gb as _); }
-                        i
-                    } else {
-                        ImageList_Add(himl as _, bmp as _, ptr::null_mut())
-                    };
-                    let ok = idx >= 0 && ST.with_borrow_mut(|st| st.rows.get_mut(row).map(|r| r.thumb = idx).is_some());
-                    if ok { put(list, LVM_REDRAWITEMS, row, row as isize); }
-                }
+                listing::pictures::arrived(era, row, bmp);
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _);
                 0
             }

@@ -119,8 +119,7 @@ pub(super) fn create_entry(h: HWND, dir: &PathBuf, folder: bool) {
     let base = if folder { new_folder_label() } else { new_text_name() };
     match new_entry(dir, base, folder) {
         Ok(name) => {
-            reload(h);
-            rename_new(Some(name));
+            reload_then(h, || rename_new(Some(name)));
         }
         Err(e) => warn(h, &e),
     }

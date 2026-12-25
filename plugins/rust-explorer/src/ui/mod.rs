@@ -9,6 +9,7 @@ use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCou
 mod frame;
 mod thumb_rename;
 mod list_draw;
+mod overlays;
 mod groups;
 mod columns;
 mod marquee;
@@ -31,6 +32,7 @@ pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
 pub(crate) use list_draw::*;
+pub(crate) use overlays::*;
 pub(crate) use groups::*;
 pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_fits, measure_columns, resize_column};
 pub(crate) use columns::*;

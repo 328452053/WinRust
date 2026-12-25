@@ -207,12 +207,68 @@ mod heading_tests {
             assert_eq!((origin(), mark(None)), (was, 7), "the same items stay");
             ST.with_borrow_mut(|st| st.rows[399].name = "new".into());
             fill_icon_groups(list, true);
-            assert_eq!((origin(), mark(None)), (was, 0), "a changed folder is filled again, in place");
+            assert_eq!((origin(), mark(None)), (was, 7), "the other items stay when one changed");
+            let text = |i: usize| {
+                let mut b = [0u16; 32];
+                let mut it: LVITEMW = std::mem::zeroed();
+                (it.pszText, it.cchTextMax) = (b.as_mut_ptr(), 32);
+                SendMessageW(list, LVM_GETITEMTEXTW, i, &mut it as *mut _ as isize);
+                crate::wstr(b.as_ptr())
+            };
+            let top = |i: usize| { let mut p = POINT { x: 0, y: 0 }; SendMessageW(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize); (p.y, p.x) };
+            assert_eq!(text(399), "new");
+            // the first file of Yesterday was changed today: it leads Today, and an older group appears
+            ST.with_borrow_mut(|st| { let mut r = st.rows.remove(200); r.grp = 0; st.rows.insert(0, r); });
+            fill_icon_groups(list, true);
+            assert_eq!(([0, 1, 200, 201].map(text), SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)), (["f200", "f0", "f199", "f201"].map(String::from), 400));
+            assert!((1..400).all(|i| top(i - 1) < top(i)), "every item stands after the one before it");
+            // a group empties and goes, and comes back
+            let old = ST.with_borrow_mut(|st| st.rows.split_off(201));
+            fill_icon_groups(list, true);
+            assert_eq!((SendMessageW(list, LVM_GETITEMCOUNT, 0, 0), SendMessageW(list, LVM_HASGROUP, 2, 0)), (201, 0));
+            ST.with_borrow_mut(|st| st.rows.extend(old));
+            fill_icon_groups(list, true);
+            assert_eq!(text(399), "new");
+            assert!((1..400).all(|i| top(i - 1) < top(i)));
             fill_icon_groups(list, false);
             assert_eq!(origin(), 0);
             DestroyWindow(h);
             ImageList_Destroy(gl);
             ST.with_borrow_mut(|st| { st.rows.clear(); st.groups.clear(); });
+        }
+    }
+
+    /// A click on a check box adds an item to the selection or takes it out; one beside the box is left to the list (#2759).
+    #[test]
+    fn a_check_box_changes_only_its_item() {
+        unsafe {
+            init_scale();
+            let inst = GetModuleHandleW(ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_POPUP | LVS_REPORT | LVS_OWNERDATA, 0, 0, 800, 500, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let mut col: LVCOLUMNW = std::mem::zeroed();
+            (col.mask, col.cx) = (LVCF_WIDTH, 700);
+            SendMessageW(list, LVM_INSERTCOLUMNW, 0, &col as *const _ as isize);
+            ST.with_borrow_mut(|st| {
+                (st.main_list, st.thumbs, st.dir) = (list, false, "C:\\x".into());
+                st.rows = (0..3).map(|i| crate::Row { display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
+            });
+            SendMessageW(list, LVM_SETITEMCOUNT, 3, 0);
+            let selected = || [0, 1, 2].map(|i| SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
+            let at = |i: usize, dx: i32| {
+                let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+                SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
+                POINT { x: r.left + sc(22) + dx, y: (r.top + r.bottom) / 2 }
+            };
+            assert!(!checks::press(list, at(0, 0)), "switched off");
+            checks::set(true);
+            assert!(checks::press(list, at(0, 0)) && checks::press(list, at(1, 0)));
+            assert_eq!(selected(), [true, true, false]);
+            assert!(!checks::press(list, at(0, sc(60))) && !checks::press(list, at(2, 0)), "beside a box, and a group heading");
+            assert!(checks::press(list, at(0, 0)));
+            assert_eq!(selected(), [false, true, false]);
+            checks::set(false);
+            DestroyWindow(list);
+            ST.with_borrow_mut(|st| { st.rows.clear(); st.main_list = ptr::null_mut(); });
         }
     }
 

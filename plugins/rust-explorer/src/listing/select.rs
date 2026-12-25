@@ -1,6 +1,5 @@
 //! rust-explorer: list view mode setup, columns, and selection helpers.
 
-use super::load::load;
 use crate::*;
 
 pub(crate) fn list_view(list: HWND, drives: bool) {
@@ -35,8 +34,6 @@ pub(crate) fn small_columns(list: HWND) {
     unsafe { InvalidateRect(list, ptr::null(), 0) };
     BUSY.set(false);
 }
-
-pub(crate) fn reload(h: HWND) { load(h, cur_dir()); }
 
 /// (list, current dir, full paths of the selected rows)
 pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {

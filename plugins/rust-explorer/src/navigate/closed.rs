@@ -20,6 +20,12 @@ pub(super) fn load_tab_or_parent(h: HWND, i: usize) {
     }
 }
 
+/// Opens `dir` in a new tab and shows it, then runs `then`.
+pub(crate) fn tab_open_front(h: HWND, dir: PathBuf, then: impl FnOnce() + 'static) {
+    tab_open(dir);
+    listing::go_tab(h, ST.with_borrow(|st| st.tabs.len() - 1), then);
+}
+
 pub(super) fn remember(at: usize, tab: Tab) {
     CLOSED.with_borrow_mut(|v| {
         if v.len() == KEEP { v.remove(0); }

@@ -137,8 +137,8 @@ pub(super) fn shell_select(h: isize, p: PathBuf) {
     let h = h as HWND;
     let (Some(dir), Some(name)) = (p.parent(), p.file_name()) else { return };
     // search results list other rows than the folder itself
-    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { load(h, dir.to_path_buf()); }
-    select_row(&name.to_string_lossy());
+    let name = name.to_string_lossy().into_owned();
+    if ui::searching() || !cur_dir().as_os_str().eq_ignore_ascii_case(dir.as_os_str()) { go_then(h, dir.to_path_buf(), move || select_row(&name)); } else { select_row(&name); }
     unsafe {
         if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
         winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)

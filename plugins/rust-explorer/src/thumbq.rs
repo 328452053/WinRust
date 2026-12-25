@@ -35,6 +35,9 @@ impl Queue {
         ((v >> 32) as usize, (v & 0xFFFF_FFFF) as usize)
     }
 
+    /// How far row `row` is from those on screen.
+    pub fn away(&self, row: usize) -> usize { rank(row, false, self.view()).0 }
+
     /// The next picture of the listing `now()`; waits for one. Those of older listings are dropped.
     pub fn next(&self, now: impl Fn() -> u32) -> Ask {
         let mut asks = self.asks.lock().unwrap_or_else(|e| e.into_inner());
