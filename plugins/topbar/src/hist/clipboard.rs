@@ -99,7 +99,7 @@ pub(super) unsafe fn read() -> Option<Content> {
         let h = GetClipboardData(CF_DIB);
         if !h.is_null() {
             let len = GlobalSize(h as _);
-            if (40..=MAX_IMAGE_BYTES).contains(&len) {
+            if (40..=MAX_RAW_IMAGE_BYTES).contains(&len) {
                 let p = GlobalLock(h as _) as *const u8;
                 if !p.is_null() {
                     let bytes = std::slice::from_raw_parts(p, len).to_vec();
