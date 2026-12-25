@@ -108,6 +108,7 @@ pub(crate) fn selection_layout(
     } else {
         specs.push((SelAction::Tool(Tool::Pen), px(64, scale), false));
         specs.push((SelAction::Tool(Tool::Rect), px(64, scale), false));
+        specs.push((SelAction::Tool(Tool::Ellipse), px(80, scale), false));
         specs.push((SelAction::Tool(Tool::Arrow), px(80, scale), false));
         specs.push((SelAction::Tool(Tool::Blur), px(68, scale), false));
         specs.push((SelAction::Tool(Tool::Redact), px(117, scale), !has_undo));

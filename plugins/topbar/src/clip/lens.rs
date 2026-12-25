@@ -28,6 +28,7 @@ pub(super) unsafe fn nudge(hw: HWND, key: u16, ctrl: bool, shift: bool) {
             for item in s.strokes.iter_mut().chain(&mut s.undone) {
                 match item {
                     Stroke::Pen(pts) => pts.iter_mut().for_each(offset),
+                    Stroke::Ellipse(a, b) => { offset(a); offset(b); }
                     Stroke::Rect(a,b) | Stroke::Arrow(a,b) | Stroke::Blur(a,b) => { offset(a); offset(b); }
                     Stroke::Redact(a, b, _) => { offset(a); offset(b); }
                 }

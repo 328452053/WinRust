@@ -204,6 +204,12 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
                     GdipDrawLine(g, pen, (seg[0].0 - ox) as f32, (seg[0].1 - oy) as f32, (seg[1].0 - ox) as f32, (seg[1].1 - oy) as f32);
                 }
             }
+            Stroke::Ellipse(a, b) => {
+                let r = Rect::from_corners(*a, *b);
+                windows_sys::Win32::Graphics::GdiPlus::GdipDrawEllipse(
+                    g, pen, (r.left - ox) as f32, (r.top - oy) as f32, r.w() as f32, r.h() as f32,
+                );
+            }
             Stroke::Rect(a, b) => {
                 let r = Rect::from_corners(*a, *b);
                 let (l, t, rr, bb) = ((r.left - ox) as f32, (r.top - oy) as f32, (r.right - ox) as f32, (r.bottom - oy) as f32);

@@ -17,6 +17,14 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_keeps_its_anchor_when_dragged_up_and_left() {
+        let mut stroke = Stroke::begin(Tool::Ellipse, (60, 40));
+        stroke.extend((30, 20));
+        stroke.extend((8, 4));
+        assert!(matches!(stroke, Stroke::Ellipse((60, 40), (8, 4))));
+    }
+
+    #[test]
     fn custom_order_moves_hit_targets_and_leaves_video_alone() {
         use SelAction::{Copy, Edit, Pin};
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
@@ -78,6 +86,8 @@ mod tests {
         assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 2);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
+        let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
+        assert_eq!(hit_sel_bar(&sb_with_undo, (oval.left + 1, oval.top + 1)), Some(SelAction::Tool(Tool::Ellipse)));
         // Text sits in the actions group, between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
         assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));

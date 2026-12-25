@@ -5,6 +5,7 @@ use std::sync::{LazyLock, Mutex};
 pub(super) const BUTTONS: &[(&str, SelAction)] = &[
     ("pen", SelAction::Tool(Tool::Pen)),
     ("box", SelAction::Tool(Tool::Rect)),
+    ("ellipse", SelAction::Tool(Tool::Ellipse)),
     ("arrow", SelAction::Tool(Tool::Arrow)),
     ("blur", SelAction::Tool(Tool::Blur)),
     ("redact", SelAction::Tool(Tool::Redact)),
