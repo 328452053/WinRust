@@ -40,6 +40,7 @@ struct Cd {
     usize: u64,
     offset: u64,
     dir: bool,
+    stream: bool,
 }
 
 pub struct Writer<W: Write> {
@@ -49,15 +50,9 @@ pub struct Writer<W: Write> {
     limit: u64, // sizes and offsets from here on need ZIP64 fields
 }
 
-fn le16(v: &mut Vec<u8>, x: u16) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
-fn le32(v: &mut Vec<u8>, x: u32) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
-fn le64(v: &mut Vec<u8>, x: u64) {
-    v.extend_from_slice(&x.to_le_bytes());
-}
+fn le16(v: &mut Vec<u8>, x: u16) { v.extend_from_slice(&x.to_le_bytes()); }
+fn le32(v: &mut Vec<u8>, x: u32) { v.extend_from_slice(&x.to_le_bytes()); }
+fn le64(v: &mut Vec<u8>, x: u64) { v.extend_from_slice(&x.to_le_bytes()); }
 
 impl<W: Write> Writer<W> {
     pub fn new(w: W) -> Self {
@@ -83,7 +78,7 @@ impl<W: Write> Writer<W> {
         let mut h = vec![];
         local_header(&mut h, &name, time, 0, 0, 0, 0, false);
         self.put(&h)?;
-        self.cd.push(Cd { name, time, method: 0, crc: 0, csize: 0, usize: 0, offset, dir: true });
+        self.cd.push(Cd { name, time, method: 0, crc: 0, csize: 0, usize: 0, offset, dir: true, stream: false });
         Ok(())
     }
 
@@ -93,7 +88,7 @@ impl<W: Write> Writer<W> {
         local_header(&mut h, &f.name, f.time, f.method, f.crc, f.data.len() as u32, f.usize as u32, false);
         self.put(&h)?;
         self.put(&f.data)?;
-        self.cd.push(Cd { name: f.name, time: f.time, method: f.method, crc: f.crc, csize: f.data.len() as u64, usize: f.usize, offset, dir: false });
+        self.cd.push(Cd { name: f.name, time: f.time, method: f.method, crc: f.crc, csize: f.data.len() as u64, usize: f.usize, offset, dir: false, stream: false });
         Ok(())
     }
 
@@ -156,7 +151,7 @@ impl<W: Write> Writer<W> {
         le64(&mut dd, csize);
         le64(&mut dd, total);
         self.put(&dd)?;
-        self.cd.push(Cd { name, time, method: 8, crc, csize, usize: total, offset, dir: false });
+        self.cd.push(Cd { name, time, method: 8, crc, csize, usize: total, offset, dir: false, stream: true });
         Ok(())
     }
 
@@ -178,8 +173,8 @@ impl<W: Write> Writer<W> {
             let big = |b: bool, v: u64| if b { U32_MAX as u32 } else { v as u32 };
             le32(&mut v, 0x0201_4b50);
             le16(&mut v, 45 | 10 << 8); // made by: 4.5, FAT
-            le16(&mut v, if x.is_empty() { 20 } else { 45 });
-            le16(&mut v, 0x0800); // UTF-8 names
+            le16(&mut v, if e.stream || !x.is_empty() { 45 } else { 20 });
+            le16(&mut v, 0x0800 | if e.stream { 8 } else { 0 }); // UTF-8 names (+ data descriptor)
             le16(&mut v, e.method);
             le16(&mut v, e.time.0);
             le16(&mut v, e.time.1);
