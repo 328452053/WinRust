@@ -96,9 +96,10 @@ fn slide_offset(span: i32, ms: u32) -> i32 {
     (if t <= path { t } else { 2 * path - t }) as i32
 }
 
-/// The timers of the settings window: the middle button's autoscroll and the section names' slide.
+/// The timers of the settings window: the middle button's autoscroll, the section names' slide and the wheel's glide.
 const MID_TIMER: usize = 1;
 const SLIDE_TIMER: usize = 2;
+const GLIDE_TIMER: usize = 3;
 
 
 pub(crate) mod clock_format;

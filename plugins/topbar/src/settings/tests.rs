@@ -186,3 +186,21 @@ fn screenshot_shortcut_rejects_conflicts() {
     assert_eq!(check_screenshot_shortcut(Action::BarScreenshot, Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'P' as u32), &t, false), Ok(()));
     assert!(shot_conflict_msg(Action::BarSnip).contains(Action::BarSnip.label()));
 }
+
+#[test]
+fn the_wheel_glides_to_its_place_and_stops_there() {
+    assert_eq!(glide_step(0, 0, 16), 0);
+    let first = glide_step(0, 100, 16);
+    assert!(first > 0 && first < 100); // on the way, not there at once
+    assert!(glide_step(0, 100, 32) > first); // a slower machine takes bigger steps, not more time
+    for (from, to) in [(0, 100), (900, 13), (5, 6)] {
+        let (mut at, mut frames) = (from, 0);
+        while at != to {
+            let next = glide_step(at, to, 16);
+            assert!((to - next).abs() < (to - at).abs() && (to - next).signum() * (to - at).signum() >= 0);
+            at = next;
+            frames += 1;
+        }
+        assert!(frames < 40);
+    }
+}
