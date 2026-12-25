@@ -9,7 +9,7 @@ mod sched;
 
 pub use app_sizes::{kb_of as app_kb, measure as measure_app_sizes};
 pub use apps::{App, read_programs, take_programs, uninstall};
-pub use cleanup::{TEMP_BYTES, bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
+pub use cleanup::{bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
 pub use night::{NIGHT, NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};
 pub use proxy_vpn::{
     INET, Vpn, dial, hang_up, pac_text, proxy_changed, proxy_text, set_proxy, valid_pac,
@@ -159,7 +159,7 @@ mod bin_tests {
         assert!(!begin_bin(&slot), "already measuring");
         assert!(finish_bin(&slot, 4096));
         assert_eq!(slot.load(Relaxed), 4096);
-        assert!(!begin_bin(&slot), "already cached");
+        assert!(begin_bin(&slot), "the next visit counts again");
 
         // emptying while a slow query is in flight wins over the stale result
         let raced = AtomicU64::new(BIN_UNSET);
@@ -167,7 +167,6 @@ mod bin_tests {
         raced.store(0, Relaxed);
         assert!(!finish_bin(&raced, 999_999));
         assert_eq!(raced.load(Relaxed), 0);
-        assert!(!begin_bin(&raced), "emptied bin stays cached at 0");
     }
 
     #[test]

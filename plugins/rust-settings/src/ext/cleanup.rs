@@ -7,7 +7,7 @@ use std::{
 };
 use windows_sys::Win32::Foundation::*;
 
-pub static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);
+static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);
 
 pub(super) const BIN_UNSET: u64 = u64::MAX;
 pub(super) const BIN_BUSY: u64 = u64::MAX - 1;
@@ -55,7 +55,7 @@ pub fn bin_bytes() -> u64 {
 }
 
 pub(super) fn begin_bin(slot: &AtomicU64) -> bool {
-    slot.compare_exchange(BIN_UNSET, BIN_BUSY, Relaxed, Relaxed).is_ok()
+    slot.swap(BIN_BUSY, Relaxed) != BIN_BUSY
 }
 
 pub(super) fn finish_bin(slot: &AtomicU64, bytes: u64) -> bool {
@@ -63,7 +63,7 @@ pub(super) fn finish_bin(slot: &AtomicU64, bytes: u64) -> bool {
 }
 
 /// Measures the recycle bin in a thread: SHQueryRecycleBinW walks every drive and can stall on an empty card reader (#720).
-/// Starts at most one query; a stale result is dropped if `empty_bin` cleared the bin meanwhile.
+/// Every visit of the page counts again, one query at a time; a stale result is dropped if `empty_bin` cleared the bin meanwhile.
 pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
     if !begin_bin(&BIN_BYTES) {
         return;
