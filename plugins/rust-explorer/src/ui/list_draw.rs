@@ -78,6 +78,19 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
     }
 }
 
+/// Width of the usage bar in This PC's "Free space" column.
+pub(crate) const USAGE_W: i32 = 110;
+
+/// The colour of a row or tile card: the selection (stronger while the list has the focus), a soft one under the pointer.
+pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
+    match (sel, focus) {
+        (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
+        (true, false) => mix(listbg(), pal().text, 0.10),
+        _ if hot => mix(listbg(), pal().text, 0.055),
+        _ => listbg(),
+    }
+}
+
 /// The details rows, painted by hand (NM_CUSTOMDRAW of the list): a rounded accent pill with a marker for the selection,
 /// a soft one under the pointer, the name bright and the rest dimmed. The thumbnail view keeps the list's own drawing.
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
@@ -85,7 +98,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let list = cd.nmcd.hdr.hwndFrom;
     let (drives, thumbs, grouped_icons) = ST.with(|c| c.try_borrow().map_or((false, true, false), |s| (this_pc(&s.dir) && !searching(), s.thumbs, s.grouped_icons && s.glist == list)));
     if grouped_icons { return grouped_icons_draw(lp); } // the system list's date headings, repainted like the details ones
-    if thumbs && !drives {
+    if thumbs && drives { return drive_tiles::draw(cd); }
+    if thumbs {
         // the list paints the pictures and labels; the drag box sits above them
         return match cd.nmcd.dwDrawStage {
             CDDS_PREPAINT => CDRF_NOTIFYPOSTPAINT as isize,
@@ -176,12 +190,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let focus = GetFocus() == list;
             let spacing = compact::cur();
             let pill = rc(sc(CARD_X), r.top + sc(spacing.card_top), right - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
-            let bg = match (sel, focus) {
-                (true, true) => mix(listbg(), pal().accent, if hot { 0.26 } else { 0.20 }),
-                (true, false) => mix(listbg(), pal().text, 0.10),
-                _ if hot => mix(listbg(), pal().text, 0.055),
-                _ => listbg(),
-            };
+            let bg = card_bg(sel, hot, focus);
             if clip == clipcue::COPY {
                 // a copied file waiting to be pasted: a thin accent outline round the row
                 fill(dc, pill, mix(listbg(), pal().accent, 0.55), sc(10));
@@ -218,6 +227,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let dim = if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim };
             let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
             text(dc, &details, rc(x[1] + sc(10), pill.top, x[2] - sc(8), pill.bottom), dim, DT_LEFT);
+            if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
+                // how full the drive is, right of its free space; a column too narrow for both keeps the number
+                let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
+                if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
+                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), bg, cap);
+                }
+            }
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
             text(dc, &kind, rc(x[2] + sc(10), pill.top, x[3] - sc(8), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
             if drives || size != SIZE_UNKNOWN { // folders show their size once the background walk has found it

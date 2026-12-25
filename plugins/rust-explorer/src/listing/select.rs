@@ -4,7 +4,7 @@ use super::load::load;
 use crate::*;
 
 pub(crate) fn list_view(list: HWND, drives: bool) {
-    let icons = if viewmode::small() { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
+    let icons = if viewmode::small() && !drives { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
         small_columns(list);
@@ -12,7 +12,8 @@ pub(crate) fn list_view(list: HWND, drives: bool) {
         return;
     }
     ui::drive_columns(list, drives);
-    let thumbs = ST.with_borrow(|st| st.thumbs) && !drives;
+    let thumbs = ST.with_borrow(|st| st.thumbs);
+    if !(thumbs && drives) { unsafe { ui::drive_tiles::leave(list) }; }
     let mode = if thumbs { icons } else { LV_VIEW_DETAILS };
     if put(list, LVM_GETVIEW, 0, 0) != mode as isize {
         ui::row_height(list, !thumbs);

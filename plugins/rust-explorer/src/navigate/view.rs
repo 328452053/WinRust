@@ -1,5 +1,5 @@
 use crate::*;
-use super::{cur_dir, put, this_pc};
+use super::{cur_dir, put};
 #[cfg(test)]
 use super::w;
 
@@ -36,7 +36,6 @@ pub(crate) fn rescale_thumbs() {
 }
 
 pub(crate) fn toggle_view(h: HWND) {
-    if this_pc(&cur_dir()) && !ui::searching() { return; }
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     THUMBS.store(on, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
@@ -140,7 +139,6 @@ pub(crate) fn zoom(h: HWND, delta: i32) {
     REST.store(rest, Relaxed);
     if steps == 0 { return; }
     if !desk() {
-        if this_pc(&cur_dir()) && !ui::searching() { return; } // This PC has no thumbnail view, as with Ctrl+M
         let on = ST.with_borrow(|st| st.thumbs);
         let last = THUMB_SIZES.len() as i32 - 1;
         // -1 = details; otherwise the nearest size step to what is shown now

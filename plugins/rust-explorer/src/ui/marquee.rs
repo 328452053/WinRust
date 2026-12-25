@@ -69,14 +69,14 @@ pub(crate) fn norm_rect(a: POINT, b: POINT) -> RECT {
     rc(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
 }
 
-/// True when the list paints its own detail row cards (details views, This PC; not thumbnails or grouped icons).
+/// True when the list paints its own detail row cards (details views; not thumbnails, This PC's tiles or grouped icons).
 pub(crate) unsafe fn custom_rows(h: HWND) -> bool {
-    ST.with(|c| c.try_borrow().ok().is_some_and(|s| s.main_list == h && (!s.thumbs || (this_pc(&s.dir) && !searching()))))
+    ST.with(|c| c.try_borrow().ok().is_some_and(|s| s.main_list == h && !s.thumbs))
 }
 
-/// True when the list is the plain thumbnail grid (not details, This PC or the grouped icon list).
+/// True when the list is the plain thumbnail grid or This PC's tiles (not details or the grouped icon list).
 pub(crate) unsafe fn grid_view(h: HWND) -> bool {
-    ST.with(|c| c.try_borrow().ok().is_some_and(|s| (searching() || !this_pc(&s.dir)) && !s.grouped_icons && s.thumbs && s.main_list == h))
+    ST.with(|c| c.try_borrow().ok().is_some_and(|s| !s.grouped_icons && s.thumbs && s.main_list == h))
 }
 
 /// The visible card of a detail row; the space around it is a margin.
@@ -192,7 +192,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
     let (n, hdrs) = ST.with(|c| c.try_borrow().map_or((0, vec![]), |s| (s.rows.len(), s.rows.iter().map(|r| r.hdr).collect::<Vec<_>>())));
     let mut wanted = vec![false; n];
     if n > 0 && grid_view(h) {
-        let sp = SendMessageW(h, LVM_GETITEMSPACING, viewmode::small() as usize, 0) as u32;
+        let sp = SendMessageW(h, LVM_GETITEMSPACING, (viewmode::small() && !showing_drives()) as usize, 0) as u32;
         let (cx, cy) = ((sp & 0xFFFF) as i32, ((sp >> 16) & 0xFFFF) as i32);
         let mut r0 = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
         if cx > 0 && cy > 0 && SendMessageW(h, LVM_GETITEMRECT, 0, &mut r0 as *mut _ as isize) != 0 {

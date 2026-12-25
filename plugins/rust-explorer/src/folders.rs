@@ -231,9 +231,10 @@ pub(super) fn default_view() -> (bool, i32) {
 fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if size == 0 { usual } else { size }) }
 
 /// The order and view `dir` is shown in, in one cache lookup.
-/// Sort defaults to Downloads newest first and the rest by name; view defaults to `default_view()`.
+/// Sort defaults to Downloads newest first and the rest by name; view defaults to `default_view()`, This PC's to details.
 pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
     let default_sort = if is_downloads(dir) { (1, false) } else { (0, true) };
+    let default_view = || if this_pc(dir) { (false, default_view().1) } else { default_view() };
     let c = synced();
     match c.index.get(&norm(&dir.to_string_lossy())) {
         Some(&i) => {

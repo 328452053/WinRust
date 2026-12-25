@@ -57,7 +57,6 @@ pub(super) fn pick(h: HWND, id: usize) {
 
 /// The toolbar's View button: its menu under it.
 pub(super) fn drop_down(h: HWND) {
-    if showing_drives() { return; } // This PC has the one view
     let id = unsafe {
         let m = CreatePopupMenu();
         append(m);

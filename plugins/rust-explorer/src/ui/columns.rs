@@ -183,7 +183,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     ST.with_borrow(|st| {
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             if drives {
-                fit(0, &drive_text(&r.name, 1), 18);
+                fit(0, &drive_text(&r.name, 1), if drive_info(&r.name).is_some_and(|d| d.2.is_some()) { 32 + USAGE_W } else { 18 });
                 fit(1, &drive_text(&r.name, 2), 18);
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {

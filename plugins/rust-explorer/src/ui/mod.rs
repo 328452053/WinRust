@@ -20,6 +20,7 @@ mod tips;
 mod chrome;
 mod nav_pins;
 mod drives;
+pub(crate) mod drive_tiles;
 mod nav_layout;
 mod nav_paint;
 #[cfg(test)]
@@ -48,6 +49,7 @@ pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_ref
 pub(crate) use nav_pins::*;
 pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_init, nav_path};
 pub(crate) use drives::*;
+pub(crate) use drive_tiles::{free_text, usage_bar};
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
 pub(crate) use nav_paint::*;

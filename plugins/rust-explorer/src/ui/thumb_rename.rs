@@ -44,6 +44,7 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
+    if drive_tiles::on(list) { return drive_tiles::lay_out(list, line_h); }
     ST.with(|c| {
         if let Ok(mut st) = c.try_borrow_mut() {
             // labels are refilled lazily when the list asks for a visible item; empty = not built yet
