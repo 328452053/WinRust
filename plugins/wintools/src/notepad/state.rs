@@ -139,22 +139,39 @@ pub(super) fn drop_menu(i: usize) {
 
 /// (line, column) of the character `end`, from 0. Counted by the line ends of the text: the edit's own lines are those on
 /// screen, and it wraps the long ones.
-fn place_of(e: HWND, end: i32) -> (usize, usize) {
+pub(super) fn place_of(e: HWND, end: i32) -> (usize, usize) {
+    let mut place = (0, 0);
+    read(e, end, |_, part| {
+        place = walk(place, part);
+        true
+    });
+    place
+}
+
+/// Hands the text up to `end` to `f` in parts, each with its place, until `f` says false.
+pub(super) fn read(e: HWND, end: i32, mut f: impl FnMut(i32, &[u16]) -> bool) {
     const PART: i32 = 1 << 16;
     let mut b = vec![0u16; PART as usize + 1];
-    let mut place = (0, 0);
     for at in (0..end).step_by(PART as usize) {
         let mut part = TEXTRANGEW { chrg: CHARRANGE { cpMin: at, cpMax: end.min(at + PART) }, lpstrText: b.as_mut_ptr() };
         let n = send(e, EM_GETTEXTRANGE, 0, &mut part as *mut _ as isize).clamp(0, PART as isize) as usize;
-        place = walk(place, &b[..n]);
+        if !f(at, &b[..n]) {
+            break;
+        }
     }
-    place
 }
 
 /// The (line, column) reached from `place` over the text `part`; the edit ends its lines with a single CR.
 pub(super) fn walk(place: (usize, usize), part: &[u16]) -> (usize, usize) {
     let ends = part.iter().filter(|c| **c == 13).count();
     (place.0 + ends, part.iter().rposition(|c| *c == 13).map_or(place.1 + part.len(), |i| part.len() - i - 1))
+}
+
+/// In characters; a line end is one.
+pub(super) fn length(e: HWND) -> isize {
+    let mut q: GETTEXTLENGTHEX = unsafe { std::mem::zeroed() };
+    (q.flags, q.codepage) = (GTL_NUMCHARS | GTL_PRECISE, 1200);
+    send(e, EM_GETTEXTLENGTHEX, &q as *const _ as usize, 0)
 }
 
 /// (line and column, length, zoom, line ends, encoding) of the current tab.
@@ -164,9 +181,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
     let mut sel: CHARRANGE = unsafe { std::mem::zeroed() };
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
     let (line, col) = place_of(e, sel.cpMax);
-    let mut q: GETTEXTLENGTHEX = unsafe { std::mem::zeroed() };
-    (q.flags, q.codepage) = (GTL_NUMCHARS | GTL_PRECISE, 1200);
-    let n = send(e, EM_GETTEXTLENGTHEX, &q as *const _ as usize, 0);
+    let n = length(e);
     let enc = match d.enc {
         Enc::Utf8 => "UTF-8",
         Enc::Utf8Bom => "UTF-8 BOM",

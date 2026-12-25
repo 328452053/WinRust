@@ -1,5 +1,5 @@
 use super::codec::{place_after, replace_all};
-use super::print::print;
+use super::{moves, print::print};
 use super::session::{enabled as session_enabled, on_session_sync, persist_session, schedule_save, toggle_restore_session};
 use super::state::*;
 use super::tabs::{WM_SHOW_ME, close_all, close_tab, new_tab, open, open_request, save, switch};
@@ -13,28 +13,6 @@ use windows_sys::Win32::{
     },
 };
 use winrust_common::{t, tf};
-
-pub(super) fn find_next() -> bool {
-    let needle = w(&FIND.with_borrow(|f| f.0.clone()));
-    if needle.len() < 2 {
-        return false;
-    }
-    let e = edit();
-    let mut sel: CHARRANGE = unsafe { std::mem::zeroed() };
-    send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
-    for from in [sel.cpMax, 0] {
-        let mut f: FINDTEXTEXW = unsafe { std::mem::zeroed() };
-        f.chrg = CHARRANGE { cpMin: from, cpMax: -1 };
-        f.lpstrText = needle.as_ptr();
-        if send(e, EM_FINDTEXTEXW, FR_DOWN as usize, &mut f as *mut _ as isize) >= 0 {
-            send(e, EM_EXSETSEL, 0, &f.chrgText as *const _ as isize);
-            send(e, EM_SCROLLCARET, 0, 0);
-            unsafe { SetFocus(e) };
-            return true;
-        }
-    }
-    false
-}
 
 pub(super) fn ask_find() -> bool {
     let last = FIND.with_borrow(|f| f.0.clone());
@@ -137,15 +115,14 @@ pub(super) fn command(id: usize) {
         }
         5 => close_all(),
         6 => {
-            if ask_find() && !find_next() {
-                info(main_h(), t!("Не найдено", "Not found", tw: "找不到", uk: "Не знайдено", es: "No encontrado", fr: "Introuvable", de: "Nicht gefunden", tr: "Bulunamadı"));
+            if ask_find() {
+                moves::search(false);
             }
         }
-        7 => {
-            if !find_next() {
-                info(main_h(), t!("Не найдено", "Not found", tw: "找不到", uk: "Не знайдено", es: "No encontrado", fr: "Introuvable", de: "Nicht gefunden", tr: "Bulunamadı"));
-            }
-        }
+        7 => moves::search(unsafe { GetKeyState(VK_SHIFT as i32) } < 0), // Shift+F3 comes as F3
+        25 => moves::search(true),
+        26 => moves::go_to_line(),
+        27 => moves::insert_now(),
         8 => {
             send(edit(), EM_SETSEL, 0, -1);
         }
@@ -198,7 +175,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     (22, t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", es: "Copiar\tCtrl+C", fr: "Copier\tCtrl+C", de: "Kopieren\tStrg+C", tr: "Kopyala\tCtrl+C")),
                     (23, t!("Вставить\tCtrl+V", "Paste\tCtrl+V", ja: "貼り付け\tCtrl+V", pt: "Colar\tCtrl+V", zh: "粘贴\tCtrl+V", tw: "貼上\tCtrl+V", uk: "Вставити\tCtrl+V", es: "Pegar\tCtrl+V", fr: "Coller\tCtrl+V", de: "Einfügen\tStrg+V", tr: "Yapıştır\tCtrl+V")),
                     (24, t!("Удалить\tDel", "Delete\tDel", ja: "削除\tDel", pt: "Excluir\tDel", zh: "删除\tDel", tw: "刪除\tDel", uk: "Видалити\tDel", es: "Eliminar\tSupr", fr: "Supprimer\tSuppr", de: "Löschen\tEntf", tr: "Sil\tDel")),
-                    (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", es: "Buscar…\tCtrl+F", fr: "Rechercher…\tCtrl+F", de: "Suchen…\tCtrl+F", tr: "Bul…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", es: "Buscar siguiente\tF3", fr: "Rechercher le suivant\tF3", de: "Weitersuchen\tF3", tr: "Sonrakini bul\tF3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", es: "Reemplazar…\tCtrl+H", fr: "Remplacer…\tCtrl+H", de: "Ersetzen…\tCtrl+H", tr: "Değiştir…\tCtrl+H")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", es: "Seleccionar todo\tCtrl+A", fr: "Tout sélectionner\tCtrl+A", de: "Alles auswählen\tCtrl+A", tr: "Tümünü seç\tCtrl+A"))]),
+                    (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F", es: "Buscar…\tCtrl+F", fr: "Rechercher…\tCtrl+F", de: "Suchen…\tCtrl+F", tr: "Bul…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3", es: "Buscar siguiente\tF3", fr: "Rechercher le suivant\tF3", de: "Weitersuchen\tF3", tr: "Sonrakini bul\tF3")), (25, t!("Найти ранее\tShift+F3", "Find previous\tShift+F3", ja: "前を検索\tShift+F3", pt: "Localizar anterior\tShift+F3", zh: "查找上一个\tShift+F3", tw: "找上一個\tShift+F3", uk: "Знайти раніше\tShift+F3", es: "Buscar anterior\tMayús+F3", fr: "Rechercher le précédent\tShift+F3", de: "Vorheriges suchen\tUmschalt+F3", tr: "Öncekini bul\tShift+F3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H", es: "Reemplazar…\tCtrl+H", fr: "Remplacer…\tCtrl+H", de: "Ersetzen…\tCtrl+H", tr: "Değiştir…\tCtrl+H")), (26, t!("Перейти к строке…\tCtrl+G", "Go to line…\tCtrl+G", ja: "行へ移動…\tCtrl+G", pt: "Ir para a linha…\tCtrl+G", zh: "转到行…\tCtrl+G", tw: "移至行…\tCtrl+G", uk: "Перейти до рядка…\tCtrl+G", es: "Ir a la línea…\tCtrl+G", fr: "Atteindre la ligne…\tCtrl+G", de: "Gehe zu Zeile…\tStrg+G", tr: "Satıra git…\tCtrl+G")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A", es: "Seleccionar todo\tCtrl+A", fr: "Tout sélectionner\tCtrl+A", de: "Alles auswählen\tCtrl+A", tr: "Tümünü seç\tCtrl+A")),
+                    (27, t!("Время и дата\tF5", "Time and date\tF5", ja: "日付と時刻\tF5", pt: "Hora e data\tF5", zh: "时间/日期\tF5", tw: "時間/日期\tF5", uk: "Час і дата\tF5", es: "Hora y fecha\tF5", fr: "Heure et date\tF5", de: "Uhrzeit und Datum\tF5", tr: "Saat ve tarih\tF5"))]),
                 (t!("Вид", "View", tw: "檢視", uk: "Вигляд", es: "Ver", fr: "Affichage", de: "Ansicht", tr: "Görünüm"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…", es: "Fuente…", fr: "Police…", de: "Schriftart…", tr: "Yazı tipi…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++", es: "Acercar\tCtrl++", fr: "Zoom avant\tCtrl++", de: "Vergrößern\tCtrl++", tr: "Yakınlaştır\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-", es: "Alejar\tCtrl+-", fr: "Zoom arrière\tCtrl+-", de: "Verkleinern\tCtrl+-", tr: "Uzaklaştır\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0", es: "Restablecer zoom\tCtrl+0", fr: "Zoom par défaut\tCtrl+0", de: "Zoom zurücksetzen\tCtrl+0", tr: "Yakınlaştırmayı sıfırla\tCtrl+0")), (28, t!("Перенос по словам", "Word wrap", ja: "右端で折り返す", pt: "Quebra automática de linha", zh: "自动换行", tw: "自動換行", uk: "Перенос по словах", es: "Ajuste de línea", fr: "Retour automatique à la ligne", de: "Zeilenumbruch", tr: "Sözcük kaydır")),
                     (0, ""), (19, t!("Восстанавливать предыдущую сессию", "Restore previous session", tw: "還原上一次的工作階段", uk: "Відновлювати попередню сесію", es: "Restaurar sesión anterior", fr: "Rouvrir la session précédente", de: "Letzte Sitzung wiederherstellen", tr: "Önceki oturumu geri yükle"))]),
             ]);
