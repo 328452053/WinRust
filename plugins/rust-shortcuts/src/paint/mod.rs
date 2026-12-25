@@ -99,6 +99,8 @@ pub(crate) unsafe fn frame(hwnd: HWND) {
         DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as *const _, 4);
     };
     set(20, !winrust_common::style::style().light() as u32);
+    let bars = if winrust_common::style::style().light() { "Explorer" } else { "DarkMode_Explorer" }; // the scroll bar is Windows' own
+    windows_sys::Win32::UI::Controls::SetWindowTheme(hwnd, wide(bars).as_ptr(), std::ptr::null());
     set(35, t.side);
     set(36, t.fg);
     set(34, t.sep);
