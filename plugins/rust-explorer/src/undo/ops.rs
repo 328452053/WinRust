@@ -34,9 +34,8 @@ pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
                 record_unsupported();
             }
         }
-        sh::Outcome::Cancelled => {} // the user cancelled the shell prompt: nothing happened, nothing to record
-        sh::Outcome::Failed(_) => {
-            // The shell reports its own failure, but it may have completed part of the batch before failing.
+        sh::Outcome::Cancelled | sh::Outcome::Failed(_) => {
+            // A failed or cancelled operation may have completed part of the batch before it stopped.
             if plan.iter().any(|(src, dst)| fs::symlink_metadata(dst).is_ok() || (cut && fs::symlink_metadata(src).is_err())) {
                 record_unsupported();
             }
