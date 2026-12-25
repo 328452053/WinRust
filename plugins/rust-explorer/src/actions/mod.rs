@@ -184,7 +184,8 @@ pub(super) fn materialize(arc: &Path, names: &[String]) -> Result<Vec<PathBuf>, 
     };
     zipx::extract_some(arc, names, &out)?;
     let _ = fs::write(out.with_extension("done"), ""); // newer than anything just taken out
-    Ok(names.iter().map(|n| out.join(n.rsplit('/').next().unwrap_or(n))).collect())
+    // where the extraction put them: a name Windows cannot store was changed on the way out
+    Ok(names.iter().filter_map(|n| zipx::safe_path(&out, n.rsplit('/').next().unwrap_or(n)).ok().flatten()).collect())
 }
 
 /// Some file under `dir` was written after `since`.
@@ -218,7 +219,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a file inside a zip: a real copy in the temp folder first
     let p = match zip_names(std::slice::from_ref(&p)) {
         Some((arc, names)) if !is_dir => match materialize(&arc, &names) {
-            Ok(mut v) => v.remove(0),
+            Ok(mut v) => match v.pop() { Some(p) => p, None => return },
             Err(e) => return warn(h, &e),
         },
         _ => p,
