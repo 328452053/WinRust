@@ -205,8 +205,13 @@ pub(crate) fn expected_autostart(list: &[String]) -> (Vec<String>, usize) {
         // the app is what keeps running
         let lc = c.to_lowercase();
         let name = if let Some(i) = lc.find("--processstart") {
-            let app = c[i + "--processstart".len()..].trim_start().trim_start_matches('"');
-            app.split(['"', ' ']).next().filter(|a| a.to_lowercase().ends_with(".exe")).map(str::to_lowercase)
+            let after = lc[i + "--processstart".len()..].trim_start();
+            let app = if let Some(quoted) = after.strip_prefix('"') {
+                quoted.split('"').next()
+            } else {
+                after.split_whitespace().next()
+            };
+            app.filter(|a| a.ends_with(".exe")).map(str::to_owned)
         } else {
             exe_path(c)
                 .and_then(|p| std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().to_lowercase()))
@@ -275,5 +280,37 @@ pub(crate) fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now
     let new = kids.iter().any(|k| !seen.contains(k));
     *seen = kids;
     if new { now } else { last }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squirrel_process_start_handles_unicode_case_expansion() {
+        // U+0130 ('İ') is 2 UTF-8 bytes but lowercases to 3 bytes ("i\u{0307}"), shifting byte offsets in `to_lowercase()`.
+        let cases = [
+            // Multiple 'İ's before --processStart: shifted offset would skip characters in the original string.
+            r"C:\Users\İİ\AppData\Local\Discord\Update.exe --processStart Discord.exe".to_string(),
+            // Quoted entry with 'İ' in path and trailing arguments.
+            r#""C:\Users\İsmail\AppData\Local\Slack\Update.exe" --processStart "Slack.exe" --process-start-args "--startup""#.to_string(),
+            // Quoted app name with spaces and enough 'İ's that a shifted offset would pass the end of the original string.
+            r#""C:\Users\İİİİİİİİİİİİİİİİ\Update.exe" --processStart "My App.exe""#.to_string(),
+            // Shifted offset lands mid-char inside a multi-byte UTF-8 character ('İ') in the original string.
+            r"C:\Users\İİ\Update.exe --processStart İletişim.exe".to_string(),
+            // Unquoted entry with enough 'İ's that the shifted offset would exceed `c.len()`.
+            r"C:\İİİİİİİİİİİİİİİ\Update.exe --processStart a.exe".to_string(),
+        ];
+        let (exes, untracked) = expected_autostart(&cases);
+        let mut expected = vec![
+            "a.exe".to_string(),
+            "discord.exe".to_string(),
+            "İletişim.exe".to_lowercase(),
+            "my app.exe".to_string(),
+            "slack.exe".to_string(),
+        ];
+        expected.sort();
+        assert_eq!((exes, untracked), (expected, 0));
+    }
 }
 
