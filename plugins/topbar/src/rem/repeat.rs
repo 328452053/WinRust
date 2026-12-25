@@ -20,6 +20,13 @@ pub(super) fn next_day((y, m, d): Day) -> Day {
     if d < month_days(y, m) { (y, m, d + 1) } else if m < 12 { (y, m + 1, 1) } else { (y + 1, 1, 1) }
 }
 
+/// Those of `rows` on day `d` by their hour: the list itself goes by each one's next time, a repeating one's may be today.
+pub(super) fn day_rows(rows: &[Rem], d: Day) -> Vec<Rem> {
+    let mut v: Vec<Rem> = rows.iter().filter(|r| occurs(r, d)).cloned().collect();
+    v.sort_by_key(|r| (r.at.3, r.at.4));
+    v
+}
+
 /// Is `r` set for this day? One that repeats: from its next time on.
 pub(super) fn occurs(r: &Rem, day: Day) -> bool {
     let start = (r.at.0, r.at.1, r.at.2);

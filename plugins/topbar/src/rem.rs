@@ -9,7 +9,7 @@ use std::sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}};
 mod repeat;
 mod text;
 pub use repeat::{Every, repeating};
-use repeat::{month_days, move_on, next_after, next_day, occurs};
+use repeat::{day_rows, month_days, move_on, next_after, next_day, occurs};
 use text::{line, to_line};
 
 type Day = (i32, i32, i32); // y, m, d
@@ -144,7 +144,7 @@ pub fn marked_days(month: (i32, i32)) -> u32 {
 }
 /// The reminders of one day, in time order.
 pub fn on_day(d: (i32, i32, i32)) -> Vec<Rem> {
-    LIST.lock().unwrap().iter().filter(|r| occurs(r, d)).cloned().collect()
+    day_rows(&LIST.lock().unwrap(), d)
 }
 
 /// When a reminder of `at` comes back if it is put off at `n`. By the clock on the wall: in the hour that daylight saving
@@ -322,6 +322,12 @@ mod tests {
 
     fn rem(at: When, every: Every) -> Rem {
         Rem { at, text: String::new(), every }
+    }
+
+    #[test]
+    fn a_day_goes_by_the_hour() {
+        let rows = [rem((2026, 12, 9, 18, 0), Every::Day), rem((2026, 12, 12, 9, 0), Every::Once), rem((2026, 12, 13, 8, 0), Every::Once)];
+        assert_eq!(day_rows(&rows, (2026, 12, 12)), [rows[1].clone(), rows[0].clone()]);
     }
 
     #[test]
