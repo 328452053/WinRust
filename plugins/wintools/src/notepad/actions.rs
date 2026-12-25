@@ -41,6 +41,7 @@ pub(super) fn replace() {
         // one replacement of everything, so one Ctrl+Z takes it all back
         send(e, EM_SETSEL, 0, -1);
         send(e, EM_REPLACESEL, 1, w(&new).as_ptr() as isize);
+        invalidate_place();
         // it leaves the caret after the last letter of the file: back to the place the user was at
         let at = place_after(&old, sel.cpMin as usize, &FIND.with_borrow(|f| f.0.clone()), &with);
         send(e, EM_SETSEL, at, at as isize);
@@ -53,7 +54,11 @@ pub(super) fn replace() {
 pub(super) fn choose_font() {
     let mut lf: LOGFONTW = FACE.with_borrow(|f| *f).unwrap_or_else(|| {
         let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
-        unsafe { GetObjectW(crate::gui::font("Consolas", 11), size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()) };
+        unsafe {
+            let tmp = crate::gui::font("Consolas", 11);
+            GetObjectW(tmp, size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast());
+            DeleteObject(tmp);
+        }
         lf
     });
     let mut c: CHOOSEFONTW = unsafe { std::mem::zeroed() };
@@ -61,12 +66,8 @@ pub(super) fn choose_font() {
     c.hwndOwner = main_h();
     c.lpLogFont = &mut lf;
     c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-    if unsafe { ChooseFontW(&mut c) } != 0 {
-        FACE.set(Some(lf));
+    if unsafe { ChooseFontW(&mut c) } != 0 && set_editor_font(lf) {
         super::face::keep(&lf);
-        for d in DOCS.with_borrow(Clone::clone) {
-            apply_font(d.edit as HWND);
-        }
     }
 }
 
@@ -201,6 +202,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_COMMAND if lp != 0 => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             if code == EN_CHANGE && id == 1 {
+                invalidate_place();
                 DOCS.with_borrow_mut(|all| if let Some(d) = all.iter_mut().find(|d| d.edit == lp) { d.text_id = 0; });
                 titles();
                 schedule_save();
@@ -257,6 +259,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             return DOCS.with_borrow(|d| d.clone()).iter().all(|d| !modified(d.edit as HWND)) as LRESULT;
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
+        WM_NCDESTROY => {
+            // Every child RichEdit is already destroyed here, so deleting the shared editor font is safe.
+            drop_editor_font();
+            invalidate_place();
+            DOCS.with_borrow_mut(Vec::clear);
+            return unsafe { DefWindowProcW(h, msg, wp, lp) };
+        }
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
     0

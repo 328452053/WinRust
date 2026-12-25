@@ -1,4 +1,5 @@
 use super::codec::Enc;
+pub(super) use super::place::{invalidate_place, place_of, read};
 use crate::{draw::{self, Font}, gui::*, richedit::*, theme};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -23,12 +24,43 @@ pub(super) struct Doc {
 pub(super) const SAVE_TIMER: usize = 3;
 pub(super) const WM_SESSION_SYNC: u32 = WM_APP + 22;
 
+/// Single cached GDI font handle shared by every open editor tab.
+pub(super) struct FontCache(Cell<isize>);
+
+impl FontCache {
+    pub(super) const fn new() -> Self {
+        Self(Cell::new(0))
+    }
+
+    pub(super) fn get_or_init(&self, make: impl FnOnce() -> isize) -> isize {
+        let h = self.0.get();
+        if h != 0 {
+            return h;
+        }
+        let h = make();
+        self.0.set(h);
+        h
+    }
+
+    /// Swaps in `next` and returns the previous handle (if any) to delete once no control uses it.
+    pub(super) fn replace(&self, next: isize) -> Option<isize> {
+        let old = self.0.replace(next);
+        (old != 0 && old != next).then_some(old)
+    }
+
+    /// Clears the cache and returns the previous handle (if any) for teardown.
+    pub(super) fn take(&self) -> Option<isize> {
+        self.replace(0)
+    }
+}
+
 thread_local! {
     pub(super) static DOCS: RefCell<Vec<Doc>> = const { RefCell::new(Vec::new()) };
     pub(super) static CUR: Cell<usize> = const { Cell::new(0) };
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static FIND: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
     pub(super) static FACE: RefCell<Option<LOGFONTW>> = const { RefCell::new(None) };
+    pub(super) static EDITOR_FONT: FontCache = const { FontCache::new() };
     pub(super) static ZOOM: Cell<u32> = const { Cell::new(100) };
     pub(super) static BAR: Cell<isize> = const { Cell::new(0) }; // the menus, opened from the buttons under the tabs
     pub(super) static OWNS_SESSION: Cell<bool> = const { Cell::new(false) };
@@ -86,9 +118,16 @@ pub(super) fn titles() {
     status_redraw();
 }
 
+fn make_editor_font() -> HFONT {
+    FACE.with_borrow(|f| *f).map_or_else(|| crate::gui::font("Consolas", 11), |lf| unsafe { CreateFontIndirectW(&lf) })
+}
+
+pub(super) fn editor_font() -> HFONT {
+    EDITOR_FONT.with(|c| c.get_or_init(|| make_editor_font() as isize)) as HFONT
+}
+
 pub(super) fn apply_font(e: HWND) {
-    let f = FACE.with_borrow(|f| *f);
-    let font = f.map_or_else(|| crate::gui::font("Consolas", 11), |lf| unsafe { CreateFontIndirectW(&lf) });
+    let font = editor_font();
     let dirty = send(e, EM_GETMODIFY, 0, 0);
     // WM_SETFONT replaces RichEdit's default character format: the colour must be set again after it.
     crate::look_order::apply(
@@ -99,6 +138,29 @@ pub(super) fn apply_font(e: HWND) {
         || crate::theme::colour(e),
     );
     send(e, EM_SETMODIFY, dirty as usize, 0);
+}
+
+/// Installs `lf` across every open tab and deletes the replaced handle only once no tab references it.
+pub(super) fn set_editor_font(lf: LOGFONTW) -> bool {
+    let next = unsafe { CreateFontIndirectW(&lf) };
+    if next.is_null() {
+        return false;
+    }
+    FACE.set(Some(lf));
+    let old = EDITOR_FONT.with(|c| c.replace(next as isize));
+    for d in DOCS.with_borrow(Clone::clone) {
+        apply_font(d.edit as HWND);
+    }
+    if let Some(old) = old {
+        unsafe { DeleteObject(old as HFONT) };
+    }
+    true
+}
+
+pub(super) fn drop_editor_font() {
+    if let Some(old) = EDITOR_FONT.with(FontCache::take) {
+        unsafe { DeleteObject(old as HFONT) };
+    }
 }
 
 // tabs on top, then the menu row, the text, the status line
@@ -135,36 +197,6 @@ pub(super) fn drop_menu(i: usize) {
         TrackPopupMenu(sub, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
         SetFocus(edit()); // the click left it on the menu's button: the next letters would go there
     }
-}
-
-/// (line, column) of the character `end`, from 0. Counted by the line ends of the text: the edit's own lines are those on
-/// screen, and it wraps the long ones.
-pub(super) fn place_of(e: HWND, end: i32) -> (usize, usize) {
-    let mut place = (0, 0);
-    read(e, end, |_, part| {
-        place = walk(place, part);
-        true
-    });
-    place
-}
-
-/// Hands the text up to `end` to `f` in parts, each with its place, until `f` says false.
-pub(super) fn read(e: HWND, end: i32, mut f: impl FnMut(i32, &[u16]) -> bool) {
-    const PART: i32 = 1 << 16;
-    let mut b = vec![0u16; PART as usize + 1];
-    for at in (0..end).step_by(PART as usize) {
-        let mut part = TEXTRANGEW { chrg: CHARRANGE { cpMin: at, cpMax: end.min(at + PART) }, lpstrText: b.as_mut_ptr() };
-        let n = send(e, EM_GETTEXTRANGE, 0, &mut part as *mut _ as isize).clamp(0, PART as isize) as usize;
-        if !f(at, &b[..n]) {
-            break;
-        }
-    }
-}
-
-/// The (line, column) reached from `place` over the text `part`; the edit ends its lines with a single CR.
-pub(super) fn walk(place: (usize, usize), part: &[u16]) -> (usize, usize) {
-    let ends = part.iter().filter(|c| **c == 13).count();
-    (place.0 + ends, part.iter().rposition(|c| *c == 13).map_or(place.1 + part.len(), |i| part.len() - i - 1))
 }
 
 /// In characters; a line end is one.
@@ -229,5 +261,81 @@ pub(super) fn paint(h: HWND) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+
+    #[test]
+    fn font_cache_reuses_replaces_and_clears_handles() {
+        let cache = FontCache::new();
+        let mut made = 0usize;
+        let h1 = cache.get_or_init(|| {
+            made += 1;
+            101
+        });
+        let h2 = cache.get_or_init(|| {
+            made += 1;
+            202
+        });
+        assert_eq!((h1, h2, made), (101, 101, 1));
+        assert_eq!(cache.replace(303), Some(101));
+        assert_eq!(cache.get_or_init(|| { made += 1; 404 }), 303);
+        assert_eq!(made, 1);
+        assert_eq!(cache.replace(303), None); // same handle must not be returned for double-delete
+        assert_eq!(cache.take(), Some(303));
+        assert_eq!(cache.take(), None);
+        let h3 = cache.get_or_init(|| {
+            made += 1;
+            505
+        });
+        assert_eq!((h3, made), (505, 2));
+    }
+
+    #[test]
+    fn editor_font_reuses_gdi_handle_and_deletes_old_on_replace_and_teardown() {
+        let valid = |f: HFONT| -> bool {
+            let mut lf: LOGFONTW = unsafe { std::mem::zeroed() };
+            unsafe { GetObjectW(f, size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()) != 0 }
+        };
+        unsafe {
+            LoadLibraryW(w("Msftedit.dll").as_ptr());
+            drop_editor_font();
+            FACE.set(None);
+            let e1 = ctl(HWND_MESSAGE, "RICHEDIT50W", "", ES_MULTILINE as u32, 0, 1);
+            let e2 = ctl(HWND_MESSAGE, "RICHEDIT50W", "", ES_MULTILINE as u32, 0, 2);
+            assert!(!e1.is_null() && !e2.is_null());
+            DOCS.with_borrow_mut(|d| {
+                d.clear();
+                for e in [e1, e2] {
+                    d.push(Doc { edit: e as isize, tab: 0, path: None, enc: Enc::Utf8, lf: false, disk: None, text_id: 0, base_id: 0 });
+                }
+            });
+
+            apply_font(e1);
+            let first = editor_font();
+            assert!(!first.is_null() && valid(first));
+            apply_font(e2);
+            assert_eq!(editor_font(), first, "second tab must reuse the cached editor font");
+
+            let mut lf: LOGFONTW = std::mem::zeroed();
+            assert_ne!(GetObjectW(first, size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()), 0);
+            lf.lfWeight = 700;
+            assert!(set_editor_font(lf));
+            let second = editor_font();
+            assert!(!second.is_null() && second != first && valid(second));
+            assert!(!valid(first), "replaced editor font must be deleted");
+
+            DOCS.with_borrow_mut(Vec::clear);
+            DestroyWindow(e1);
+            DestroyWindow(e2);
+            drop_editor_font();
+            assert!(!valid(second), "teardown must delete the cached editor font");
+            assert_eq!(EDITOR_FONT.with(FontCache::take), None);
+            FACE.set(None);
+        }
+    }
 }
 

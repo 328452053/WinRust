@@ -1,5 +1,5 @@
 use super::codec::{decode, mostly_lf};
-use super::state::{CUR, DOCS, Doc, main_h, name, titles};
+use super::state::{CUR, DOCS, Doc, invalidate_place, main_h, name, titles};
 use crate::{draw::{self, Font}, gui::*, richedit::*, theme};
 use std::cell::{Cell, RefCell};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -114,6 +114,7 @@ pub(super) fn reload(d: &mut Doc, bytes: Vec<u8>) -> bool {
     let e = d.edit as HWND;
     let lf = mostly_lf(&s);
     set_text(e, &s);
+    invalidate_place();
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
     (d.enc, d.lf, d.disk, d.text_id, d.base_id) = (enc, lf, Some(bytes.into()), 0, 0);

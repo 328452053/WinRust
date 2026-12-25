@@ -180,6 +180,7 @@ fn push_restored_tab(text: &str, is_mod: bool, path: Option<PathBuf>, enc: super
     new_tab();
     let e = edit();
     set_text(e, text);
+    invalidate_place();
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, is_mod as usize, 0);
     DOCS.with_borrow_mut(|all| {
