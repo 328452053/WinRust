@@ -28,7 +28,7 @@ pub(crate) struct App {
     pub dpi: i32,
     pub fonts: [isize; 6], // 0 body, 1 title, 2 icons, 3 small, 4 bold small, 5 mono/keycap
     pub fonts_dpi: i32,
-    pub mono: bool,
+    pub face: &'static str, // of `fonts`
     pub table: Table,
     pub installed: [bool; TOOLS.len()],
     pub nav: Option<Tool>, // None = All installed (or all when show_all)
@@ -52,7 +52,7 @@ impl Default for App {
             dpi: 96,
             fonts: [0; 6],
             fonts_dpi: 0,
-            mono: false,
+            face: "",
             table: sc::defaults(),
             installed: [false; TOOLS.len()],
             nav: None,
