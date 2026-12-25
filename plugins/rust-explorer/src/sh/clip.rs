@@ -106,7 +106,20 @@ pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
     unsafe {
         let data: IDataObject = ui(HWND(h), paths)?;
         set_preference(&data, if cut { DROPEFFECT_MOVE.0 } else { DROPEFFECT_COPY.0 })?;
-        OleSetClipboard(&data)
+        when_free(|| OleSetClipboard(&data))
+    }
+}
+
+/// Runs `set` again for up to 0.2 s while another program has the clipboard open (a clipboard history reads every change):
+/// without that a copy was lost (#2816).
+fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        match set() {
+            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN && tries < 10 => tries += 1,
+            r => return r,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 
@@ -274,6 +287,18 @@ pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bo
 mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, GetMenuItemCount};
+
+    #[test]
+    fn a_busy_clipboard_is_tried_again_and_other_errors_are_not() {
+        let run = |busy: u32, last: Result<()>| {
+            let mut calls = 0;
+            let r = when_free(|| { calls += 1; if calls <= busy { Err(CLIPBRD_E_CANT_OPEN.into()) } else { last.clone() } });
+            (calls, r.map_err(|e| e.code()))
+        };
+        assert_eq!(run(2, Ok(())), (3, Ok(())));
+        assert_eq!(run(0, Err(E_FAIL.into())), (1, Err(E_FAIL)));
+        assert_eq!(run(u32::MAX, Ok(())), (11, Err(CLIPBRD_E_CANT_OPEN)));
+    }
 
     #[test]
     fn empty_desktop_selection_is_the_desktop_background_menu() {
