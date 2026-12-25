@@ -38,9 +38,19 @@ pub fn run(path: Option<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::playlist::{Shown, clock, m3u, neighbour, srt, tick_repaints};
+    use super::playlist::{Shown, clock, folder_of, m3u, neighbour, srt, tick_repaints};
     use super::state::TICKS;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_folder_plays_in_the_order_explorer_shows() {
+        let d = std::env::temp_dir().join(format!("wr-player-order-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for n in ["Episode 10.mkv", "Episode 2.mkv", "episode 1.mkv", "cover.jpg"] { std::fs::write(d.join(n), "").unwrap(); }
+        let names: Vec<_> = folder_of(&d.join("Episode 2.mkv")).iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(names, ["episode 1.mkv", "Episode 2.mkv", "Episode 10.mkv"]);
+    }
 
     #[test]
     fn reads_subrip() {

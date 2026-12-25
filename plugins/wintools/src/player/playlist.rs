@@ -46,7 +46,7 @@ pub(super) fn is_video(p: &Path) -> bool {
 pub(super) fn folder_of(file: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = file.parent().and_then(|d| std::fs::read_dir(d).ok()).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     files.retain(|f| is_media(f));
-    files.sort_by_key(|f| f.to_string_lossy().to_lowercase());
+    files.sort_by_cached_key(|f| f.file_name().map(|n| winrust_common::files::name_key(&n.to_string_lossy()))); // 2 before 10, as in Explorer
     files
 }
 
