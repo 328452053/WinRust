@@ -115,12 +115,19 @@ impl App {
         }
     }
 
-    /// The mouse was taken away in the middle of a drag (Alt+Tab, a message box): the column stays where it was.
+    /// The mouse was taken away in the middle of a drag (Alt+Tab, a message box): a moved column stays where it was, a
+    /// width or the scroll bar stays as it is now. The button goes up elsewhere, so nobody else ends the drag.
     pub fn on_capture_lost(&self) {
-        if let Ok(mut ui) = self.ui.try_borrow_mut() {
-            if ui.head_drag.take().is_some() {
-                self.invalidate();
-            }
+        let (any, resized) = {
+            let Ok(mut ui) = self.ui.try_borrow_mut() else { return };
+            let resized = ui.col_drag.take().is_some();
+            (ui.head_drag.take().is_some() | ui.drag.take().is_some() | resized, resized)
+        };
+        if resized {
+            self.save_settings();
+        }
+        if any {
+            self.invalidate();
         }
     }
 
