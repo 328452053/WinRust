@@ -233,7 +233,7 @@ pub(crate) unsafe fn finish_rename(h: HWND) {
     let new = st(|s| String::from_utf16_lossy(&s.text)).trim().to_string();
     let (dir, cur) = old.rsplit_once('\\').unwrap_or(("", &old));
     if new.is_empty() || new.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-        ask_box(h, "A name cannot be empty or contain \\ / : * ? \" < > |", MB_OK | MB_ICONWARNING);
+        ask_box(h, winrust_common::t!("Имя не может быть пустым или содержать \\ / : * ? \" < > |", "A name cannot be empty or contain \\ / : * ? \" < > |", ja: "名前を空にしたり \\ / : * ? \" < > | を含めたりすることはできません", pt: "O nome não pode ficar vazio nem conter \\ / : * ? \" < > |", zh: "名称不能为空，也不能包含 \\ / : * ? \" < > |", cs: "Název nesmí být prázdný ani obsahovat \\ / : * ? \" < > |", es: "El nombre no puede estar vacío ni contener \\ / : * ? \" < > |", de: "Ein Name darf nicht leer sein und \\ / : * ? \" < > | nicht enthalten", fr: "Un nom ne peut pas être vide ni contenir \\ / : * ? \" < > |", tr: "Ad boş olamaz ve \\ / : * ? \" < > | içeremez", tw: "名稱不能空白，也不能包含 \\ / : * ? \" < > |", ko: "이름은 비워 둘 수 없으며 \\ / : * ? \" < > | 문자를 포함할 수 없습니다", uk: "Назва не може бути порожньою або містити \\ / : * ? \" < > |"), MB_OK | MB_ICONWARNING);
         return; // stay in rename mode so it can be fixed
     }
     let dst = format!("{dir}\\{new}");
