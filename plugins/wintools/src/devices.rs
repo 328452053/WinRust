@@ -67,8 +67,7 @@ fn load() {
     let present = if HIDDEN.get() { 0 } else { DIGCF_PRESENT };
     let set = unsafe { SetupDiGetClassDevsW(null(), null(), null_mut(), DIGCF_ALLCLASSES | present) };
     SET.set(set);
-    let mut root = 0;
-    unsafe { CM_Locate_DevNodeW(&mut root, null(), CM_LOCATE_DEVNODE_NORMAL) };
+    let mut root = 0; unsafe { CM_Locate_DevNodeW(&mut root, null(), CM_LOCATE_DEVNODE_NORMAL) };
     let mut devs = vec![];
     for i in 0.. {
         let mut d: SP_DEVINFO_DATA = unsafe { std::mem::zeroed() };
@@ -77,8 +76,7 @@ fn load() {
             break;
         }
         if d.DevInst == root {
-            continue; // what all the others hang from, no device of its own: nameless, Windows' list leaves it out as well
-        }
+            continue; } // what all the others hang from: nameless, Windows leaves it out too
         let mut name = property(set, &d, SPDRP_FRIENDLYNAME);
         if name.is_empty() {
             name = property(set, &d, SPDRP_DEVICEDESC);
