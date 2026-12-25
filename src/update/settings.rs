@@ -116,11 +116,13 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
 /// - When `rust-settings` IS installed: removes `WinRust Updater.exe` (or moves it aside to `.old` if running)
 ///   and deletes the `WinRust Updater` Start Menu shortcut so Settings handles all updates.
 /// - When `rust-settings` is NOT installed (and at least one plugin is installed): creates or swap-updates
-///   `WinRust Updater.exe` from `source_exe` and registers the `WinRust Updater` Start Menu shortcut.
+///   `WinRust Updater.exe` from `source_exe` when missing or different, and ensures the `WinRust Updater`
+///   Start Menu shortcut exists.
 pub(crate) fn sync_updater_presence(source_exe: &Path) {
     let upd_exe = i18n::install::updater_exe();
+    let lnk = start_lnk(UPDATER_LNK);
     if i18n::install::settings_installed() {
-        let _ = fs::remove_file(start_lnk(UPDATER_LNK));
+        let _ = fs::remove_file(&lnk);
         if upd_exe.is_file() && fs::remove_file(&upd_exe).is_err() {
             let old = PathBuf::from(format!("{}.old", upd_exe.display()));
             let _ = fs::remove_file(&old);
@@ -132,17 +134,16 @@ pub(crate) fn sync_updater_presence(source_exe: &Path) {
     if !PLUGINS.iter().any(|p| (p.installed)()) {
         return;
     }
-    let same_upd = source_exe.canonicalize().ok().zip(upd_exe.canonicalize().ok()).is_some_and(|(a, b)| a == b);
-    if !same_upd && source_exe.is_file() {
-        let r = if upd_exe.is_file() {
-            swap::swap_all(source_exe, std::slice::from_ref(&upd_exe))
-        } else {
-            put(source_exe, &upd_exe)
-        };
-        soft("WinRust Updater.exe", r);
+    let plan = swap::plan_updater_sync(source_exe, &upd_exe, &lnk);
+    match plan.binary {
+        swap::BinarySync::Keep => {}
+        swap::BinarySync::Copy => soft("WinRust Updater.exe", put(source_exe, &upd_exe)),
+        swap::BinarySync::Swap => soft("WinRust Updater.exe", swap::swap_all(source_exe, std::slice::from_ref(&upd_exe))),
     }
-    let target = if upd_exe.is_file() { upd_exe } else { self_exe() };
-    soft(UPDATER_LNK, shortcut(&start_lnk(UPDATER_LNK), &target, "--updater"));
+    if plan.write_shortcut {
+        let target = if upd_exe.is_file() { upd_exe } else { self_exe() };
+        soft(UPDATER_LNK, shortcut(&lnk, &target, "--updater"));
+    }
     notify_ui::refresh_toast_if_registered();
 }
 
@@ -185,7 +186,8 @@ pub(super) fn enable() -> Result<(), String> {
     if let Some(v) = &newer {
         sync_arp_version(v); // the loop above wrote this older copy's version
     }
-    sync_updater_presence(&me);
+    let installed_self = self_exe();
+    sync_updater_presence(swap::updater_source(newer.is_some(), &installed_self, &me));
     if !autoupdate_enabled() {
         return crate::task::set_enabled(TASK, false);
     }
