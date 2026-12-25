@@ -25,7 +25,7 @@ pub(super) fn utf16(s: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::apps::{Read, begin_read, expand, finish_read, icon_spec, packed_guid, split_uninstall_cmd, uninstaller_exe};
+    use super::apps::{Read, begin_read, expand, finish_read, icon_spec, packed_guid, removal_cmd, split_uninstall_cmd, uninstaller_exe};
     use super::night::{Base, calibrated, gains, neutral, ramp, ramp_toward};
 
     #[test]
@@ -121,6 +121,26 @@ mod tests {
             split_uninstall_cmd(r"C:\Tools\uninstall.exe"),
             (r"C:\Tools\uninstall.exe".to_string(), String::new())
         );
+    }
+
+    #[test]
+    fn windows_installer_packages_are_removed_not_changed() {
+        let key = "{688F0A74-4BAE-4779-9376-6687132B0239}";
+        let cmd = |s: &str| removal_cmd(s.replace("KEY", key), key).replace(key, "KEY");
+        for s in ["MsiExec.exe /IKEY", "msiexec.exe /iKEY", " MSIEXEC.EXE  /I  KEY ", r#""MsiExec.exe" /I "KEY""#] {
+            assert_eq!(cmd(s), "MsiExec.exe /XKEY", "{s}");
+        }
+        assert_eq!(removal_cmd(format!("MsiExec.exe /I{}", key.to_lowercase()), key), format!("MsiExec.exe /X{key}"));
+        // already a removal, more than the bare command, another product, a package file, another program: as registered
+        for s in [
+            "MsiExec.exe /XKEY", "MsiExec.exe /IKEY REMOVE=ALL", "MsiExec.exe /IKEY /qb", "MsiExec.exe /IKEY TRANSFORMS=:inst1.mst",
+            "MsiExec.exe /I{90120000-0030-0000-0000-0000000FF1CE}", r"MsiExec.exe /I C:\a\setup.msi", "MsiExec.exe /package KEY",
+            r"C:\WINDOWS\SysWOW64\msiexec.exe /package KEY /uninstall {90120000-0030-0000-0000-0000000FF1CE} /qb+",
+            r"C:\App\MyMsiExec.exe /IKEY", r"C:\App\remove.exe MsiExec.exe /IKEY",
+        ] {
+            assert_eq!(cmd(s), s);
+        }
+        assert_eq!(removal_cmd("MsiExec.exe /IWinRust".into(), "WinRust"), "MsiExec.exe /IWinRust"); // not Windows Installer's own key
     }
 
     #[test]
