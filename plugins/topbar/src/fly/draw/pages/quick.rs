@@ -21,6 +21,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             let (tl, tt) = drawn[i];
             let full = r(tl, tt, tl + TILE_W, tt + TILE_H);
             if lifted == Some(i) {
+                winrust_common::dwrite::flush_text_frame();
                 // lifted off the grid: a soft shadow under it
                 fill(dc, RECT { left: full.left - sc(2), top: full.top + sc(4), right: full.right + sc(2), bottom: full.bottom + sc(8) }, mix(pal().bg, 0, if style().light() { 0.12 } else { 0.5 }), sc(20));
             }

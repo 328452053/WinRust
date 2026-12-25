@@ -149,6 +149,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
+    // one pass for all the labels: each on its own cost most of a millisecond (the calendar opens its own)
+    if k != Kind::Cal { winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom); }
     match k {
         Kind::Quick if crate::mac() => mac_quick(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Quick => paint_quick(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_gs, f_tiny),
@@ -167,6 +169,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
 
+    if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
     drop(_pc);
     if style().glass() {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);

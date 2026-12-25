@@ -58,6 +58,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         mac::follow_width(hwnd);
         break 'horiz;
     }
+    winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
     let l = layout(cr.right);
     let fg = GetForegroundWindow();
     let inset = bar_btn_inset();
@@ -89,6 +90,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
             let b = &btns[i];
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
+            if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
                 let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
@@ -257,6 +259,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
         fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
     }
+    winrust_common::dwrite::finish_text_frame();
     }
 
     if style().glass() {

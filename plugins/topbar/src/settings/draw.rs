@@ -177,7 +177,8 @@ pub(super) unsafe fn paint(h: HWND) {
     // the slide timer runs only while a name is actually sliding (arm it or retire it once, not on every paint)
     if ANIM.get() != SLIDE_T.replace(ANIM.get()) {
         if ANIM.get() {
-            SetTimer(h, SLIDE_TIMER, 33, None);
+            SLIDE_AT.set(crate::now_ms());
+            winrust_common::frames::next(h, SLIDE_TIMER);
         } else {
             KillTimer(h, SLIDE_TIMER);
         }

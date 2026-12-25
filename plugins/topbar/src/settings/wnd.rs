@@ -166,16 +166,23 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 let dy = ((pt.y - MIDS.get().1) as f32 / SCALE.get()) as i32;
                 let dead = sc(8);
                 MID_V.set(if dy.abs() <= dead { 0 } else { (dy - dead * dy.signum()) / 5 });
-                if MID_V.get() != 0 {
+                let now = crate::now_ms();
+                let (last, rest) = MID_AT.get();
+                let by = rest + MID_V.get() as f32 * now.saturating_sub(last).min(50) as f32 / 25.0;
+                MID_AT.set((now, by.fract()));
+                winrust_common::frames::next(h, MID_TIMER);
+                if by as i32 != 0 {
                     let total = TOPS.with_borrow(|v| v.last().copied().unwrap_or(0));
                     let max = max_scroll(total, content_h(h));
-                    SCROLL.set((SCROLL.get() + MID_V.get()).clamp(0, max));
+                    SCROLL.set((SCROLL.get() + by as i32).clamp(0, max));
                     POINTER.set(None);
                     InvalidateRect(h, null(), 0);
                 }
             } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
-                SLIDE.set(SLIDE.get().wrapping_add(33));
+                let now = crate::now_ms();
+                SLIDE.set(SLIDE.get().wrapping_add(now.saturating_sub(SLIDE_AT.replace(now)).min(50) as u32));
                 InvalidateRect(h, null(), 0);
+                winrust_common::frames::next(h, SLIDE_TIMER);
             } else if wp == GLIDE_TIMER as WPARAM {
                 glide(h);
             }

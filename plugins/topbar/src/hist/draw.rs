@@ -53,6 +53,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     let bmp = CreateCompatibleBitmap(wdc, w, h);
     let old_bmp = SelectObject(dc, bmp);
     SetBkMode(dc, TRANSPARENT as i32);
+    winrust_common::dwrite::begin_text_frame(dc, w, h);
 
     let p = crate::pal();
     let light = crate::style().light();
@@ -190,6 +191,7 @@ pub(super) unsafe fn paint(hw: HWND) {
                 winrust_common::t!("Закрепить вверху", "Pin to top", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі")
             };
             let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
+            winrust_common::dwrite::flush_text_frame();
             crate::fill(dc, hint, p.text, crate::sc(6));
             SelectObject(dc, f_small);
             crate::text(dc, label, hint, bg_c, DT_CENTER);
@@ -211,6 +213,7 @@ pub(super) unsafe fn paint(hw: HWND) {
         RestoreDC(dc, saved);
     });
 
+    winrust_common::dwrite::finish_text_frame();
     BitBlt(wdc, 0, 0, w, h, dc, 0, 0, SRCCOPY);
     for f in [f_title, f_body, f_small, f_btn, f_glyph, f_glyph_lg] {
         DeleteObject(f as _);

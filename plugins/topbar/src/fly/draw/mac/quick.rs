@@ -39,6 +39,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     for i in ids {
         let (glyph, label, sub) = &tiles[i];
         let up = lifted == Some(i);
+        if up { winrust_common::dwrite::flush_text_frame(); }
         let p = if up { place_of(i as u8) } else { to.iter().position(|&x| x as usize == i).unwrap_or(0) };
         let ((tl, tt), (tw, th)) = (drawn[i], slot_size(p));
         let (on, over) = (states[i], hot(Act::Tile(i as u8)) && lifted.is_none());

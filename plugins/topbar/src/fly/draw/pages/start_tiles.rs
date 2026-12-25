@@ -95,6 +95,7 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
     }
     let (gw, gh) = (sc(86), sc(PIN_H));
     let ghost = RECT { left: cur.x - gw / 2, top: cur.y - gh / 2, right: cur.x + gw / 2, bottom: cur.y + gh / 2 };
+    winrust_common::dwrite::flush_text_frame();
     fill_alpha(dc, RECT { left: ghost.left - sc(2), top: ghost.top + sc(4), right: ghost.right + sc(2), bottom: ghost.bottom + sc(8) }, 0x5500_0000, sc(12));
     surface(dc, ghost, mix(card, pal().accent, 0.14), sc(10));
     draw_pin_tile(dc, ghost, &item, apps, card, f_small, f_txt, px);

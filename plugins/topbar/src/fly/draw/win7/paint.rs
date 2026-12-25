@@ -111,6 +111,7 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
         let n = power_menu_rows(w, h, pw.len());
         if n > 0 {
             let menu = power_menu_rect(w, h, n);
+            winrust_common::dwrite::flush_text_frame();
             surface(dc, menu, card(), sc(10));
             for (i, &pwr) in pw.iter().take(n).enumerate() {
                 let rc = power_menu_row(menu, i);

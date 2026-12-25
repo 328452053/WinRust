@@ -202,10 +202,12 @@ thread_local! {
     static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
     static SLIDE: Cell<u32> = const { Cell::new(0) }; // the section names' slide: ms since it began
     static ANIM: Cell<bool> = const { Cell::new(false) }; // the last paint drew a sliding name
+    static SLIDE_AT: Cell<u64> = const { Cell::new(0) }; // when the slide moved last
+    static MID_AT: Cell<(u64, f32)> = const { Cell::new((0, 0.0)) }; // when autoscroll moved last, and the part of a px left over
     static SLIDE_T: Cell<bool> = const { Cell::new(false) }; // the slide timer is armed
     static MID_ON: Cell<bool> = const { Cell::new(false) }; // the middle button's autoscroll is on
     static MIDS: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // its anchor (device px)
-    static MID_V: Cell<i32> = const { Cell::new(0) }; // the last step it took (logical px a tick)
+    static MID_V: Cell<i32> = const { Cell::new(0) }; // its speed (logical px in 25 ms)
     static SEEK: Cell<Option<usize>> = const { Cell::new(None) }; // a search result to bring into view on the next paint (its real tops)
     static HITS: RefCell<Vec<(RECT, Hit)>> = const { RefCell::new(Vec::new()) }; // what the last paint drew where
     static TOPS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) }; // the last paint's row tops (logical px from the first row), and the end
