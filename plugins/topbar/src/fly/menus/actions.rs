@@ -6,25 +6,14 @@ pub(in crate::fly) unsafe fn app_menu(hw: HWND, i: usize, x: i32, y: i32) {
     }
 }
 
-/// Validates a user-pinned path before allowing elevated `runas` from topbar: must be in the discovered Start catalog
-/// or canonicalize to an existing local (non-UNC) file so a tampered `%APPDATA%\topbar-start.txt` cannot elevate arbitrary targets.
+/// Validates a path before allowing elevated `runas` from topbar: only paths that topbar itself discovered in the
+/// Start menu catalog are eligible. A user-writable pin list (`topbar-start.txt`) is never trusted for elevation,
+/// so a tampered pin cannot launch an arbitrary planted executable with the bar's high token.
 pub(in crate::fly) fn safe_admin_target(path: &str) -> Option<(Vec<u16>, String)> {
     if lock_apps().iter().any(|a| a.path_str.eq_ignore_ascii_case(path)) {
         return Some((wide(path), path.to_string()));
     }
-    if path.starts_with("shell:") || path.starts_with(r"\\") {
-        return None;
-    }
-    let canon = std::fs::canonicalize(path).ok()?;
-    if !canon.is_file() {
-        return None;
-    }
-    let s = canon.to_string_lossy().into_owned();
-    let clean = s.strip_prefix(r"\\?\").unwrap_or(&s);
-    if clean.starts_with(r"UNC\") || clean.starts_with(r"\\") {
-        return None;
-    }
-    Some((wide(clean), clean.to_string()))
+    None
 }
 
 /// The same menu for the app `ai` of APPS: a row of the list, or a tile of the favourites over it (macOS style).
