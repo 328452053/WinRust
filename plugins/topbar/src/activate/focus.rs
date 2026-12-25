@@ -1,9 +1,8 @@
 use super::*;
 
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-// the thread that switches to other programs' windows
-static SWITCH: Mutex<Option<std::sync::mpsc::Sender<(usize, bool, u64)>>> = Mutex::new(None);
-// bumped on every minimize from a button toggle so a queued restore cannot undo it
+// generation of the newest switch request: an older request that finishes late must not steal the foreground back;
+// every minimize from a button toggle bumps it too, so an in-flight restore cannot undo the minimize
 static SWITCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
@@ -11,12 +10,10 @@ pub(crate) unsafe fn force_fg(hw: HWND) {
     winrust_common::fg::force(hw);
 }
 
-/// Restores a minimized window without injecting a keystroke into whatever was in front: see `fg::force_restore`.
 unsafe fn force_fg_restore(hw: HWND) {
     winrust_common::fg::force_restore(hw);
 }
 
-/// Restores a minimized window without waiting on this thread for the activation: see `fg::force_restore_async`.
 unsafe fn force_fg_restore_async(hw: HWND) {
     winrust_common::fg::force_restore_async(hw);
 }
@@ -99,29 +96,16 @@ pub(crate) unsafe fn bring_fast(w: HWND) {
 unsafe fn switch_to(w: HWND, fast: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
-    let epoch = SWITCH_GEN.load(Relaxed);
     if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() {
-        return bring_ex(w, fast, epoch); // our own windows take the foreground on the bar's thread (fg::force)
+        return bring_ex(w, fast, 0); // our own windows take the foreground on the bar's thread (fg::force)
     }
-    let mut switch = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    if switch.as_ref().is_some_and(|s| s.send((w as usize, fast, epoch)).is_ok()) {
-        return;
-    }
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, bool, u64)>();
-    let started = std::thread::Builder::new().name("switch".into()).spawn(move || {
-        while let Ok(mut req) = rx.recv() {
-            while let Ok(newer) = rx.try_recv() {
-                req = newer;
-            }
-            if req.2 == SWITCH_GEN.load(Relaxed) {
-                unsafe { bring_ex(req.0 as HWND, req.1, req.2) };
-            }
-        }
-    });
-    if started.is_ok() && tx.send((w as usize, fast, epoch)).is_ok() {
-        *switch = Some(tx);
-    } else {
-        bring_ex(w, fast, epoch);
+    // One worker thread per click instead of one shared serial queue: previously a single slow window
+    // (IsHungAppWindow taking seconds, or a synchronous ShowWindow waiting on D3D restore) blocked every
+    // click behind it, so clicking Helium after another busy window appeared to ignore the click.
+    let req_gen = SWITCH_GEN.fetch_add(1, Relaxed) + 1;
+    let raw = w as usize;
+    if std::thread::Builder::new().name("switch".into()).spawn(move || unsafe { bring_ex(raw as HWND, fast, req_gen) }).is_err() {
+        bring_ex(w, fast, 0);
     }
 }
 
@@ -137,16 +121,19 @@ pub(crate) unsafe fn restore_card(w: HWND) {
 }
 
 unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
+    let latest = || epoch == 0 || SWITCH_GEN.load(Relaxed) == epoch;
     // queued on the switch thread, the window may have closed or been minimized again before its turn came
-    if IsWindow(w) == 0 || epoch != SWITCH_GEN.load(Relaxed) {
+    if IsWindow(w) == 0 || !latest() {
         return;
     }
-    // the calls below wait for the window's thread: a hung one would freeze the bar, so only ask and move on
     if IsHungAppWindow(w) != 0 {
+        let _no_transitions = (IsIconic(w) != 0).then(|| winrust_common::fg::NoTransitions::new(w));
         if IsIconic(w) != 0 {
             ShowWindowAsync(w, SW_RESTORE);
         }
-        SetForegroundWindow(w);
+        if latest() {
+            SetForegroundWindow(w);
+        }
         return;
     }
     // WPF_RESTORETOMAXIMIZED: the window was maximized before it was minimized, so it must come back maximized.
@@ -157,12 +144,11 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     let was_iconic = IsIconic(w) != 0;
     let remembered = take_maximized(w);
     let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
-    if epoch != SWITCH_GEN.load(Relaxed) {
+    if !latest() {
         return;
     }
     if was_max && placed {
-        // show it maximized straight away: SwitchToThisWindow first restores it, and maximizing after visibly flickers
-        // an empty rcNormalPosition (some frameless windows) must not be clamped into a monitor's work area
+        let _no_transitions = winrust_common::fg::NoTransitions::new(w);
         if wp.rcNormalPosition.right > wp.rcNormalPosition.left && wp.rcNormalPosition.bottom > wp.rcNormalPosition.top {
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -175,21 +161,18 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
             SwitchToThisWindow(w, 1);
         }
         nudge_repaint(w);
-        if GetForegroundWindow() != w {
+        if GetForegroundWindow() != w && latest() {
             force_fg(w);
         }
     } else if was_iconic {
         if fast {
-            force_fg_restore_async(w); // the activation finishes on its own; nothing here may put this thread to sleep
+            force_fg_restore_async(w);
         } else {
-            // `force_restore` confirms the restore before anything else asks for the foreground: `SwitchToThisWindow` returns
-            // before the window is actually in front, and following it at once with a foreground call is what left Edge hung
-            // (the call itself used to inject an Alt keystroke into whichever window was in front then).
             force_fg_restore(w);
         }
         nudge_repaint(w);
-    } else if GetForegroundWindow() != w {
-        force_fg(w); // the click that called us owns the foreground, so showing it may not have taken it
+    } else if GetForegroundWindow() != w && latest() {
+        force_fg(w);
     }
 }
 

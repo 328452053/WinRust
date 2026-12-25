@@ -10,6 +10,7 @@
 //! the foreground from inside its own message loop (`WM_FORCE`), which Windows grants without any keystroke.
 use windows_sys::Win32::{
     Foundation::HWND,
+    Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
     System::Threading::{AttachThreadInput, GetCurrentThreadId},
     UI::{
         Input::KeyboardAndMouse::SetFocus,
@@ -54,6 +55,38 @@ pub fn force(h: HWND) {
     }
 }
 
+/// Asks DWM to skip the minimize/maximize/restore transition for `h` while this guard lives. Chromium/Electron
+/// windows can otherwise stay off screen for 600–1000 ms after a taskbar restore; with the transition disabled the
+/// restored frame is on screen in ~80 ms. Dropping the guard puts the window back on DWM's normal transitions.
+pub struct NoTransitions {
+    h: HWND,
+    active: bool,
+}
+
+impl NoTransitions {
+    pub fn new(h: HWND) -> Self {
+        let mut active = false;
+        if !h.is_null() {
+            unsafe {
+                let on: u32 = 1;
+                active = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, (&on as *const u32).cast(), size_of::<u32>() as u32) == 0;
+            }
+        }
+        Self { h, active }
+    }
+}
+
+impl Drop for NoTransitions {
+    fn drop(&mut self) {
+        if self.active {
+            unsafe {
+                let off: u32 = 0;
+                let _ = DwmSetWindowAttribute(self.h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, (&off as *const u32).cast(), size_of::<u32>() as u32);
+            }
+        }
+    }
+}
+
 /// Restores a minimized window and brings it to the front. `SwitchToThisWindow` is what Alt+Tab uses: it activates and
 /// restores in one step, but it returns before the window is actually in front, so the caller used to follow it with
 /// `force()` at once. Here the restore is confirmed first, and `force` is only the fallback for a window that stays behind.
@@ -61,6 +94,7 @@ pub fn force_restore(h: HWND) {
     if h.is_null() {
         return;
     }
+    let _no_transitions = NoTransitions::new(h);
     unsafe {
         ShowWindow(h, SW_RESTORE);
         SwitchToThisWindow(h, 1);
@@ -83,6 +117,7 @@ pub fn force_restore_async(h: HWND) {
     if h.is_null() {
         return;
     }
+    let _no_transitions = NoTransitions::new(h);
     unsafe {
         ShowWindow(h, SW_RESTORE);
         SwitchToThisWindow(h, 1);
