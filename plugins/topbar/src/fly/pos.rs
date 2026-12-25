@@ -92,6 +92,35 @@ pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     }
 }
 
+/// The bar of the other monitor the open panel is on, None on the main bar's monitor.
+pub(super) unsafe fn second_bar() -> Option<HWND> {
+    let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    let here = monitor(FH.get());
+    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+}
+
+/// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
+pub(super) unsafe fn toggle_on(k: Kind, bar: Option<HWND>) {
+    toggle(k);
+    if let Some(bar) = bar {
+        move_to_bar(k, bar, crate::at_top());
+    }
+}
+
+/// The menu of a tile, at the pointer, on the monitor of the panel the tile is in.
+pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
+    let bar = second_bar();
+    let mut pt: POINT = zeroed();
+    match bar {
+        Some(bar) => _ = crate::second::at_monitor(bar, || GetCursorPos(&mut pt)),
+        None => _ = GetCursorPos(&mut pt),
+    }
+    menu(if vert() { pt.y } else { pt.x }, head, items, pick);
+    if let Some(bar) = bar {
+        move_menu(pt.x, bar, crate::at_top());
+    }
+}
+
 /// Maps a coordinate from `[from_lo, from_hi)` onto `[to_lo, to_hi)`.
 /// Translates system-DPI coordinates from the main bar into per-monitor-V2 physical pixels after a display-scale change.
 pub(super) fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i32) -> i32 {

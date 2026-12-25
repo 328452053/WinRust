@@ -130,12 +130,12 @@ pub(crate) unsafe fn output_menu(back: bool) {
         MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
         return;
     }
-    let mut pt: POINT = zeroed();
-    GetCursorPos(&mut pt);
+    let bar = if back { second_bar() } else { None };
     MENU_ADD.set((if devices.iter().any(|d| d.name.chars().count() > 26) { 80 } else { 0 }, 0));
     let head = (null_mut(), "\u{E767}", output_title().into(), String::new());
+    let rows = output_items(&devices);
     // Keep the original IDs even if a headset disconnects while the menu is open.
-    menu(if vert() { pt.y } else { pt.x }, Some(head), output_items(&devices), move |i| {
+    let pick = move |i: usize| {
         let Some(dev) = devices.get(i) else { return };
         let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
         if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {
@@ -143,9 +143,15 @@ pub(crate) unsafe fn output_menu(back: bool) {
             MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
         }
         if back {
-            toggle(Kind::Quick);
+            toggle_on(Kind::Quick, bar);
         }
-    });
+    };
+    if back {
+        return tile_menu(Some(head), rows, pick);
+    }
+    let mut pt: POINT = zeroed();
+    GetCursorPos(&mut pt);
+    menu(if vert() { pt.y } else { pt.x }, Some(head), rows, pick);
 }
 
 /// SndVol can leave an existing mixer minimized when launched again.

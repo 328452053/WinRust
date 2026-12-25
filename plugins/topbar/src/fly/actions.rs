@@ -90,8 +90,8 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             SetCapture(FH.get());
             slide(a, x, rect);
         }
-        Act::WifiMore => toggle(Kind::Wifi),
-        Act::BtMore => toggle(Kind::Bt),
+        Act::WifiMore => toggle_on(Kind::Wifi, second_bar()),
+        Act::BtMore => toggle_on(Kind::Bt, second_bar()),
         Act::BtSwitch => match BT_ON.get().or_else(crate::quick::bluetooth) {
             Some(on) => {
                 let next = !on;
@@ -161,8 +161,6 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 crate::quick::set(true, !crate::quick::airplane().unwrap_or(false));
             }
             3 => {
-                let mut pt: POINT = zeroed();
-                GetCursorPos(&mut pt);
                 let (nar, mag) = (crate::quick::running("Narrator.exe"), crate::quick::running("Magnify.exe"));
                 let (sticky, filter) = (crate::quick::sticky_keys(), crate::quick::filter_keys());
                 let items = vec![
@@ -171,7 +169,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     MItem::new(t!("Залипание клавиш", "Sticky keys", ja: "固定キー機能", pt: "Teclas de Aderência", zh: "粘滞键", es: "Teclas especiales", de: "Einrastfunktion", fr: "Touches rémanentes", tr: "Yapışkan Tuşlar", tw: "相黏鍵", uk: "Залипання клавіш")).on(sticky).sep(),
                     MItem::new(t!("Фильтрация ввода", "Filter keys", ja: "フィルター キー機能", pt: "Teclas de Filtro", zh: "筛选键", es: "Teclas filtro", de: "Anschlagverzögerung", fr: "Touches filtres", tr: "Filtre Tuşları", tw: "篩選鍵", uk: "Фільтрація вводу")).on(filter),
                 ];
-                menu(pt.x, None, items, move |i| match i {
+                tile_menu(None, items, move |i| match i {
                     0 => keys(&[VK_LWIN, VK_CONTROL, VK_RETURN]),
                     1 => keys(if mag { &[VK_LWIN, VK_ESCAPE] } else { &[VK_LWIN, VK_OEM_PLUS] }),
                     2 => crate::quick::set_keys(false, !sticky),
@@ -218,14 +216,12 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             _ => {}
         },
         Act::NightMenu => {
-            let mut pt: POINT = zeroed();
-            GetCursorPos(&mut pt);
             let now = if crate::quick::night_light() == Some(true) { crate::quick::night_kelvin() } else { 0 };
             let mut items = vec![MItem::new(t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.")).on(now == 0)];
             items.extend(crate::quick::NIGHT_STEPS.iter().map(|&k| MItem::new(night_step_label(k)).on(now == k)));
             items[1].sep = true;
             // WinRust Settings takes a moment to switch it: not on the panel's thread
-            menu(pt.x, None, items, |i| {
+            tile_menu(None, items, |i| {
                 let k = i.checked_sub(1).and_then(|i| crate::quick::NIGHT_STEPS.get(i).copied()).unwrap_or(0);
                 crate::shared::spawn(move || _ = crate::quick::set_night_kelvin(k));
             });
