@@ -16,6 +16,7 @@ pub(super) struct Fx {
     scroll: f32,
     jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
+    rest: f32,  // the same for the open list and the sidebar
     moving: bool,
     dt: f32,
     still: bool, // Windows' "animation effects" are off
@@ -109,6 +110,13 @@ impl Fx {
         self.wheel -= by;
         by as i32
     }
+    /// The same for what moves by `per` a notch: the rows of the open list, the sidebar.
+    pub(super) fn wheel_by(&mut self, delta: i16, per: i32) -> i32 {
+        self.rest -= delta as f32 * per as f32 / 120.0;
+        let by = self.rest.trunc();
+        self.rest -= by;
+        by as i32
+    }
 }
 
 #[cfg(test)]
@@ -141,6 +149,14 @@ mod tests {
         assert!(fx.frame.is_none());
         fx.begin(144);
         assert_eq!(fx.dt, 1.0 / 144.0);
+    }
+
+    #[test]
+    fn a_touchpad_moves_the_open_list_by_whole_notches() {
+        let mut fx = Fx::default();
+        assert_eq!((0..8).map(|_| fx.wheel_by(-15, 1)).sum::<i32>(), 1);
+        assert_eq!(fx.wheel_by(120, 1), -1);
+        assert_eq!(fx.wheel_by(-120, 40), 40);
     }
 
     #[test]
