@@ -52,14 +52,27 @@ pub(super) fn pin_dir() -> PathBuf {
 }
 
 pub(super) fn set_manager_unpinned(unpin: bool) -> bool {
-    let file = unpinned_file();
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    list_manager(&unpinned_file(), unpin)
+}
+
+/// Puts the file manager on the unpinned list or takes it off. False when nothing was written: it is so already, or the
+/// list cannot be read (writing it would forget every other unpinned app).
+fn list_manager(file: &std::path::Path, unpin: bool) -> bool {
+    let Ok(text) = winrust_common::style::read_or_missing(file) else { return false };
     if text.lines().any(|l| l == file_manager::UNPINNED) == unpin {
         return false;
     }
     let mut text: String = text.lines().filter(|l| *l != file_manager::UNPINNED).map(|l| format!("{l}\n")).collect();
     if unpin { text.push_str(file_manager::UNPINNED); text.push('\n'); }
-    std::fs::create_dir_all(appdata_file("topbar-taskband")).is_ok() && std::fs::write(file, text).is_ok()
+    file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(file, text).is_ok()
+}
+
+/// Adds an app to the unpinned list, unless the list cannot be read: writing it would forget every other unpinned app.
+fn list_unpinned(file: &std::path::Path, key: &(String, String)) {
+    let Ok(mut t) = winrust_common::style::read_or_missing(file) else { return };
+    t.push_str(&key_line(key));
+    t.push('\n');
+    let _ = std::fs::write(file, t);
 }
 
 pub(super) unsafe fn unpin(i: usize) {
@@ -74,11 +87,8 @@ pub(super) unsafe fn unpin(i: usize) {
     // remembered, or the next start would bring it back from the Windows taskbar's list
     let key = pin_key(&p.lnk);
     if !key.0.is_empty() {
-        let mut t = std::fs::read_to_string(unpinned_file()).unwrap_or_default();
-        t.push_str(&key_line(&key));
-        t.push('\n');
         let _ = std::fs::create_dir_all(appdata_file("topbar-taskband"));
-        let _ = std::fs::write(unpinned_file(), t);
+        list_unpinned(&unpinned_file(), &key);
     }
     let lnk = PathBuf::from(String::from_utf16_lossy(&p.lnk[..n]));
     if lnk.parent().is_some_and(real_dir) {
@@ -269,6 +279,23 @@ mod tests {
             windows::Win32::System::Com::CoUninitialize();
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unpinned_list_that_cannot_be_read_is_not_replaced() {
+        let f = std::env::temp_dir().join(format!("winrust-unpinned-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let app = (r"c:\apps\a.exe".to_string(), String::new());
+        list_unpinned(&f, &app);
+        assert!(list_manager(&f, true), "a missing list is made, a readable one is added to");
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), format!("{}\n{}\n", key_line(&app), file_manager::UNPINNED));
+
+        let other = b"\xff\xfec\0:\0"; // UTF-16
+        std::fs::write(&f, other).unwrap();
+        list_unpinned(&f, &app);
+        assert!(!list_manager(&f, true) && !list_manager(&f, false));
+        assert_eq!(std::fs::read(&f).unwrap(), other);
+        std::fs::remove_file(&f).unwrap();
     }
 
     #[test]
