@@ -69,7 +69,8 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
     }
 }
 
-pub(super) const POWER_ORDERS: [[u8; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+/// 0 Restart, 1 Hibernate, 2 Shut down, by the number the bar reads (`pill_keys` in topbar's power/actions.rs).
+pub(super) const POWER_ORDERS: [[u8; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1]];
 
 pub(super) fn shift_power_order(order_id: u32, slot: usize) -> u32 {
     let mut seq = POWER_ORDERS[order_id.min(5) as usize];
@@ -148,6 +149,7 @@ mod tests {
     fn power_order_pills_cycle_cleanly() {
         assert_eq!(shift_power_order(0, 0), 2); // [R,H,S] -> [H,R,S]
         assert_eq!(shift_power_order(0, 1), 1); // [R,H,S] -> [R,S,H]
-        assert_eq!(shift_power_order(0, 2), 5); // [R,H,S] -> [S,H,R]
+        assert_eq!(shift_power_order(0, 2), 4); // [R,H,S] -> [S,H,R]
+        assert_eq!(shift_power_order(4, 1), 5); // [S,H,R] -> [S,R,H]
     }
 }
