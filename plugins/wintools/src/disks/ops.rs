@@ -120,13 +120,16 @@ pub(super) fn typed_letter(h: HWND, letter: char) -> bool {
     same
 }
 
+fn powershell_program() -> String {
+    winrust_common::launch::system_program("powershell")
+}
+
 /// One Storage command; only numbers and a checked letter ever go into it.
 pub(super) fn storage(h: HWND, command: String) {
     use std::os::windows::process::CommandExt;
     let script = format!("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; try {{ {command} | Out-Null }} catch {{ [Console]::Out.Write($_.Exception.Message); exit 1 }}");
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     // shortcut: the window waits for the command; move to a thread if a resize takes too long to sit through
-    let out = std::process::Command::new(format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"))
+    let out = std::process::Command::new(powershell_program())
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .creation_flags(0x0800_0000)
         .output();
@@ -193,6 +196,43 @@ pub(super) fn create(h: HWND) {
     if confirm(h, &tf!("Создать новый том NTFS на диске {n}?", "Create a new NTFS volume on disk {n}?", tw: "要在磁碟 {n} 上建立新的 NTFS 磁碟區嗎？", uk: "Створити новий том NTFS на диску {n}?", es: "¿Crear un nuevo volumen NTFS en el disco {n}?", fr: "Créer un nouveau volume NTFS sur le disque {n} ?", de: "Ein neues NTFS-Volume auf Datenträger {n} erstellen?", tr: "{n} numaralı diskte yeni bir NTFS birimi oluşturulsun mu?")) {
         // only the partition made here is formatted
         storage(h, format!("New-Partition -DiskNumber {n} {size} -AssignDriveLetter | Format-Volume -FileSystem NTFS -Confirm:$false"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, val: &str) -> Self {
+            let old = std::env::var_os(key);
+            unsafe { std::env::set_var(key, val) };
+            Self { key, old }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.old {
+                Some(v) => unsafe { std::env::set_var(self.key, v) },
+                None => unsafe { std::env::remove_var(self.key) },
+            }
+        }
+    }
+
+    #[test]
+    fn powershell_program_ignores_system_root_env() {
+        let bogus = r"C:\winrust-bogus-systemroot";
+        let _guard = EnvGuard::set("SystemRoot", bogus);
+        let p = powershell_program();
+        assert!(!p.to_ascii_lowercase().starts_with(&bogus.to_ascii_lowercase()), "{p}");
+        assert!(p.to_ascii_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe"), "{p}");
+        assert!(std::path::Path::new(&p).is_file(), "{p}");
     }
 }
 

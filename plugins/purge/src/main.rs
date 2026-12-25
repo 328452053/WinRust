@@ -6,7 +6,7 @@
 // What Tiny11 cuts out of the image, done on a running system: bundled Store apps (installed and provisioned, so new
 // users do not get them back) and the telemetry scheduled tasks. Never touched: the Store, Settings, the shell hosts,
 // runtimes and everything in PROTECTED. Reinstalling an app means Store or winget; deleted tasks do not come back.
-use std::{env, fs, io::Write, path::PathBuf, process::Command};
+use std::{fs, io::Write, path::PathBuf, process::Command};
 use winrust_common::{t, tf, tweaks::TELEMETRY_TASKS};
 
 /// Apps to remove: exact package names (case-insensitive), or publisher prefixes ending with '.' ("Disney.", "AmazonVideo.", "king.com.").
@@ -55,8 +55,12 @@ enum Item {
     Prov { pkg: String, name: String },
 }
 
+fn resolve_program(prog: &str) -> String {
+    winrust_common::launch::system_program(prog)
+}
+
 fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(prog).args(args).output() {
+    match Command::new(resolve_program(prog)).args(args).output() {
         Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
         Err(e) => (false, e.to_string()),
     }
@@ -96,16 +100,40 @@ fn task_exists(t: &str) -> bool {
     run("schtasks.exe", &["/Query", "/TN", t]).0
 }
 
+/// `%ProgramFiles(x86)%` as Windows reports it, not as the launcher environment says.
+fn program_files_x86_dir() -> String {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFilesX86, SHGetKnownFolderPath}};
+    let mut p: *mut u16 = std::ptr::null_mut();
+    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFilesX86, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return r"C:\Program Files (x86)".into();
+    }
+    let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+    unsafe { CoTaskMemFree(p as *mut _) };
+    s
+}
+
+fn onedrive_candidates() -> [PathBuf; 2] {
+    let root = PathBuf::from(winrust_common::launch::windows_dir());
+    [root.join("SysWOW64").join("OneDriveSetup.exe"), root.join("System32").join("OneDriveSetup.exe")]
+}
+
 fn onedrive_setup() -> Option<PathBuf> {
-    let root = PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
-    ["SysWOW64", "System32"].iter().map(|d| root.join(d).join("OneDriveSetup.exe")).find(|p| p.is_file())
+    onedrive_candidates().into_iter().find(|p| p.is_file())
+}
+
+fn edge_base_dir() -> PathBuf {
+    PathBuf::from(program_files_x86_dir()).join(r"Microsoft\Edge\Application")
 }
 
 fn edge_setup() -> Option<PathBuf> {
-    let base = PathBuf::from(env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into())).join(r"Microsoft\Edge\Application");
-    let mut vs: Vec<PathBuf> = fs::read_dir(base).ok()?.flatten().map(|e| e.path().join(r"Installer\setup.exe")).filter(|p| p.is_file()).collect();
+    let mut vs: Vec<PathBuf> = fs::read_dir(edge_base_dir()).ok()?.flatten().map(|e| e.path().join(r"Installer\setup.exe")).filter(|p| p.is_file()).collect();
     vs.sort();
     vs.pop()
+}
+
+fn log_dir() -> PathBuf {
+    PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-purge")
 }
 
 fn plan(od: bool, edge: bool) {
@@ -134,7 +162,7 @@ fn plan(od: bool, edge: bool) {
 }
 
 fn apply(od: bool, edge: bool) -> Result<(), String> {
-    let dir = PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("winrust-purge");
+    let dir = log_dir();
     fs::create_dir_all(&dir).map_err(|e| tf!("{0}: {1} (нужны права администратора)", "{0}: {1} (run as admin)", ja: "{0}: {1} (管理者として実行してください)", pt: "{0}: {1} (execute como admin)", zh: "{0}: {1}（请以管理员身份运行）", es: "{0}: {1} (ejecuta como administrador)", de: "{0}: {1} (als Administrator ausführen)", fr: "{0} : {1} (exécutez en tant qu’administrateur)", tr: "{0}: {1} (yönetici olarak aç)", tw: "{0}: {1}（請以系統管理員身分執行）", uk: "{0}: {1} (потрібні права адміністратора)", dir.display(), e))?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join("removed.txt")).map_err(|e| e.to_string())?;
     let mut failed = 0;
@@ -256,5 +284,68 @@ mod tests {
     fn parses_listing_and_skips_nonremovable_and_quotes() {
         let out = "appx|Microsoft.BingNews_1_x64__8wekyb|Microsoft.BingNews|False\nappx|Microsoft.ZuneMusic_1|Microsoft.ZuneMusic|True\nprov|Clipchamp.Clipchamp_1|Clipchamp.Clipchamp\nprov|X'Y|Microsoft.BingNews\nappx|a|Microsoft.WindowsStore|False\n";
         assert_eq!(parse(out).len(), 2);
+    }
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, val: &str) -> Self {
+            let old = std::env::var_os(key);
+            unsafe { std::env::set_var(key, val) };
+            Self { key, old }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.old {
+                Some(v) => unsafe { std::env::set_var(self.key, v) },
+                None => unsafe { std::env::remove_var(self.key) },
+            }
+        }
+    }
+
+    #[test]
+    fn trusted_paths_ignore_env_vars() {
+        let bogus_root = r"C:\winrust-bogus-systemroot";
+        let bogus_x86 = r"C:\winrust-bogus-pfx86";
+        let bogus_data = r"C:\winrust-bogus-programdata";
+        let _g1 = EnvGuard::set("SystemRoot", bogus_root);
+        let _g2 = EnvGuard::set("ProgramFiles(x86)", bogus_x86);
+        let _g3 = EnvGuard::set("ProgramData", bogus_data);
+
+        for (prog, suffix) in [
+            ("powershell", r"\system32\windowspowershell\v1.0\powershell.exe"),
+            ("schtasks.exe", r"\system32\schtasks.exe"),
+            ("taskkill", r"\system32\taskkill.exe"),
+            ("reg", r"\system32\reg.exe"),
+        ] {
+            let p = resolve_program(prog);
+            assert!(!p.to_ascii_lowercase().starts_with(&bogus_root.to_ascii_lowercase()), "{p}");
+            assert!(p.to_ascii_lowercase().ends_with(suffix), "{p}");
+            assert!(std::path::Path::new(&p).is_file(), "{p}");
+        }
+        let full = r"C:\Custom\OneDriveSetup.exe";
+        assert_eq!(resolve_program(full), full);
+
+        let od = onedrive_candidates();
+        assert!(!od[0].to_string_lossy().to_ascii_lowercase().starts_with(&bogus_root.to_ascii_lowercase()));
+        assert!(od[0].to_string_lossy().to_ascii_lowercase().ends_with(r"\syswow64\onedrivesetup.exe"), "{}", od[0].display());
+        assert!(od[1].to_string_lossy().to_ascii_lowercase().ends_with(r"\system32\onedrivesetup.exe"), "{}", od[1].display());
+
+        let x86 = program_files_x86_dir();
+        assert!(!x86.to_ascii_lowercase().starts_with(&bogus_x86.to_ascii_lowercase()), "{x86}");
+        assert!(std::path::Path::new(&x86).is_dir(), "{x86}");
+        let edge = edge_base_dir();
+        assert!(!edge.to_string_lossy().to_ascii_lowercase().starts_with(&bogus_x86.to_ascii_lowercase()));
+        assert!(edge.to_string_lossy().to_ascii_lowercase().ends_with(r"\microsoft\edge\application"), "{}", edge.display());
+
+        let log = log_dir();
+        assert!(!log.to_string_lossy().to_ascii_lowercase().starts_with(&bogus_data.to_ascii_lowercase()));
+        assert!(log.parent().is_some_and(|p| p.is_dir()), "{}", log.display());
+        assert!(log.to_string_lossy().to_ascii_lowercase().ends_with(r"\winrust-purge"), "{}", log.display());
     }
 }
