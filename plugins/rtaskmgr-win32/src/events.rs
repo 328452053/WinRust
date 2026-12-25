@@ -25,6 +25,12 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
+    if activate_msg != 0 && crate::sys::is_admin() {
+        // A standard launch must be able to wake this elevated tray window.
+        // Allow only the registered, payload-free show request on this HWND.
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW};
+        unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), activate_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+    }
 
     let minimized = std::cell::Cell::new(false);
     let a = app.clone();
@@ -153,7 +159,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.show_window();
                 Some(0)
             }
-            m if activate_msg != 0 && m == activate_msg => {
+            m if activate_msg != 0 && m == activate_msg && w == 0 && l == 0 => {
                 a.show_window();
                 Some(0)
             }
