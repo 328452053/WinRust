@@ -227,10 +227,12 @@ pub fn radio() -> Option<(bool, bool)> {
 pub fn set_radio(on: bool) {
     std::thread::spawn(move || {
         use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+        let state = if on { RadioState::On } else { RadioState::Off };
         let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
         let Ok(radios) = Radio::GetRadiosAsync().and_then(|a| a.join()) else { return };
-        for r in radios.into_iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)) {
-            let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
+        let wifi: Vec<Radio> = radios.into_iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::WiFi)).collect();
+        if winrust_common::radios::switch(&wifi, state) == Some(false) {
+            crate::note(crate::bt::denied_note());
         }
     });
 }
