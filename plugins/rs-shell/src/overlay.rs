@@ -248,15 +248,23 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         if misses < 2 { continue; }
         if !bar.allow(Instant::now()) {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
-            let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-            if replace { start_shell_explorer(); }
-            log("overlay: topbar keeps dying, system shell restored");
-            return;
+            restore_and_exit(
+                replace,
+                || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
+                start_shell_explorer,
+                || log("overlay: topbar keeps dying, system shell restored"),
+                std::process::exit,
+            );
         }
         log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
         start_topbar_fast();
         misses = 0;
     }
+}
+
+/// Restores the taskbar (and Explorer when replaced) and exits the process so `hotkey_loop()` does not stay alive (#2725).
+fn restore_and_exit<R>(replace: bool, restore_bar: impl FnOnce(), restore_shell: impl FnOnce(), on_done: impl FnOnce(), exit: impl FnOnce(i32) -> R) -> R {
+    restore_bar(); if replace { restore_shell(); } on_done(); exit(0)
 }
 
 /// Windows will not start a shell from a folder the user can write to (a boot from %LOCALAPPDATA% fell back to explorer),
@@ -283,6 +291,40 @@ pub(crate) fn bootstrap() -> bool {
             log(&format!("loader: cannot start {}: {e}", real.display()));
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restore_and_exit;
+    use std::cell::RefCell;
+
+    #[test]
+    fn restore_and_exit_stops_process_after_restoring_shell_when_replacing() {
+        let steps = RefCell::new(Vec::new());
+        let code = restore_and_exit(
+            true,
+            || steps.borrow_mut().push("topbar"),
+            || steps.borrow_mut().push("explorer"),
+            || steps.borrow_mut().push("log"),
+            |c| { steps.borrow_mut().push("exit"); c },
+        );
+        assert_eq!(code, 0);
+        assert_eq!(*steps.borrow(), vec!["topbar", "explorer", "log", "exit"]);
+    }
+
+    #[test]
+    fn restore_and_exit_skips_explorer_when_not_replacing() {
+        let steps = RefCell::new(Vec::new());
+        let code = restore_and_exit(
+            false,
+            || steps.borrow_mut().push("topbar"),
+            || steps.borrow_mut().push("explorer"),
+            || steps.borrow_mut().push("log"),
+            |c| { steps.borrow_mut().push("exit"); c },
+        );
+        assert_eq!(code, 0);
+        assert_eq!(*steps.borrow(), vec!["topbar", "log", "exit"]);
     }
 }
 
