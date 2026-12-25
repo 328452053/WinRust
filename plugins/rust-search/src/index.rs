@@ -25,6 +25,11 @@ pub(crate) struct Index {
 pub(crate) const MAGIC: &[u8; 8] = b"RSIDX001";
 pub(crate) const REC_MASK: u64 = (1 << 48) - 1;
 pub(crate) const MAX_REC: usize = 1 << 28; // ignore absurd record numbers rather than allocating for them
+pub(crate) const MAX_ARENA: usize = u32::MAX as usize;
+
+fn arena_fits(arena_len: usize, name_len: usize, limit: usize) -> bool {
+    arena_len.checked_add(name_len).is_some_and(|end| end <= limit)
+}
 
 impl Index {
     pub(crate) fn new() -> Self {
@@ -36,26 +41,52 @@ impl Index {
     }
 
     pub(crate) fn insert(&mut self, frn: u64, parent: u64, name: &str) {
+        self.insert_with_limit(frn, parent, name, MAX_ARENA);
+    }
+
+    fn insert_with_limit(&mut self, frn: u64, parent: u64, name: &str, arena_limit: usize) {
         let rec = (frn & REC_MASK) as usize;
         if rec >= MAX_REC || name.len() > u16::MAX as usize {
             return;
         }
+        let limit = arena_limit.min(MAX_ARENA);
+        let old = self.ents.get(rec).map_or(0, |e| e.len as usize);
+        if !arena_fits(self.arena.len(), name.len(), limit) {
+            if self.garbage == 0 && old == 0 {
+                return;
+            }
+            let live_after = self.arena.len().saturating_sub(self.garbage).saturating_sub(old);
+            if !arena_fits(live_after, name.len(), limit) {
+                return;
+            }
+            if old > 0 {
+                self.ents[rec].len = 0;
+                self.garbage += old;
+                self.live -= 1;
+            }
+            self.compact();
+            if !arena_fits(self.arena.len(), name.len(), limit) {
+                return;
+            }
+        }
+        let Ok(off) = u32::try_from(self.arena.len()) else {
+            return;
+        };
         if rec >= self.ents.len() {
             if rec >= self.ents.capacity() {
                 self.ents.reserve_exact(rec + 1 - self.ents.len() + self.slack(1 << 16, self.ents.len()));
             }
             self.ents.resize(rec + 1, Ent::default());
         }
-        let old = self.ents[rec].len as usize;
-        if old > 0 {
-            self.garbage += old;
+        let cur = self.ents[rec].len as usize;
+        if cur > 0 {
+            self.garbage += cur;
         } else {
             self.live += 1;
         }
         if self.arena.capacity() - self.arena.len() < name.len() {
             self.arena.reserve_exact(self.slack(1 << 20, self.arena.len()));
         }
-        let off = self.arena.len() as u32;
         self.arena.extend_from_slice(name.as_bytes());
         self.ents[rec] = Ent { parent: (parent & REC_MASK) as u32, off, len: name.len() as u16 };
         // a dead name is kept until it is an eighth of the arena (was a third: ~4 MB held for nothing on a busy disk)
@@ -112,10 +143,10 @@ impl Index {
     }
 
     pub(crate) fn compact(&mut self) {
-        let mut arena = Vec::with_capacity(self.arena.len() - self.garbage);
+        let mut arena = Vec::with_capacity(self.arena.len().saturating_sub(self.garbage));
         for e in self.ents.iter_mut().filter(|e| e.len > 0) {
             let s = e.off as usize;
-            let off = arena.len() as u32;
+            let off = u32::try_from(arena.len()).expect("live arena fits in u32");
             arena.extend_from_slice(&self.arena[s..s + e.len as usize]);
             e.off = off;
         }
@@ -147,23 +178,32 @@ impl Index {
             return None;
         }
         let num = |i: usize| u64::from_le_bytes(b[8 + i * 8..16 + i * 8].try_into().unwrap());
-        let (jid, usn, n_ents, arena_len, live) = (num(0), num(1) as i64, num(2) as usize, num(3) as usize, num(4) as usize);
-        if n_ents > MAX_REC || b.len() != HEADER + n_ents * 12 + arena_len {
+        let (jid, usn) = (num(0), num(1) as i64);
+        let n_ents = usize::try_from(num(2)).ok()?;
+        let arena_len = usize::try_from(num(3)).ok()?;
+        let live = usize::try_from(num(4)).ok()?;
+        if n_ents > MAX_REC || arena_len > MAX_ARENA {
             return None;
         }
-        let arena = b[HEADER + n_ents * 12..].to_vec();
+        let table_end = HEADER.checked_add(n_ents.checked_mul(12)?)?;
+        if table_end.checked_add(arena_len) != Some(b.len()) {
+            return None;
+        }
+        let arena = b[table_end..].to_vec();
         let (mut ents, mut seen, mut used) = (Vec::with_capacity(n_ents), 0usize, 0usize);
-        for c in b[HEADER..HEADER + n_ents * 12].as_chunks::<12>().0 {
+        for c in b[HEADER..table_end].as_chunks::<12>().0 {
             let e = Ent { parent: u32::from_le_bytes(c[0..4].try_into().unwrap()), off: u32::from_le_bytes(c[4..8].try_into().unwrap()), len: u16::from_le_bytes(c[8..10].try_into().unwrap()) };
             if e.len > 0 {
-                let name = arena.get(e.off as usize..e.off as usize + e.len as usize)?;
+                let end = (e.off as usize).checked_add(e.len as usize)?;
+                let name = arena.get(e.off as usize..end)?;
                 std::str::from_utf8(name).ok()?;
                 seen += 1;
-                used += e.len as usize;
+                used = used.checked_add(e.len as usize)?;
             }
             ents.push(e);
         }
-        (seen == live).then(|| (Index { ents, arena, live, garbage: arena_len.saturating_sub(used), settled: true }, jid, usn))
+        let garbage = arena_len.checked_sub(used)?;
+        (seen == live).then_some((Index { ents, arena, live, garbage, settled: true }, jid, usn))
     }
 
     /// Drop the slack left by growth; call once after the initial scan.
@@ -198,5 +238,84 @@ mod tests {
         assert_eq!(idx.ents.capacity(), 1_000_001 + (1 << 16));
         assert_eq!(idx.arena.capacity(), idx.arena.len() - 7 + (1 << 20));
         assert_eq!(idx.get(1_000_000), Some((5, "new.txt")));
+    }
+
+    fn raw_snapshot(n_ents: u64, arena_len: u64, live: u64, ents: &[(u32, u32, u16)], arena: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(MAGIC);
+        for v in [1u64, 2, n_ents, arena_len, live] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for &(parent, off, len) in ents {
+            b.extend_from_slice(&parent.to_le_bytes());
+            b.extend_from_slice(&off.to_le_bytes());
+            b.extend_from_slice(&len.to_le_bytes());
+            b.extend_from_slice(&[0, 0]);
+        }
+        b.extend_from_slice(arena);
+        b
+    }
+
+    #[test]
+    fn read_from_rejects_overflowing_arena_len() {
+        const HEADER: usize = 8 + 5 * 8;
+        assert!(Index::read_from(&raw_snapshot(0, u64::MAX, 0, &[], &[])).is_none());
+        assert!(Index::read_from(&raw_snapshot(0, (usize::MAX - HEADER + 1) as u64, 0, &[], &[])).is_none());
+        // HEADER + 1 * 12 + (usize::MAX - 11) wraps to HEADER == b.len() under unchecked arithmetic
+        assert!(Index::read_from(&raw_snapshot(1, (usize::MAX - 11) as u64, 0, &[], &[])).is_none());
+        assert!(Index::read_from(&raw_snapshot(0, u32::MAX as u64 + 1, 0, &[], &[])).is_none());
+    }
+
+    #[test]
+    fn read_from_rejects_entry_offset_overflow_and_overlap() {
+        let bad_off = raw_snapshot(1, 16, 1, &[(0, u32::MAX, 10)], b"0123456789abcdef");
+        assert!(Index::read_from(&bad_off).is_none());
+
+        let overlap = raw_snapshot(2, 10, 2, &[(0, 0, 10), (0, 0, 10)], b"0123456789");
+        assert!(Index::read_from(&overlap).is_none());
+    }
+
+    #[test]
+    fn arena_fits_checks_bounds_and_overflow() {
+        assert!(arena_fits(0, 10, 10));
+        assert!(!arena_fits(10, 1, 10));
+        assert!(!arena_fits(usize::MAX, 1, usize::MAX));
+        assert!(arena_fits(MAX_ARENA, 0, MAX_ARENA));
+        assert!(!arena_fits(MAX_ARENA, 1, MAX_ARENA));
+    }
+
+    #[test]
+    fn insert_respects_arena_limit_and_reclaims_garbage() {
+        let mut idx = Index::new();
+        idx.insert_with_limit(1, 0, "aaaa", 10);
+        idx.insert_with_limit(2, 0, "bbbb", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.arena.len()), (2, 0, 8));
+
+        // exceeds limit with no garbage: must not mutate ents, live, or garbage
+        idx.insert_with_limit(3, 0, "ccc", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.ents.len()), (2, 0, 3));
+        assert_eq!((idx.get(1), idx.get(2), idx.get(3)), (Some((0, "aaaa")), Some((0, "bbbb")), None));
+
+        // replacing rec 1 with 7 bytes still exceeds limit (4 + 7 > 10): rec 1 stays intact
+        idx.insert_with_limit(1, 0, "ddddddd", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.get(1)), (2, 0, Some((0, "aaaa"))));
+
+        // replacing rec 1 with 6 bytes fits once rec 1's old 4 bytes are compacted away
+        idx.insert_with_limit(1, 0, "dddddd", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.arena.len()), (2, 0, 10));
+        assert_eq!((idx.get(1), idx.get(2)), (Some((0, "dddddd")), Some((0, "bbbb"))));
+
+        // remove rec 2 to leave 4 bytes of garbage
+        idx.remove(2);
+        assert_eq!((idx.len(), idx.garbage, idx.arena.len()), (1, 4, 10));
+
+        // 6 live + 5 new > 10: still refused without corrupting counts
+        idx.insert_with_limit(3, 0, "eeeee", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.get(3)), (1, 4, None));
+
+        // 6 live + 4 new == 10: compact() reclaims the 4 bytes of garbage and insert succeeds
+        idx.insert_with_limit(3, 0, "eeee", 10);
+        assert_eq!((idx.len(), idx.garbage, idx.arena.len()), (2, 0, 10));
+        assert_eq!((idx.get(1), idx.get(2), idx.get(3)), (Some((0, "dddddd")), None, Some((0, "eeee"))));
     }
 }
