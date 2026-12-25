@@ -39,7 +39,7 @@ pub fn updater_exe() -> PathBuf {
 
 /// `%ProgramFiles%\rust-settings\rust-settings.exe`.
 pub fn settings_exe() -> PathBuf {
-    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
+    PathBuf::from(crate::launch::program_files_dir())
         .join("rust-settings")
         .join("rust-settings.exe")
 }
@@ -95,7 +95,7 @@ pub fn notify_only_enabled() -> bool {
 
 /// `%ProgramData%\WinRust\update-state.txt` (world-readable status written by `WinRust.exe autoupdate`).
 pub fn update_state_file() -> PathBuf {
-    PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into()))
+    PathBuf::from(crate::launch::program_data_dir())
         .join("WinRust")
         .join("update-state.txt")
 }
@@ -177,7 +177,7 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
 
 /// Returns `(id, label)` for every WinRust component currently installed under `%ProgramFiles%`.
 pub fn installed_components() -> Vec<(&'static str, &'static str)> {
-    let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
+    let pf = PathBuf::from(crate::launch::program_files_dir());
     installed_components_in(&pf)
 }
 

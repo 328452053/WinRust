@@ -13,14 +13,14 @@ pub enum CompState {
 
 /// Returns the executable paths belonging to a component id under `%ProgramFiles%`.
 pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
-    let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
+    let pf = PathBuf::from(crate::launch::program_files_dir());
     match id {
         "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe")],
         "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
         "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
         "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
         "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
-        "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe")],
+        "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")],
         "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
         "photoview" => vec![pf.join(r"photoview\photoview.exe")],
         "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
@@ -120,7 +120,7 @@ pub fn component_statuses(latest: Option<&str>) -> Vec<(&'static str, &'static s
 /// Reads the most recent `autoupdate:` line from `%ProgramData%\plugin-launcher\install.log`
 /// (legacy releases write there instead of `update-state.txt`).
 pub fn read_last_install_log_autoupdate() -> Option<String> {
-    let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+    let pd = crate::launch::program_data_dir();
     let log = fs::read_to_string(PathBuf::from(pd).join(r"plugin-launcher\install.log")).ok()?;
     let line = log.lines().rev().find(|l| l.contains("autoupdate:"))?;
     let msg = line.split_once("autoupdate:").map(|(_, rest)| rest.trim()).unwrap_or(line.trim());
@@ -199,21 +199,21 @@ pub fn restart_stale_component(
     std::thread::sleep(std::time::Duration::from_millis(250));
 
     if need_overlay && !run_task("rs-overlay") {
-        let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
+        let pf = PathBuf::from(crate::launch::program_files_dir());
         let sh = pf.join(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
         // shows error -2147219195 when Explorer is replaced by WinRust.
         if !(sh.is_file() && crate::launch::executable_args(&sh, &["--overlay"])) {
-            let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
+            let pd = crate::launch::program_data_dir();
             let lnk = PathBuf::from(pd).join(r"plugin-launcher\rs-overlay.lnk");
             if lnk.is_file() {
-                let _ = std::process::Command::new("explorer.exe").arg(&lnk).spawn();
+                let _ = std::process::Command::new(crate::launch::system_program("explorer.exe")).arg(&lnk).spawn();
             }
         }
     }
     if need_rs_search && run_task_prefix("rs-search-") == 0 {
         use std::os::windows::process::CommandExt;
-        let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
+        let pf = PathBuf::from(crate::launch::program_files_dir());
         let rs = pf.join(r"rs-search\rs.exe");
         if rs.is_file() {
             let _ = std::process::Command::new(rs).arg("--install").creation_flags(0x0800_0000).status();
@@ -278,5 +278,19 @@ pub fn restart_all_stale_components(
         }
     }
     if errs.is_empty() { Ok(restarted) } else { Err(errs.join("; ")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rust_settings_component_tracks_wallpaper_player() {
+        let pf = PathBuf::from(crate::launch::program_files_dir());
+        assert_eq!(
+            component_exe_paths("rust-settings"),
+            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")]
+        );
+    }
 }
 

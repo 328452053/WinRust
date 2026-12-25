@@ -1,7 +1,6 @@
 //! Release version parsing, friendly update error formatting, and unelevated GitHub check.
 use super::write_update_state;
 use crate::t;
-use std::path::PathBuf;
 
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
@@ -211,8 +210,7 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
         return Err(no_release_for_cpu());
     }
     let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
-    let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\curl.exe");
-    let out = std::process::Command::new(curl)
+    let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
         .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
         .creation_flags(0x0800_0000)
         .output()
