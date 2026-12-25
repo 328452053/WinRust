@@ -153,7 +153,13 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
         (_, false) => "DarkMode_Explorer",
         _ => "Explorer",
     };
+    // a box of several lines has a scroll bar, which stays white in DarkMode_CFD
+    let many = class == "edit" && unsafe { GetWindowLongW(h, GWL_STYLE) } & ES_MULTILINE != 0;
+    let theme = if many && theme == "DarkMode_CFD" { "DarkMode_Explorer" } else { theme };
     unsafe { SetWindowTheme(h, w(theme).as_ptr(), null()) };
+    if many || class == "listbox" {
+        unsafe { SetWindowSubclass(h, Some(edge_proc), 2, 0) };
+    }
     match class.as_str() {
         "richedit50w" => colour(h),
         "syslistview32" => {
@@ -225,7 +231,7 @@ fn restyle(main: HWND) {
 
 
 mod paint;
-use paint::{draw_button, draw_menu, header_proc, measure_menu};
+use paint::{draw_button, draw_menu, edge_proc, header_proc, measure_menu};
 
 unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == style::msg() {
