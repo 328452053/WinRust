@@ -9,8 +9,12 @@
 use super::*;
 use std::sync::Mutex;
 
+mod draw;
 mod net;
+mod parts;
+pub(crate) use net::island_stats;
 use net::{Rates, net_octets, rates};
+use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
@@ -182,26 +186,6 @@ fn mem_load() -> u32 {
     m.dwMemoryLoad
 }
 
-/// The island's line, "CPU 12%  RAM 40%  ↓2K ↑15K", read at most once a second. It keeps its own last readings: the
-/// bar's pills keep theirs, and two readers of one pair would each measure only part of the interval.
-pub(crate) fn island_stats() -> String {
-    type Last = (std::time::Instant, (u64, u64), String);
-    static NET: Mutex<Rates> = Mutex::new(None);
-    static LAST: Mutex<Option<Last>> = Mutex::new(None);
-    let mut last = LAST.lock().unwrap();
-    let now = std::time::Instant::now();
-    if let Some(l) = last.as_ref().filter(|l| now.duration_since(l.0).as_millis() < 1000) {
-        return l.2.clone();
-    }
-    let (cpu, net, mem) = (cpu_times(), rates(&mut NET.lock().unwrap(), net_octets()), mem_load());
-    // a rate needs two readings
-    let load = last.as_ref().map_or("–".into(), |l| format!("{}%", busy(l.1, cpu)));
-    let (down, up) = net.map_or(("–".into(), "–".into()), |(d, u)| (rate(d), rate(u)));
-    let text = format!("CPU {load}   RAM {mem}%   ↓{down} ↑{up}");
-    *last = Some((now, cpu, text.clone()));
-    text
-}
-
 fn own() -> (Vec<String>, bool) {
     let mut changed = false;
     let mut v = Vec::new();
@@ -277,23 +261,6 @@ fn parse(s: &str) -> Vec<String> {
 const PAD: i32 = 10; // inside a pill, each side
 const GAP: i32 = 4;
 
-/// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
-fn sample(s: &str) -> &str {
-    if s.contains('\n') {
-        "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
-    } else if s.starts_with("CPU ") {
-        "CPU 100%"
-    } else if s.starts_with("RAM ") {
-        "RAM 100%"
-    } else if s.starts_with("GPU ") {
-        "GPU 100%"
-    } else if s.starts_with('↓') {
-        "↓999M ↑999M"
-    } else {
-        s // a mod's own text: no pattern to widen it to, the latch below keeps it from wobbling
-    }
-}
-
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
 /// The pill widths by the digit cell they were latched at: bars on monitors of different scales must not reset each other's.
 static SLOTS: Mutex<Latched> = Mutex::new(Latched::new());
@@ -315,7 +282,9 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     let widths = latched(&mut all, cell, t.len());
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
-        let want = if sam.contains('\n') {
+        let want = if let Some(p) = winrust_common::mods::parts::decode(s) {
+            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(PAD)
+        } else if sam.contains('\n') {
             sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
         } else {
             (unsafe { text_size(dc, f, sam).0 }) + 2 * sc(PAD)
@@ -355,10 +324,14 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
     let mut x = x0 + meter + sc(GAP);
     let (pt, pb) = (top + sc(4), bot - sc(4));
     for (i, s) in t.iter().enumerate() {
-        let r = RECT { left: x, top: pt, right: x + ws.get(i).copied().unwrap_or(0), bottom: pb };
-        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, mix(pal().bg, pal().hover, 0.8), sc(8)); }
+        let w = ws.get(i).copied().unwrap_or(0);
+        let r = RECT { left: x, top: pt, right: x + w, bottom: pb };
+        let pill = mix(pal().bg, pal().hover, 0.8);
+        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
-        if s.contains('\n') {
+        if let Some(p) = winrust_common::mods::parts::decode(s) {
+            draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
+        } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;
             for (k, l) in s.lines().enumerate() {

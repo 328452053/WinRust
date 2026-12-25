@@ -143,6 +143,8 @@ pub fn installed(file: &str) -> bool {
     safe_file(file) && dir().is_some_and(|d| d.join(file).is_file())
 }
 
+pub mod parts;
+
 pub const WIDGETS_FILE: &str = "widgets.txt";
 pub const MAX_WIDGETS: usize = 6;
 pub const MAX_WIDGET_CHARS: usize = 40;
@@ -152,19 +154,27 @@ pub fn widgets_file() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join("WinRust").join(WIDGETS_FILE))
 }
 
-/// Keeps the first non-empty trimmed line of each item, capped to `MAX_WIDGET_CHARS` characters and `MAX_WIDGETS` entries.
+/// One widget's line kept to the limits: a text cut to `MAX_WIDGET_CHARS` characters, a drawn one (`parts`) to its own limits.
+fn capped(line: &str) -> String {
+    match parts::decode(line) {
+        Some(p) => parts::encode(&p, MAX_WIDGET_CHARS),
+        None => line.chars().take(MAX_WIDGET_CHARS).collect(),
+    }
+}
+
+/// Keeps the first non-empty trimmed line of each item, capped (`capped`), at most `MAX_WIDGETS` entries.
 pub fn format_widgets<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
     let mut out = String::new();
-    for item in items.into_iter().filter_map(|s| s.lines().map(str::trim).find(|l| !l.is_empty())).take(MAX_WIDGETS) {
-        out.extend(item.chars().take(MAX_WIDGET_CHARS));
+    for item in items.into_iter().filter_map(|s| s.lines().map(str::trim).find(|l| !l.is_empty())).map(capped).filter(|l| !l.is_empty()).take(MAX_WIDGETS) {
+        out.push_str(&item);
         out.push('\n');
     }
     out
 }
 
-/// Reads up to `MAX_WIDGETS` non-empty trimmed lines, each capped to `MAX_WIDGET_CHARS` characters.
+/// Reads up to `MAX_WIDGETS` non-empty trimmed lines, each capped (`capped`).
 pub fn parse_widgets(text: &str) -> Vec<String> {
-    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.chars().take(MAX_WIDGET_CHARS).collect()).take(MAX_WIDGETS).collect()
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(capped).filter(|l| !l.is_empty()).take(MAX_WIDGETS).collect()
 }
 
 pub fn write_widgets_in(dir: &std::path::Path, text: &str) -> std::io::Result<()> {
@@ -263,6 +273,18 @@ mod tests {
         let long = "é".repeat(MAX_WIDGET_CHARS + 10);
         let capped = format_widgets([long.as_str()]);
         assert_eq!(parse_widgets(&capped)[0].chars().count(), MAX_WIDGET_CHARS);
+    }
+
+    #[test]
+    fn a_drawn_widget_keeps_its_parts_through_the_file() {
+        use parts::{Part, decode, encode};
+        let drawn = encode(&[Part::Graph(vec![10; 12]), Part::Text("x".repeat(60)), Part::Battery(80, true)], 100);
+        assert!(drawn.chars().count() > MAX_WIDGET_CHARS); // longer than a text may be
+        let back = parse_widgets(&format_widgets([drawn.as_str(), "RAM 40%"]));
+        assert_eq!(back.len(), 2);
+        let p = decode(&back[0]).unwrap();
+        assert_eq!(p, vec![Part::Graph(vec![10; 12]), Part::Text("x".repeat(MAX_WIDGET_CHARS)), Part::Battery(80, true)]);
+        assert_eq!(back[1], "RAM 40%");
     }
 
     #[test]
