@@ -1,12 +1,16 @@
 use crate::typeahead;
 use std::time::{Duration, Instant};
 use winapi::shared::windef::HWND;
-use super::*;
+use super::{*, navigate::{Side, side_key}};
 
 impl App {
-    pub fn on_key(&self, hwnd: HWND, vk: u32) {
+    /// `held`: the key repeats because it is held down.
+    pub fn on_key(&self, hwnd: HWND, vk: u32, held: bool) {
         use winrust_common::shortcuts::{current_mods, get, Action, MOD_ALT, MOD_CONTROL, MOD_WIN};
         let mods = current_mods();
+        if self.window_key(vk, mods) {
+            return;
+        }
         let (page, n) = {
             let ui = self.ui.borrow();
             (ui.page, ui.rows.len())
@@ -21,8 +25,10 @@ impl App {
         }
         if self.ui.borrow().has_table() && n > 0 {
             if get(Action::TaskmgrEndTask).matches(mods, vk) {
-                self.do_act(Act::EndTask);
-                self.invalidate();
+                if !held {
+                    self.do_act(Act::EndTask);
+                    self.invalidate();
+                }
                 return;
             }
             if get(Action::TaskmgrRefresh).matches(mods, vk) {
@@ -84,32 +90,22 @@ impl App {
             VK_HOME => Some(0),
             VK_END => Some(n - 1),
             VK_RIGHT | VK_LEFT => {
-                let key = self.ui.borrow().sel.clone();
-                if let Some(k) = key {
-                    let want_open = vk as i32 == VK_RIGHT;
-                    let open = self.ui.borrow().expanded.contains(&k);
-                    if want_open != open && matches!(page, Page::Processes | Page::Users) {
-                        self.toggle_expand(&k);
+                let side = cur.map_or(Side::Stay, |c| side_key(&self.ui.borrow().rows, c, vk as i32 == VK_RIGHT));
+                match side {
+                    Side::Toggle => {
+                        let key = self.ui.borrow().sel.clone();
+                        key.iter().for_each(|k| self.toggle_expand(k));
+                        None
                     }
+                    Side::Go(t) => Some(t),
+                    Side::Stay => None,
                 }
-                None
             }
             _ => None,
         };
         if let Some(t) = target {
-            let mut ui = self.ui.borrow_mut();
-            let t = skip_header(&ui.rows, t, !matches!(vk as i32, VK_UP | VK_PRIOR)); // the section headings are no rows to land on
-            ui.sel = Some(ui.rows[t].key.clone());
-            // держим выбранную строку в видимой области
-            if let Some(lay) = ui.lay.clone() {
-                let rh = (ROW_H * self.scale).round();
-                let (top, bot) = (t as f64 * rh, (t as f64 + 1.0) * rh);
-                if top < ui.scroll {
-                    ui.scroll = top;
-                } else if bot > ui.scroll + lay.rows_area.h() as f64 {
-                    ui.scroll = bot - lay.rows_area.h() as f64;
-                }
-            }
+            let t = skip_header(&self.ui.borrow().rows, t, !matches!(vk as i32, VK_UP | VK_PRIOR)); // the section headings are no rows to land on
+            self.select_row(t);
         }
         self.invalidate();
     }
