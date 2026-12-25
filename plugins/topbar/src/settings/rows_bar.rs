@@ -126,7 +126,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }),
     ]);
     if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac) {
-        rows.push(toggle(t!("Floating bar", "Floating bar", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель"), st::floating(), || {
+        rows.push(toggle(t!("Плавающая панель", "Floating bar", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель"), st::floating(), || {
             st::set_floating(!st::floating());
             relook(true);
         }));
