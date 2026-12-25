@@ -82,7 +82,7 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
         icon_path: members.iter().find_map(|p| p.exe.clone()),
         cells: vec![name, status.into(), fmt_cpu(cpu), fmt_mem_ru(mem), fmt_disk_ru(disk), fmt_net_ru(net, etw), if gpu >= 0.05 { format!("{}%", dec(gpu as f64, 0)) } else { "0%".into() }, suspect::label(sev).to_string()],
         heat: vec![None, None, Some((cpu as f64, 40.0)), Some((mem as f64, 1.5e9)), Some((disk, 5e6)), Some((net, 5e6)), Some((gpu as f64, 40.0)), None],
-        sortv: vec![f64::NAN, f64::NAN, cpu as f64, mem as f64, disk, net, gpu as f64, sev as f64],
+        sortv: vec![f64::NAN, f64::NAN, tenths(cpu as f64), shown_mem(mem), tenths(disk / 1_048_576.0), tenths(net * 8.0 / 1e6), (gpu as f64).round(), sev as f64],
         sev,
         tip: tip_for(members, members.len() > 1),
         pids: members.iter().map(|p| p.pid).collect(),
@@ -143,12 +143,29 @@ pub fn skip_header(rows: &[Row], t: usize, down: bool) -> usize {
     ahead.or_else(|| if down { (0..t).rev().find(|&i| !rows[i].header) } else { (t + 1..rows.len()).find(|&i| !rows[i].header) }).unwrap_or(t)
 }
 
+/// Sort values are rounded as the cell is: a process at 0.01% and one at 0.02% both read "0%", and sorting by the digits
+/// nobody sees would swap them on every tick.
+pub(super) fn tenths(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
+/// The same for memory, see `fmt_mem_ru`.
+pub(super) fn shown_mem(bytes: u64) -> f64 {
+    let mb = bytes as f64 / 1_048_576.0;
+    if mb >= 100.0 { mb.round() } else { tenths(mb) }
+}
+
+/// Sorts by a column. Processes and services that are equal there go by name and PID: they come out of hash maps, so without
+/// it the many rows at 0% would change places on every tick. An unknown number (NaN among numbers) is last in both directions.
 pub(super) fn sort_rows<T>(rows: &mut [T], (ci, desc): (usize, bool), row: impl Fn(&T) -> &Row) {
     if rows.len() < 2 {
         return;
     }
     let number = |item: &T| row(item).sortv.get(ci).copied().unwrap_or(f64::NAN);
     let text = |item: &T| row(item).cells.get(ci).map(|s| s.to_lowercase());
+    if rows.iter().any(|item| !row(item).pids.is_empty()) {
+        rows.sort_by_cached_key(|item| (row(item).cells.first().map(|s| s.to_lowercase()), row(item).pids.iter().min().copied()));
+    }
     // Cache Unicode lowercase keys once per row only for entirely textual columns.
     if rows.iter().all(|item| number(item).is_nan()) {
         if desc {
@@ -160,8 +177,8 @@ pub(super) fn sort_rows<T>(rows: &mut [T], (ci, desc): (usize, bool), row: impl 
     }
     rows.sort_by(|a, b| {
         let (x, y) = (number(a), number(b));
-        let o = if x.is_nan() || y.is_nan() { text(a).cmp(&text(b)) } else { x.total_cmp(&y) };
-        if desc { o.reverse() } else { o }
+        let o = if desc { y.total_cmp(&x) } else { x.total_cmp(&y) };
+        x.is_nan().cmp(&y.is_nan()).then(o)
     });
 }
 
@@ -174,26 +191,29 @@ pub(super) fn sort_pairs(v: &mut [(Row, Vec<Row>)], sort: (usize, bool)) {
 
 /// Keeps the rows in the order the user is looking at (and pointing at / selecting) while the numbers keep
 /// refreshing, so the list does not jump under the cursor every tick. Rows that appeared meanwhile go right
-/// after their group head (keys are `group#pid`) or, for brand-new groups, at the end.
+/// after their group head (keys are `group#pid`) or, for brand-new groups, at the end of their section: every row
+/// stays under the heading it was built under, also when its process has just opened its first window.
 pub fn keep_order(rows: Vec<Row>, order: &[String]) -> Vec<Row> {
     let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
-    let tail = (order.len() * 2) as f64 + 2.0;
-    let mut ranked: Vec<(f64, usize, Row)> = rows
+    let mut section = 0;
+    let mut ranked: Vec<((usize, usize), Row)> = rows
         .into_iter()
-        .enumerate()
-        .map(|(i, r)| {
-            let rank = if let Some(&p) = pos.get(r.key.as_str()) {
-                p as f64 * 2.0
-            } else if let Some(&p) = r.key.split_once('#').and_then(|(parent, _)| pos.get(parent)) {
-                p as f64 * 2.0 + 1.0
+        .map(|r| {
+            section += usize::from(r.header);
+            let rank = if r.header {
+                0
+            } else if let Some(&p) = pos.get(r.key.as_str()) {
+                p * 2 + 1
+            } else if let Some(&p) = r.key.rsplit_once('#').filter(|_| r.depth > 0).and_then(|(parent, _)| pos.get(parent)) {
+                p * 2 + 2
             } else {
-                tail
+                usize::MAX
             };
-            (rank, i, r)
+            ((section, rank), r)
         })
         .collect();
-    ranked.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    ranked.into_iter().map(|(_, _, r)| r).collect()
+    ranked.sort_by_key(|(rank, _)| *rank); // stable: new rows keep the order they were built in
+    ranked.into_iter().map(|(_, r)| r).collect()
 }
 
 
@@ -236,5 +256,34 @@ mod tests {
         sort_pairs(&mut groups, (0, false));
         assert!(groups[0].0.cells.is_empty());
         assert_eq!(names(&groups[1].1), ["a", "B", "b"]);
+    }
+
+    #[test]
+    fn unknown_numbers_are_last_in_both_directions() {
+        let num = |name: &str, v: f64| Row { key: name.into(), cells: vec![name.into(), String::new()], sortv: vec![f64::NAN, v], ..Default::default() };
+        for (desc, want) in [(false, ["low", "high", "none", "none2"]), (true, ["high", "low", "none", "none2"])] {
+            let mut rows = vec![num("none", f64::NAN), num("high", 9.0), num("none2", f64::NAN), num("low", 1.0)];
+            sort_rows(&mut rows, (1, desc), |r| r);
+            assert_eq!(rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), want);
+        }
+    }
+
+    #[test]
+    fn what_reads_the_same_sorts_the_same() {
+        assert_eq!(tenths(0.01), tenths(0.049));
+        assert!(tenths(0.06) > tenths(0.01));
+        assert_eq!(shown_mem(200 << 20), shown_mem((200 << 20) + 9000));
+        assert!(shown_mem(99 << 20) < shown_mem(100 << 20) && shown_mem(73 << 20) < shown_mem((73 << 20) + 200_000));
+    }
+
+    #[test]
+    fn a_held_list_keeps_every_row_under_its_heading() {
+        let head = |k: &str| Row { key: k.into(), header: true, ..Default::default() };
+        let row = |k: &str, depth| Row { key: k.into(), depth, ..Default::default() };
+        let order: Vec<String> = ["bg", "b", "a", "a#1", "tool"].map(String::from).to_vec();
+        // meanwhile the first window opened: "win" is new, "tool" got a window, "a" has one more process
+        let rows = vec![head("windows"), row("tool", 0), row("win", 0), head("bg"), row("a", 0), row("a#1", 1), row("a#2", 1), row("b", 0), row("new", 0)];
+        let got: Vec<String> = keep_order(rows, &order).into_iter().map(|r| r.key).collect();
+        assert_eq!(got, ["windows", "tool", "win", "bg", "b", "a", "a#2", "a#1", "new"]);
     }
 }

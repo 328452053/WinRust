@@ -378,6 +378,29 @@ mod tests {
         assert!(rows2.iter().filter(|r| r.depth == 1).count() == mine.pids.len());
     }
 
+    /// `n` idle processes of `kinds` programs, listed in another order when `turned`: what two polls of a quiet system give.
+    fn idle(n: u32, kinds: u32, turned: bool) -> Data {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.procs = (1..=n).map(|i| Proc {
+            pid: i * 4, ppid: 0, name: format!("app{:02}.exe", i % kinds), exe: Some(format!(r"C:\no\such\folder\app{:02}.exe", i % kinds)), cpu: 0.0, avg: 0.0,
+            mem: 50 << 20, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0, reasons: vec![], title: None, user: "u".into(),
+        }).collect();
+        if turned {
+            d.procs.reverse();
+        }
+        d
+    }
+
+    #[test]
+    fn equal_rows_keep_their_places_from_tick_to_tick() {
+        let (one, two) = (idle(120, 40, false), idle(120, 40, true));
+        for page in [Page::Processes, Page::Users, Page::Details] {
+            let exp = HashSet::from(["app07.exe".to_string(), "user:u".to_string()]);
+            let keys = |d: &Data| build_rows(d, &BuildCtx { page, search: "", expanded: &exp, sort: default_sort(page) }).into_iter().map(|r| r.key).collect::<Vec<_>>();
+            assert_eq!(keys(&one), keys(&two), "{page:?}");
+        }
+    }
+
     fn r(key: &str, depth: u8) -> Row {
         Row { key: key.into(), depth, ..Default::default() }
     }

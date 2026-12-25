@@ -1,8 +1,8 @@
 use crate::{data::*, suspect};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{
     Page, Row, dec, exe_from_command, fmt_cpu, fmt_disk_ru, fmt_mem_ru,
-    rows::{child_name, friendly, host_of, is_webview, matches, proc_row, section, sort_pairs, sort_rows},
+    rows::{child_name, friendly, host_of, is_webview, matches, proc_row, section, shown_mem, sort_pairs, sort_rows, tenths},
 };
 
 pub struct BuildCtx<'a> {
@@ -17,7 +17,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
     let q = c.search.trim().to_lowercase();
     let mut rows: Vec<Row> = match c.page {
         Page::Processes => {
-            let mut groups: HashMap<String, Vec<&Proc>> = HashMap::new();
+            let mut groups: BTreeMap<String, Vec<&Proc>> = BTreeMap::new();
             let by_pid: HashMap<u32, &Proc> = d.procs.iter().map(|p| (p.pid, p)).collect();
             for p in &d.procs {
                 groups.entry(group_key(&host_of(&by_pid, p).name)).or_default().push(p);
@@ -30,7 +30,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 if !q.is_empty() && !members.iter().any(|p| matches(d, p, &q) || sev_hit(p)) {
                     continue;
                 }
-                members.sort_by(|a, b| is_webview(a).cmp(&is_webview(b)).then(b.cpu.total_cmp(&a.cpu))); // the app names the group
+                members.sort_by_key(|p| (is_webview(p), p.pid)); // the app names the group, always the same process of it
                 let multi = members.len() > 1;
                 let base = if members[0].name.eq_ignore_ascii_case("svchost.exe") { t!("Узел службы", "Service host", ja: "サービス ホスト", pt: "Host de serviço", zh: "服务主机", es: "Host de servicio", de: "Dienst-Host", fr: "Hôte de service", tr: "Hizmet ana bilgisayarı", tw: "服務主機", uk: "Вузол служби").to_string() } else { friendly(d, members[0]) };
                 let name = if multi { format!("{base} ({})", members.len()) } else if members[0].name.eq_ignore_ascii_case("svchost.exe") { child_name(d, members[0]) } else { members[0].title.clone().filter(|_| false).unwrap_or(base) };
@@ -53,7 +53,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             windows.into_iter().chain(background).collect()
         }
         Page::Users => {
-            let mut groups: HashMap<String, Vec<&Proc>> = HashMap::new();
+            let mut groups: BTreeMap<String, Vec<&Proc>> = BTreeMap::new();
             for p in &d.procs {
                 groups.entry(p.user.clone()).or_default().push(p);
             }
@@ -62,7 +62,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 if !q.is_empty() && !user.to_lowercase().contains(&q) && !members.iter().any(|p| matches(d, p, &q)) {
                     continue;
                 }
-                members.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+                members.sort_by_key(|p| p.pid);
                 let key = format!("user:{user}");
                 let expanded = c.expanded.contains(&key);
                 let mut head = proc_row(d, key.clone(), 0, user.clone(), &members, true, expanded);
@@ -84,7 +84,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 key: p.pid.to_string(),
                 icon_path: p.exe.clone(),
                 cells: vec![p.name.clone(), p.pid.to_string(), (if d.suspended.contains(&p.pid) { t!("Приостановлен", "Suspended", ja: "中断中", pt: "Suspenso", zh: "已挂起", es: "Suspendido", de: "Angehalten", fr: "Suspendu", tr: "Askıya alınmış", tw: "已暫停", uk: "Призупинено") } else { t!("Выполняется", "Running", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується") }).into(), fmt_cpu(p.cpu), fmt_mem_ru(p.mem), fmt_mem_ru(p.commit), fmt_disk_ru(p.disk), process_cmd(d, p.pid)],
-                sortv: vec![f64::NAN, p.pid as f64, f64::NAN, p.cpu as f64, p.mem as f64, p.commit as f64, p.disk, f64::NAN],
+                sortv: vec![f64::NAN, p.pid as f64, f64::NAN, tenths(p.cpu as f64), shown_mem(p.mem), shown_mem(p.commit), tenths(p.disk / 1_048_576.0), f64::NAN],
                 pids: vec![p.pid],
                 heat: vec![None; 8],
                 ..Default::default()
@@ -97,7 +97,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             .map(|s| Row {
                 key: s.name.clone(),
                 cells: vec![s.name.clone(), if s.pid != 0 { s.pid.to_string() } else { String::new() }, s.display.clone(), (if s.running { t!("Выполняется", "Running", ja: "実行中", pt: "Em execução", zh: "正在运行", es: "En ejecución", de: "Wird ausgeführt", fr: "En cours d’exécution", tr: "Çalışıyor", tw: "執行中", uk: "Виконується") } else { t!("Остановлена", "Stopped", ja: "停止", pt: "Parado", zh: "已停止", es: "Detenido", de: "Beendet", fr: "Arrêté", tr: "Durmuş", tw: "已停止", uk: "Зупинено") }).into()],
-                sortv: vec![f64::NAN, s.pid as f64, f64::NAN, f64::NAN],
+                sortv: vec![f64::NAN, if s.pid != 0 { s.pid as f64 } else { f64::NAN }, f64::NAN, f64::NAN],
                 pids: vec![s.pid],
                 heat: vec![None; 4],
                 aux: s.name.clone(),
@@ -122,7 +122,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                     key: s.key(),
                     icon_path: exe,
                     cells: vec![s.name.clone(), company, (if s.enabled { t!("Включено", "Enabled", ja: "有効", pt: "Ativada", zh: "已启用", es: "Habilitada", de: "Aktiviert", fr: "Activé", tr: "Etkin", tw: "已啟用", uk: "Увімкнено") } else { t!("Отключено", "Disabled", ja: "無効", pt: "Desativada", zh: "已禁用", es: "Deshabilitada", de: "Deaktiviert", fr: "Désactivé", tr: "Devre dışı", tw: "已停用", uk: "Вимкнено") }).into(), impact_txt, s.command.clone()],
-                    sortv: vec![f64::NAN, f64::NAN, f64::NAN, impact.unwrap_or(0) as f64, f64::NAN],
+                    sortv: vec![f64::NAN, f64::NAN, f64::NAN, impact.map_or(f64::NAN, |ms| ms as f64), f64::NAN],
                     heat: vec![None; 5],
                     tip: tf!("Источник: {}.{}", "Source: {}.{}", ja: "ソース: {}.{}", pt: "Fonte: {}.{}", zh: "来源：{}.{}", es: "Origen: {}.{}", de: "Quelle: {}.{}", fr: "Source : {}.{}", tr: "Kaynak: {}.{}", tw: "來源：{}.{}", uk: "Джерело: {}.{}", s.source_label(), if s.needs_admin() && !d.is_admin { t!(" Для изменения нужны права администратора.", " Administrator rights are needed to change it.", ja: " 変更するには管理者権限が必要です。", pt: " São necessários direitos de administrador para alterar isso.", zh: " 更改此项需要管理员权限。", es: " Se necesitan permisos de administrador para cambiarlo.", de: " Zum Ändern sind Administratorrechte erforderlich.", fr: " Les droits d’administrateur sont requis pour le modifier.", tr: " Değiştirmek için yönetici izni gerekiyor.", tw: " 變更此項目需要系統管理員權限。", uk: " Для зміни потрібні права адміністратора.") } else { "" }),
                     ..Default::default()
