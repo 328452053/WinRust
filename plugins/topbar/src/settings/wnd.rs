@@ -189,6 +189,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_KEYDOWN => {
             autoscroll(h, false, 0, 0); // any key lets go of the autoscroll, Esc included
+            SPACE_USED.set(false);
             if FIELD.with(|f| f.borrow().is_some()) {
                 field_key(h, wp as u16);
             } else {
@@ -204,14 +205,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 field_char(h, wp as u32);
                 return 0;
             }
-            // the search takes what is typed wherever the keyboard sits: Backspace erases, Enter and Esc stay WM_KEYDOWN's
+            // the search takes what is typed wherever the keyboard sits: Backspace erases; Tab, Enter, Esc and the Space of a
+            // row stay WM_KEYDOWN's
             let c = wp as u32;
+            if c < 32 && c != 8 || c == 32 && SPACE_USED.get() {
+                return 0;
+            }
             match c {
                 8 => {
                     Q.with_borrow_mut(|q| { q.pop(); });
                 }
-                13 | 27 => {}
-                _ => if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
+                _ => if let Some(ch) = char::from_u32(c) {
                     Q.with_borrow_mut(|q| if q.chars().count() < 64 { q.push(ch) });
                 }
             }
