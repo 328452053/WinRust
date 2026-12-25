@@ -3,7 +3,7 @@
 use super::*;
 use winrust_common::{t, tf};
 use windows_sys::Win32::Graphics::Gdi::{DrawTextW, DT_LEFT, DT_SINGLELINE, DT_VCENTER};
-use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, WS_BORDER, WS_CHILD, WS_VISIBLE, GetWindowTextW, GetWindowTextLengthW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, WS_BORDER, WS_CHILD, WS_VISIBLE, GetWindowTextW, GetWindowTextLengthW};
 
 const IW: i32 = 520;
 const IH: i32 = 460;
@@ -59,7 +59,7 @@ pub unsafe fn open(main: HWND) {
     ss(|s| *s = St { hwnd: hw as isize, _main: main as isize, scale: sc, typ: 0, ..Default::default() });
     restyle(hw);
     let p = |v: i32| (v as f32 * sc).round() as i32;
-    let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOVSCROLL as u32,
+    let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOHSCROLL as u32,
         p(24), p(150), p(IW - 48), p(28), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_TITLE.store(et as isize, std::sync::atomic::Ordering::Relaxed);
     let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
