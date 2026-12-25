@@ -10,6 +10,8 @@ use windows_sys::Win32::{
 };
 use winrust_common::t;
 
+thread_local!(static WHEEL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }); // what is left of a row over the playlist
+
 pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_ERASEBKGND => 1,
@@ -183,7 +185,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             unsafe { ScreenToClient(h, &mut pt) };
             if g.list_shown && draw::inside(&g.playlist, (pt.x, pt.y)) {
                 let delta = (wp >> 16) as i16 as i32;
-                let by = if delta > 0 { -3 } else { 3 };
+                // three rows a notch; touchpads and fine wheels send small parts of one
+                let rest = WHEEL.get();
+                let sum = delta * 3 + if rest.signum() == delta.signum() { rest } else { 0 };
+                WHEEL.set(sum % 120);
+                let by = -(sum / 120);
                 let count = LIST.with_borrow(Vec::len);
                 let max = count.saturating_sub(g.visible) as i32;
                 UI.with_borrow_mut(|u| u.scroll = (u.scroll as i32 + by).clamp(0, max) as usize);
