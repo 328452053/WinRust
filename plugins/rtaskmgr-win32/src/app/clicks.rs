@@ -182,6 +182,9 @@ impl App {
 
 
     pub(super) fn on_button(&self, hwnd: HWND, b: Btn) {
+        if self.ui.borrow().sel.is_some() && !self.btn_enabled(&self.ui.borrow(), &self.data.borrow(), b) {
+            return; // grey; with nothing selected the click says to select a row
+        }
         match b {
             Btn::RunTask => self.do_act(Act::RunTask),
             Btn::EndTask => self.do_act(Act::EndTask),
@@ -210,7 +213,7 @@ impl App {
         match id {
             SettingId::Theme => {
                 let ctl_l = r.r - (200.0 * self.scale) as i32;
-                if x < ctl_l { return; } // the name of the setting, not one of its buttons
+                if x < ctl_l || crate::ui::theme_fixed() { return; } // the name of the setting, not one of its buttons
                 let seg = ((x - ctl_l) / (((200.0 * self.scale) as i32 - (16.0 * self.scale) as i32) / 3).max(1)).clamp(0, 2);
                 self.do_act(Act::SetTheme(seg as u8));
             }

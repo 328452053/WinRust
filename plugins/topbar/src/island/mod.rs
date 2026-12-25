@@ -12,9 +12,11 @@
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
+use crate::agent;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+mod card;
 mod draw;
 mod feed;
 mod gfx;
@@ -58,6 +60,7 @@ const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
 const WM_KEYS: u32 = WM_APP + 42; // from the keyboard hook: wp 0 = a volume key, otherwise the lock virtual key
 const WM_LOCK_STATE: u32 = WM_APP + 43; // wp is the key, lp is the new toggle state
+const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
@@ -87,6 +90,8 @@ enum Size {
     Compact,
     Hud,
     Expanded,
+    Agent, // the clock pill's place while a Claude Code session is busy
+    Card,  // a permission request of Claude Code
 }
 
 /// What the open island's buttons do.
@@ -101,6 +106,9 @@ enum Btn {
     Shot,
     Timer,
     Date, // the date under the clock: opens the month
+    Deny,
+    Term,
+    Allow,
 }
 
 /// A change the island shows for a moment: an icon with a level (0..100) or, when the level is -1, a line of text.

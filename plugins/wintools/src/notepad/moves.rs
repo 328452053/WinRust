@@ -78,6 +78,7 @@ pub(super) fn insert_now() {
         GetDateFormatEx(null(), DATE_SHORTDATE, null(), null(), date.as_mut_ptr(), 80, null());
     }
     send(edit(), EM_REPLACESEL, 1, w(&format!("{} {}", from_w(&time), from_w(&date))).as_ptr() as isize);
+    invalidate_place();
 }
 
 #[cfg(test)]

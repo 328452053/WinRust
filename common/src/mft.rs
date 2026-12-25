@@ -174,6 +174,12 @@ fn is_ntfs(drive: char) -> Option<bool> {
     Some(String::from_utf16_lossy(&fs[..len]).eq_ignore_ascii_case("NTFS"))
 }
 
+fn run_byte_offset(lcn: u64, cl: u64, len: u64) -> Option<i64> {
+    let pos = i64::try_from(lcn.checked_mul(cl)?).ok()?;
+    pos.checked_add(i64::try_from(len).ok()?)?;
+    Some(pos)
+}
+
 fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
@@ -199,10 +205,10 @@ fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     let (mut idx, mut buf) = (0u32, vec![0u8; 4 << 20]);
     let (mut seen, mut magic) = (0u32, 0u32);
     for (lcn, clusters) in runs {
-        let mut len = (clusters * cl).min(left);
+        let mut len = clusters.saturating_mul(cl).min(left);
         left -= len;
         if lcn == 0 { idx += (len / rs as u64) as u32; continue; } // sparse hole
-        let mut pos = (lcn * cl) as i64;
+        let mut pos = run_byte_offset(lcn, cl, len).ok_or_else(|| t!("смещение фрагмента MFT выходит за пределы допустимого диапазона", "MFT data run byte offset overflow", ja: "MFT データランのバイトオフセットがオーバーフローしました", pt: "estouro no deslocamento de bytes do trecho de dados da MFT", zh: "MFT 数据运行的字节偏移溢出", cs: "přetečení bajtového posunu úseku dat MFT", es: "desbordamiento del desplazamiento de bytes del tramo de datos de la MFT", de: "Byte-Offset-Überlauf im MFT-Datenlauf", fr: "dépassement du décalage d’octets d’un segment de données MFT", tr: "MFT veri akışı bayt konumu taşması", tw: "MFT 資料區段的位元組位移溢位", ko: "MFT 데이터 런의 바이트 오프셋이 오버플로되었습니다", uk: "зміщення фрагмента MFT виходить за межі допустимого діапазону").to_string())?;
         while len > 0 {
             let want = len.min(buf.len() as u64) as usize;
             let mut got = 0u32;
@@ -293,7 +299,7 @@ pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{data_runs, fits_extended_path, human, parse, path_of, path_string, totals, IssueKind, Rec, ScanIssue, ROOT};
+    use super::{data_runs, fits_extended_path, human, parse, path_of, path_string, run_byte_offset, totals, IssueKind, Rec, ScanIssue, ROOT};
     use crate::mft_walk::{device_query_warning, next_walk_id, walk_dir, walk_threads, WALK_BUF, WALK_ID_BLOCK};
     use std::sync::atomic::AtomicU32;
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED};
@@ -933,5 +939,17 @@ mod tests {
         // Attribute shorter than the non-resident run_offset field (0x22 bytes) must be rejected.
         rec[o + 4..o + 8].copy_from_slice(&0x20u32.to_le_bytes());
         assert_eq!(data_runs(&rec), None);
+    }
+
+    #[test]
+    fn run_byte_offset_checks_multiplication_and_i64_bounds() {
+        assert_eq!(run_byte_offset(16, 4096, 8192), Some(65536));
+        // lcn * cl overflows u64
+        assert_eq!(run_byte_offset(u64::MAX, 4096, 4096), None);
+        // lcn * cl fits in u64 but exceeds i64::MAX
+        assert_eq!(run_byte_offset((i64::MAX as u64 / 4096) + 1, 4096, 0), None);
+        // pos fits in i64, but pos + len overflows i64
+        assert_eq!(run_byte_offset(i64::MAX as u64, 1, 1), None);
+        assert_eq!(run_byte_offset(i64::MAX as u64 - 4096, 1, 4096), Some(i64::MAX - 4096));
     }
 }

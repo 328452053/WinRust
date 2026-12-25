@@ -204,3 +204,12 @@ fn the_wheel_glides_to_its_place_and_stops_there() {
         assert!(frames < 40);
     }
 }
+
+#[test]
+fn system_icon_choices_are_in_persisted_order() {
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == "Системные значки").unwrap();
+    let Kind::Choice(values, _) = &row.kind else { panic!("expected system icon themes") };
+    assert_eq!(values, &["Classic", "Lucide", "Fluent", "Rounded", "ItsHover", "Compact"]);
+    assert_eq!(crate::OPTS[Opt::SystemIcons as usize].1, "topbar-system-icons.txt");
+}

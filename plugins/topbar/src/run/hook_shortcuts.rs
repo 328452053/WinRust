@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -47,6 +47,28 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             PostMessageW(BAR.load(Relaxed) as HWND, TILE_WINDOWS, 0, 0);
         }
         return true;
+    }
+    // the tiler's keys: only its switch is taken while it is off, the others stay with Windows
+    {
+        use crate::tiler::Command as T;
+        let tiler_keys = [
+            (Action::TilerToggle, T::Toggle), (Action::TilerLayout, T::Layout), (Action::TilerFloat, T::Float),
+            (Action::TilerFocusLeft, T::FocusLeft), (Action::TilerFocusRight, T::FocusRight),
+            (Action::TilerFocusUp, T::FocusUp), (Action::TilerFocusDown, T::FocusDown),
+            (Action::TilerMoveLeft, T::MoveLeft), (Action::TilerMoveRight, T::MoveRight),
+            (Action::TilerMoveUp, T::MoveUp), (Action::TilerMoveDown, T::MoveDown),
+            (Action::TilerGapMore, T::GapMore), (Action::TilerGapLess, T::GapLess),
+            (Action::TilerPromote, T::Promote), (Action::TilerWider, T::Wider), (Action::TilerNarrower, T::Narrower),
+        ];
+        for (action, command) in tiler_keys {
+            if (matches!(command, T::Toggle) || crate::tiler::on()) && is(action) {
+                if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
+                    eat_win();
+                    PostMessageW(BAR.load(Relaxed) as HWND, TILER, command as usize, 0);
+                }
+                return true;
+            }
+        }
     }
     // Win+Shift+R: record the screen, or end the recording
     if opt(Opt::NoSnip) == 0 {
@@ -230,6 +252,14 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_PANEL, k.vkCode as usize, 0);
+        }
+        return true;
+    }
+    // Ctrl+Esc is Windows' other key for Start: it opened the stock one, and the bar crashed (#2711)
+    if ctrl_esc_start(&sc::cached_table(), cur, k.vkCode) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            queue_mask(0); // our own input: Start may take the focus, as after Win
+            PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
         }
         return true;
     }

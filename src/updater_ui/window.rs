@@ -102,7 +102,8 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
     let cur_ver = i18n::install::parse_ver(&update::tracked_version());
     let latest = raw_latest.filter(|l| match (i18n::install::parse_ver(l), &cur_ver) {
         (Some(lv), Some(cv)) => lv > *cv,
-        _ => true,
+        (Some(_), None) => true,
+        (None, _) => false,
     });
     let note = if latest.is_none() && raw_note.starts_with("Update available:") {
         localize_saved_note("Up to date")

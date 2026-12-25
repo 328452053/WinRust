@@ -1,6 +1,7 @@
 //! topbar: Dynamic Island window procedure, pointer hit-testing, and wake helpers.
 
 use super::*;
+use super::feed::lock_state;
 
 /// The pointer over the island, in window px. An open island keeps a margin around it and the strip up to the screen
 /// edge. A closed one that shows something (a change, the clock, a countdown) takes its own rectangle and that strip;
@@ -52,6 +53,9 @@ pub(super) fn next_output() {
 
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
+    if let Some(found) = card::button_at(x, y) {
+        return found;
+    }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
     if !has_controls(hh) {
         return None;
@@ -67,11 +71,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
             let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
-            let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
+            agent::CAN_SHOW.store(on() && !fs, Relaxed);
+            let asking = agent::lock().card.is_some() && !fs;
+            let hit = if (on() || alert) && !fs { pointer_in(h, was_open || asking) } else { None };
             // Pause only on the actual alert. The strip above it still opens the island.
             let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
             let over = if on() && !holding { hit } else { None };
-            let hot = over.filter(|_| was_open).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
+            let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
@@ -123,7 +129,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 };
                 let c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
-                (c, over.is_some() && !hover && !s.block, hover || s.pinned)
+                if asking {
+                    (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
+                }
+                (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
@@ -140,7 +149,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
             } else if moving {
                 50 // only the equalizer moves
-            } else if hover {
+            } else if hover || asking {
                 FRAME_MS * 4 // watching the pointer over the buttons
             } else {
                 if ST.with_borrow_mut(|s| {
@@ -175,6 +184,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 1, 0); // follow the PrtSc capture preference
             0
         }
+        WM_AGENT => {
+            card::notice();
+            SetTimer(h, TIMER, FRAME_MS, None);
+            0
+        }
         WM_MEDIA => {
             ST.with_borrow_mut(|s| s.dirty = true);
             SetTimer(h, TIMER, FRAME_MS, None); // the new track at once
@@ -198,24 +212,16 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_LOCK_STATE => {
-            if hud_on() {
-                let msg = match (wp as u16, lp != 0) {
-                    (VK_SCROLL, true) => t!("Scroll Lock включён", "Scroll Lock on", zh: "滚动锁定已开", tw: "捲動鎖定已開啟", ja: "Scroll Lock オン", pt: "Scroll Lock ativado", cs: "Scroll Lock zapnutý", es: "Bloq Despl activado", de: "Rollen ein", fr: "Arrêt défil. activé", tr: "Scroll Lock açık", ko: "Scroll Lock 켜짐", uk: "Scroll Lock увімкнено"),
-                    (VK_SCROLL, false) => t!("Scroll Lock выключен", "Scroll Lock off", zh: "滚动锁定已关", tw: "捲動鎖定已關閉", ja: "Scroll Lock オフ", pt: "Scroll Lock desativado", cs: "Scroll Lock vypnutý", es: "Bloq Despl desactivado", de: "Rollen aus", fr: "Arrêt défil. désactivé", tr: "Scroll Lock kapalı", ko: "Scroll Lock 꺼짐", uk: "Scroll Lock вимкнено"),
-                    (VK_NUMLOCK, true) => t!("Num Lock включён", "Num Lock on", zh: "数字锁定已开", es: "Bloq Num activado", tw: "Num Lock 已開啟", uk: "Num Lock увімкнено", fr: "Verr. num. activé", de: "Num-Taste ein", tr: "Num Lock açık"),
-                    (VK_NUMLOCK, false) => t!("Num Lock выключен", "Num Lock off", zh: "数字锁定已关", es: "Bloq Num desactivado", tw: "Num Lock 已關閉", uk: "Num Lock вимкнено", fr: "Verr. num. désactivé", de: "Num-Taste aus", tr: "Num Lock kapalı"),
-                    (_, true) => t!("Caps Lock включён", "Caps Lock on", zh: "大写锁定已开启", es: "Bloq Mayús activado", tw: "Caps Lock 已開啟", uk: "Caps Lock увімкнено", fr: "Verr. maj. activé", de: "Feststelltaste ein", tr: "Caps Lock açık"),
-                    (_, false) => t!("Caps Lock выключен", "Caps Lock off", zh: "大写锁定已关闭", es: "Bloq Mayús desactivado", tw: "Caps Lock 已關閉", uk: "Caps Lock вимкнено", fr: "Verr. maj. désactivé", de: "Feststelltaste aus", tr: "Caps Lock kapalı"),
-                };
-                ST.with_borrow_mut(|s| s.answer(G_KEYS, msg.to_string(), -1, 1500));
-                SetTimer(h, TIMER, FRAME_MS, None);
-            }
+            lock_state(h, wp, lp);
             0
         }
         WM_LBUTTONDOWN => {
             let host = HWND_ISL.load(Relaxed) as HWND;
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
+            let asking = agent::lock().card.is_some();
             match button_at(x, y) {
+                Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
+                None if asking => {}
                 Some((_, Btn::Prev)) => crate::quick::media(0),
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
@@ -256,6 +262,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_RBUTTONUP => {
+            agent::answer("", now()); // a card goes to the terminal
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {

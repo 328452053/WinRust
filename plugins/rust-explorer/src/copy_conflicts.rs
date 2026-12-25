@@ -6,9 +6,11 @@ pub(super) fn regular(m: &fs::Metadata) -> bool {
 }
 
 pub(super) fn local(from: &[PathBuf], to: &Path) -> Option<Vec<bool>> {
+    let mut seen = std::collections::HashSet::with_capacity(from.len());
     let mut taken = Vec::with_capacity(from.len());
     for p in from {
         let name = p.file_name()?;
+        if !seen.insert(name.to_string_lossy().to_lowercase()) { return None; } // intra-batch collision: leave to the Shell
         if !p.is_absolute() || !regular(&fs::symlink_metadata(p).ok()?) { return None; } // e.g. a folder merge is the Shell's decision
         let dst = to.join(name);
         taken.push(match fs::symlink_metadata(&dst) {
@@ -90,5 +92,20 @@ mod tests {
         }
         assert_eq!(select(&taken, |i| Ok(Some((i == 2, false)))).unwrap(), Some(vec![0, 2, 3]));
         assert_eq!(select(&taken, |i| Ok((i != 4).then_some((true, false)))).unwrap(), None);
+    }
+
+    #[test]
+    fn intra_batch_duplicate_filenames_defer_to_shell() {
+        let base = env::temp_dir().join(format!("winrust-copy-conflicts-dup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (a, b, dest) = (base.join("a"), base.join("b"), base.join("dest"));
+        for dir in [&a, &b, &dest] { fs::create_dir_all(dir).unwrap(); }
+        let (first, second) = (a.join("notes.txt"), b.join("NOTES.TXT"));
+        fs::write(&first, "1").unwrap();
+        fs::write(&second, "2").unwrap();
+        assert_eq!(local(&[first.clone(), second.clone()], &dest), None);
+        fs::write(dest.join("notes.txt"), "old").unwrap();
+        assert_eq!(local(&[first, second], &dest), None);
+        let _ = fs::remove_dir_all(&base);
     }
 }

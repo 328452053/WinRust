@@ -478,4 +478,21 @@ mod disconnect_tests {
         assert_eq!(disconnect_target(&nets, 1).map(|g| g.data1), Some(0x2222_2222));
         assert_eq!(disconnect_target(&nets, 2).map(|g| g.data1), None);
     }
+
+    #[test]
+    fn wifi_scan_rect_follows_radio_state_when_disconnected() {
+        let prev_wifi = WIFI.replace(-1);
+        let prev_nets = NETS.replace(Vec::new());
+        let prev_radio = wlan_radio_on();
+        let has_scan = || rects(Kind::Wifi).iter().any(|(_, a)| *a == Act::WifiScan);
+        set_wlan_radio(Some(true));
+        assert!(wifi_on(), "Wi-Fi ON-but-disconnected with empty NETS must report on");
+        assert!(has_scan(), "manual scan button must be clickable when Wi-Fi radio is on");
+        set_wlan_radio(Some(false));
+        assert!(!wifi_on(), "Wi-Fi OFF with empty NETS must report off");
+        assert!(!has_scan(), "manual scan button must be hidden when Wi-Fi radio is off");
+        set_wlan_radio(prev_radio);
+        NETS.set(prev_nets);
+        WIFI.set(prev_wifi);
+    }
 }

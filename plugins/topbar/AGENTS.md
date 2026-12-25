@@ -4,6 +4,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 
 | File under `src/` | What |
 |---|---|
+| `agent/` | Claude Code in the island: `topbar --hook` (the client, run by Claude Code with the user's rights) talks to the elevated bar over a named pipe (`pipe.rs`), `event.rs` (pure), `hooks.rs` (settings.json; written only by `topbar --claude-hooks on/off`, never elevated). The card is `island/card.rs`. No answer always means "ask in the terminal". |
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
@@ -31,6 +32,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/mod.rs` | Own flyouts instead of the stock Windows ones: Start, Wi-Fi, volume, battery, calendar (`state.rs`, `sync.rs`, `layout.rs`, `pos.rs`, `panel.rs`, `open.rs`, `actions.rs`, `actions_panel.rs`, `wnd.rs`, `wnd_mouse.rs`, `wnd_key.rs`). |
 | `fly/appicons.rs` | loading icons of the Start list in the background. |
 | `fly/calendar.rs` | the month grid and reminders. |
+| `fly/rem_rows.rs` | which reminders of the picked day are in view, and the wheel over them. |
 | `fly/draw.rs` | drawing the flyouts. |
 | `fly/hover.rs` | which rows of Start a moving pointer repaints. |
 | `fly/menus.rs` | context menus and the output device list. |
@@ -85,6 +87,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `shot/` | PrtSc screenshots without Explorer |
 | `slider.rs` | The quick-panel sliders' arithmetic, on its own so the rules can be tested without Windows. / The brightness a |
 | `snap/` | snapping, sticking and tiling windows. |
+| `tiler/` | automatic tiling while switched on (Win+Alt+Y): `layout.rs` (geometry) and `store.rs` (the saved file) are pure, `places.rs` which window goes where, `windows.rs` is the Win32 side, `actions.rs` the keys and drags, `anim.rs` its own thread that glides windows (Hyprland's curve; off with Windows' animation effects), `ring.rs` the gradient ring around the tile in front, `mod.rs` the state and layout. Synced from `refresh_buttons`; puts every window back when switched off or the bar closes. `%APPDATA%\topbar-tiler.txt` keeps the switch, layout and places from before tiling. |
 | `snip.rs` | which capture hotkey the bar takes for itself |
 | `start_pins/` | Start menu Pinned Start Apps and Pinned Groups: pure data model, persistence, and drop-zone math (tested on the host). |
 | `startup.rs` | process startup, CLI modes (`--restore`, `--shot`, `--clip`, `--preview`), and main message loop. |

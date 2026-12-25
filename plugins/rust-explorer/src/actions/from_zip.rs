@@ -53,7 +53,7 @@ pub(super) fn taken_by_job(h: HWND, paths: &[PathBuf], open: bool) -> bool {
 pub(crate) fn copy_paths(h: HWND, paths: &[PathBuf], cut: bool) {
     if taken_by_job(h, paths, false) { return; }
     match real_paths(paths) {
-        Ok(p) => { let _ = sh::clip_set(h, &p, cut && !in_zip()); }
+        Ok(p) => if let Err(e) = sh::clip_set(h, &p, cut && !in_zip()) { warn(h, &e.message()) },
         Err(e) => warn(h, &e),
     }
 }
@@ -77,5 +77,5 @@ pub(crate) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 
 /// Such a job is done: the file opens, or the files are on the clipboard.
 pub(crate) fn taken(h: HWND, mut files: Vec<PathBuf>, open: bool) {
-    if open { unsafe { activate(h, files.remove(0), false) } } else { let _ = sh::clip_set(h, &files, false); }
+    if open { unsafe { activate(h, files.remove(0), false) } } else if let Err(e) = sh::clip_set(h, &files, false) { warn(h, &e.message()) }
 }

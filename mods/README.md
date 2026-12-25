@@ -86,7 +86,7 @@ At most 8 parts; an unknown part is left out. The colours come from the theme, s
 | Function | | Permission |
 |---|---|---|
 | `say(text)`, `say(title, text)` | a message box | |
-| `open(target)` | a web page (`https://...`), a Settings page (`ms-settings:...`), a shell folder (`shell:Downloads`, a name only), a folder or a document. Never a program or a script: returns `false` | |
+| `open(target)` | a web page (`https://...`), a Settings page (`ms-settings:...`), a shell folder (`shell:Downloads`, a name only), a folder or a safe document/media file. Never a program, installer or script: returns `false`. When a mod also declares `clipboard`, `windows`, `system` or `net:`, web URLs must be `https://` to a host listed in `net:` | |
 | `now()`, `today()`, `time()` | `"2026-11-29 12:34:56"`, `"2026-11-29"`, `"12:34"` | |
 | `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings file. It comes back as the kind of value `default` is: a number, `true` / `false`, an array or a map, else text. So compare it with `5` or `true`, not with `"5"` or `"true"`. Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
 | `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts; `load` goes by the kind of `default` too | |

@@ -49,13 +49,16 @@ pub(super) fn rows() -> Vec<Row> {
     let (installed, state) = (install::installed_version(), check().clone());
     let project = install::RELEASE_BASE.trim_end_matches("/releases");
     let version = installed.clone().unwrap_or_else(|| "-".into());
-    let copied = if COPIED.get().is_some() { t!("Скопировано", "Copied", ja: "コピーしました", pt: "Copiado", zh: "已复制", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", tw: "已複製", ko: "복사됨", uk: "Скопійовано") } else { &version };
+    let copied = t!("Скопировано", "Copied", ja: "コピーしました", pt: "Copiado", zh: "已复制", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", tw: "已複製", ko: "복사됨", uk: "Скопійовано");
     let mut v = vec![
         head("WinRust"),
         Row::new(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія"), Kind::Action, {
             let version = version.clone();
             move |_| if unsafe { super::hist::set_text(WIN.get(), &version) } { COPIED.set(Some(0)) }
-        }).hint(copied),
+        }).hint(if COPIED.get() == Some(0) { copied } else { &version }),
+        Row::new(t!("Скопировать лицензии значков", "Copy icon licenses", ja: "アイコンのライセンスをコピー", pt: "Copiar licenças dos ícones", zh: "复制图标许可证", es: "Copiar licencias de iconos", de: "Symbollizenzen kopieren", fr: "Copier les licences des icônes", tr: "Simge lisanslarını kopyala", tw: "複製圖示授權", ko: "아이콘 라이선스 복사", uk: "Скопіювати ліцензії значків"), Kind::Action, |_| {
+            if unsafe { super::hist::set_text(WIN.get(), include_str!("../status/system-icons-NOTICES.txt")) } { COPIED.set(Some(1)) }
+        }).hint(if COPIED.get() == Some(1) { copied } else { "" }),
         Row::new(t!("Проект на GitHub", "The project on GitHub", ja: "GitHub のプロジェクト", pt: "O projeto no GitHub", zh: "GitHub 上的项目", es: "El proyecto en GitHub", de: "Das Projekt auf GitHub", fr: "Le projet sur GitHub", tr: "GitHub'daki proje", tw: "GitHub 上的專案", ko: "GitHub 프로젝트", uk: "Проєкт на GitHub"), Kind::Action, move |_| unsafe { crate::open(&wide(project)) }).hint(project.trim_start_matches("https://")),
         Row::new(t!("Проверить наличие обновлений", "Check for updates", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень"), Kind::Action, move |_| start(installed.clone())).hint(said(&state)),
     ];
@@ -84,6 +87,6 @@ mod tests {
     #[test]
     fn the_section_is_the_last_one() {
         assert_eq!(sections().len(), SECTION + 1);
-        assert_eq!(rows().iter().filter(|r| r.live()).count(), 3); // nothing was checked: no update to offer
+        assert_eq!(rows().iter().filter(|r| r.live()).count(), 4); // nothing was checked: no update to offer
     }
 }

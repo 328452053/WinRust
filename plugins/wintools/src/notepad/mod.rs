@@ -5,6 +5,7 @@ mod context;
 mod conflict;
 mod face;
 mod moves;
+mod place;
 mod print;
 mod session;
 mod session_store;
@@ -73,7 +74,8 @@ pub fn run(path: Option<PathBuf>) {
 mod tests {
     use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, place_after, replace_all};
     use super::conflict::{Change, diff};
-    use super::state::{Doc, walk};
+    use super::place::walk;
+    use super::state::Doc;
     use std::path::PathBuf;
     use super::tabs::{norm_key, same_key};
 

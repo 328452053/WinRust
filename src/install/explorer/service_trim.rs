@@ -1,7 +1,9 @@
+use super::service_state::{
+    NO_LONGER_TRIMMED, RestoreOutcome, ServiceError, ServiceOps, ServiceState, apply_service_trim_services,
+    restore_service_setting, restore_service_trim_services,
+};
 use super::*;
 
-// The original DWORDs are saved in the installer's HKLM state key before changing them.
-const RX_SVCS: [(&str, u32); 5] = [("PcaSvc", 4), ("InventorySvc", 4), ("lfsvc", 4), ("cbdhsvc", 4), ("DoSvc", 3)];
 const SPLIT_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control";
 const SPLIT_VALUE: &str = "SvcHostSplitThresholdInKB";
 
@@ -13,7 +15,7 @@ pub(super) fn trim_registry_error(key: &str, name: &str, code: u32) -> String {
     format!(r"{key}\{name}: {}", std::io::Error::from_raw_os_error(code as i32))
 }
 
-pub(super) fn trim_read((key, name): Dword<'_>) -> Result<Option<u32>, String> {
+fn trim_read_err((key, name): Dword<'_>) -> Result<Option<u32>, ServiceError> {
     let subkey = trim_subkey(key);
     let value_name = wide(name);
     let mut value = 0u32;
@@ -25,9 +27,13 @@ pub(super) fn trim_read((key, name): Dword<'_>) -> Result<Option<u32>, String> {
     match code {
         ERROR_SUCCESS if len == size_of::<u32>() as u32 => Ok(Some(value)),
         ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
-        ERROR_SUCCESS => Err(trim_registry_error(key, name, ERROR_INVALID_DATA)),
-        _ => Err(trim_registry_error(key, name, code)),
+        ERROR_SUCCESS => Err(ServiceError::other(trim_registry_error(key, name, ERROR_INVALID_DATA))),
+        _ => Err(ServiceError::new(code == ERROR_ACCESS_DENIED, trim_registry_error(key, name, code))),
     }
+}
+
+pub(super) fn trim_read(dword: Dword<'_>) -> Result<Option<u32>, String> {
+    trim_read_err(dword).map_err(|e| e.message)
 }
 
 pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), String> {
@@ -57,90 +63,93 @@ pub(super) fn trim_write((key, name): Dword<'_>, value: u32) -> Result<(), Strin
     Ok(())
 }
 
-fn saved_service_state(name: &str) -> Result<Option<ServiceState>, String> {
-    let Some(value) = trim_read((RX_STATE, &format!("{name}State")))? else { return Ok(None) };
-    ServiceState::from_status(value).map(Some).ok_or_else(|| tf!("{name}: неверное сохранённое состояние {value}",
-        "{name}: invalid saved service state {value}", es: "{name}: estado guardado del servicio no válido {value}", de: "{name}: ungültiger gespeicherter Dienstzustand {value}", fr: "{name} : état de service enregistré invalide {value}", tr: "{name}: geçersiz kayıtlı hizmet durumu {value}", tw: "{name}：已儲存的服務狀態 {value} 無效", uk: "{name}: неприпустимий збережений стан {value}"))
-}
-
-fn write_service_start(name: &str, start: u32) -> Result<(), String> {
+fn write_service_start(name: &str, start: u32) -> Result<(), ServiceError> {
     change_start(name, start)?;
-    if trim_read((&svc_key(name), "Start"))? != Some(start) {
-        return Err(tf!("{name}: не удалось подтвердить тип запуска", "{name}: could not verify the startup mode", es: "{name}: no se pudo comprobar el tipo de inicio", de: "{name}: Starttyp konnte nicht überprüft werden", fr: "{name} : impossible de vérifier le mode de démarrage", tr: "{name}: başlangıç modu doğrulanamadı", tw: "{name}：無法驗證啟動模式", uk: "{name}: не вдалося підтвердити тип запуску"));
+    if trim_read_err((&svc_key(name), "Start"))? != Some(start) {
+        return Err(ServiceError::other(tf!("{name}: не удалось подтвердить тип запуска", "{name}: could not verify the startup mode", es: "{name}: no se pudo comprobar el tipo de inicio", de: "{name}: Starttyp konnte nicht überprüft werden", fr: "{name} : impossible de vérifier le mode de démarrage", tr: "{name}: başlangıç modu doğrulanamadı", tw: "{name}：無法驗證啟動模式", uk: "{name}: не вдалося підтвердити тип запуску")));
     }
     Ok(())
 }
 
-fn apply_service_setting(name: &str, start: u32) -> Result<(), String> {
-    let key = svc_key(name);
-    let changed = backup_and_set((&key, "Start"), (RX_STATE, name), start, trim_read, |address, value| {
-        if address.0 == RX_STATE {
-            return trim_write(address, value);
-        }
-        if saved_service_state(name)?.is_none() {
-            let original = current_state(name)?;
-            trim_write((RX_STATE, &format!("{name}State")), original as u32)?;
-        }
-        write_service_start(name, value)
-    })?;
-    if changed && start == 4 {
-        ensure_state(name, ServiceState::Stopped)?;
+struct WinServiceOps;
+
+impl ServiceOps for WinServiceOps {
+    fn read_service_dword(&self, name: &str, value: &str) -> Result<Option<u32>, ServiceError> {
+        trim_read_err((&svc_key(name), value))
     }
-    Ok(())
-}
 
-fn restore_service_setting(name: &str) -> Result<bool, String> {
-    let Some(start) = trim_read((RX_STATE, name))? else { return Ok(false) };
-    let key = svc_key(name);
-    let Some(state) = saved_service_state(name)? else {
-        return restore((&key, "Start"), (RX_STATE, name), trim_read, trim_write);
-    };
-    let needs_temporary_enable = || {
-        if trim_read((&key, "Start"))? == Some(4) {
-            return is_stopped(name);
-        }
-        Ok(false)
-    };
-    restore_start_and_state(start, state, needs_temporary_enable, |start| {
-        if trim_read((&key, "Start"))? != Some(start) {
-            write_service_start(name, start)?;
-        }
-        Ok(())
-    }, |state| ensure_state(name, state))?;
-    Ok(true)
-}
+    fn read_backup(&self, name: &str) -> Result<Option<u32>, ServiceError> {
+        trim_read_err((RX_STATE, name))
+    }
 
-/// Still restored on uninstall (older versions turned them off), never turned off any more: cbdhsvc is the clipboard history
-/// (Win+V), PcaSvc the compatibility assistant older games lean on (#102), lfsvc the location Windows 11 24H2 needs to list
-/// Wi-Fi networks (#279).
-const NO_LONGER_TRIMMED: [&str; 3] = ["cbdhsvc", "PcaSvc", "lfsvc"];
+    fn write_backup(&self, name: &str, value: u32) -> Result<(), ServiceError> {
+        trim_write((RX_STATE, name), value).map_err(ServiceError::other)
+    }
+
+    fn remove_backup(&self, name: &str) -> Result<(), ServiceError> {
+        remove_dword((RX_STATE, name)).map_err(ServiceError::other)
+    }
+
+    fn current_state(&self, name: &str) -> Result<ServiceState, ServiceError> {
+        current_state(name)
+    }
+
+    fn is_stopped(&self, name: &str) -> Result<bool, ServiceError> {
+        is_stopped(name)
+    }
+
+    fn set_start(&self, name: &str, start: u32) -> Result<(), ServiceError> {
+        write_service_start(name, start)
+    }
+
+    fn set_state(&self, name: &str, state: ServiceState) -> Result<(), ServiceError> {
+        ensure_state(name, state)
+    }
+
+    fn invalid_saved_state(&self, name: &str, value: u32) -> String {
+        tf!("{name}: неверное сохранённое состояние {value}",
+            "{name}: invalid saved service state {value}", es: "{name}: estado guardado del servicio no válido {value}", de: "{name}: ungültiger gespeicherter Dienstzustand {value}", fr: "{name} : état de service enregistré invalide {value}", tr: "{name}: geçersiz kayıtlı hizmet durumu {value}", tw: "{name}：已儲存的服務狀態 {value} 無效", uk: "{name}: неприпустимий збережений стан {value}")
+    }
+
+    fn protected_service_skipped(&self, _name: &str) -> String {
+        t!("защищённая служба пропущена", "protected service was skipped", ja: "保護されたサービスをスキップしました", pt: "serviço protegido ignorado", zh: "已跳过受保护的服务", cs: "chráněná služba byla přeskočena", es: "se omitió el servicio protegido", de: "geschützter Dienst wurde übersprungen", fr: "service protégé ignoré", tr: "korumalı hizmet atlandı", tw: "已略過受保護的服務", ko: "보호된 서비스를 건너뛰었습니다", uk: "захищену службу пропущено").into()
+    }
+}
 
 /// An update gives back what an older version turned off, once: a service the user turns off later stays off.
 pub(super) fn give_back_services() {
+    let ops = WinServiceOps;
     for name in NO_LONGER_TRIMMED {
         let state = format!("{name}State");
-        soft(name, restore_once([(RX_STATE, name), (RX_STATE, &state)], || restore_service_setting(name), remove_dword).map(|_| ()));
+        soft(name, restore_once([(RX_STATE, name), (RX_STATE, &state)], || {
+            match restore_service_setting(&ops, name).map_err(|e| e.message)? {
+                RestoreOutcome::NoBackup => Ok(false),
+                RestoreOutcome::Restored => Ok(true),
+                RestoreOutcome::ProtectedWarning(msg) => {
+                    soft(name, Err(msg));
+                    Ok(true)
+                }
+            }
+        }, remove_dword).map(|_| ()));
     }
 }
 
 pub(super) fn apply_service_trim() {
-    for (name, start) in RX_SVCS.into_iter().filter(|(name, _)| !NO_LONGER_TRIMMED.contains(name)) {
-        soft(name, apply_service_setting(name, start));
-    }
+    apply_service_trim_services(&WinServiceOps, |name, msg| soft(name, Err(msg)));
     soft(SPLIT_VALUE, backup_and_set((SPLIT_KEY, SPLIT_VALUE), (RX_STATE, SPLIT_VALUE),
-        0x4000000, trim_read, trim_write).map(|_| ()));
+        0x4000000, trim_read, trim_write, remove_dword).map(|_| ()));
 }
 
 pub(super) fn restore_service_trim() -> Result<(), String> {
     let mut restored = false;
     let mut errors = Vec::new();
-    for result in RX_SVCS.into_iter().map(|(name, _)| restore_service_setting(name))
-        .chain(std::iter::once_with(|| restore((SPLIT_KEY, SPLIT_VALUE), (RX_STATE, SPLIT_VALUE), trim_read, trim_write)))
-    {
-        match result {
-            Ok(saved) => restored |= saved,
-            Err(e) => errors.push(e),
-        }
+    match restore_service_trim_services(&WinServiceOps, |name, msg| soft(name, Err(msg))) {
+        Ok(saved) => restored |= saved,
+        Err(mut errs) => errors.append(&mut errs),
+    }
+    match restore((SPLIT_KEY, SPLIT_VALUE), (RX_STATE, SPLIT_VALUE), trim_read, trim_write) {
+        Ok(saved) => restored |= saved,
+        Err(e) => errors.push(e),
     }
     if !errors.is_empty() {
         return Err(errors.join("; "));

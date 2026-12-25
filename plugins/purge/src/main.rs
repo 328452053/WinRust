@@ -6,11 +6,11 @@
 // What Tiny11 cuts out of the image, done on a running system: bundled Store apps (installed and provisioned, so new
 // users do not get them back) and the telemetry scheduled tasks. Never touched: the Store, Settings, the shell hosts,
 // runtimes and everything in PROTECTED. Reinstalling an app means Store or winget; deleted tasks do not come back.
-use std::{env, fs, io::Write, path::PathBuf, process::Command};
+use std::{fs, io::Write, path::PathBuf, process::Command};
 use winrust_common::{t, tf, tweaks::TELEMETRY_TASKS};
 
-/// Apps to remove: a package name starts with one of these, or, for a name without a dot, its last dot-separated part does
-/// ("5319275A.Facebook"). A publisher alone is not enough: "Facebook.Muse" is another app (#2568).
+/// Apps to remove: exact package names (case-insensitive), or publisher prefixes ending with '.' ("Disney.", "AmazonVideo.", "king.com.").
+/// A publisher or brand word alone is not enough: "Facebook.Muse" and "Contoso.NetflixRemote" are unrelated apps (#2568, #2893).
 const JUNK: &[&str] = &[
     "Clipchamp.Clipchamp", "Microsoft.BingNews", "Microsoft.BingWeather", "Microsoft.BingSearch", "Microsoft.Copilot",
     "Microsoft.Windows.Ai.Copilot.Provider", "Microsoft.549981C3F5F10", // Cortana
@@ -21,7 +21,9 @@ const JUNK: &[&str] = &[
     "Microsoft.ZuneVideo", "MicrosoftCorporationII.MicrosoftFamily", "MicrosoftCorporationII.QuickAssist", "MicrosoftTeams", "MSTeams",
     "Microsoft.OutlookForWindows", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience", // Widgets
     "Microsoft.SkypeApp", "Microsoft.MixedReality.Portal", "Microsoft.Microsoft3DViewer", "Microsoft.Print3D", "Microsoft.Wallet",
-    "SpotifyAB.SpotifyMusic", "Disney.", "Netflix", "TikTok", "Facebook", "Instagram", "LinkedIn", "Twitter", "AmazonVideo.", "king.com.", "Duolingo",
+    "SpotifyAB.SpotifyMusic", "Disney.", "AmazonVideo.", "king.com.",
+    "4DF9E0F8.Netflix", "BytedancePte.Ltd.TikTok", "5319275A.Facebook", "Facebook.Facebook", "Facebook.Instagram", "Facebook.InstagramBeta",
+    "7EE7776C.LinkedInforWindows", "9E2F88E3.TWITTER", "D5EA27B7.Duolingo-LearnLanguagesforFree", "Duolingo-LearnLanguagesforFree",
 ];
 
 /// Never removed, whatever JUNK says: removing these breaks Settings, Start, the Store, sign-in or other apps.
@@ -42,10 +44,9 @@ fn starts(name: &str, list: &[&str]) -> bool {
 fn is_junk(name: &str) -> bool {
     let keep = starts(name, PROTECTED) && !starts(name, &["Microsoft.Windows.Ai.Copilot.Provider", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience"]);
     let n = name.to_lowercase();
-    let app = n.rsplit('.').next().unwrap_or(&n);
     !keep && JUNK.iter().any(|p| {
         let p = p.to_lowercase();
-        if p.contains('.') { n.starts_with(&p) } else { app.starts_with(&p) }
+        if p.ends_with('.') { n.starts_with(&p) } else { n == p }
     })
 }
 
@@ -54,8 +55,12 @@ enum Item {
     Prov { pkg: String, name: String },
 }
 
+fn resolve_program(prog: &str) -> String {
+    winrust_common::launch::system_program(prog)
+}
+
 fn run(prog: &str, args: &[&str]) -> (bool, String) {
-    match Command::new(prog).args(args).output() {
+    match Command::new(resolve_program(prog)).args(args).output() {
         Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
         Err(e) => (false, e.to_string()),
     }
@@ -95,19 +100,43 @@ fn task_exists(t: &str) -> bool {
     run("schtasks.exe", &["/Query", "/TN", t]).0
 }
 
+/// `%ProgramFiles(x86)%` as Windows reports it, not as the launcher environment says.
+fn program_files_x86_dir() -> String {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramFilesX86, SHGetKnownFolderPath}};
+    let mut p: *mut u16 = std::ptr::null_mut();
+    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFilesX86, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return r"C:\Program Files (x86)".into();
+    }
+    let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+    unsafe { CoTaskMemFree(p as *mut _) };
+    s
+}
+
+fn onedrive_candidates() -> [PathBuf; 2] {
+    let root = PathBuf::from(winrust_common::launch::windows_dir());
+    [root.join("SysWOW64").join("OneDriveSetup.exe"), root.join("System32").join("OneDriveSetup.exe")]
+}
+
 fn onedrive_setup() -> Option<PathBuf> {
-    let root = PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
-    ["SysWOW64", "System32"].iter().map(|d| root.join(d).join("OneDriveSetup.exe")).find(|p| p.is_file())
+    onedrive_candidates().into_iter().find(|p| p.is_file())
+}
+
+fn edge_base_dir() -> PathBuf {
+    PathBuf::from(program_files_x86_dir()).join(r"Microsoft\Edge\Application")
 }
 
 fn edge_setup() -> Option<PathBuf> {
-    let base = PathBuf::from(env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into())).join(r"Microsoft\Edge\Application");
-    newest(fs::read_dir(base).ok()?.flatten().map(|e| e.path()).filter(|d| d.join(r"Installer\setup.exe").is_file())).map(|d| d.join(r"Installer\setup.exe"))
+    newest(fs::read_dir(edge_base_dir()).ok()?.flatten().map(|e| e.path()).filter(|d| d.join(r"Installer\setup.exe").is_file())).map(|d| d.join(r"Installer\setup.exe"))
 }
 
 /// The folder named by the highest version: by number, since as text "9" comes after "10".
 fn newest(dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
     dirs.max_by_key(|d| d.file_name().and_then(|n| winrust_common::install::parse_ver(&n.to_string_lossy())))
+}
+
+fn log_dir() -> PathBuf {
+    PathBuf::from(winrust_common::launch::program_data_dir()).join("winrust-purge")
 }
 
 fn plan(od: bool, edge: bool) {
@@ -136,7 +165,7 @@ fn plan(od: bool, edge: bool) {
 }
 
 fn apply(od: bool, edge: bool) -> Result<(), String> {
-    let dir = PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("winrust-purge");
+    let dir = log_dir();
     fs::create_dir_all(&dir).map_err(|e| tf!("{0}: {1} (нужны права администратора)", "{0}: {1} (run as admin)", ja: "{0}: {1} (管理者として実行してください)", pt: "{0}: {1} (execute como admin)", zh: "{0}: {1}（请以管理员身份运行）", es: "{0}: {1} (ejecuta como administrador)", de: "{0}: {1} (als Administrator ausführen)", fr: "{0} : {1} (exécutez en tant qu’administrateur)", tr: "{0}: {1} (yönetici olarak aç)", tw: "{0}: {1}（請以系統管理員身分執行）", uk: "{0}: {1} (потрібні права адміністратора)", dir.display(), e))?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join("removed.txt")).map_err(|e| e.to_string())?;
     let mut failed = 0;
@@ -243,8 +272,91 @@ mod tests {
     }
 
     #[test]
+    fn third_party_exact_match_rejects_unrelated_apps() {
+        for n in [
+            "5319275A.Facebook", "Facebook.Facebook", "Facebook.InstagramBeta", "Facebook.Instagram",
+            "4DF9E0F8.Netflix", "BytedancePte.Ltd.TikTok", "7EE7776C.LinkedInforWindows",
+            "9E2F88E3.TWITTER", "9e2f88e3.twitter", "D5EA27B7.Duolingo-LearnLanguagesforFree",
+            "Duolingo-LearnLanguagesforFree", "MicrosoftTeams", "MSTeams", "Disney.37853FC22B2CE",
+        ] {
+            assert!(is_junk(n), "{n}");
+        }
+        for n in [
+            "Contoso.NetflixRemote", "Contoso.Netflix", "AnyDev.TwitterClient",
+            "ThirdParty.FacebookDownloader", "Corp.LinkedInSync", "App.DuolingoCards",
+            "Dev.TikTokHelper", "Other.MicrosoftTeamsHelper", "MicrosoftTeamsHelper",
+            "Facebook.Muse", "Contoso.NetflixRemote.Pro", "Microsoft.PeopleExperienceHost",
+        ] {
+            assert!(!is_junk(n), "{n}");
+        }
+    }
+
+    #[test]
     fn parses_listing_and_skips_nonremovable_and_quotes() {
         let out = "appx|Microsoft.BingNews_1_x64__8wekyb|Microsoft.BingNews|False\nappx|Microsoft.ZuneMusic_1|Microsoft.ZuneMusic|True\nprov|Clipchamp.Clipchamp_1|Clipchamp.Clipchamp\nprov|X'Y|Microsoft.BingNews\nappx|a|Microsoft.WindowsStore|False\n";
         assert_eq!(parse(out).len(), 2);
+    }
+
+    struct EnvGuard {
+        key: &'static str,
+        old: Option<std::ffi::OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, val: &str) -> Self {
+            let old = std::env::var_os(key);
+            unsafe { std::env::set_var(key, val) };
+            Self { key, old }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.old {
+                Some(v) => unsafe { std::env::set_var(self.key, v) },
+                None => unsafe { std::env::remove_var(self.key) },
+            }
+        }
+    }
+
+    #[test]
+    fn trusted_paths_ignore_env_vars() {
+        let bogus_root = r"C:\winrust-bogus-systemroot";
+        let bogus_x86 = r"C:\winrust-bogus-pfx86";
+        let bogus_data = r"C:\winrust-bogus-programdata";
+        let _g1 = EnvGuard::set("SystemRoot", bogus_root);
+        let _g2 = EnvGuard::set("ProgramFiles(x86)", bogus_x86);
+        let _g3 = EnvGuard::set("ProgramData", bogus_data);
+
+        for (prog, suffix) in [
+            ("powershell", r"\system32\windowspowershell\v1.0\powershell.exe"),
+            ("schtasks.exe", r"\system32\schtasks.exe"),
+            ("taskkill", r"\system32\taskkill.exe"),
+            ("reg", r"\system32\reg.exe"),
+        ] {
+            let p = resolve_program(prog);
+            assert!(!p.to_ascii_lowercase().starts_with(&bogus_root.to_ascii_lowercase()), "{p}");
+            assert!(p.to_ascii_lowercase().ends_with(suffix), "{p}");
+            assert!(std::path::Path::new(&p).is_file(), "{p}");
+        }
+        let full = r"C:\Custom\OneDriveSetup.exe";
+        assert_eq!(resolve_program(full), full);
+
+        let od = onedrive_candidates();
+        assert!(!od[0].to_string_lossy().to_ascii_lowercase().starts_with(&bogus_root.to_ascii_lowercase()));
+        assert!(od[0].to_string_lossy().to_ascii_lowercase().ends_with(r"\syswow64\onedrivesetup.exe"), "{}", od[0].display());
+        assert!(od[1].to_string_lossy().to_ascii_lowercase().ends_with(r"\system32\onedrivesetup.exe"), "{}", od[1].display());
+
+        let x86 = program_files_x86_dir();
+        assert!(!x86.to_ascii_lowercase().starts_with(&bogus_x86.to_ascii_lowercase()), "{x86}");
+        assert!(std::path::Path::new(&x86).is_dir(), "{x86}");
+        let edge = edge_base_dir();
+        assert!(!edge.to_string_lossy().to_ascii_lowercase().starts_with(&bogus_x86.to_ascii_lowercase()));
+        assert!(edge.to_string_lossy().to_ascii_lowercase().ends_with(r"\microsoft\edge\application"), "{}", edge.display());
+
+        let log = log_dir();
+        assert!(!log.to_string_lossy().to_ascii_lowercase().starts_with(&bogus_data.to_ascii_lowercase()));
+        assert!(log.parent().is_some_and(|p| p.is_dir()), "{}", log.display());
+        assert!(log.to_string_lossy().to_ascii_lowercase().ends_with(r"\winrust-purge"), "{}", log.display());
     }
 }

@@ -100,23 +100,28 @@ pub fn update_state_file() -> PathBuf {
         .join("update-state.txt")
 }
 
-/// Last recorded updater check state: `(last_check_unix_secs, latest_version_or_empty, last_result_note)`.
-pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
-    let Ok(text) = fs::read_to_string(update_state_file()) else {
-        return (None, None, String::new());
-    };
+/// Parses `update-state.txt`, discarding any `latest=` value that is not a valid version token.
+pub fn parse_update_state(text: &str) -> (Option<u64>, Option<String>, String) {
     let (mut checked, mut latest, mut note) = (None, None, String::new());
     for line in text.lines() {
         if let Some(v) = line.strip_prefix("checked=") {
             checked = v.trim().parse::<u64>().ok();
         } else if let Some(v) = line.strip_prefix("latest=") {
             let v = v.trim();
-            latest = (!v.is_empty()).then(|| v.to_string());
+            latest = parse_ver(v).map(|_| v.to_string());
         } else if let Some(v) = line.strip_prefix("note=") {
             note = v.trim().to_string();
         }
     }
     (checked, latest, note)
+}
+
+/// Last recorded updater check state: `(last_check_unix_secs, latest_version_or_empty, last_result_note)`.
+pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
+    let Ok(text) = fs::read_to_string(update_state_file()) else {
+        return (None, None, String::new());
+    };
+    parse_update_state(&text)
 }
 
 /// Writes the last updater check state under `%ProgramData%\WinRust\update-state.txt`.
@@ -126,8 +131,9 @@ pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
+    let clean_latest = latest.filter(|v| parse_ver(v).is_some()).unwrap_or("");
     let clean_note = note.replace(['\r', '\n'], " ");
-    let body = format!("checked={checked_secs}\nlatest={}\nnote={clean_note}\n", latest.unwrap_or(""));
+    let body = format!("checked={checked_secs}\nlatest={clean_latest}\nnote={clean_note}\n");
     fs::write(path, body)
 }
 
@@ -284,7 +290,82 @@ mod tests {
         assert_eq!(parse_apply_uri("\"winrust-update://apply/0.8.9/\"").as_deref(), Some("v0.8.9"));
         assert_eq!(parse_apply_uri("WINRUST-UPDATE://apply/V1.0.0").as_deref(), Some("v1.0.0"));
         assert_eq!(parse_apply_uri("winrust-update://apply/../../calc"), None);
+        assert_eq!(parse_apply_uri("winrust-update://apply/ v0.8.8"), None);
+        assert_eq!(parse_apply_uri("winrust-update://apply/+0.8.8"), None);
+        assert_eq!(parse_apply_uri("winrust-update://apply/v0.8.8 --lang=en"), None);
         assert_eq!(parse_apply_uri("winrust-update://other/v0.8.8"), None);
         assert_eq!(parse_apply_uri("ms-settings:winrust"), None);
+    }
+
+    #[test]
+    fn parse_ver_accepts_only_strict_numeric_versions() {
+        assert_eq!(parse_ver("v0.8.9"), Some(vec![0, 8, 9]));
+        assert_eq!(parse_ver("V1.2.3"), Some(vec![1, 2, 3]));
+        assert_eq!(parse_ver("0.9.0"), Some(vec![0, 9, 0]));
+        assert_eq!(parse_ver("1.2.3.4"), Some(vec![1, 2, 3, 4]));
+
+        for bad in [
+            "",
+            "v",
+            "V",
+            "vv0.8.9",
+            " v0.8.9",
+            "v0.8.9 ",
+            "v0.8.9\t",
+            "v0.8.9\n",
+            "v0.8.9\r",
+            "v0.8.9\0",
+            "v9.9.9 --lang=en",
+            "--lang=en",
+            "\"v0.8.9\"",
+            "'v0.8.9'",
+            "+0.8.9",
+            "v+0.8.9",
+            "0.+8.9",
+            "-0.8.9",
+            "0..9",
+            ".0.9",
+            "0.9.",
+            "v0.8.9-rc1",
+            "v0.8.9;calc",
+            "../../calc",
+            "v999999999999999999999999.0.0",
+        ] {
+            assert_eq!(parse_ver(bad), None, "expected None for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn parse_update_state_validates_latest_version() {
+        assert_eq!(
+            parse_update_state("checked=1700000000\nlatest=v0.8.9\nnote=Update available: v0.8.9\n"),
+            (Some(1700000000), Some("v0.8.9".into()), "Update available: v0.8.9".into())
+        );
+        assert_eq!(
+            parse_update_state("checked=42\nlatest=  0.9.0 \r\nnote=Up to date\r\n"),
+            (Some(42), Some("0.9.0".into()), "Up to date".into())
+        );
+
+        for bad in [
+            "",
+            "v9.9.9 --lang=en",
+            "--lang=en",
+            "\"v0.9.0\"",
+            "v0.9.0\0--yes",
+            "v0.9.0\t--lang=en",
+            "+0.9.0",
+            "arbitrary text",
+            "v0.9.0-beta",
+        ] {
+            let body = format!("checked=123\nlatest={bad}\nnote=Update available: {bad}\n");
+            let (checked, latest, note) = parse_update_state(&body);
+            assert_eq!(checked, Some(123));
+            assert_eq!(latest, None, "expected invalid latest={bad:?} to be rejected");
+            assert_eq!(note, format!("Update available: {bad}").trim());
+        }
+
+        // A later invalid latest= line clears an earlier valid one.
+        let (_, latest, _) = parse_update_state("latest=v0.9.0\nlatest=v9.9.9 --lang=en\n");
+        assert_eq!(latest, None);
     }
 }

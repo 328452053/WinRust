@@ -5,6 +5,7 @@
 //! PEAP with MSCHAPv2: user name and password) get a profile with the credentials stored for the user.
 // shortcut: PEAP-MSCHAPv2 only; EAP-TLS (certificates) is not offered. The server certificate is checked against the trusted roots.
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::{
     Win32::{Foundation::*, NetworkManagement::WiFi::*, UI::WindowsAndMessaging::PostMessageW},
     core::GUID,
@@ -47,32 +48,6 @@ impl Sec {
     pub fn needs_key(self) -> bool {
         !matches!(self, Sec::Open | Sec::Owe)
     }
-
-    /// (authentication, encryption) as the profile schema names them.
-    pub(super) fn names(self) -> (&'static str, &'static str) {
-        let enc = |tkip| if tkip { "TKIP" } else { "AES" };
-        match self {
-            Sec::Open => ("open", "none"),
-            Sec::Owe => ("OWE", "AES"),
-            Sec::Wep { shared } => (if shared { "shared" } else { "open" }, "WEP"),
-            Sec::Wpa { tkip } => ("WPAPSK", enc(tkip)),
-            Sec::Wpa2 { tkip } => ("WPA2PSK", enc(tkip)),
-            Sec::Wpa3 => ("WPA3SAE", "AES"),
-        }
-    }
-
-    /// The profile's keyType for `key`, or why the key cannot be right (checked before Windows sees it).
-    pub(super) fn key_type(self, key: &str) -> Result<&'static str, String> {
-        let hex = |n: usize| key.len() == n && key.bytes().all(|b| b.is_ascii_hexdigit());
-        match self {
-            Sec::Open | Sec::Owe => Ok(""),
-            Sec::Wep { .. } if [5, 13].contains(&key.len()) && key.is_ascii() || hex(10) || hex(26) => Ok("networkKey"),
-            Sec::Wep { .. } => Err(t!("Ключ WEP: 5 или 13 символов (или 10/26 шестнадцатеричных)", "WEP key: 5 or 13 characters (or 10/26 hex digits)", ja: "WEP キー: 5 または 13 文字 (または 10/26 桁の 16 進数)", pt: "Chave WEP: 5 ou 13 caracteres (ou 10/26 dígitos hexadecimais)", zh: "WEP 密钥：5 或 13 个字符（或 10/26 位十六进制数字）", es: "Clave WEP: 5 o 13 caracteres (o 10/26 dígitos hexadecimales)", de: "WEP-Schlüssel: 5 oder 13 Zeichen (oder 10/26 Hexadezimalziffern)", fr: "Clé WEP : 5 ou 13 caractères (ou 10/26 chiffres hexadécimaux)", tr: "WEP anahtarı: 5 veya 13 karakter (ya da 10/26 onaltılık basamak)", tw: "WEP 金鑰：5 或 13 個字元（或 10/26 位十六進位數字）", uk: "Ключ WEP: 5 або 13 символів (або 10/26 шістнадцяткових цифр)").into()),
-            Sec::Wpa { .. } | Sec::Wpa2 { .. } if hex(64) => Ok("networkKey"),
-            _ if (8..=63).contains(&key.len()) => Ok("passPhrase"),
-            _ => Err(t!("Пароль: от 8 до 63 символов", "Password: 8 to 63 characters", ja: "パスワード: 8 ～ 63 文字", pt: "Senha: de 8 a 63 caracteres", zh: "密码：8 到 63 个字符", es: "Contraseña: de 8 a 63 caracteres", de: "Kennwort: 8 bis 63 Zeichen", fr: "Mot de passe : 8 à 63 caractères", tr: "Parola: 8-63 karakter", tw: "密碼：8 至 63 個字元", uk: "Пароль: від 8 до 63 символів").into()),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -101,12 +76,7 @@ fn eap_of(secured: bool, auth: i32) -> Option<&'static str> {
 }
 
 pub(super) struct Client(pub(super) HANDLE);
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        unsafe { WlanCloseHandle(self.0, null()) };
-    }
-}
+impl Drop for Client { fn drop(&mut self) { unsafe { WlanCloseHandle(self.0, null()) }; } }
 
 /// A WLAN handle and the GUIDs of all Wi-Fi adapters (None without any).
 pub(super) fn open_all() -> Option<(Client, Vec<GUID>)> {
@@ -157,18 +127,37 @@ fn tidy(v: Vec<Net>) -> Vec<Net> {
     out
 }
 
-/// Asks the adapter for a fresh scan; the result comes later as `wlan_notification_acm_scan_complete`.
-/// Not on every refresh: a scan makes a connected adapter leave its channel for a moment (ping spikes).
+static SCANNING: AtomicBool = AtomicBool::new(false);
+
+struct ScanGuard(&'static AtomicBool);
+impl Drop for ScanGuard { fn drop(&mut self) { self.0.store(false, Ordering::Release); } }
+
+fn try_start_scan_with(flag: &'static AtomicBool, spawn: impl FnOnce(Box<dyn FnOnce() + Send>) -> bool, run: impl FnOnce() + Send + 'static) -> bool {
+    if flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() { return false; }
+    let ok = spawn(Box::new(move || { let _guard = ScanGuard(flag); run(); }));
+    if !ok { flag.store(false, Ordering::Release); }
+    ok
+}
+
+fn try_start_scan(flag: &'static AtomicBool, run: impl FnOnce() + Send + 'static) -> bool {
+    try_start_scan_with(flag, |job| std::thread::Builder::new().name("wifi-scan".into()).spawn(job).is_ok(), run)
+}
+
+/// Asks the adapter for a fresh scan on a background thread; the result comes later as
+/// `wlan_notification_acm_scan_complete`. Single-flight so stalled drivers cannot pile up threads or
+/// freeze the UI thread. Not on every refresh: a scan makes a connected adapter leave its channel for a moment (ping spikes).
 pub fn scan() {
-    if let Some((c, guids)) = open_all() {
-        for g in guids {
-            unsafe { WlanScan(c.0, &g, null(), null(), null()) };
+    let _ = try_start_scan(&SCANNING, || {
+        if let Some((c, guids)) = open_all() {
+            for g in guids {
+                unsafe { WlanScan(c.0, &g, null(), null(), null()) };
+            }
         }
-    }
+    });
 }
 
 /// Windows 11 24H2 hides the networks while location access is off for desktop apps (#279).
-pub static DENIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static DENIED: AtomicBool = AtomicBool::new(false);
 
 fn merge_denied(prev: bool, err: u32) -> bool {
     prev || err == ERROR_ACCESS_DENIED
@@ -202,7 +191,7 @@ pub fn list() -> Vec<Net> {
         }));
         unsafe { WlanFreeMemory(nl as _) };
     }
-    DENIED.store(denied, std::sync::atomic::Ordering::Relaxed);
+    DENIED.store(denied, Ordering::Relaxed);
     tidy(out)
 }
 
@@ -268,7 +257,6 @@ pub fn reason_text(code: u32) -> String {
     }
     tf!("код {}", "code {}", ja: "コード {}", pt: "código {}", zh: "代码 {}", es: "código {}", de: "Code {}", tr: "kod {}", tw: "代碼 {}", uk: "код {}", fr: "code {}", de: "Code {}", tr: "kod {}", code)
 }
-
 
 unsafe extern "system" fn on_event(d: *mut L2_NOTIFICATION_DATA, ctx: *mut core::ffi::c_void) {
     let d = unsafe { &*d };
@@ -363,6 +351,68 @@ mod tests {
         assert!(merge_denied(false, ERROR_ACCESS_DENIED));
         assert!(merge_denied(true, 0));
         assert!(merge_denied(true, 1168));
+    }
+
+    #[test]
+    fn single_flight_scan_blocks_concurrent_and_resets_after_completion() {
+        use std::sync::{Arc, mpsc};
+        use std::time::{Duration, Instant};
+
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        assert!(try_start_scan(&BUSY, move || {
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }));
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(BUSY.load(Ordering::Acquire));
+
+        let second_ran = Arc::new(AtomicBool::new(false));
+        let second_ran_bg = second_ran.clone();
+        assert!(!try_start_scan(&BUSY, move || second_ran_bg.store(true, Ordering::SeqCst)));
+        assert!(!second_ran.load(Ordering::SeqCst));
+
+        release_tx.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while BUSY.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "SCANNING flag did not reset");
+            std::thread::yield_now();
+        }
+
+        let (done_tx, done_rx) = mpsc::channel();
+        assert!(try_start_scan(&BUSY, move || done_tx.send(()).unwrap()));
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while BUSY.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "SCANNING flag did not reset after second scan");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn single_flight_scan_resets_on_spawn_failure_and_panic() {
+        use std::sync::Arc;
+
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let ran = Arc::new(AtomicBool::new(false));
+        let ran_bg = ran.clone();
+        assert!(!try_start_scan_with(&BUSY, |_| false, move || ran_bg.store(true, Ordering::SeqCst)));
+        assert!(!BUSY.load(Ordering::Acquire));
+        assert!(!ran.load(Ordering::SeqCst));
+
+        let panicked = std::panic::catch_unwind(|| {
+            try_start_scan_with(&BUSY, |job| { job(); true }, || panic!("boom"))
+        });
+        assert!(panicked.is_err());
+        assert!(!BUSY.load(Ordering::Acquire));
+
+        let ran_after = Arc::new(AtomicBool::new(false));
+        let ran_after_bg = ran_after.clone();
+        assert!(try_start_scan_with(&BUSY, |job| { job(); true }, move || ran_after_bg.store(true, Ordering::SeqCst)));
+        assert!(ran_after.load(Ordering::SeqCst));
+        assert!(!BUSY.load(Ordering::Acquire));
     }
 }
 

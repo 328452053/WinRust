@@ -26,30 +26,58 @@ pub(crate) fn store_catalog() -> Option<Vec<(winrust_common::mods::Entry, bool)>
     Some(list.into_iter().map(|e| { let ok = checked.contains_key(&e.file); (e, ok) }).chain(local.into_iter().map(|e| (e, false))).collect())
 }
 
-// A mod file downloaded by a worker thread: lParam = Box<(file name, checked mark of its row, text or None)>.
+// A mod file downloaded (and, for .rhai scripts, verified) by a worker thread: lParam = Box<ModGot>.
 pub(crate) const WM_MODGOT: u32 = WM_APP + 10;
+
+pub(crate) enum ModResult {
+    DownloadFailed,
+    Tampered,
+    ScriptErr(String),
+    Ready { text: String, perms: Option<script::Perms> },
+}
+
+pub(crate) struct ModGot {
+    pub file: String,
+    pub checked: bool,
+    pub result: ModResult,
+}
+
+/// Runs on the download worker thread so untrusted scripts are never compiled or evaluated on the UI thread.
+fn prepare_mod(file: &str, checked: bool, text: Option<String>) -> ModResult {
+    let Some(text) = text else { return ModResult::DownloadFailed };
+    if checked && CHECKED.lock().unwrap().as_ref().and_then(|c| c.get(file).cloned()) != Some(signed::sha256_hex(text.as_bytes())) {
+        return ModResult::Tampered;
+    }
+    let perms = if file.ends_with(".rhai") {
+        match script::check(&text) {
+            Ok(sc) => Some(sc.perms),
+            Err(e) => return ModResult::ScriptErr(e),
+        }
+    } else {
+        None
+    };
+    ModResult::Ready { text, perms }
+}
 
 /// Store: shows what the downloaded mod is and does and saves it when the user agrees. A mod marked as checked must be
 /// byte for byte the copy the moderator signed; scripts must compile. Startup programs and the script's top level run at once.
-pub(crate) unsafe fn mod_got(h: HWND, file: &str, checked: bool, text: Option<String>) {
+pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
     use winrust_common::{mods::{self, Mod}, t, tf};
+    let ModGot { file, checked, result } = got;
     store_win::refresh(); // the download is over: the store's button stops saying "Downloading"
-    let Some(text) = text else {
-        return note(&tf!("Не удалось скачать мод {file}. Проверьте подключение к интернету.", "Could not download the mod {file}. Check the internet connection.", ja: "MOD {file} をダウンロードできませんでした。インターネット接続を確認してください。", pt: "Não foi possível baixar o mod {file}. Verifique a conexão com a internet.", zh: "无法下载模组 {file}。请检查网络连接。", es: "No se pudo descargar el mod {file}. Revisa la conexión a internet.", de: "Der Mod {file} konnte nicht heruntergeladen werden. Prüfen Sie die Internetverbindung.", fr: "Impossible de télécharger le mod {file}. Vérifiez votre connexion Internet.", tr: "{file} modu indirilemedi. İnternet bağlantını kontrol et.", tw: "無法下載模組 {file}。請檢查網路連線。", uk: "Не вдалося завантажити мод {file}. Перевірте підключення до інтернету."), MB_ICONERROR);
+    let (text, perms) = match result {
+        ModResult::DownloadFailed => return note(&tf!("Не удалось скачать мод {file}. Проверьте подключение к интернету.", "Could not download the mod {file}. Check the internet connection.", ja: "MOD {file} をダウンロードできませんでした。インターネット接続を確認してください。", pt: "Não foi possível baixar o mod {file}. Verifique a conexão com a internet.", zh: "无法下载模组 {file}。请检查网络连接。", es: "No se pudo descargar el mod {file}. Revisa la conexión a internet.", de: "Der Mod {file} konnte nicht heruntergeladen werden. Prüfen Sie die Internetverbindung.", fr: "Impossible de télécharger le mod {file}. Vérifiez votre connexion Internet.", tr: "{file} modu indirilemedi. İnternet bağlantını kontrol et.", tw: "無法下載模組 {file}。請檢查網路連線。", uk: "Не вдалося завантажити мод {file}. Перевірте підключення до інтернету."), MB_ICONERROR),
+        ModResult::Tampered => return note(&tf!("Мод {file} изменён после проверки модератором и не будет установлен.", "The mod {file} changed after the moderator checked it and will not be installed.", ja: "MOD {file} はモデレーターの確認後に変更されているため、インストールしません。", pt: "O mod {file} mudou depois da verificação do moderador e não será instalado.", zh: "模组 {file} 在审核后被修改过，不会安装。", es: "El mod {file} cambió después de que el moderador lo revisara y no se instalará.", de: "Der Mod {file} wurde nach der Prüfung durch den Moderator geändert und wird nicht installiert.", fr: "Le mod {file} a été modifié après sa vérification par un modérateur et ne sera pas installé.", tr: "{file} modu, moderatörün incelemesinden sonra değişmiş; yüklenmeyecek.", tw: "模組 {file} 在審核人員檢查後已遭修改，因此不會安裝。", uk: "Мод {file} змінено після перевірки модератором, тому його не буде встановлено."), MB_ICONERROR),
+        ModResult::ScriptErr(e) => return note(&tf!("Мод {file} содержит ошибку:\n{e}", "The mod {file} has an error:\n{e}", ja: "MOD {file} にエラーがあります:\n{e}", pt: "O mod {file} tem um erro:\n{e}", zh: "模组 {file} 有错误：\n{e}", es: "El mod {file} tiene un error:\n{e}", de: "Der Mod {file} enthält einen Fehler:\n{e}", fr: "Le mod {file} contient une erreur :\n{e}", tr: "{file} modunda hata var:\n{e}", tw: "模組 {file} 發生錯誤：\n{e}", uk: "Мод {file} містить помилку:\n{e}"), MB_ICONERROR),
+        ModResult::Ready { text, perms } => (text, perms),
     };
-    if checked && CHECKED.lock().unwrap().as_ref().and_then(|c| c.get(file).cloned()) != Some(signed::sha256_hex(text.as_bytes())) {
-        return note(&tf!("Мод {file} изменён после проверки модератором и не будет установлен.", "The mod {file} changed after the moderator checked it and will not be installed.", ja: "MOD {file} はモデレーターの確認後に変更されているため、インストールしません。", pt: "O mod {file} mudou depois da verificação do moderador e não será instalado.", zh: "模组 {file} 在审核后被修改过，不会安装。", es: "El mod {file} cambió después de que el moderador lo revisara y no se instalará.", de: "Der Mod {file} wurde nach der Prüfung durch den Moderator geändert und wird nicht installiert.", fr: "Le mod {file} a été modifié après sa vérification par un modérateur et ne sera pas installé.", tr: "{file} modu, moderatörün incelemesinden sonra değişmiş; yüklenmeyecek.", tw: "模組 {file} 在審核人員檢查後已遭修改，因此不會安裝。", uk: "Мод {file} змінено після перевірки модератором, тому його не буде встановлено."), MB_ICONERROR);
-    }
     let mark = if checked {
         t!("✓ Проверено модератором WinRust", "✓ Checked by a WinRust moderator", ja: "✓ WinRust モデレーターが確認済み", pt: "✓ Verificado por um moderador da WinRust", zh: "✓ 已由 WinRust 审核员审核", es: "✓ Revisado por un moderador de WinRust", de: "✓ Von einem WinRust-Moderator geprüft", fr: "✓ Vérifié par un modérateur WinRust", tr: "✓ WinRust moderatörü tarafından kontrol edildi", tw: "✓ 已由 WinRust 審核人員檢查", uk: "✓ Перевірено модератором WinRust")
     } else {
         t!("⚠ Не проверено модератором: ставьте, только если доверяете автору", "⚠ Not checked by a moderator: install only if you trust the author", ja: "⚠ モデレーター未確認: 作者を信頼できる場合のみインストールしてください", pt: "⚠ Não verificado por um moderador: instale só se confiar no autor", zh: "⚠ 未经审核：仅在信任作者时安装", es: "⚠ Sin revisar por un moderador: instálalo solo si confías en el autor", de: "⚠ Nicht von einem Moderator geprüft: Installieren Sie ihn nur, wenn Sie dem Autor vertrauen", fr: "⚠ Non vérifié par un modérateur : installez-le uniquement si vous faites confiance à son auteur", tr: "⚠ Moderatör kontrolünden geçmedi: yalnızca yazara güveniyorsan yükle", tw: "⚠ 未經審核人員檢查：僅在信任作者時安裝", uk: "⚠ Не перевірено модератором: установлюйте, лише якщо довіряєте автору")
     };
-    let body = if file.ends_with(".rhai") {
-        let perms = match script::check(&text) {
-            Ok(sc) => sc.perms.describe(),
-            Err(e) => return note(&tf!("Мод {file} содержит ошибку:\n{e}", "The mod {file} has an error:\n{e}", ja: "MOD {file} にエラーがあります:\n{e}", pt: "O mod {file} tem um erro:\n{e}", zh: "模组 {file} 有错误：\n{e}", es: "El mod {file} tiene un error:\n{e}", de: "Der Mod {file} enthält einen Fehler:\n{e}", fr: "Le mod {file} contient une erreur :\n{e}", tr: "{file} modunda hata var:\n{e}", tw: "模組 {file} 發生錯誤：\n{e}", uk: "Мод {file} містить помилку:\n{e}"), MB_ICONERROR),
-        };
+    let body = if let Some(perms) = perms {
+        let perms = perms.describe();
         let head = |k| script::header(&text, k).unwrap_or("").to_string();
         let can = if perms.is_empty() {
             t!("Разрешений не просит: только свои хоткеи, команды и уведомления.", "Asks for no permissions: only its own hotkeys, commands and messages.", ja: "権限は不要です: 自分のホットキー、コマンド、通知のみ。", pt: "Não pede permissões: só os próprios atalhos, comandos e mensagens.", zh: "不需要任何权限：只有自己的快捷键、命令和提示。", es: "No pide permisos: solo sus propios atajos, comandos y mensajes.", de: "Verlangt keine Berechtigungen: nur eigene Hotkeys, Befehle und Meldungen.", fr: "Ne demande aucune autorisation : uniquement ses propres raccourcis clavier, commandes et messages.", tr: "İzin istemiyor: yalnızca kendi kısayolları, komutları ve mesajları.", tw: "不需要任何權限：僅使用自身的快速鍵、命令與訊息。", uk: "Дозволів не запитує: лише власні гарячі клавіші, команди та сповіщення.").to_string()
@@ -69,7 +97,7 @@ pub(crate) unsafe fn mod_got(h: HWND, file: &str, checked: bool, text: Option<St
     if ask_box(h, &ask, MB_YESNO | if checked { MB_ICONQUESTION } else { MB_ICONWARNING }) != IDYES {
         return;
     }
-    match mods::install(file, &text) {
+    match mods::install(&file, &text) {
         Ok(new) => {
             load_mods(h);
             run_startups(&new);
@@ -114,7 +142,11 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
             let hw = h as isize;
             std::thread::spawn(move || {
                 let text = winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::STORE));
-                unsafe { PostMessageW(hw as HWND, WM_MODGOT, 0, Box::into_raw(Box::new((file, checked, text))) as isize) };
+                let result = prepare_mod(&file, checked, text);
+                let ptr = Box::into_raw(Box::new(ModGot { file, checked, result }));
+                if unsafe { PostMessageW(hw as HWND, WM_MODGOT, 0, ptr as isize) } == 0 {
+                    unsafe { drop(Box::from_raw(ptr)) };
+                }
             });
         } else {
             let ask = winrust_common::tf!("Удалить мод {file}?", "Remove the mod {file}?", ja: "MOD {file} を削除しますか?", pt: "Remover o mod {file}?", zh: "移除模组 {file}？", es: "¿Quitar el mod {file}?", de: "Mod {file} entfernen?", fr: "Supprimer le mod {file} ?", tr: "{file} modu kaldırılsın mı?", tw: "移除模組 {file}？", uk: "Видалити мод {file}?");
@@ -203,3 +235,24 @@ pub(crate) unsafe fn try_copy(h: HWND, text: &str) -> bool {
 }
 
 // Mod hotkeys: ids from MOD_KEY0 up, re-registered on every open so an edited mod file takes effect without a restart.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepare_mod_verifies_scripts_and_tampering_off_ui_thread() {
+        assert!(matches!(prepare_mod("a.rhai", false, None), ModResult::DownloadFailed));
+        // A tampered checked mod is rejected before running script::check
+        assert!(matches!(prepare_mod("test-tamper-2849.rhai", true, Some("sleep(1e300)".into())), ModResult::Tampered));
+        // Unchecked .rhai errors are surfaced without panicking
+        assert!(matches!(prepare_mod("a.rhai", false, Some("sleep(1e300)".into())), ModResult::ScriptErr(_)));
+        // Valid .rhai returns parsed permissions
+        match prepare_mod("a.rhai", false, Some("// permissions: clipboard\ncommand \"x\" { 1 }".into())) {
+            ModResult::Ready { perms: Some(p), .. } => assert!(p.clipboard),
+            _ => panic!("expected Ready with clipboard permission"),
+        }
+        // Plain .txt mod skips script::check
+        assert!(matches!(prepare_mod("a.txt", false, Some("command hi = notepad".into())), ModResult::Ready { perms: None, .. }));
+    }
+}

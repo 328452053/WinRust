@@ -166,12 +166,21 @@ impl App for Glass {
 }
 
 
+/// Clamps `--tall` to a finite positive height (`>= 1.0`), falling back when omitted or non-finite.
+fn clamp_tall(value: Option<f32>, fallback: f32) -> f32 {
+    match value {
+        Some(v) if v.is_finite() => v.max(1.0),
+        _ => fallback,
+    }
+}
+
 /// Draws the window into a PNG without opening it: for the screenshots, and to look at a page while working on it.
 fn shot(file: &str, app: &mut Glass, (w, h): (f32, f32)) -> Result<(), String> {
     app.shot = true;
     let scale = 2.0;
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
     let mut host = rust_glass::headless::Headless::new(pw, ph, scale)?;
+    let (pw, ph) = host.size();
     app.setup(&mut host.ctx);
     host.settle(app, 3.0);
     image::save_buffer(file, &host.pixels(), pw, ph, image::ExtendedColorType::Rgba8).map_err(|e| e.to_string())
@@ -210,7 +219,7 @@ fn main() -> Result<(), String> {
         // --page <n> [--tall <height>]: that page of the settings, in a window tall enough to see all of it
         let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)?.parse::<f32>().ok());
         app.page = arg("--page").map_or(0, |n| n as usize).min(2);
-        return shot(file, &mut app, (size.0, arg("--tall").unwrap_or(size.1)));
+        return shot(file, &mut app, (size.0, clamp_tall(arg("--tall"), size.1)));
     }
     if show_open_window() {
         return Ok(());
@@ -236,5 +245,17 @@ mod accent_tests {
         assert_eq!(index_of(None), 0);
         assert_eq!(index_of(Some(0xBF5AF2)), 1);
         assert_eq!(index_of(Some(0x123456)), ACCENTS.len());
+    }
+
+    #[test]
+    fn clamp_tall_rejects_non_positive_and_non_finite_values() {
+        assert_eq!(clamp_tall(None, 640.0), 640.0);
+        assert_eq!(clamp_tall(Some(0.0), 640.0), 1.0);
+        assert_eq!(clamp_tall(Some(-20.0), 640.0), 1.0);
+        assert_eq!(clamp_tall(Some(0.5), 640.0), 1.0);
+        assert_eq!(clamp_tall(Some(f32::NAN), 640.0), 640.0);
+        assert_eq!(clamp_tall(Some(f32::INFINITY), 640.0), 640.0);
+        assert_eq!(clamp_tall(Some(f32::NEG_INFINITY), 640.0), 640.0);
+        assert_eq!(clamp_tall(Some(900.0), 640.0), 900.0);
     }
 }

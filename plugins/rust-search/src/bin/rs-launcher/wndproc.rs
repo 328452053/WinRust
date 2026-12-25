@@ -79,8 +79,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             0
         }
         WM_MODGOT => {
-            let (file, checked, text) = *Box::from_raw(lp as *mut (String, bool, Option<String>));
-            mod_got(h, &file, checked, text);
+            let got = *Box::from_raw(lp as *mut ModGot);
+            mod_got(h, got);
             0
         }
         WM_PURGE => {

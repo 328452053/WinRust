@@ -81,10 +81,8 @@ impl App {
         let has_sel = ui.sel.is_some();
         match b {
             Btn::RunTask | Btn::More => true,
-            Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => {
-                let _ = d;
-                has_sel
-            }
+            Btn::SvcStart | Btn::SvcStop | Btn::StartEnable | Btn::StartDisable => ui.rows.iter().find(|r| Some(&r.key) == ui.sel.as_ref()).is_some_and(|r| applies(d, r, b)),
+            Btn::EndTask | Btn::Restart | Btn::Efficiency | Btn::RuleDelete | Btn::BoostOn | Btn::BoostOff => has_sel,
         }
     }
 
@@ -201,4 +199,17 @@ impl App {
         self.invalidate();
     }
 
+}
+
+/// Whether there is anything to do for these buttons: a running service cannot be started, an enabled entry not enabled.
+pub(super) fn applies(d: &Data, row: &Row, b: Btn) -> bool {
+    let running = row.pids.iter().any(|&p| p != 0);
+    let enabled = d.startup.iter().flatten().find(|s| s.key() == row.key).map(|s| s.enabled);
+    match b {
+        Btn::SvcStart => !running,
+        Btn::SvcStop => running,
+        Btn::StartEnable => enabled == Some(false),
+        Btn::StartDisable => enabled == Some(true),
+        _ => true,
+    }
 }

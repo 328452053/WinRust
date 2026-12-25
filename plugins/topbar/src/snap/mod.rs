@@ -17,41 +17,50 @@ pub(super) unsafe extern "system" fn snap_proc(_: windows_sys::Win32::UI::Access
         return;
     }
     drag_watch(ev == 0x000A);
+    let _aware = tiler::Aware::new(); // real pixels on every monitor, for the whole of the drag's handling
     if ev == 0x000A {
+        tiler::cancel(w); // still gliding from the last drop
+        unsnap::taken(w);
         // the drag starts: its size, so that the end can tell a move (magnet) from a resize (left alone)
         let r = frame(w);
         DRAG_SIZE.set((r.right - r.left, r.bottom - r.top));
+        if tiler::owns(w) {
+            tiler::grabbed(w);
+        }
         snapview::start(w);
         return;
     }
     snapview::stop(); // the preview goes before the snap
+    if tiler::owns(w) && IsZoomed(w) == 0 {
+        let r = frame(w);
+        tiler::dropped(w, DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top));
+        return;
+    }
     if IsWindowVisible(w) == 0 || IsZoomed(w) != 0 {
         return;
     }
-    if stick() && !edge_snap(w) {
-        let r = frame(w);
-        if DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top) {
-            magnet_window(w, r);
-        }
-        snap_group::refresh();
-        return;
-    }
-    // resizable, pointer on an edge; physical pixels (topbar itself is only system aware)
+    let r = frame(w);
+    let moved = DRAG_SIZE.get() == (r.right - r.left, r.bottom - r.top);
+    // resizable, pointer on an edge
     match snapview::edge_target(w) {
-        Some((snapview::Edge::Max, r)) => {
+        Some((snapview::Edge::Max, to)) => {
             // Windows maximizes on the monitor that holds most of the window: the preview showed the pointer's
-            if MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) {
-                SetWindowPos(w, null_mut(), r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) != MonitorFromRect(&to, MONITOR_DEFAULTTONEAREST) {
+                SetWindowPos(w, null_mut(), to.left, to.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
             ShowWindow(w, SW_MAXIMIZE);
         }
-        Some((_, r)) => {
+        Some((_, to)) => {
             arrow::remember_drag(w);
-            snapview::put(w, r);
+            unsnap::remember(w, to);
+            tiler::put(w, [to.left, to.top, to.right, to.bottom]); // the frame you see fills the half, no gaps
         }
+        None if moved && tiler::adopt(w) => {}
+        None if moved && unsnap::restore(w) => {}
+        None if moved && stick() => magnet_window(w, r),
         None => {}
     }
-    snap_group::refresh();
+    snapview::refresh_later();
 }
 
 pub(super) fn stick_file() -> PathBuf {
@@ -70,11 +79,6 @@ pub(crate) fn reload_stick() { STICK.store(0xFF, Relaxed); }
 pub(crate) fn set_stick(on: bool) {
     STICK.store(on as u8, Relaxed);
     let _ = std::fs::write(stick_file(), if on { "1" } else { "0" });
-}
-
-/// Would the edge snap above take this drop (the pointer on a screen edge)?
-pub(super) unsafe fn edge_snap(w: HWND) -> bool {
-    snapview::edge_target(w).is_some()
 }
 
 /// The window's visible frame (without the invisible resize borders Windows 10/11 add around it).
@@ -113,11 +117,11 @@ pub(super) unsafe fn magnet_window(w: HWND, r: RECT) {
             ys.extend([f.top, f.bottom]);
         }
     }
-    let (dx, dy) = magnet(r, &xs, &ys, sc(14));
+    let (dx, dy) = magnet(r, &xs, &ys, sc(24));
     if (dx, dy) != (0, 0) {
         let mut wr: RECT = zeroed();
         GetWindowRect(w, &mut wr);
-        SetWindowPos(w, null_mut(), wr.left + dx, wr.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        tiler::glide(w, [wr.left + dx, wr.top + dy, wr.right + dx, wr.bottom + dy]);
     }
 }
 

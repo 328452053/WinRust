@@ -23,7 +23,9 @@ impl App {
         g.clip(lay.body);
         for (r, id) in &lay.setting_cards {
             g.round(*r, g.px(6.0), Some(th.panel), Some(th.border));
-            let (title, desc) = setting_text(*id);
+            let (title, mut desc) = setting_text(*id);
+            let fixed = *id == SettingId::Theme && crate::ui::theme_fixed();
+            if fixed { desc = crate::ui::theme_fixed_note().into(); }
             g.text(R::new(r.l + g.px(16.0), r.t + g.px(8.0), r.r - g.px(220.0), r.t + g.px(30.0)), title, Font::Semibold, th.text);
             g.text(R::new(r.l + g.px(16.0), r.t + g.px(30.0), r.r - g.px(220.0), r.b - g.px(6.0)), &desc, Font::Small, th.dim);
             let ctl = R::new(r.r - g.px(200.0), r.t, r.r - g.px(16.0), r.b);
@@ -33,9 +35,9 @@ impl App {
                     let sw = ctl.w() / 3;
                     for (i, s) in seg.iter().enumerate() {
                         let sr = R::new(ctl.l + i as i32 * sw, r.t + g.px(14.0), ctl.l + (i as i32 + 1) * sw, r.b - g.px(14.0));
-                        let on = d.cfg.theme as usize == i;
-                        g.round(sr, g.px(4.0), Some(if on { th.accent } else { th.bg }), Some(th.border));
-                        g.text_center(sr, s, Font::Small, if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else { th.text });
+                        let on = !fixed && d.cfg.theme as usize == i;
+                        g.round(sr, g.px(4.0), Some(if on { th.accent } else if fixed { th.panel } else { th.bg }), Some(th.border));
+                        g.text_center(sr, s, Font::Small, if on { if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) } } else if fixed { th.dim } else { th.text });
                     }
                 }
                 _ => {

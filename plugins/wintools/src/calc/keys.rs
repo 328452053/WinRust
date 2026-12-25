@@ -1,5 +1,5 @@
 //! What the calculator's buttons do to the text in the field.
-use super::{eval::{FUNCS, calc}, num::Num, ui::{FIELD, STORED, equals, item, put}};
+use super::{eval::{FUNCS, calc}, num::Num, ui::{FIELD, STORED, equals, item, put, store}};
 use crate::gui::*;
 
 /// The selected part of the field `f`, or the caret twice.
@@ -46,11 +46,11 @@ pub(super) fn press(h: HWND, key: &str) {
             insert(f, "");
         }
         "±" => put(&negated(&s)),
-        "MC" => STORED.set(Num::default()),
+        "MC" => store(Num::default()),
         "MR" => insert(f, &STORED.get().show()),
         "M+" | "M−" => {
             if let Some(v) = calc(&s) {
-                STORED.set(memory_step(STORED.get(), v, key == "M+"));
+                store(memory_step(STORED.get(), v, key == "M+"));
             }
         }
         k if FUNCS.contains(&k) || k == "exp" => insert(f, &format!("{k}(")),

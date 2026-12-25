@@ -144,6 +144,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::Engine => live::open_engine(),
+                    Cmd::MoreWalls => {
+                        live::toggle_all();
+                        APP.with_borrow_mut(|a| a.pages = pages());
+                        refresh_page(hwnd);
+                    }
                     Cmd::LiveOff => {
                         if let Err(e) = live::play(None) {
                             say(e);

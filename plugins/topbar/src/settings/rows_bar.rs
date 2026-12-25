@@ -9,6 +9,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
     let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik").to_string())];
     app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
+    let system_icons: Vec<_> = crate::status::themes::NAMES.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect();
     let mut nav_icons = app_icons.clone();
     nav_icons[0].1 = t!("Как у значков", "Use Icons", ja: "連動", pt: "Seguir ícones", zh: "跟随原设置", es: "Usar iconos", de: "Wie Symbole", fr: "Selon les icônes", tr: "Simgeler gibi", tw: "跟隨原設定", ko: "아이콘 기준", uk: "Як у значків").to_string();
     let nav = crate::opt(Opt::NavigationIconPx);
@@ -122,6 +123,11 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             (3, t!("Нет", "None", ja: "なし", pt: "Nenhuma", zh: "无", es: "No hay", tw: "無", uk: "Немає", fr: "Aucun", de: "Keine", tr: "Yok").to_string()),
         ], crate::opt(Opt::IndicatorStyle), |v| {
             crate::set_opt(Opt::IndicatorStyle, v);
+            second::invalidate();
+            relook(false);
+        }),
+        choice(t!("Системные значки", "System icon theme", ja: "システムアイコン", pt: "Tema dos ícones do sistema", zh: "系统图标主题", es: "Tema de iconos del sistema", de: "Systemsymbole", fr: "Thème des icônes système", tr: "Sistem simgeleri", tw: "系統圖示主題", ko: "시스템 아이콘 테마", uk: "Тема системних значків"), &system_icons, crate::opt(Opt::SystemIcons), |v| {
+            crate::set_opt(Opt::SystemIcons, v);
             second::invalidate();
             relook(false);
         }),

@@ -159,6 +159,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_LBUTTONUP => input::on_lbutton_up(hwnd, lp),
         WM_RBUTTONUP => input::on_rbutton_up(hwnd, lp),
+        WM_CONTEXTMENU if lp == -1 => input::on_menu_key(hwnd),
         WM_TIMER => {
             match wp {
                 TIMER_SEARCH_ANIM => {

@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The scroll mark at the right edge of a list from `top`, `height` tall, that shows `rows` of `total` from the one at `first`.
+unsafe fn scroll_mark(dc: HDC, w: i32, top: i32, height: i32, rows: usize, first: usize, total: usize) {
+    let thumb = (height * rows as i32 / total as i32).max(12);
+    let y = top + (height - thumb) * first as i32 / (total - rows) as i32;
+    fill(dc, r(w - 10, y, w - 7, y + thumb), pal().dim, sc(2));
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_title: HFONT, f_semi: HFONT, f_gs: HFONT, f_label: HFONT, f_tiny: HFONT) {
     let card = card();
@@ -96,7 +103,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         // reminders for the picked day
         fill(dc, r(16, CAL_H - 2, w - 16, CAL_H - 1), pal().line, 0);
         SelectObject(dc, f_semi);
-        let rems = &page.reminders;
+        let (rems, first, total) = &page.reminders;
         if REM_PAST.get() { // in place of the day: the reminders are right under the field
             SelectObject(dc, f_small);
             let why = if crate::rem::bad_time(&REM_TEXT.with_borrow(|t| t.clone())) {
@@ -130,7 +137,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         fill(dc, add, pal().accent, sc(10)); // g() only paints while hovered, so the button itself is drawn first
         g(Act::RemAdd, add, pal().accent, mix(pal().accent, pal().text, 0.25), sc(10));
         text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Neu", tr: "Ekle"), add, pal().bg, DT_CENTER);
-        for (i, rm) in rems.iter().take(REM_ROWS).enumerate() {
+        for (i, rm) in rems.iter().enumerate() {
             let top = CAL_H + 74 + 30 * i as i32;
             fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
             text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), r(20, top, 64, top + 26), if crate::rem::missed(rm.at, crate::rem::now()) { WARN } else { pal().accent }, DT_LEFT);
@@ -142,8 +149,8 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             text(dc, "\u{E711}", x, pal().dim, DT_CENTER);
             SelectObject(dc, f_small);
         }
-        if rems.len() > REM_ROWS {
-            text(dc, &format!("+{}", rems.len() - REM_ROWS), r(20, CAL_H + 74 + 30 * REM_ROWS as i32 - 4, w - 20, CAL_H + REM_H), pal().dim, DT_RIGHT);
+        if *total > REM_ROWS {
+            scroll_mark(dc, w, CAL_H + 74, 30 * REM_ROWS as i32 - 4, REM_ROWS, *first, *total);
         }
         // notifications
         fill(dc, r(16, NOTE_Y - 2, w - 16, NOTE_Y - 1), pal().line, 0);
@@ -157,10 +164,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити"), clear, pal().dim, DT_CENTER);
                 if READING.get().is_none() && page.total > crate::notif::ROWS {
-                    let height = NOTES_H - 48;
-                    let thumb = (height * crate::notif::ROWS as i32 / page.total as i32).max(12);
-                    let y = NOTE_Y + 40 + (height - thumb) * page.first as i32 / (page.total - crate::notif::ROWS) as i32;
-                    fill(dc, r(w - 10, y, w - 7, y + thumb), pal().dim, sc(2));
+                    scroll_mark(dc, w, NOTE_Y + 40, NOTES_H - 48, crate::notif::ROWS, page.first, page.total);
                 }
                 for (n, rect, x) in note_cards(notes, w) {
                     g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));

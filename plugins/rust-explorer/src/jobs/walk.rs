@@ -121,8 +121,9 @@ pub(super) fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Opti
             }
             walk_in(&src.join(e.file_name()), rel.join(e.file_name()), out, stop, links)?;
         }
-    } else if !links && md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
-        // a directory link: skipped on purpose
+    } else if !links && (std::os::windows::fs::FileTypeExt::is_symlink_dir(&md.file_type())
+        || (md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()))) {
+        // a directory link (including a broken or inaccessible junction): skipped on purpose
     } else {
         // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
         let size = if links { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };
@@ -199,12 +200,17 @@ pub(crate) fn is_itself(p: &Path, dst: &Path) -> bool {
     fs::canonicalize(p).ok().zip(fs::canonicalize(dst).ok()).is_some_and(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
 }
 
-/// Some source's name is already taken in `to` by another item. Copying a file into the folder it sits in is no clash:
-/// our copier gives the new file " (2)" (Explorer's " - Copy"), while the shell refuses with "source and destination names
-/// are the same". A file from elsewhere with a taken name still goes to the shell, which asks what to do (#433).
+/// Some source's name is already taken in `to` by another item, or two sources share a name (case aside).
+/// Copying a file into the folder it sits in is no clash: our copier gives the new file " (2)" (Explorer's " - Copy"),
+/// while the shell refuses with "source and destination names are the same". A file from elsewhere with a taken name,
+/// or colliding names within the same batch, goes to the shell, which asks what to do (#433).
 pub fn clashes(from: &[PathBuf], to: &Path) -> bool {
+    let mut seen = std::collections::HashSet::with_capacity(from.len());
     from.iter().any(|p| {
         let Some(name) = p.file_name() else { return false };
+        if !seen.insert(name.to_string_lossy().to_lowercase()) {
+            return true;
+        }
         let dst = to.join(name);
         fs::symlink_metadata(&dst).is_ok() && !is_itself(p, &dst)
     })

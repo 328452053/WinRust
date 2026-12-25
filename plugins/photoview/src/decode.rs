@@ -20,6 +20,22 @@ pub fn com_init() {
     }
 }
 
+/// Balances a successful `CoInitializeEx` with `CoUninitialize` when a worker thread exits.
+pub struct ComGuard(bool);
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Initializes COM (MTA) for the current thread and uninitializes it when the guard drops.
+pub fn com_guard() -> ComGuard {
+    ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
+}
+
 /// EXIF orientation (1..8) -> the WIC transform that makes the picture upright.
 /// WIC applies flips before rotation, so transpose (5) needs Rotate270|FlipH and transverse (7) Rotate90|FlipH.
 fn transform(orientation: u16) -> i32 {

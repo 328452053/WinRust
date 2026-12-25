@@ -65,7 +65,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             v.push((rem_add(w), Act::RemAdd));
             let page = calendar_page();
-            v.extend((0..page.reminders.len().min(REM_ROWS)).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
+            v.extend((0..page.reminders.0.len()).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
             if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
                 v.push((r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34), Act::NoteClear));
                 v.extend(note_cards(list, w).flat_map(|(n, rect, x)| {
@@ -84,7 +84,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
-            if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
+            if wifi_on() {
                 v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));
             }
             v.push((r(12, h - 44, w - 84, h - 8), Act::Settings("ms-settings:network-wifi")));

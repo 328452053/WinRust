@@ -83,18 +83,24 @@ pub(crate) unsafe fn on_gesture(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 }
 
+/// Whether the 4 s refresh timer should trigger a periodic Wi-Fi scan.
+/// Only while the window is visible on the Network page (not minimized, not on Home), about every 32 s.
+pub(crate) fn should_periodic_wifi_scan(iconic: bool, home: bool, page: usize, tick: u32) -> bool {
+    !iconic && !home && page == NET_PAGE && tick.is_multiple_of(8)
+}
+
 /// Every 4 s: what changes by itself is read again.
 pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     unsafe {
-        let (page, n) = APP.with_borrow_mut(|a| {
+        let (page, home, n) = APP.with_borrow_mut(|a| {
             a.ticks += 1;
-            (a.page, a.ticks)
+            (a.page, a.home, a.ticks)
         });
-        if page == NET_PAGE && n % 8 == 0 {
-            wifi::scan(); // about every 30 s; the result arrives as an event
-        }
-        let home = APP.with_borrow(|a| a.home);
-        if IsIconic(hwnd) == 0 {
+        let iconic = IsIconic(hwnd) != 0;
+        if !iconic {
+            if should_periodic_wifi_scan(iconic, home, page, n) {
+                wifi::scan(); // about every 32 s; the result arrives as an event
+            }
             if (page == BT_PAGE && !home) || n % 8 == 0 {
                 bt::refresh(ping);
             }
@@ -115,14 +121,23 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     }
 }
 
+/// The mouse went to another window in the middle of a drag (Alt+Tab, a message): the drag ends, and a display goes back.
+pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
+    let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
+    if held {
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+    0
+}
+
 /// Lets go of a slider, the scroll thumb or a display of the arrangement picture.
 pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
     unsafe {
-        ReleaseCapture();
         let dropped = APP.with_borrow_mut(|a| {
             (a.drag, a.thumb) = (None, None);
             a.arr.take().map(|d| (d, a.layout.clone()))
         });
+        ReleaseCapture(); // sends WM_CAPTURECHANGED at once: what is dropped is taken before it
         if let Some((d, mons)) = dropped {
             let m = mons[d.idx];
             if d.moved {
@@ -139,5 +154,31 @@ pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
             InvalidateRect(hwnd, null(), 0);
         }
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn periodic_wifi_scan_only_when_visible_on_net_page_every_eighth_tick() {
+        assert!(should_periodic_wifi_scan(false, false, NET_PAGE, 8));
+        assert!(should_periodic_wifi_scan(false, false, NET_PAGE, 16));
+        assert!(should_periodic_wifi_scan(false, false, NET_PAGE, 0));
+
+        // Minimized window must not scan.
+        assert!(!should_periodic_wifi_scan(true, false, NET_PAGE, 8));
+        // Home/overview screen must not scan even when last visited page was Network.
+        assert!(!should_periodic_wifi_scan(false, true, NET_PAGE, 8));
+        assert!(!should_periodic_wifi_scan(true, true, NET_PAGE, 8));
+        // Other pages must not scan.
+        assert!(!should_periodic_wifi_scan(false, false, 0, 8));
+        assert!(!should_periodic_wifi_scan(false, false, BT_PAGE, 8));
+        assert!(!should_periodic_wifi_scan(false, false, APPS_PAGE, 8));
+        // Non-multiple-of-8 ticks must not scan.
+        for tick in [1, 2, 3, 4, 7, 9, 15, 17] {
+            assert!(!should_periodic_wifi_scan(false, false, NET_PAGE, tick));
+        }
     }
 }

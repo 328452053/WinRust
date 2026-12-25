@@ -145,6 +145,7 @@ pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMu
 /// `asked`: the user has agreed to this in our own box (`ask_delete`).
 pub fn recycle_delete(h: isize, from: Vec<PathBuf>, asked: bool) -> bool {
     spawn(h, recycle_title(), move |p| {
+        foreground_io(); // the shell moves the files: nothing here to hold back, and the dialog must not wait for an idle CPU
         let r = recycle_queue(h, &from, asked, p);
         let changed = !r.deleted.is_empty() || matches!(r.outcome, crate::sh::Outcome::Done);
         match (r.fresh.is_empty(), r.outcome) {

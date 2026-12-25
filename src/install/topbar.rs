@@ -5,6 +5,30 @@ pub(crate) fn bar_dir() -> PathBuf {
     program_files().join("topbar")
 }
 
+/// Where the View Bar Spotify widget lives: the signed-in user's profile, so its settings.ini is writable even though the
+/// installer runs elevated. None when the session user cannot be determined.
+pub(crate) fn vbs_dir() -> Option<PathBuf> {
+    user_local_appdata().map(|d| d.join(r"WinRust\spotify-widget"))
+}
+
+pub(crate) fn user_local_appdata() -> Option<PathBuf> {
+    let sid = crate::install::session::task_sid();
+    if sid.is_empty() {
+        return None;
+    }
+    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+    reg_str(&key, "ProfileImagePath").map(PathBuf::from).map(|p| p.join("AppData").join("Local"))
+}
+
+pub(crate) fn user_roaming_appdata() -> Option<PathBuf> {
+    let sid = crate::install::session::task_sid();
+    if sid.is_empty() {
+        return None;
+    }
+    let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+    reg_str(&key, "ProfileImagePath").map(PathBuf::from).map(|p| p.join("AppData").join("Roaming"))
+}
+
 pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 // topbar.cfg next to topbar.exe (the bar re-reads it every few seconds). Missing file = OneDrive hidden.
@@ -52,10 +76,25 @@ pub(crate) fn shells_run(script: &str) -> Result<(), String> {
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
-    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe"], |d| {
+    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
         put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
+        // View Bar Spotify: installed into the signed-in user's profile (its settings.ini lives next to the exe).
+        if let Some(vbs) = vbs_dir() {
+            let _ = fs::create_dir_all(&vbs);
+            let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
+            soft("view-bar-spotify", put(&d.join("view-bar-spotify.exe"), &vbs.join("view-bar-spotify.exe")));
+            if let Some(ra) = user_roaming_appdata() {
+                let mods = ra.join(r"WinRust\mods");
+                let _ = fs::create_dir_all(&mods);
+                let _ = fs::write(mods.join("view-bar-spotify.txt"), include_str!("../../mods/view-bar-spotify.txt"));
+            }
+            let wa = user_local_appdata().unwrap().join(r"Microsoft\WindowsApps");
+            let _ = fs::create_dir_all(&wa);
+            let _ = fs::write(wa.join("viewbar.cmd"), format!("@echo off\r\nrem View Bar Spotify\r\nset \"how=\"\r\nif /i \"%~1\"==\"off\" set \"how=--close\"\r\nstart \"\" \"{}\" %how%\r\n", vbs.join("view-bar-spotify.exe").display()));
+            let _ = winrust_common::launch::program(&vbs.join("view-bar-spotify.exe").to_string_lossy());
+        }
         let dst = bar_dir().join("topbar.exe");
         let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
         put(&d.join("topbar.exe"), &dst)?;
@@ -106,7 +145,22 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
+    let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
+    if let Some(vbs) = vbs_dir() {
+        let _ = fs::remove_dir_all(&vbs);
+        if let Some(ra) = user_roaming_appdata() {
+            let _ = fs::remove_file(ra.join(r"WinRust\mods\view-bar-spotify.txt"));
+        }
+        if let Some(la) = user_local_appdata() {
+            let _ = fs::remove_file(la.join(r"Microsoft\WindowsApps\viewbar.cmd"));
+        }
+    }
     let _ = profile_uninstall();
+    // Claude Code must not keep calling an exe that is about to go. The copy runs as the user (their settings.json).
+    let exe = bar_dir().join("topbar.exe");
+    if exe.is_file() && winrust_common::launch::executable_args(&exe, &["--claude-hooks", "off"]) {
+        std::thread::sleep(std::time::Duration::from_millis(1500)); // shortcut: not awaited, see that it ran if hooks stay behind
+    }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
     let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
     if !rx_dir().join("rust-explorer.exe").is_file() {

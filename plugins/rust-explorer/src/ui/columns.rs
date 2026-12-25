@@ -1,29 +1,19 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 
-/// Splits `total` px across three columns in proportion to `base`; the parts sum to `total` exactly.
-pub(crate) fn share(base: [i32; 3], total: i32) -> [i32; 3] {
-    let sum: i32 = base.iter().sum();
-    if sum <= 0 || total <= 0 { return [0; 3]; }
-    let mut out = base.map(|b| b * total / sum);
-    let mut left = total - out.iter().sum::<i32>();
-    for k in 0..3 {
-        if left <= 0 { break; }
-        out[k] += 1;
-        left -= 1;
-    }
-    out
-}
+/// Which columns stay in a list too narrow for all: Size, the date, the type; of the drives the free space, the capacity, the type.
+fn column_order(drives: bool) -> [usize; 3] { if drives { [0, 2, 1] } else { [2, 0, 1] } }
 
 /// Column widths for a list `avail` px wide (`want` is never below `min`): Name keeps at least `min_name` while the
 /// list has that much room and takes what the other three leave; the other three keep their current widths while
-/// there is room, else shrink together toward their minimums (the header and widest value they must show), and
-/// below that share what room is left. Rounding is settled so the four widths always sum to `avail`: the list
-/// never gets a horizontal scrollbar.
-pub(crate) fn column_widths(avail: i32, want: [i32; 3], min: [i32; 3], min_name: i32) -> [i32; 4] {
+/// there is room, else shrink together toward their minimums (the header and widest value they must show). In a list
+/// too narrow for that a column is there with all its text or not at all, the first of `order` first, and Name takes
+/// what is left. Rounding is settled so the four widths always sum to `avail`: the list never gets a
+/// horizontal scrollbar.
+pub(crate) fn column_widths(avail: i32, want: [i32; 3], min: [i32; 3], min_name: i32, order: [usize; 3]) -> [i32; 4] {
     let avail = avail.max(0);
     let sum: i32 = want.iter().sum();
-    let (name, room) = if avail - sum >= min_name {
+    let (mut name, mut room) = if avail - sum >= min_name {
         (avail - sum, sum)
     } else if avail >= min_name {
         (min_name, avail - min_name)
@@ -50,7 +40,12 @@ pub(crate) fn column_widths(avail: i32, want: [i32; 3], min: [i32; 3], min_name:
         }
         r
     } else {
-        share(min, room)
+        let mut r = [0i32; 3];
+        for k in order {
+            if min[k] <= room { r[k] = min[k]; room -= min[k]; }
+        }
+        name += room;
+        r
     };
     [name, rest[0], rest[1], rest[2]]
 }
@@ -81,7 +76,7 @@ pub(crate) unsafe fn fit_browser_columns_w(list: HWND, client_width: i32) {
         want = [1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
         min = want;
     }
-    let widths = column_widths(columns_right(client_width), want, min, sc(200));
+    let widths = column_widths(columns_right(client_width), want, min, sc(200), column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching()));
     let cur: [i32; 4] = [0, 1, 2, 3].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32);
     if widths == cur { return; }
     // all changed widths at once, then one complete repaint: a drag or a folder-size arrival never paints a column
@@ -138,7 +133,7 @@ pub unsafe fn resize_column(list: HWND, k: usize, target: i32) {
     GetClientRect(list, &mut cr);
     let min_name = sc(200);
     let (want, min) = (COL_W.with(|c| c.get()), COL_MIN.with(|c| c.get()));
-    let cur = column_widths(columns_right(cr.right), want, min, min_name);
+    let cur = column_widths(columns_right(cr.right), want, min, min_name, column_order(false)); // wide enough for all (columns_resizable)
     let mins = [min_name, min[0], min[1], min[2]];
     if let Some(next) = resized(cur, mins, k, target) {
         COL_W.set([next[1], next[2], next[3]]);
@@ -178,11 +173,14 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         let width = label_width(dc, s) + sc(pad);
         min[k] = min[k].max(width.min(sc(280)));
     };
+    let mut with_bar = 0; // free space with the bar beside it: wanted, and the first thing to go in a narrow list
     let days = days_now(); // one "today" for every row measured
     ST.with_borrow(|st| {
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             if drives {
-                fit(0, &drive_text(&r.name, 1), if drive_info(&r.name).is_some_and(|d| d.2.is_some()) { 32 + USAGE_W } else { 18 });
+                let free = drive_text(&r.name, 1);
+                fit(0, &free, 18);
+                if drive_info(&r.name).is_some_and(|d| d.2.is_some()) { with_bar = with_bar.max(label_width(dc, &free) + sc(32 + USAGE_W)); }
                 fit(1, &drive_text(&r.name, 2), 18);
                 fit(2, &drive_text(&r.name, 3), 24);
             } else {
@@ -197,7 +195,8 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     DeleteObject(f_bold as HGDIOBJ);
     let prev = COL_W.with(|c| c.get());
     COL_MIN.set(min);
-    COL_W.set(if keep { [prev[0].max(min[0]), prev[1].max(min[1]), prev[2].max(min[2])] } else { min });
+    let want = [min[0].max(with_bar), min[1], min[2]];
+    COL_W.set(if keep { [prev[0].max(want[0]), prev[1].max(want[1]), prev[2].max(want[2])] } else { want });
     fit_browser_columns(list);
 }
 

@@ -210,9 +210,9 @@ pub(super) fn engine_rows(mut rows: Vec<Row>, exe: &Path) -> Vec<Row> {
     let own = own_dir().map(|d| own(&d)).unwrap_or_default();
     if !own.is_empty() {
         rows.push(Row::Header(t!("Ваши видео", "Your videos", ja: "自分の動画", pt: "Seus vídeos", zh: "你的视频", es: "Tus vídeos", de: "Eigene Videos", fr: "Vos vidéos", tr: "Videolarınız", tw: "你的影片", ko: "내 동영상", uk: "Ваші відео").into()));
-        rows.extend(own.into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
+        super::grid(&mut rows, own);
     }
     rows.push(Row::Header("Wallpaper Engine".into()));
-    rows.extend(workshop(exe).into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
+    super::grid(&mut rows, workshop(exe));
     rows
 }

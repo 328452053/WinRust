@@ -2,6 +2,7 @@ use super::{ctl, px, send, w};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::*,
+    Graphics::Gdi::ClientToScreen,
     UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
@@ -40,6 +41,28 @@ pub fn clear(h: HWND) {
 pub fn selected(h: HWND) -> Option<usize> {
     let i = send(h, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
     (i >= 0).then_some(i as usize)
+}
+
+/// Where the right-click menu of a list opens: at `lp`, a screen point, or under the selected row for -1 (the keyboard).
+pub fn menu_point(list: HWND, lp: LPARAM) -> POINT {
+    if lp as i32 != -1 {
+        let (x, y) = crate::draw::point(lp);
+        return POINT { x, y };
+    }
+    let mut pt = below_selected(list);
+    unsafe { ClientToScreen(list, &mut pt) };
+    pt
+}
+
+/// The lower left corner of the selected row, scrolled into view, in the list's own coordinates; its top left corner without one.
+pub fn below_selected(list: HWND) -> POINT {
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    r.left = LVIR_LABEL as i32;
+    let found = selected(list).is_some_and(|i| {
+        send(list, LVM_ENSUREVISIBLE, i, 0);
+        send(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0
+    });
+    if found { POINT { x: r.left, y: r.bottom } } else { POINT { x: 0, y: 0 } }
 }
 
 /// The notification code and source id of a WM_NOTIFY.

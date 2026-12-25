@@ -39,6 +39,7 @@ pub(crate) struct App {
     pub search_caret_on: bool,
     pub scroll: i32,
     pub hover: Option<Hit>,
+    pub row: Option<Action>, // picked with the keyboard
     pub recording: Option<Action>,
     pub rec_mods: u32,
     pub rec_win: bool,
@@ -63,6 +64,7 @@ impl Default for App {
             search_caret_on: false,
             scroll: 0,
             hover: None,
+            row: None,
             recording: None,
             rec_mods: 0,
             rec_win: false,

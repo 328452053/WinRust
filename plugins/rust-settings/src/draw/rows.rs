@@ -2,7 +2,7 @@
 
 use super::cache::{preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
-use super::video::video_row;
+use super::video::{video_row, walls_row};
 use super::*;
 
 pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll: i32, hover: Option<usize>, ink: &mut Ink) {
@@ -47,7 +47,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _)) {
+                if !first && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -230,6 +230,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     if let Row::BarPreview(kind, _) = row { topbar_opts::preview::paint(mem, ink, pr, *kind, &t, a.dpi); } else { topbar_opts::position_ui::paint_position(mem, ink, pr, &t, a.dpi); }
                     (ink.clip, _) = (whole, RestoreDC(mem, sv));
                 }
+                Row::Walls(line, half) => walls_row(mem, a, &t, ink, r, line, *half, &mut playing),
                 Row::Styles(k) | Row::Swatches(k) => {
                     // drawn whole in each of its two rows, clipped to it
                     let top = r.top - p(ROW_H * (*k % 2) as i32);

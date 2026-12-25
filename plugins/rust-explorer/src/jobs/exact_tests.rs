@@ -100,6 +100,6 @@ fn the_shell_is_not_asked_about_a_name_it_would_change() {
     assert!(matches!(r, crate::sh::Outcome::Failed(e) if e.contains("Shift+Delete")));
     assert_eq!(rename_in_place(&d.0.join("foo."), "foo").unwrap_err().raw_os_error(), Some(183));
     assert!([r"..\x", r"sub\x", "", "..", "C:x"].iter().all(|n| rename_in_place(&d.0.join("foo."), n).is_err()));
-    rename_in_place(&d.0.join("foo."), "bar. ").unwrap();
+    assert_eq!(rename_in_place(&d.0.join("foo."), "bar. ").unwrap(), "bar");
     assert_eq!((text(&d.0.join("foo")).as_deref(), text(&d.0.join("bar")).as_deref()), (Some("plain"), Some("dot")));
 }

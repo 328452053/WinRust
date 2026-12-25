@@ -1,3 +1,4 @@
+use crate::rows::*;
 use crate::state::*;
 use crate::{APP, wide};
 use std::{mem::zeroed, ptr::null};
@@ -102,12 +103,15 @@ pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
 }
 
 pub(super) unsafe fn show_row_menu(hwnd: HWND, act: Action, x: i32, y: i32) {
+    let now = APP.with_borrow(|a| a.table[act as usize]);
+    let on = |changes| if changes { MF_STRING } else { MF_STRING | MF_GRAYED }; // grey: it is so already
     let m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING, 1, wide(t!("Изменить клавишу", "Change shortcut", ja: "ショートカットを変更", pt: "Alterar atalho", zh: "修改快捷键", es: "Cambiar atajo", tw: "變更快速鍵", uk: "Змінити сполучення клавіш", fr: "Modifier le raccourci", de: "Tastenkürzel ändern", tr: "Kısayolu değiştir")).as_ptr());
-    AppendMenuW(m, MF_STRING, 2, wide(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用快捷键", es: "Desactivar", tw: "停用", uk: "Вимкнути", fr: "Désactiver", de: "Deaktivieren", tr: "Devre dışı bırak")).as_ptr());
-    AppendMenuW(m, MF_STRING, 3, wide(t!("Сбросить по умолчанию", "Reset to default", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer predeterminado", tw: "重設為預設值", uk: "Скинути до типових", fr: "Rétablir le raccourci par défaut", de: "Auf Standard zurücksetzen", tr: "Varsayılana sıfırla")).as_ptr());
+    AppendMenuW(m, on(!now.is_none()), 2, wide(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用快捷键", es: "Desactivar", tw: "停用", uk: "Вимкнути", fr: "Désactiver", de: "Deaktivieren", tr: "Devre dışı bırak")).as_ptr());
+    AppendMenuW(m, on(now != act.default()), 3, wide(t!("Сбросить по умолчанию", "Reset to default", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer predeterminado", tw: "重設為預設值", uk: "Скинути до типових", fr: "Rétablir le raccourci par défaut", de: "Auf Standard zurücksetzen", tr: "Varsayılana sıfırla")).as_ptr());
     let mut pt = POINT { x, y };
     ClientToScreen(hwnd, &mut pt);
+    winrust_common::style::menus();
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
     DestroyMenu(m);
     match cmd {
@@ -153,6 +157,22 @@ pub(super) unsafe fn scroll_list(hwnd: HWND, position: impl FnOnce(i32, i32) -> 
         a.scroll = position(a.scroll, page).clamp(0, limit);
     });
     InvalidateRect(hwnd, null(), 0);
+}
+
+/// Moves the picked row by what `by` makes of the list's height, see `pick_row`.
+pub(super) unsafe fn pick_list(hwnd: HWND, by: impl FnOnce(i32) -> i32) {
+    let mut rc: RECT = zeroed();
+    GetClientRect(hwnd, &mut rc);
+    APP.with_borrow_mut(|a| {
+        let (page, _) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        pick_row(a, by(page), page);
+    });
+    InvalidateRect(hwnd, null(), 0);
+}
+
+/// The row picked with the keyboard, when it is still listed.
+pub(super) fn picked_row() -> Option<Action> {
+    APP.with_borrow(|a| a.row.filter(|&act| row_top(a, act).is_some()))
 }
 
 pub(super) unsafe fn reload_state(hwnd: HWND) {

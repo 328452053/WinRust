@@ -1,8 +1,9 @@
 use super::actions::{
-    apply_shortcut, record_key, reset_caret_blink, scroll_list, set_search_focus, show_row_menu,
-    start_recording, stop_recording,
+    apply_shortcut, pick_list, picked_row, record_key, reset_caret_blink, set_search_focus,
+    show_row_menu, start_recording, stop_recording,
 };
 use crate::APP;
+use crate::rows::*;
 use crate::state::*;
 use std::{mem::zeroed, ptr::null};
 use windows_sys::Win32::{
@@ -16,7 +17,8 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let mut rc: RECT = zeroed();
             GetClientRect(hwnd, &mut rc);
-            let h = APP.with_borrow(|a| {
+            let h = APP.with_borrow_mut(|a| {
+                a.row = None;
                 let s = a.dpi as f64 / 96.0;
                 hit_test(a, (rc.right as f64 / s).round() as i32, (rc.bottom as f64 / s).round() as i32, (x as f64 / s).round() as i32, (y as f64 / s).round() as i32)
             });
@@ -120,8 +122,20 @@ pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 let s = a.dpi as f64 / 96.0;
                 hit_test(a, (rc.right as f64 / s).round() as i32, (rc.bottom as f64 / s).round() as i32, (x as f64 / s).round() as i32, (y as f64 / s).round() as i32)
             });
-            if let Some(Hit::Row(act)) = h {
+            if let Some(Hit::Row(act) | Hit::RowReset(act)) = h {
                 show_row_menu(hwnd, act, x, y);
+            }
+            0
+}
+
+/// The menu key or Shift+F10: the menu of the picked row, under its name.
+pub(super) unsafe fn on_menu_key(hwnd: HWND) -> LRESULT {
+            if let Some(act) = picked_row() {
+                pick_list(hwnd, |_| 0); // the wheel may have taken it out of view
+                let at = APP.with_borrow(|a| row_top(a, act).map(|top| [SIDE_W + 38, top + 27].map(|v| v * a.dpi / 96)));
+                if let Some([x, y]) = at {
+                    show_row_menu(hwnd, act, x, y);
+                }
             }
             0
 }
@@ -141,7 +155,9 @@ pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if let Some(act) = APP.with_borrow(|a| a.recording) {
-                record_key(hwnd, act, wp as u32);
+                if lp & (1 << 30) == 0 { // not the Enter that started it, still held
+                    record_key(hwnd, act, wp as u32);
+                }
                 return 0;
             }
             if msg == WM_SYSKEYDOWN {
@@ -176,9 +192,21 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     }
                     0
                 }
-                VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN => {
-                    let delta = match wp as u16 { VK_UP => -ROW_H, VK_DOWN => ROW_H, VK_PRIOR => -220, _ => 220 };
-                    scroll_list(hwnd, |pos, _| pos + delta);
+                VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN | VK_HOME | VK_END => {
+                    pick_list(hwnd, |page| match wp as u16 {
+                        VK_UP => -1,
+                        VK_DOWN => 1,
+                        VK_PRIOR => -(page / ROW_H).max(1),
+                        VK_NEXT => (page / ROW_H).max(1),
+                        VK_HOME => i32::MIN,
+                        _ => i32::MAX,
+                    });
+                    0
+                }
+                VK_RETURN => {
+                    if let Some(act) = picked_row() {
+                        start_recording(hwnd, act);
+                    }
                     0
                 }
                 _ => DefWindowProcW(hwnd, msg, wp, lp),

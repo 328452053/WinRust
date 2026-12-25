@@ -7,6 +7,7 @@
 // inaccessible folders are skipped and reported in the status line, and on NTFS attribute lists are not followed
 // (extension records found in the MFT are merged; data outside the read MFT range can be missed).
 mod layout;
+mod scan;
 mod ui;
 
 use std::ptr::{null, null_mut};

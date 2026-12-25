@@ -9,6 +9,9 @@ use winrust_common::live_wallpaper::{Live, displays};
 
 
 mod engine;
+mod grid;
+use grid::grid;
+pub(crate) use grid::{PER_LINE, toggle_all};
 mod remove;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};
@@ -263,7 +266,7 @@ fn fit_text() -> String {
 }
 fn pause_on() -> Option<bool> { Some(Live::load().pause) }
 
-/// The end of the Personalization page.
+/// The live part of the Wallpapers page.
 pub(super) fn rows() -> Vec<Row> {
     let mut rows = vec![
         Row::Header(t!("Живые обои", "Live wallpapers", ja: "ライブ壁紙", pt: "Planos de fundo animados", zh: "动态壁纸", es: "Fondos animados", de: "Live-Hintergründe", fr: "Fonds animés", tr: "Canlı duvar kâğıtları", tw: "動態桌布", ko: "라이브 배경 화면", uk: "Живі шпалери").into()),
@@ -287,7 +290,7 @@ pub(super) fn rows() -> Vec<Row> {
         Row::Switch(t!("Пауза в играх и на весь экран", "Pause in games and fullscreen", ja: "ゲームと全画面表示中は一時停止", pt: "Pausar em jogos e tela cheia", zh: "游戏和全屏时暂停", es: "Pausar en juegos y pantalla completa", de: "Bei Spielen und Vollbild anhalten", fr: "Pause en jeu et en plein écran", tr: "Oyunlarda ve tam ekranda duraklat", tw: "遊戲與全螢幕時暫停", ko: "게임 및 전체 화면에서 일시 중지", uk: "Пауза в іграх і на весь екран").into(), pause_on, Op::LivePause),
         Row::Item(t!("Выключить живые обои", "Turn live wallpaper off", ja: "ライブ壁紙をオフにする", pt: "Desativar plano de fundo animado", zh: "关闭动态壁纸", es: "Desactivar el fondo animado", de: "Live-Hintergrund ausschalten", fr: "Désactiver le fond animé", tr: "Canlı duvar kâğıdını kapat", tw: "關閉動態桌布", ko: "라이브 배경 화면 끄기", uk: "Вимкнути живі шпалери").into(), String::new(), Cmd::LiveOff),
     ]);
-    rows.extend(videos.into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
+    grid(&mut rows, videos);
     rows
 }
 

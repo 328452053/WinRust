@@ -210,6 +210,7 @@ fn main() {
         page,
         nav_open: false,
         th: ui::current_theme(true),
+        last_style: winrust_common::style::style(),
         rows: vec![],
         sel: None,
         hold: None,

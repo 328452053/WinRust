@@ -65,29 +65,28 @@ mod column_tests {
     #[test]
     fn detail_columns_fit_their_content_and_name_takes_the_rest() {
         // a wide list: the detail columns keep their wanted widths, Name gets the rest
-        assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200), [640, 120, 80, 60]);
+        assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [640, 120, 80, 60]);
         // a narrow list: the detail columns shrink toward their header widths, Name stays usable
-        let w = column_widths(420, [120, 80, 60], [100, 60, 50], 200);
+        let w = column_widths(420, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w[0], 200);
         assert!(w[1] >= 100 && w[1] <= 120);
         assert!(w[2] >= 60 && w[2] <= 80);
         assert!(w[3] >= 50 && w[3] <= 60);
         assert_eq!(w.iter().sum::<i32>(), 420, "the columns fit the list exactly");
         // rounding up: both detail columns round up and would be one pixel too wide without settling
-        let w = column_widths(411, [101, 61, 50], [100, 60, 50], 200);
+        let w = column_widths(411, [101, 61, 50], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w, [200, 100, 61, 50]);
         assert_eq!(w.iter().sum::<i32>(), 411, "rounding never makes the columns wider than the list");
-        // narrower than Name plus the headers: Name keeps its minimum, the headers share the room left
-        let w = column_widths(300, [120, 80, 60], [100, 60, 50], 200);
-        assert_eq!(w, [200, 48, 29, 23]);
-        assert_eq!(w.iter().sum::<i32>(), 300);
+        // narrower than Name plus the headers: no column is cut, the type goes first, then the date, then the size
+        assert_eq!(column_widths(409, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [259, 100, 0, 50]);
+        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [239, 0, 60, 50], "the type fits where the date does not");
+        assert_eq!(column_widths(300, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [250, 0, 0, 50]);
+        assert_eq!(column_widths(349, [120, 80, 60], [100, 60, 50], 200, [0, 2, 1]), [249, 100, 0, 0], "drives: the free space stays longest");
+        assert_eq!(column_widths(249, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]), [249, 0, 0, 0]);
         // narrower than Name itself: Name takes the whole list
-        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 200);
+        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 200, [2, 0, 1]);
         assert_eq!(w, [150, 0, 0, 0]);
-        // room left for Name below its minimum: Name keeps that room, the headers share the rest
-        let w = column_widths(150, [120, 80, 60], [100, 60, 50], 100);
-        assert_eq!(w, [100, 24, 15, 11]);
-        assert_eq!(w.iter().sum::<i32>(), 150);
+        assert_eq!(column_widths(150, [120, 80, 60], [100, 60, 50], 100, [2, 0, 1]), [100, 0, 0, 50]);
     }
 
     #[test]

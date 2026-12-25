@@ -6,8 +6,12 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::System::Registry::*;
 use winrust_common::{t, tf};
 
+fn reg_program() -> String {
+    winrust_common::launch::system_program("reg.exe")
+}
+
 pub(super) fn reg_exe(args: &[&std::ffi::OsStr]) -> bool {
-    std::process::Command::new("reg.exe").args(args).creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success())
+    std::process::Command::new(reg_program()).args(args).creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success())
 }
 
 pub(super) fn export(h: HWND) {
@@ -153,13 +157,7 @@ pub(super) fn backup(h: HWND, path: &str) -> bool {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let file = dir.join(format!("{stamp}.reg"));
     let ok = std::fs::create_dir_all(&dir).is_ok()
-        && std::process::Command::new("reg.exe")
-            .args(["export", path])
-            .arg(&file)
-            .arg("/y")
-            .creation_flags(0x0800_0000)
-            .output()
-            .is_ok_and(|o| o.status.success());
+        && reg_exe(&["export".as_ref(), path.as_ref(), file.as_os_str(), "/y".as_ref()]);
     if !ok {
         info(h, t!("Не удалось сохранить копию, ничего не удалено", "Could not save a backup, nothing was deleted", tw: "無法儲存備份，未刪除任何項目", uk: "Не вдалося зберегти копію, нічого не видалено", es: "No se pudo guardar una copia de seguridad, no se eliminó nada", fr: "Impossible d’enregistrer une sauvegarde, rien n’a été supprimé", de: "Es konnte keine Sicherung gespeichert werden, nichts wurde gelöscht", tr: "Yedek kaydedilemedi, hiçbir şey silinmedi"));
     }
@@ -243,5 +241,13 @@ mod tests {
         SHOWN.set(vec![("Путь".into(), 1, vec![]), ("Path".into(), 1, vec![])]);
         assert!(taken("путь") && taken("PATH"));
         assert!(!taken("Пути") && !taken("Path2") && !taken(""));
+    }
+
+    #[test]
+    fn reg_program_uses_trusted_system32_path() {
+        let p = reg_program();
+        assert!(p.to_ascii_lowercase().ends_with(r"\system32\reg.exe"), "{p}");
+        assert!(std::path::Path::new(&p).is_absolute(), "{p}");
+        assert!(std::path::Path::new(&p).is_file(), "{p}");
     }
 }

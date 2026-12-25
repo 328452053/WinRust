@@ -12,6 +12,7 @@ mod cache;
 mod corners;
 mod fonts;
 mod glass;
+mod menus;
 mod own;
 mod palette;
 mod storage;
@@ -40,6 +41,7 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
+pub use menus::{high_contrast, menus};
 pub use own::{OwnStyle, set_own_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,
@@ -73,9 +75,11 @@ pub enum Style {
     Win11Light,
     Win11Dark,
     Mac,      // Oxid: a Liquid Glass dock hugging its icons, glass menus, Inter type
+    Sakura,     // blush pink, light, with soft glows
+    Lagoon,     // deep turquoise, dark, with soft glows
 }
 
-pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
+pub const ALL: [Style; 13] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -86,6 +90,8 @@ impl Style {
             Style::Tiling => "tiling",
             Style::Road => "road",
             Style::Ruby => "ruby",
+            Style::Sakura => "sakura",
+            Style::Lagoon => "lagoon",
             Style::Win98 => "win98",
             Style::Win7 => "win7",
             Style::Win11Light => "win11-light",
@@ -107,6 +113,8 @@ impl Style {
             Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", es: "Windows 11 claro", tw: "Windows 11 淺色", uk: "Windows 11 (світла)"),
             Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", es: "Windows 11 oscuro", tw: "Windows 11 深色", uk: "Windows 11 (темна)"),
             Style::Mac => "Oxid",
+            Style::Sakura => crate::t!("Сакура", "Sakura", ja: "さくら", pt: "Sakura", zh: "樱花", es: "Sakura", tw: "櫻花", uk: "Сакура", fr: "Sakura", de: "Sakura", tr: "Sakura", ko: "벚꽃"),
+            Style::Lagoon => crate::t!("Лагуна", "Lagoon", ja: "ラグーン", pt: "Lagoa", zh: "泻湖", es: "Laguna", tw: "潟湖", uk: "Лагуна", fr: "Lagon", de: "Lagune", tr: "Lagün", ko: "라군"),
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -132,9 +140,17 @@ impl Style {
     pub fn mono(self) -> bool {
         self == Style::Terminal
     }
+    /// The colours of the soft glows of the two tinted styles; None for the others.
+    pub fn glows(self) -> Option<[u32; 3]> {
+        match self {
+            Style::Sakura => Some([rgb(255, 143, 189), rgb(196, 156, 255), rgb(255, 184, 150)]),
+            Style::Lagoon => Some([rgb(20, 214, 190), rgb(36, 132, 224), rgb(110, 232, 170)]),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light) || (self == Style::Mac && mac_light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light())
     }
 }
 

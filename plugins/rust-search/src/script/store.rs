@@ -39,9 +39,11 @@ pub(super) fn kv_write(f: &std::path::Path, kv: &[(String, String)], head: &str)
     let _ = std::fs::write(f, body);
 }
 
-/// A list or a map as JSON, the rest as printed.
-pub(super) fn text_of(v: &Dynamic) -> String {
-    if v.is_array() || v.is_map() { json(v) } else { v.to_string() }
+const MAX_DEPTH: usize = 64;
+
+/// A list or a map as JSON, the rest as printed; `None` if nested past `MAX_DEPTH`.
+pub(super) fn text_of(v: &Dynamic) -> Option<String> {
+    if v.is_array() || v.is_map() { json(v, 0) } else { Some(v.to_string()) }
 }
 
 /// true / false, numbers, lists and maps are read as such when the default is one. Text that is no such value stays text for
@@ -64,19 +66,27 @@ pub(super) fn value_of(text: String, default: Dynamic) -> Dynamic {
 }
 
 /// Not rhai::format_map_as_json: it writes a no-break or zero-width space as \u{a0}, which parse_json cannot read.
-fn json(v: &Dynamic) -> String {
+fn json(v: &Dynamic, depth: usize) -> Option<String> {
     if let Ok(a) = v.as_array_ref() {
-        return format!("[{}]", a.iter().map(json).collect::<Vec<_>>().join(", "));
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let items: Option<Vec<_>> = a.iter().map(|x| json(x, depth + 1)).collect();
+        return Some(format!("[{}]", items?.join(", ")));
     }
     if let Ok(m) = v.as_map_ref() {
-        return format!("{{{}}}", m.iter().map(|(k, v)| format!("{}: {}", quote(k), json(v))).collect::<Vec<_>>().join(", "));
+        if depth >= MAX_DEPTH {
+            return None;
+        }
+        let items: Option<Vec<_>> = m.iter().map(|(k, v)| json(v, depth + 1).map(|v| format!("{}: {v}", quote(k)))).collect();
+        return Some(format!("{{{}}}", items?.join(", ")));
     }
-    match v.as_float() {
+    Some(match v.as_float() {
         Ok(n) if n.is_finite() => format!("{n:?}"),
         _ if v.is_bool() || v.is_int() => v.to_string(),
         _ if v.is_unit() => "null".into(),
         _ => quote(&v.to_string()),
-    }
+    })
 }
 
 fn quote(s: &str) -> String {
@@ -161,11 +171,57 @@ mod tests {
         a.extend([i64::MIN, -1, i64::MAX].map(Dynamic::from));
         let mut m = Map::new();
         texts.iter().for_each(|t| _ = m.insert((*t).into(), true.into()));
-        let back = value_of(text_of(&a.clone().into()), Array::new().into()).cast::<Array>();
+        let back = value_of(text_of(&a.clone().into()).unwrap(), Array::new().into()).cast::<Array>();
         assert_eq!(format!("{back:?}"), format!("{a:?}"));
-        assert_eq!(format!("{:?}", value_of(text_of(&m.clone().into()), Map::new().into())), format!("{:?}", Dynamic::from(m)));
+        assert_eq!(format!("{:?}", value_of(text_of(&m.clone().into()).unwrap(), Map::new().into())), format!("{:?}", Dynamic::from(m)));
         let long: Dynamic = (0..100_000i64).map(Dynamic::from).collect::<Array>().into();
-        assert_eq!(value_of(text_of(&long), Array::new().into()).cast::<Array>().len(), 100_000, "the longest list a mod can make");
+        assert_eq!(value_of(text_of(&long).unwrap(), Array::new().into()).cast::<Array>().len(), 100_000, "the longest list a mod can make");
+    }
+
+    #[test]
+    fn deeply_nested_values_are_rejected_without_stack_overflow() {
+        let mut ok_arr = Dynamic::from(Array::new());
+        for _ in 1..MAX_DEPTH {
+            ok_arr = Dynamic::from(vec![ok_arr]);
+        }
+        assert!(text_of(&ok_arr).is_some(), "depth {MAX_DEPTH} array is allowed");
+        assert!(text_of(&Dynamic::from(vec![ok_arr])).is_none(), "depth {} array must be rejected", MAX_DEPTH + 1);
+
+        let mut deep_arr = Dynamic::from(Array::new());
+        for _ in 0..MAX_DEPTH + 100 {
+            deep_arr = Dynamic::from(vec![deep_arr]);
+        }
+        assert!(text_of(&deep_arr).is_none(), "deeply nested array must be rejected");
+
+        let mut deep_map = Dynamic::from(Map::new());
+        for _ in 0..MAX_DEPTH + 100 {
+            let mut m = Map::new();
+            m.insert("a".into(), deep_map);
+            deep_map = Dynamic::from(m);
+        }
+        assert!(text_of(&deep_map).is_none(), "deeply nested map must be rejected");
+
+        let mut mixed = Dynamic::from(1i64);
+        for i in 0..MAX_DEPTH + 10 {
+            mixed = if i % 2 == 0 {
+                Dynamic::from(vec![mixed])
+            } else {
+                let mut m = Map::new();
+                m.insert("k".into(), mixed);
+                Dynamic::from(m)
+            };
+        }
+        assert!(text_of(&mixed).is_none(), "deeply nested mixed array/map must be rejected");
+
+        let s = script("deep_store", r#"
+            command "save_arr" { let a = []; for i in 0..100 { a = [a]; } save("k", a); }
+            command "save_map" { let m = #{}; for i in 0..100 { m = #{ a: m }; } save("k", m); }
+            command "setting_arr" { let a = []; for i in 0..100 { a = [a]; } setting("k", a); }
+        "#);
+        for (name, f) in &s.commands {
+            let err = s.call(f, ()).unwrap_err();
+            assert!(err.contains("nested too deep"), "{name}: {err}");
+        }
     }
 
     /// What a mod that asks for `city` and the new `unit` gets, and its settings file afterwards.

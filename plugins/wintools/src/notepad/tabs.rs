@@ -73,6 +73,7 @@ pub(super) fn close_tab() {
         DestroyWindow(d.edit as HWND);
         DestroyWindow(d.tab as HWND);
     }
+    invalidate_place();
     layout();
     switch(cur);
     unsafe { KillTimer(main_h(), SAVE_TIMER) };
@@ -274,6 +275,7 @@ pub(super) fn open(p: PathBuf) {
     let e = edit();
     let lf = mostly_lf(&s);
     set_text(e, &s);
+    invalidate_place();
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
     unsafe { KillTimer(main_h(), SAVE_TIMER) };

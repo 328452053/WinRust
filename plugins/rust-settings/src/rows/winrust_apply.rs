@@ -49,8 +49,15 @@ fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, Ele
     }
 }
 
+fn approved_apply_args(version: &str) -> Option<String> {
+    winrust_common::install::parse_ver(version).map(|_| format!("autoupdate approved {version}"))
+}
+
 /// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
 pub(crate) fn run_winrust_apply(version: String) {
+    let Some(args) = approved_apply_args(&version) else {
+        return;
+    };
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -94,7 +101,6 @@ pub(crate) fn run_winrust_apply(version: String) {
         let self_exe = winrust_common::install::self_exe();
         let upd_exe = winrust_common::install::updater_exe();
         let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
-        let args = format!("autoupdate approved {version}");
         let mut code = run_elevated_hidden(&primary, &args);
         let mut used_legacy = false;
         // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
@@ -281,5 +287,43 @@ pub(crate) fn run_winrust(args: &'static str) {
         }
         ping();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn approved_apply_args_accepts_only_strict_versions() {
+        assert_eq!(approved_apply_args("v0.8.9").as_deref(), Some("autoupdate approved v0.8.9"));
+        assert_eq!(approved_apply_args("0.9.0").as_deref(), Some("autoupdate approved 0.9.0"));
+        assert_eq!(approved_apply_args("V1.2.3").as_deref(), Some("autoupdate approved V1.2.3"));
+
+        for bad in [
+            "",
+            "v9.9.9 --lang=en",
+            "--lang=en",
+            " v0.8.9",
+            "v0.8.9 ",
+            "\"v0.8.9\"",
+            "v0.8.9\n",
+            "v0.8.9\r",
+            "v0.8.9\0",
+            "v0.8.9\t--yes",
+            "+0.8.9",
+            "v+0.8.9",
+            "arbitrary text",
+        ] {
+            assert_eq!(approved_apply_args(bad), None, "expected None for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn run_winrust_apply_bails_early_on_invalid_version() {
+        for bad in ["", "v9.9.9 --lang=en", " v0.9.0 ", "\"v0.9.0\"", "v0.9.0\0"] {
+            run_winrust_apply(bad.into());
+        }
+        assert!(WR_CHECK.lock().unwrap().is_none());
+    }
 }
 

@@ -18,6 +18,7 @@ pub(crate) use draw::win7;
 mod hover;
 mod ime;
 mod reads;
+mod rem_rows;
 mod actions;
 mod actions_panel;
 mod layout;
