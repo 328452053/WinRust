@@ -68,6 +68,12 @@ pub(super) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
     if n >= 0 && (w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize) && k.flags & LLKHF_INJECTED == 0 {
         let down = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
         let mut typed = TYPED.lock().unwrap();
+        // another window, or a click since the last key: the letters before went somewhere else
+        static LAST: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+        let front = GetForegroundWindow() as isize;
+        if LAST.swap(front, Relaxed) != front || GetAsyncKeyState(VK_LBUTTON as i32) != 0 {
+            typed.clear();
+        }
         match k.vkCode as u16 {
             VK_BACK => _ = typed.pop(),
             VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CAPITAL | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU | VK_LMENU | VK_RMENU => {}
