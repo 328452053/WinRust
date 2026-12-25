@@ -125,6 +125,17 @@ pub(crate) unsafe fn open(path: &[u16]) {
         target.launch(&exe, false);
         return;
     }
+    // A .lnk pointing at a real desktop exe (Helium's chrome.exe, etc.): start the target directly with the
+    // shortcut's arguments and the session user's normal token instead of routing through explorer.exe,
+    // which adds a whole extra shell process hop and drops the click's foreground handoff. A shortcut with its own
+    // Start in, Run as administrator or Run minimized / maximized keeps going through the shell, which applies them.
+    if p.to_lowercase().ends_with(".lnk")
+        && !file_manager::lnk_needs_shell(path)
+        && let Some(exe) = file_manager::link_path(path).filter(|e| direct_app(e))
+        && winrust_common::launch::executable_cmdline(std::path::Path::new(&exe), &lnk_args(path))
+    {
+        return;
+    }
     // Store (MSIX) apps: by app id through the activation manager. A path into the protected package folder ("no app
     // associated") and shell:AppsFolder via explorer ("class not registered" when Explorer is not the shell) both fail.
     let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { Some(p[r"shell:appsfolder\".len()..].to_string()) } else { msix_app_id(&p) };
