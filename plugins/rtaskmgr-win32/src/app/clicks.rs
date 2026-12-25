@@ -182,6 +182,9 @@ impl App {
 
 
     pub(super) fn on_button(&self, hwnd: HWND, b: Btn) {
+        if self.ui.borrow().sel.is_some() && !self.btn_enabled(&self.ui.borrow(), &self.data.borrow(), b) {
+            return; // grey; with nothing selected the click says to select a row
+        }
         match b {
             Btn::RunTask => self.do_act(Act::RunTask),
             Btn::EndTask => self.do_act(Act::EndTask),

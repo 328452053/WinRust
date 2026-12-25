@@ -269,6 +269,23 @@ pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn buttons_are_grey_where_there_is_nothing_to_do() {
+        use super::{mouse::applies, *};
+        let mut d = Data::new(store::Settings::default());
+        let entry = |name: &str, enabled| crate::startup::Item { name: name.into(), command: String::new(), source: 0, enabled };
+        d.startup = vec![entry("on", true), entry("off", false)];
+        let row = |key: String, pid| Row { key, pids: vec![pid], ..Default::default() };
+        for (key, enabled) in [(d.startup[0].key(), true), (d.startup[1].key(), false)] {
+            assert_eq!(applies(&d, &row(key.clone(), 0), Btn::StartEnable), !enabled);
+            assert_eq!(applies(&d, &row(key, 0), Btn::StartDisable), enabled);
+        }
+        for (pid, running) in [(0, false), (1620, true)] {
+            assert_eq!(applies(&d, &row("AppIDSvc".into(), pid), Btn::SvcStart), !running);
+            assert_eq!(applies(&d, &row("AppIDSvc".into(), pid), Btn::SvcStop), running);
+        }
+    }
+
+    #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
         for (speed, interval, floor) in [(0, 500, 400), (1, 1000, 900), (2, 4000, 3900)] {
