@@ -57,15 +57,32 @@ pub(super) fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
     })
 }
 
-/// The source no longer matches its copy (which kept its time): another size, or written to since. FAT rounds times to 2 s.
+/// The source no longer matches its copy (which kept its time): another size, or written to since. FAT rounds times to 2 s,
+/// so times that close decide nothing and the bytes are read (#2571).
 pub(super) fn changed_since_copy(src: &Path, copy: &Path) -> bool {
     let Ok(a) = fs::metadata(src) else { return false };
     let Ok(b) = fs::metadata(copy) else { return true };
-    let apart = match (a.modified(), b.modified()) {
-        (Ok(x), Ok(y)) => x.duration_since(y).unwrap_or_else(|e| e.duration()),
-        _ => Default::default(),
-    };
-    a.len() != b.len() || apart > std::time::Duration::from_secs(2)
+    if a.len() != b.len() { return true; }
+    if let (Ok(x), Ok(y)) = (a.modified(), b.modified()) {
+        if x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
+        // shortcut: the same time to the tick is trusted, so a tool that puts the old time back after writing goes unseen;
+        // read every file if that ever matters. A time on an even second may be FAT's rounding, so it is not trusted.
+        let fine = x.duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.subsec_nanos() != 0 || d.as_secs() % 2 != 0);
+        if x == y && fine { return false; }
+    }
+    !same_bytes(src, copy).unwrap_or(false) // unreadable: keep it
+}
+
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 { return Ok(b.read(&mut y)? == 0); }
+        b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] { return Ok(false); }
+    }
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.

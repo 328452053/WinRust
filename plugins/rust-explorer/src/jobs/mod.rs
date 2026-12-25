@@ -427,6 +427,40 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_within_two_seconds_counts_as_changed() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let d = tmp("near");
+        let (a, b) = (d.join("a"), d.join("b"));
+        let set = |p: &std::path::Path, t| fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+        let t = UNIX_EPOCH + Duration::from_secs(1_700_000_000); // an even second: FAT's rounding
+        for (text, off, changed) in [("old", 0, false), ("old", 2, false), ("NEW", 0, true), ("NEW", 1, true), ("NEW", 2, true)] {
+            fs::write(&a, text).unwrap();
+            fs::write(&b, "old").unwrap();
+            set(&a, t + Duration::from_secs(off));
+            set(&b, t);
+            assert_eq!(changed_since_copy(&a, &b), changed, "{text} {off}");
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn zip_keeps_an_archive_it_did_not_make() {
+        let d = tmp("zipown");
+        let (src, z) = (d.join("n.txt"), d.join("n.zip"));
+        fs::write(&src, "text").unwrap();
+        fs::write(&z, "other").unwrap();
+        assert!(zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).is_err());
+        assert!(zip_now(&[d.join("gone")], &z, &Progress::new(String::new())).is_err());
+        assert_eq!(fs::read_to_string(&z).unwrap(), "other");
+        fs::remove_file(&z).unwrap();
+        let p = Progress::new(String::new());
+        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(zip_now(std::slice::from_ref(&src), &z, &p).is_err());
+        assert!(!z.exists(), "a cancelled job leaves no empty archive");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn copies_a_tree_and_moves_it() {
         let d = tmp("copy");
         tree(&d);
