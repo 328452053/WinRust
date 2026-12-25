@@ -22,7 +22,7 @@ pub(super) unsafe fn video_row(
         let rd = |v: i32| if t.square { 0 } else { p(v) };
         let (w, h) = (p(64), p(36));
         let top = (inner.top + inner.bottom - h) / 2;
-        picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.clone(), None));
+        picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.as_deref(), None));
         let cur = playing.get_or_insert_with(Live::load);
         let chosen = live::chosen(cur, &v.path);
         let own = live::in_own(&v.path);

@@ -1,6 +1,6 @@
 //! The rows of a page: their cards, texts, switches, sliders, fields and pictures.
 
-use super::cache::{picture, program_icon};
+use super::cache::{preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
 use super::video::video_row;
 use super::*;
@@ -31,6 +31,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
         });
         let mut playing: Option<winrust_common::live_wallpaper::Live> = None;
+        let mut preview: Option<(Option<std::path::PathBuf>, Option<std::time::SystemTime>)> = None;
         let found = a.found.as_ref().and_then(|(section, name)| find::place(&pg.rows, section, name));
         let first_row = ((scroll + view.top - p(ROWS_TOP)) / p(ROW_H).max(1)).max(0) as usize;
         for (i, row) in pg.rows.iter().enumerate().skip(first_row) {
@@ -213,8 +214,10 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let w = (h * GetSystemMetrics(SM_CXSCREEN) / GetSystemMetrics(SM_CYSCREEN).max(1)).min(r.right - r.left - p(32));
                     let sv = SaveDC(mem);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
-                    let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
-                    picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(winrust_common::wallpaper::stamp));
+                    let (path, mtime) = preview.get_or_insert_with(|| {
+                        live::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load)).unwrap_or_else(winrust_common::wallpaper::stamp)
+                    });
+                    preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), (path.as_deref(), *mtime));
                     RestoreDC(mem, sv);
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),

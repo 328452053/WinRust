@@ -217,6 +217,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_DESTROY => {
                 frame::shutdown();
                 KillTimer(hwnd, 4);
+                draw::clear_caches();
                 // closed during the countdown: nobody confirmed the new display settings
                 if APP.with_borrow(|a| a.pending > 0) {
                     display::revert();

@@ -181,6 +181,7 @@ mod rows;
 mod values;
 mod video;
 
+pub(super) use cache::clear_caches;
 #[cfg(test)]
 pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
