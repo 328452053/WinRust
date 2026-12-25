@@ -10,6 +10,7 @@
 //! each change. The pure parts (the filter, the rectangles) sit here for the host's tests.
 
 use super::*;
+use winrust_common::window_list;
 
 pub(crate) static LOCK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0xFF); // 0 off, 1 on, 0xFF not read yet
 
@@ -73,7 +74,9 @@ unsafe extern "system" fn keep(w: HWND, lp: isize) -> i32 {
         exs & WS_EX_TOOLWINDOW != 0,
         exs & WS_EX_APPWINDOW != 0,
         &class,
-    ) {
+    ) && window_list::owner_allows(!GetWindow(w, GW_OWNER).is_null(), exs) // a dialog has no button on the bar: it stays where it is
+        && window_list::listed(GetWindowTextLengthW(w) > 0, exs, GetWindowLongW(w, GWL_STYLE) as u32)
+    {
         v.push(w);
     }
     1
@@ -153,7 +156,9 @@ pub(crate) unsafe fn arrange(kind: barmenu::Item) {
                 (x0, y0, x1 - x0, y1 - y0)
             }
         };
-        SetWindowPos(w, null_mut(), x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        // a window of a fixed size (Character Map, a settings window) only moves
+        let size = if GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME == 0 { SWP_NOSIZE } else { 0 };
+        SetWindowPos(w, null_mut(), x, y, cw, ch, size | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
     UNDO.replace(Some((kind, placements)));
 }
