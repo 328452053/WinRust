@@ -182,6 +182,10 @@ impl Data {
                 push(&mut d.s_rd, (ds.rd / 1_048_576.0) as f32);
                 push(&mut d.s_wr, (ds.wr / 1_048_576.0) as f32);
             }
+            // an unplugged disk goes, as adapters do below: the next one can get its number, and would show its name and size
+            if !self.sample.disks.is_empty() {
+                self.disks.retain(|d| self.sample.disks.iter().any(|s| s.number == d.number));
+            }
             self.disks.sort_by_key(|d| d.number);
             for n in &self.sample.nics {
                 let i = match self.nics.iter().position(|x| x.name == n.name) {
