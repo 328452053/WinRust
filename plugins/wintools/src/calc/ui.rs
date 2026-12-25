@@ -87,6 +87,11 @@ pub(super) fn fill_units() {
 }
 
 pub(super) fn set_mode(h: HWND, mode: Mode) {
+    let left = text(item(FIELD));
+    if MODE.get() == Mode::Programmer && clean(&left, mode == Mode::Programmer) != left {
+        // the other modes have no hex digits: 0xff would turn into 0 at the next key
+        put(&calc(&left).map_or(String::new(), Num::show));
+    }
     MODE.set(mode);
     let visible = |id: usize, on: bool| unsafe { ShowWindow(item(id), if on { SW_SHOW } else { SW_HIDE }) };
     let keys = mode != Mode::Converter;
