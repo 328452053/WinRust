@@ -1,9 +1,12 @@
 use crate::*;
 use super::{DRAG_FROM, WORKERW, work_area};
+use super::wallpaper_we::{WPE_ADOPTED, adopt_wpe_wall, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall};
+pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
-use windows_sys::Win32::Graphics::Gdi::{FillRect, HDC, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
 pub unsafe fn spawn_workerw(h: HWND) {
+    ensure_wpe_pair();
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
@@ -57,28 +60,53 @@ unsafe fn web_wallpaper(child: HWND) -> bool {
     class[..len].iter().copied().eq("WPEDesktopCEFWindow".encode_utf16())
 }
 
+unsafe fn scan_live_host(host: HWND, h: HWND, mons: &[RECT], live: &mut bool, cutouts: &mut Vec<RECT>, screens: &mut Vec<RECT>) {
+    if host.is_null() || IsWindow(host) == 0 || GetParent(host) != h { return; }
+    let mut child = GetWindow(host, GW_CHILD);
+    while !child.is_null() {
+        if IsWindowVisible(child) != 0 {
+            *live = true;
+            let mut wr: RECT = std::mem::zeroed();
+            if GetWindowRect(child, &mut wr) != 0 && wr.right > wr.left && wr.bottom > wr.top {
+                let (mut tl, mut br) = (POINT { x: wr.left, y: wr.top }, POINT { x: wr.right, y: wr.bottom });
+                ScreenToClient(h, &mut tl); ScreenToClient(h, &mut br);
+                let cr = RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
+                if !mons.iter().any(|&m| desk_alpha::covers_monitor(cr, m)) { cutouts.push(cr); }
+                else if web_wallpaper(child) { screens.push(cr); }
+            }
+        }
+        child = GetWindow(child, GW_HWNDNEXT);
+    }
+}
+
 /// Checks for visible children inside WorkerW and updates live-alpha mode + non-fullscreen widget cutouts.
 pub unsafe fn check_live(h: HWND, list: HWND) {
-    let ww = WORKERW.get() as HWND;
+    let (vx, vy, ..) = virt();
+    let mons = super::wall::monitors(vx, vy);
     let (mut live, mut cutouts, mut screens) = (false, vec![], vec![]);
-    if !ww.is_null() && IsWindow(ww) != 0 {
-        let (vx, vy, ..) = virt();
-        let mons = super::wall::monitors(vx, vy);
-        let mut child = GetWindow(ww, GW_CHILD);
-        while !child.is_null() {
-            if IsWindowVisible(child) != 0 {
-                live = true;
-                let mut wr: RECT = std::mem::zeroed();
-                if GetWindowRect(child, &mut wr) != 0 && wr.right > wr.left && wr.bottom > wr.top {
-                    let (mut tl, mut br) = (POINT { x: wr.left, y: wr.top }, POINT { x: wr.right, y: wr.bottom });
-                    ScreenToClient(h, &mut tl); ScreenToClient(h, &mut br);
-                    let cr = RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y };
-                    if !mons.iter().any(|&m| desk_alpha::covers_monitor(cr, m)) { cutouts.push(cr); }
-                    else if web_wallpaper(child) { screens.push(cr); }
-                }
-            }
-            child = GetWindow(child, GW_HWNDNEXT);
-        }
+
+    // Wallpaper Engine (Win10): keep a top-level anchor pair ready for WE, and once WE has placed its
+    // wallpaper in w_wall, fold w_wall in under the icon list so WE's picture wins over our static image.
+    let adopted = WPE_ADOPTED.get() as HWND;
+    // Container lifetime = the folded-in w_wall HWND still exists under rs-desktop. Do NOT tie it to has_wpe_content:
+    // WE briefly hides its renderer child when switching wallpapers, and treating that as "adoption lost" spawned extra
+    // top-level pairs and dropped the adopted wall tracking.
+    let adopted_alive = !adopted.is_null() && IsWindow(adopted) != 0 && GetParent(adopted) == h;
+    if !adopted_alive {
+        WPE_ADOPTED.set(0);
+        ensure_wpe_pair();
+    } else {
+        hide_wpe_host();
+    }
+    adopt_wpe_wall(h, list);
+    layout_wpe_wall(h, list);
+
+    let ww = WORKERW.get() as HWND;
+    scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
+    scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
+    // keep polling at 150ms until WE's wallpaper has been folded in (timer 7 keeps maintaining it afterwards)
+    if WPE_ADOPTED.get() == 0 {
+        SetTimer(h, 9, 150, None);
     }
     wallpaper_input(h, list, &screens, &cutouts);
     let (dx, dy) = list_offset();
@@ -162,9 +190,19 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
         return 1;
     }
     if m == WM_ERASEBKGND {
+        // Top-level anchor WorkerWs (rs-wpe-host / rs-wpe-wall) are layered alpha-0 stand-ins for WE only:
+        // never paint the static wallpaper onto them. Only the child WorkerW under rs-desktop paints WALL.
+        if GetParent(h).is_null() { return 1; }
         let (bmp, cw, ch) = WALL.get();
         if bmp != 0 { wall::paint(wp as _, bmp, cw, ch); } else { let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); FillRect(wp as _, &r, windows_sys::Win32::Graphics::Gdi::GetSysColorBrush(1) as _); }
         return 1;
+    }
+    if m == WM_PAINT && GetParent(h).is_null() {
+        // Validate without painting: DefWindowProc must never fill a top-level anchor's redirection surface with a solid brush.
+        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        BeginPaint(h, &mut ps);
+        EndPaint(h, &ps);
+        return 0;
     }
     DefWindowProcW(h, m, wp, lp)
 }
