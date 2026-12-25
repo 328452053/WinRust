@@ -179,7 +179,7 @@ pub(crate) enum Cmd {
     Engine,
     /// Asks for a video of the user's own and plays it.
     AddVideo,
-    /// Removes a video file owned by WinRust after a second click.
+    /// Removes one of the user's own videos after a second click on its trash button.
     RemoveVideo(String),
     ResetColors,
     OpenPage(usize),

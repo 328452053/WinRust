@@ -41,7 +41,7 @@ pub(crate) struct App {
     pub(crate) pick: Option<Pick>,     // an open drop-down list of values
     pub(crate) arr: Option<ArrDrag>,   // a display of the arrangement picture is being dragged
     pub(crate) layout: Vec<display::Mon>, // the displays as the picture shows them
-    pub(crate) armed: Option<String>,  // the row (by label) whose destructive action waits for a second click
+    pub(crate) armed: Option<String>,  // the row (by label or a video's path) whose destructive action waits for a second click
     pub(crate) apps: Option<Vec<ext::App>>, // the installed programs, read when the page opens
 }
 

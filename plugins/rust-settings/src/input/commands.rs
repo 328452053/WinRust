@@ -2,12 +2,15 @@
 
 use super::*;
 
+/// Arms `key` for a second click (or confirms it); another key replaces the armed one.
+fn arm(armed: &mut Option<String>, key: &str) -> bool {
+    let again = armed.as_deref() == Some(key);
+    *armed = if again { None } else { Some(key.to_string()) };
+    again
+}
+
 pub(crate) fn once_more(label: &str) -> bool {
-    APP.with_borrow_mut(|a| {
-        let again = a.armed.as_deref() == Some(label);
-        a.armed = if again { None } else { Some(label.to_string()) };
-        again
-    })
+    APP.with_borrow_mut(|a| arm(&mut a.armed, label))
 }
 
 /// What a click on an `Item` row does.
@@ -35,12 +38,12 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
             }
             Cmd::RemoveVideo(path) => {
-                if once_more(label) {
+                if once_more(&path) {
                     match live::remove(std::path::Path::new(&path)) {
                         Ok(()) => {
                             let p = pages(); // outside the borrow, as in refresh_page
                             APP.with_borrow_mut(|a| a.pages = p);
-                            say(t!("Видео удалено", "Video removed", ja: "動画を削除しました", pt: "Vídeo removido", zh: "视频已删除", es: "Vídeo eliminado", de: "Video entfernt", fr: "Vidéo supprimée", tr: "Video kaldırıldı", tw: "影片已移除", ko: "동영상이 제거되었습니다", uk: "Відео видалено").into());
+                            say(t!("Видео удалено", "Video removed", ja: "動画を削除しました", pt: "Vídeo removido", zh: "视频已删除", cs: "Video odstraněno", es: "Vídeo eliminado", de: "Video entfernt", fr: "Vidéo supprimée", tr: "Video kaldırıldı", tw: "影片已移除", ko: "동영상이 제거되었습니다", uk: "Відео видалено").into());
                         }
                         Err(e) => say(e),
                     }
@@ -250,6 +253,23 @@ unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
         let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
         let name = String::from_utf16_lossy(&lf.lfFaceName[..end]).trim().to_string();
         (!name.is_empty()).then_some(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::arm;
+
+    #[test]
+    fn a_second_click_confirms_only_the_same_key() {
+        let mut armed = None;
+        assert!(!arm(&mut armed, "a.mp4"));
+        assert_eq!(armed.as_deref(), Some("a.mp4"));
+        assert!(!arm(&mut armed, "b.mp4"), "another row disarms the first and arms itself");
+        assert_eq!(armed.as_deref(), Some("b.mp4"));
+        assert!(arm(&mut armed, "b.mp4"), "the same row confirms");
+        assert_eq!(armed, None);
+        assert!(!arm(&mut armed, "b.mp4"), "it starts over");
     }
 }
 

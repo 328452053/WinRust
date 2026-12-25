@@ -179,6 +179,7 @@ mod paint;
 mod popups;
 mod rows;
 mod values;
+mod video;
 
 #[cfg(test)]
 pub(super) use cache::scaled_wallpaper;

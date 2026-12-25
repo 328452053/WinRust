@@ -51,6 +51,11 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::Hint(inner, _) => inner.as_ref(),
             r => r,
         };
+        if let Row::Item(_, _, Cmd::Video(v)) = row {
+            if live::in_own(&v.path) && live::remove_hit(a, cw, idx, x, y) {
+                return Some(Act::Cmd(Cmd::RemoveVideo(v.path.clone())));
+            }
+        }
         match row {
             Row::Cycle(_, _, op) if listed(*op) => {
                 let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + ROW_H * idx as i32) - p(a.scroll));

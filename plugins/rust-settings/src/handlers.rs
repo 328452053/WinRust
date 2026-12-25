@@ -86,13 +86,16 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             if !search.is_null() {
                 let r = search_rect(rc.right, APP.with_borrow(|a| a.dpi)).0;
                 if PtInRect(&r, POINT { x, y }) != 0 {
+                    APP.with_borrow_mut(|a| a.armed = None);
                     SetFocus(search);
                     return 0;
                 }
             }
         if let Some(picked) = APP.with_borrow_mut(|a| {
             let it = pick_item(a, rc.right, rc.bottom, x, y);
-            a.pick.take().map(|pk| it.map(|i| (pk.op, i)))
+            let pk = a.pick.take();
+            if pk.is_some() { a.armed = None; } // a click in or around an open list disarms
+            pk.map(|pk| it.map(|i| (pk.op, i)))
         }) {
             if let Some((op, i)) = picked {
                 choose(hwnd, op, i);
@@ -111,7 +114,12 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
             return 0;
         }
-        match click(x, y, rc.right, rc.bottom) {
+        let act = click(x, y, rc.right, rc.bottom);
+        // anything that is not a command row (a header, the sidebar, a blank margin) disarms a pending delete
+        if !matches!(&act, Some(Act::Cmd(_))) {
+            APP.with_borrow_mut(|a| a.armed = None);
+        }
+        match act {
             Some(Act::Do(Op::Radio)) => {
                 wifi::set_radio(!RADIO.get().is_some_and(|r| r.0));
                 SetTimer(hwnd, 2, 1500, None);
