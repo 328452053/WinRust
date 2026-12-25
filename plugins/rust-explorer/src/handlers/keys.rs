@@ -175,11 +175,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if mods == sc::MOD_CONTROL {
         match vk {
             0x2D if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, false);
                 return true;
             }
             0x43 | 0x58 if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, vk == 0x58);
                 return true;
             }
             0x41 => {

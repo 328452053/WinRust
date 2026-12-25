@@ -1,15 +1,15 @@
-use super::*; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
 use std::borrow::Cow;
 
-struct Entry {
+pub(super) struct Entry {
     time: (u16, u16),
     method: u16,
     flags: u16,
     crc: u32,
     csize: u64,
-    usize: u64,
+    pub(super) usize: u64,
     offset: u64,
 }
 
@@ -32,7 +32,7 @@ fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>>
 
 // Browsing can borrow UTF-8 names directly from the directory buffer. Only extraction
 // needs to keep every entry after the directory has been validated.
-fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
+pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut(Cow<'_, str>, Entry)) -> io::Result<()> {
     #[cfg(windows)]
     let code_page = unsafe { windows_sys::Win32::Globalization::GetOEMCP() };
     #[cfg(not(windows))]
@@ -214,16 +214,7 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
-    let pick = |n: &str| -> Option<String> {
-        let n = n.replace('\\', "/");
-        let n = n.trim_start_matches('/');
-        let entry = n.trim_end_matches('/');
-        // the entry itself or a folder above it was chosen: look up each of its prefixes
-        let end = entry.match_indices('/').map(|(i, _)| i).chain([entry.len()]).find(|&end| chosen.contains(&entry[..end]))?;
-        Some(n[entry[..end].rfind('/').map_or(0, |i| i + 1)..].to_string())
-    };
-    extract_where(archive, out, pick, total, step)
+    extract_where(archive, out, chosen(names), total, step)
 }
 
 fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {

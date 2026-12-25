@@ -40,10 +40,7 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
             let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
             unsafe { activate(h, p.clone(), is_dir) };
         },
-        2 => match materialize(&arc, &names) {
-            Ok(v) => { let _ = sh::clip_set(h, &v, false); }
-            Err(e) => warn(h, &e),
-        },
+        2 => copy_paths(h, paths, false),
         3 => {
             // next to the archive, in a new folder named after it
             let (Some(parent), Some(stem)) = (arc.parent(), arc.file_stem()) else { return };

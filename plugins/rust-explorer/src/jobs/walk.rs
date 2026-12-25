@@ -7,9 +7,10 @@ use crate::undo::UndoAction;
 /// What a job posts back to the window as WM_JOB: the error (if any), an undo record for a finished file
 /// operation, and whether a failed job already changed the disk (so older undo entries must be blocked).
 /// `cut`: a cut that fully arrived, with its clipboard sequence number (the clipboard may be emptied now).
-pub(crate) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32> }
+/// `taken`: files taken out of an archive, to open (true) or for the clipboard.
+pub(crate) struct JobDone { pub err: Option<String>, pub undo: Option<UndoAction>, pub invalidate_undo: bool, pub cut: Option<u32>, pub taken: Option<(Vec<PathBuf>, bool)> }
 
-pub(crate) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String), Invalidate, None }
+pub(crate) enum JobProduct { Undo(UndoAction), Moved(UndoAction, u32), Partial(UndoAction, String), Taken(Vec<PathBuf>, bool), Invalidate, None }
 
 pub(super) struct JobError { pub(super) message: String, pub(super) invalidate_undo: bool }
 
@@ -64,16 +65,17 @@ pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Re
         let r = f(&p);
         complete(&p, matches!(r, Err(_) | Ok(JobProduct::Partial(..))));
         let _ = ticker.join();
-        let mut cut = None;
+        let (mut cut, mut taken) = (None, None);
         let (err, undo, invalidate_undo) = match r {
             Ok(JobProduct::Undo(undo)) => (None, Some(undo), false),
             Ok(JobProduct::Moved(undo, seq)) => { cut = Some(seq); (None, Some(undo), false) }
             Ok(JobProduct::Partial(undo, err)) => (Some(err), Some(undo), false),
+            Ok(JobProduct::Taken(files, open)) => { taken = Some((files, open)); (None, None, false) }
             Ok(JobProduct::Invalidate) => (None, None, true),
             Ok(JobProduct::None) => (None, None, false),
             Err(e) => (Some(e.message), None, e.invalidate_undo),
         };
-        let _ = crate::wm::JOB.post(h, JobDone { err, undo, invalidate_undo, cut });
+        let _ = crate::wm::JOB.post(h, JobDone { err, undo, invalidate_undo, cut, taken });
     });
     true
 }

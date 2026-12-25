@@ -130,6 +130,19 @@ pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBu
     })
 }
 
+/// Takes `names` out of a .zip into the new temp folder `out`, to open the file or for the clipboard.
+pub fn take_out(h: isize, archive: PathBuf, names: Vec<String>, out: PathBuf, open: bool) -> bool {
+    let what = tf!("Распаковка {}", "Extracting {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", archive.file_name().unwrap_or_default().to_string_lossy());
+    spawn(h, what, move |p| {
+        p.set_current(&archive);
+        let r = crate::zipx::extract_some_with(&archive, &names, &out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() });
+        if r.is_err() { let _ = fs::remove_dir_all(&out); } // made just now, for this
+        if p.cancelled() { return Ok(JobProduct::None); }
+        r.map_err(|e| format!("{}: {e}", archive.display()))?;
+        Ok(JobProduct::Taken(crate::taken_out(&out, &names), open))
+    })
+}
+
 /// A 7z entry's data that stops when the job is cancelled (and waits while it is paused).
 struct Stoppable<'a>(&'a mut dyn std::io::Read, &'a Progress);
 

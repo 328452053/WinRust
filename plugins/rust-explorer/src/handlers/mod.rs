@@ -154,7 +154,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             10..=14 => {
                 let (list, dir, paths) = selected();
                 match wp {
-                    10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
+                    10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
                     13 if !this_pc(&dir) && !in_zip() => {
                         if let Some(i) = rename_row(list) { SetFocus(list); put(list, LVM_EDITLABELW, i, 0); }

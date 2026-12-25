@@ -139,6 +139,11 @@ pub(super) fn rename_new(name: Option<String>) {
 
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
+mod from_zip;
+pub(super) use from_zip::{copy_paths, materialize, real_paths, taken, taken_out};
+use from_zip::taken_by_job;
+#[cfg(test)]
+use from_zip::changed_after;
 mod paste;
 pub(super) use paste::*;
 
@@ -160,51 +165,6 @@ pub(super) fn zip_names(paths: &[PathBuf]) -> Option<(PathBuf, Vec<String>)> {
     Some((arc?, names))
 }
 
-/// Things from an archive as real files in a temp folder: the clipboard, drag and "open with" need files on disk. One path per name.
-/// Folders of earlier days are cleaned up here.
-pub(super) fn materialize(arc: &Path, names: &[String]) -> Result<Vec<PathBuf>, String> {
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let root = env::temp_dir().join("WinRust-zip");
-    for e in fs::read_dir(&root).into_iter().flatten().flatten() {
-        if e.path().is_dir() && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(86_400)) {
-            // a folder somebody has worked in stays: those edits exist nowhere else
-            let marker = e.path().with_extension("done");
-            let since = fs::metadata(&marker).and_then(|m| m.modified())
-                .or_else(|_| e.metadata().and_then(|m| m.created()).map(|t| t + std::time::Duration::from_secs(60)));
-            if since.is_ok_and(|since| !changed_after(&e.path(), since)) {
-                let _ = fs::remove_dir_all(e.path());
-                let _ = fs::remove_file(marker);
-            }
-        }
-    }
-    // never into a folder an earlier run (same process id) left behind
-    let out = loop {
-        let out = root.join(format!("{}-{}", std::process::id(), N.fetch_add(1, Relaxed)));
-        if !out.exists() { break out; }
-    };
-    zipx::extract_some(arc, names, &out)?;
-    let _ = fs::write(out.with_extension("done"), ""); // newer than anything just taken out
-    // where the extraction put them: a name Windows cannot store was changed on the way out
-    Ok(names.iter().filter_map(|n| zipx::safe_path(&out, n.rsplit('/').next().unwrap_or(n)).ok().flatten()).collect())
-}
-
-/// Some file under `dir` was written after `since`.
-fn changed_after(dir: &Path, since: std::time::SystemTime) -> bool {
-    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| match e.metadata() {
-        Ok(m) if m.is_dir() => changed_after(&e.path(), since),
-        Ok(m) => m.modified().is_ok_and(|t| t > since),
-        Err(_) => true,
-    })
-}
-
-/// `paths` as files on disk: unchanged, or taken out of the archive they are in first.
-pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-    match zip_names(paths) {
-        Some((arc, names)) => materialize(&arc, &names),
-        None => Ok(paths.to_vec()),
-    }
-}
-
 /// What activating a .zip file does (#1788): the user's default program when the folder menu's "Open .zip files with
 /// the default app" option is on, its own window on the desktop, or the built-in viewer in a folder window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,6 +177,7 @@ pub(super) fn zip_open(desktop: bool, default_app: bool) -> ZipOpen {
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a file inside a zip: a real copy in the temp folder first
+    if !is_dir && taken_by_job(h, std::slice::from_ref(&p), true) { return; }
     let p = match zip_names(std::slice::from_ref(&p)) {
         Some((arc, names)) if !is_dir => match materialize(&arc, &names) {
             Ok(mut v) => match v.pop() { Some(p) => p, None => return },

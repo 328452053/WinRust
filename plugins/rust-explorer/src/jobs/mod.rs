@@ -241,7 +241,7 @@ mod delete;
 mod under;
 mod volume;
 mod walk;
-pub use archive::{zip, is_archive, extract, extract_names};
+pub use archive::{zip, is_archive, extract, extract_names, take_out};
 #[cfg(test)]
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
