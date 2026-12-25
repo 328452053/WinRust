@@ -60,7 +60,14 @@ pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
 /// Puts window `w`'s rectangle on `r` (physical pixels), as the drop always has (the full rectangle, not the frame).
 pub(crate) unsafe fn put(w: HWND, r: RECT) {
     let _pm = Pmv2::enter();
-    SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    let place = || SetWindowPos(w, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    let dpi = GetDpiForWindow(w);
+    place();
+    // a window that comes onto a monitor with another scale resizes itself: let it, then place it again
+    SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut());
+    if GetDpiForWindow(w) != dpi {
+        place();
+    }
 }
 
 thread_local! {
