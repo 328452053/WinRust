@@ -39,6 +39,10 @@ pub(super) fn shell_blocked() -> bool {
     SHELL_EXES.iter().all(|e| debugger(e).is_some_and(|d| ours(&d)))
 }
 
+pub(super) fn shell_any_blocked() -> bool {
+    SHELL_EXES.iter().any(|e| debugger(e).is_some_and(|d| ours(&d)))
+}
+
 pub(super) fn shell_set(on: bool) -> Result<String, String> {
     let mut n = 0;
     for exe in SHELL_EXES {

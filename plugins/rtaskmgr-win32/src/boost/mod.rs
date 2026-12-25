@@ -15,7 +15,7 @@ mod shell;
 #[cfg(test)]
 pub use profiles::parse_profile;
 use profiles::{active_profile, profile_off, profile_on};
-use shell::{SHELL_EXES, debugger, ours, shell_blocked, shell_set};
+use shell::{shell_any_blocked, shell_blocked, shell_set};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Id {
@@ -143,8 +143,9 @@ pub fn state(id: Id, is_admin: bool) -> State {
         },
         Id::MemAuto if !topbar_installed() => State::Unavailable(t!("нужна панель topbar", "needs the topbar", ja: "topbar が必要です", pt: "requer a topbar", zh: "需要 topbar", es: "necesita la topbar", de: "erfordert topbar", fr: "nécessite la topbar", tr: "topbar gerekiyor", tw: "需要 topbar", uk: "потрібна панель topbar").into()),
         Id::MemAuto => on(winrust_common::mem::auto_on()),
-        Id::Shell if !topbar_installed() => State::Unavailable(t!("нужна панель topbar (без неё не будет меню «Пуск»)", "needs the topbar (no Start menu without it)", ja: "topbar が必要です (なければスタート メニューがありません)", pt: "requer a topbar (sem ela não há menu Iniciar)", zh: "需要 topbar（没有它就没有开始菜单）", es: "necesita la topbar (sin ella no hay menú Inicio)", de: "erfordert topbar (ohne sie gibt es kein Startmenü)", fr: "nécessite la topbar (sans elle, le menu Démarrer est indisponible)", tr: "topbar gerekiyor (onsuz Başlat menüsü yok)", tw: "需要 topbar（否則將沒有開始功能表）", uk: "потрібна панель topbar (без неї не буде меню «Пуск»)").into()),
-        Id::Shell => on(shell_blocked()),
+        // blocked while the bar was there: it must be possible to switch that off
+        Id::Shell if !topbar_installed() && !shell_any_blocked() => State::Unavailable(t!("нужна панель topbar (без неё не будет меню «Пуск»)", "needs the topbar (no Start menu without it)", ja: "topbar が必要です (なければスタート メニューがありません)", pt: "requer a topbar (sem ela não há menu Iniciar)", zh: "需要 topbar（没有它就没有开始菜单）", es: "necesita la topbar (sin ella no hay menú Inicio)", de: "erfordert topbar (ohne sie gibt es kein Startmenü)", fr: "nécessite la topbar (sans elle, le menu Démarrer est indisponible)", tr: "topbar gerekiyor (onsuz Başlat menüsü yok)", tw: "需要 topbar（否則將沒有開始功能表）", uk: "потрібна панель topbar (без неї не буде меню «Пуск»)").into()),
+        Id::Shell => on(shell_blocked() || (!topbar_installed() && shell_any_blocked())),
         // still "on" while an undo file exists, so that it can be turned off
         Id::Defender if !debloat_applied("defender") && !winrust_common::svc::exists("WinDefend") => State::Unavailable(t!("Microsoft Defender не установлен", "Microsoft Defender is not installed", ja: "Microsoft Defender がインストールされていません", pt: "o Microsoft Defender não está instalado", zh: "未安装 Microsoft Defender", es: "Microsoft Defender no está instalado", de: "Microsoft Defender ist nicht installiert", fr: "Microsoft Defender n’est pas installé", tr: "Microsoft Defender yüklü değil", tw: "未安裝 Microsoft Defender", uk: "Microsoft Defender не встановлено").into()),
         _ => match (id.debloat_group(), debloat_exe()) {
@@ -225,7 +226,7 @@ pub fn undo_all() -> Vec<String> {
             Id::Game => active_profile().is_some(),
             Id::Work | Id::MemNow => false, // один файл профиля на оба; очистка — разовое действие
             Id::MemAuto => winrust_common::mem::auto_on(),
-            Id::Shell => SHELL_EXES.iter().any(|e| debugger(e).is_some_and(|d| ours(&d))),
+            Id::Shell => shell_any_blocked(),
             _ => id.debloat_group().is_some_and(debloat_applied),
         };
         if applied {
@@ -267,7 +268,7 @@ mod tests {
         for (p, _) in GAME_PROCS.iter().chain(WORK_PROCS) {
             assert_eq!(*p, p.to_lowercase(), "имена процессов сравниваются в нижнем регистре");
         }
-        assert!(ours(r"C:\WINDOWS\System32\systray.exe") && !ours("cmd.exe /c exit"));
+        assert!(shell::ours(r"C:\WINDOWS\System32\systray.exe") && !shell::ours("cmd.exe /c exit"));
     }
 
     #[test]
