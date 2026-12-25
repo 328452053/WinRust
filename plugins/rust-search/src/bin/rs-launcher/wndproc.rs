@@ -165,8 +165,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 0x56 if ctrl => {
                     let text = get_clip();
-                    let line: Vec<_> = text.lines().next().unwrap_or("").encode_utf16().collect();
-                    if !line.is_empty() && st(|s| s.replace_edit(&line)) { text_changed(h); }
+                    if st(|s| s.paste(&text)) { text_changed(h); }
                 }
                 k @ (VK_LEFT | VK_RIGHT | VK_HOME | VK_END) => {
                     st(|s| s.navigate(k, GetKeyState(VK_SHIFT as i32) < 0, ctrl));

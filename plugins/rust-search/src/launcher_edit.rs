@@ -52,9 +52,22 @@ impl St {
         self.edit.offset = 0;
         self.all = all && !self.text.is_empty();
     }
+    /// How many units may take the place of the selection.
+    fn room(&self) -> usize {
+        (if self.run { 2048usize } else { 200 }).saturating_sub(self.text.len() - self.range().len())
+    }
+    /// The first line with something on it, cut to what the field takes; a tab (cells of a table) becomes a space.
+    pub(super) fn paste(&mut self, text: &str) -> bool {
+        let Some(line) = text.lines().find(|l| !l.trim().is_empty()) else { return false };
+        let mut units: Vec<u16> = line.encode_utf16().map(|u| if u < 0x20 { 0x20 } else { u }).take(self.room()).collect();
+        if units.last().is_some_and(|u| (0xd800..0xdc00).contains(u)) {
+            units.pop(); // not half of a character
+        }
+        !units.is_empty() && self.replace_edit(&units)
+    }
     pub(super) fn replace_edit(&mut self, v: &[u16]) -> bool {
         let r = self.range();
-        if self.text.len() - r.len() + v.len() > if self.run { 2048 } else { 200 } && !v.is_empty() {
+        if v.len() > self.room() && !v.is_empty() {
             return false;
         }
         let end = r.start + v.len();
@@ -190,6 +203,20 @@ pub(super) unsafe fn press(h: HWND, x: i32, y: i32, drag: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_paste_takes_the_first_line_and_what_fits() {
+        let pasted = |s: &mut St, text: &str| (s.paste(text), String::from_utf16_lossy(&s.text));
+        let mut s = St::default();
+        assert_eq!(pasted(&mut s, "\r\n  \r\nreport\t2024\r\nmore"), (true, "report 2024".into()));
+        assert_eq!(pasted(&mut s, " \n"), (false, "report 2024".into()));
+        s.reset_edit(true);
+        assert_eq!(pasted(&mut s, &"x".repeat(300)), (true, "x".repeat(200)));
+        assert!(!s.paste("y"), "full");
+        s.reset_edit(true);
+        assert_eq!(pasted(&mut s, &format!("{}😀", "x".repeat(199))), (true, "x".repeat(199)));
+        s.run = true;
+        assert_eq!(pasted(&mut s, &"y".repeat(300)).1.len(), 499);
+    }
     #[test]
     fn selected_text_and_reopened_history_use_utf16_boundaries() {
         let mut s = St::default();
