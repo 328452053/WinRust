@@ -28,7 +28,7 @@ pub(crate) unsafe fn app_name(exe: &str) -> String {
                     let (mut v, mut vn) = (null_mut(), 0u32);
                     if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && vn > 1 {
                         let s = String::from_utf16_lossy(std::slice::from_raw_parts(v as *const u16, vn as usize - 1)).trim().to_string();
-                        if !s.is_empty() && s.len() < 48 {
+                        if !s.is_empty() && s.chars().count() < 48 {
                             name = s;
                             break;
                         }
