@@ -11,7 +11,7 @@ pub(crate) unsafe fn screenshot() -> Option<String> {
     let (x, y, w, h) = (GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)); // virtual screen
     let bmp = copy_screen(x, y, w, h);
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
-    save_bitmap(bmp?, &window_name(GetForegroundWindow()))
+    save_bitmap(bmp?, &window_name(GetForegroundWindow()), false)
 }
 
 /// Alt+PrtSc: only the window in front, without its shadow. The whole screen when there is no such window (the desktop).
@@ -34,7 +34,7 @@ pub(super) unsafe fn window_shot() -> Option<String> {
     r.bottom = r.bottom.min(GetSystemMetrics(77) + GetSystemMetrics(79));
     let bmp = copy_screen(r.left, r.top, r.right - r.left, r.bottom - r.top);
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
-    save_bitmap(bmp?, &window_name(win))
+    save_bitmap(bmp?, &window_name(win), false)
 }
 
 unsafe fn copy_screen(x: i32, y: i32, w: i32, h: i32) -> Option<HBITMAP> {
@@ -106,15 +106,15 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
 
 /// Saves a screen bitmap to the folder, puts it on the clipboard (which then owns it) and uploads it, each as the
 /// settings say. Returns the file's path ("": none wanted) when anything worked, None also when a wanted file was not
-/// written: the bar is told that itself. `app`: what %window stands for.
-pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
+/// written: the bar is told that itself. `app`: what %window stands for. `file`: the user asked for one, whatever the settings say.
+pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
     let mut t: SYSTEMTIME = zeroed();
     GetLocalTime(&mut t);
     let c = cfg();
     let (ext, mime) = [("png", "image/png"), ("jpg", "image/jpeg"), ("webp", "image/webp")][opt(Opt::ShotFormat).min(2) as usize];
     let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
-    let (disk, upload) = (opt(Opt::ShotNoFile) == 0, opt(Opt::ShotUpload) != 0);
+    let (disk, upload) = (file || opt(Opt::ShotNoFile) == 0, opt(Opt::ShotUpload) != 0);
     let mut saved = String::new();
     let mut sent = false;
     if disk || upload {

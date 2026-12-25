@@ -83,7 +83,7 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
             }
         }
         CompleteKind::Save => {
-            if let Some(path) = crate::save_bitmap(piece, &app) {
+            if let Some(path) = crate::save_bitmap(piece, &app, true) {
                 if let Ok(mut d) = DONE.lock() {
                     *d = Some(path);
                 }
@@ -95,7 +95,7 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
             let temp = (crate::opt(crate::Opt::ShotNoFile) != 0)
                 .then(|| std::env::temp_dir().join(format!("Screenshot {}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
                 .filter(|p| crate::encode(piece, p, "png"));
-            if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app), temp) {
+            if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app, false), temp) {
                 crate::open_editor(&path);
             }
         }
