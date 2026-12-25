@@ -103,10 +103,12 @@ pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
 }
 
 pub(super) unsafe fn show_row_menu(hwnd: HWND, act: Action, x: i32, y: i32) {
+    let now = APP.with_borrow(|a| a.table[act as usize]);
+    let on = |changes| if changes { MF_STRING } else { MF_STRING | MF_GRAYED }; // grey: it is so already
     let m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING, 1, wide(t!("Изменить клавишу", "Change shortcut", ja: "ショートカットを変更", pt: "Alterar atalho", zh: "修改快捷键", es: "Cambiar atajo", tw: "變更快速鍵", uk: "Змінити сполучення клавіш", fr: "Modifier le raccourci", de: "Tastenkürzel ändern", tr: "Kısayolu değiştir")).as_ptr());
-    AppendMenuW(m, MF_STRING, 2, wide(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用快捷键", es: "Desactivar", tw: "停用", uk: "Вимкнути", fr: "Désactiver", de: "Deaktivieren", tr: "Devre dışı bırak")).as_ptr());
-    AppendMenuW(m, MF_STRING, 3, wide(t!("Сбросить по умолчанию", "Reset to default", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer predeterminado", tw: "重設為預設值", uk: "Скинути до типових", fr: "Rétablir le raccourci par défaut", de: "Auf Standard zurücksetzen", tr: "Varsayılana sıfırla")).as_ptr());
+    AppendMenuW(m, on(!now.is_none()), 2, wide(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用快捷键", es: "Desactivar", tw: "停用", uk: "Вимкнути", fr: "Désactiver", de: "Deaktivieren", tr: "Devre dışı bırak")).as_ptr());
+    AppendMenuW(m, on(now != act.default()), 3, wide(t!("Сбросить по умолчанию", "Reset to default", ja: "既定に戻す", pt: "Restaurar padrão", zh: "恢复默认", es: "Restablecer predeterminado", tw: "重設為預設值", uk: "Скинути до типових", fr: "Rétablir le raccourci par défaut", de: "Auf Standard zurücksetzen", tr: "Varsayılana sıfırla")).as_ptr());
     let mut pt = POINT { x, y };
     ClientToScreen(hwnd, &mut pt);
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());

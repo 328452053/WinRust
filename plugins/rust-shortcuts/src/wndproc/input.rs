@@ -122,7 +122,7 @@ pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 let s = a.dpi as f64 / 96.0;
                 hit_test(a, (rc.right as f64 / s).round() as i32, (rc.bottom as f64 / s).round() as i32, (x as f64 / s).round() as i32, (y as f64 / s).round() as i32)
             });
-            if let Some(Hit::Row(act)) = h {
+            if let Some(Hit::Row(act) | Hit::RowReset(act)) = h {
                 show_row_menu(hwnd, act, x, y);
             }
             0
