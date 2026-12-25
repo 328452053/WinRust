@@ -27,10 +27,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             let t = display_now();
             CAL.set((t.wYear as i32, t.wMonth as i32));
             SELDAY.set((0, 0, 0));
+            REM_PAST.set(false);
         }
         Act::CalDay(d) => {
             let (y, m) = CAL.get();
             SELDAY.set((y, m, d));
+            REM_PAST.set(false);
         }
         Act::RemTime(choice) => quick_time::activate(choice),
         Act::RemAdd => {
