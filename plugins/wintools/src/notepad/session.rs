@@ -202,6 +202,9 @@ pub(super) fn restore_session() -> bool {
     })() else {
         return false;
     };
+    if saved.busy {
+        OWNS_SESSION.set(false); // this window leaves the files as they are; closing it asks about unsaved text
+    }
     struct RestoreGuard;
     impl Drop for RestoreGuard {
         fn drop(&mut self) {
