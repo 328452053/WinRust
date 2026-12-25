@@ -124,7 +124,7 @@ pub(crate) enum Op {
     BarFlag(u8), // a %APPDATA% toggle of topbar, see topbar_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
-    LiveScreen, // which display the video rows below act on
+    PictureScreen, LiveScreen, // which display "Choose a picture…" and the video rows act on
     LiveVolume,
     LiveSpeed,
     LiveFit,

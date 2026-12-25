@@ -110,14 +110,6 @@ fn native_file(owner: HWND, filter: &str) -> Option<String> {
     (unsafe { GetOpenFileNameW(&mut ofn) } != 0).then(|| String::from_utf16_lossy(&file[..file.iter().position(|&c| c == 0).unwrap_or(0)]))
 }
 
-/// Lets the user pick a picture and sets it as the wallpaper. Err(()) when cancelled or refused.
-pub fn pick_wallpaper(owner: HWND) -> Result<(), ()> {
-    let mut file = wide(&pick_file(owner, &format!("{}\0*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp", winrust_common::t!("Изображения", "Images", zh: "图片", tw: "圖片", ja: "画像", pt: "Imagens", cs: "Obrázky", es: "Imágenes", de: "Bilder", fr: "Images", tr: "Resimler", ko: "이미지", uk: "Зображення"))).ok_or(())?);
-    // SPI_SETDESKWALLPAPER writes the registry value and tells the desktop (rust-explorer follows it like explorer)
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, file.as_mut_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) };
-    if ok != 0 { Ok(()) } else { Err(()) }
-}
-
 /// Windows' color dialog, starting at `start`. None when cancelled.
 pub fn pick_color(owner: HWND, start: u32) -> Option<u32> {
     use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
