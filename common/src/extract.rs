@@ -244,13 +244,16 @@ unsafe fn pdf_filter(path: &[u16]) -> Option<This> {
     }
 }
 
+#[repr(C, align(8))]
+struct ChunkBuf([u32; 32]); // STAT_CHUNK is 64 B, align 8 on 64-bit Windows
+
 #[repr(C)]
 struct FilterVtbl {
     query_interface: usize,
     add_ref: usize,
     release: unsafe extern "system" fn(This) -> u32,
     init: unsafe extern "system" fn(This, u32, u32, *const c_void, *mut u32) -> i32,
-    get_chunk: unsafe extern "system" fn(This, *mut u32) -> i32, // STAT_CHUNK: [1] break type, [2] flags
+    get_chunk: unsafe extern "system" fn(This, *mut ChunkBuf) -> i32, // STAT_CHUNK: [0] idChunk, [1] breakType, [2] flags
     get_text: unsafe extern "system" fn(This, *mut u32, *mut u16) -> i32,
 }
 
@@ -263,13 +266,12 @@ fn filtered(path: &str) -> Option<String> {
             f = pdf_filter(&wide)?;
         }
         let v = &**f;
-        let (mut out, mut flags) = (Vec::<u16>::new(), 0u32);
+        let (mut out, mut flags, mut buf) = (Vec::<u16>::new(), 0u32, [0u16; 4096]);
         // canonical paragraphs, line breaks, hyphens and spaces; apply index attributes
         let ok = (v.init)(f, 1 | 2 | 4 | 8 | 16, 0, std::ptr::null(), &mut flags) >= 0;
-        let mut chunk = [0u32; 32]; // larger than STAT_CHUNK
-        let mut buf = [0u16; 4096];
         while ok && out.len() < MAX_TEXT / 2 {
-            let hr = (v.get_chunk)(f, chunk.as_mut_ptr());
+            let mut chunk = ChunkBuf([0; 32]); // zeroed per call; larger than STAT_CHUNK
+            let hr = (v.get_chunk)(f, &mut chunk);
             // embedding / link unavailable: that chunk only
             if hr == 0x80041707u32 as i32 || hr == 0x80041708u32 as i32 {
                 continue;
@@ -277,10 +279,10 @@ fn filtered(path: &str) -> Option<String> {
             if hr < 0 {
                 break;
             }
-            if chunk[2] & 1 == 0 {
+            if chunk.0[2] & 1 == 0 {
                 continue; // not text
             }
-            if chunk[1] != 0 {
+            if chunk.0[1] != 0 {
                 out.push(b'\n' as u16);
             }
             loop {
@@ -382,6 +384,23 @@ mod tests {
         let cd_pos = bad_cd.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         bad_cd[cd_pos] = b'X';
         assert_eq!(ooxml(&bad_cd), None);
+    }
+
+    #[test]
+    fn stat_chunk_buffer_meets_com_alignment_and_layout() {
+        use std::mem::{align_of, size_of};
+        assert!(align_of::<ChunkBuf>() >= align_of::<*const c_void>());
+        assert!(align_of::<ChunkBuf>() >= 8);
+        assert!(size_of::<ChunkBuf>() >= 64);
+
+        let chunk = ChunkBuf([0; 32]);
+        let base = (&raw const chunk).cast::<u8>();
+        assert_eq!(base.align_offset(align_of::<*const c_void>()), 0);
+        assert_eq!(base.align_offset(8), 0);
+        // STAT_CHUNK starts with ULONG idChunk (0), CHUNK_BREAKTYPE breakType (4), CHUNKSTATE flags (8).
+        assert_eq!(unsafe { (&raw const chunk.0[0]).cast::<u8>().offset_from(base) }, 0);
+        assert_eq!(unsafe { (&raw const chunk.0[1]).cast::<u8>().offset_from(base) }, 4);
+        assert_eq!(unsafe { (&raw const chunk.0[2]).cast::<u8>().offset_from(base) }, 8);
     }
 
     #[test]
