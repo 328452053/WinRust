@@ -261,20 +261,14 @@ fn layout_grid(list: HWND, persist_new: bool) {
         }
     }
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
-    let moved_count = plan.placements.len();
     for (i, c) in plan.placements {
         set_pos(list, i, g.at(c));
     }
-    // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
-    // for partial `later`, append only the newly created entries so renames keep their cell (#1763).
-    // Outside boot (`relayout` / work-area change), persist assigned cells so the next reload does not move them again.
-    if !RENAMING.load(Relaxed) {
-        if persist_new {
-            if plan.only_new { save(list); }
-            else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
-        } else if moved_count > 0 && g.cells.len() >= 16 {
-            save(list);
-        }
+    // a screen not settled yet (boot) must not overwrite existing saved positions (#288): keep the file untouched;
+    // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
+    if persist_new && !RENAMING.load(Relaxed) {
+        if plan.only_new { save(list); }
+        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
     }
     unsafe { desk_alpha::request_render(list) };
 }
