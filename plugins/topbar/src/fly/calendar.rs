@@ -102,7 +102,11 @@ pub(super) fn pick_day() -> (i32, i32, i32) {
 /// The heading over the reminders: the picked day, with its name or kind when the user's file marks it. The name needs the
 /// room of the word "Reminders".
 pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day>) -> String {
-    let date = format!("{} {}", picked.2, month_title(picked.0, picked.1));
+    let month = month_title(picked.0, picked.1);
+    let date = match winrust_common::lang!() {
+        winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
+        _ => format!("{} {month}", picked.2),
+    };
     let Some(day) = day else {
         return format!("{} · {date}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"));
     };
