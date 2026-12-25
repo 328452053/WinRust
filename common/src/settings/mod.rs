@@ -15,7 +15,6 @@ use explorer::{
     settings_shell, showing, w, wait,
 };
 use std::{
-    os::windows::process::CommandExt,
     process::{Command, Stdio},
     thread::sleep,
     time::Duration,
@@ -169,15 +168,30 @@ pub fn open_native(uri: &str) {
     open_with(uri, false);
 }
 
+/// Dispatches an `ms-settings:` URI to `rust-settings.exe` via `launch` (passing no args for home, or `[page]`).
+fn open_own_with(
+    uri: &str,
+    own: bool,
+    exe: impl FnOnce() -> Option<std::path::PathBuf>,
+    launch: impl FnOnce(&std::path::Path, &[&str]) -> bool,
+) -> bool {
+    let (true, Some(target)) = (own, own_page(uri)) else {
+        return false;
+    };
+    let Some(exe) = exe() else {
+        return false;
+    };
+    match target {
+        Own::Home => launch(&exe, &[]),
+        Own::Page(page) => launch(&exe, &[page]),
+    }
+}
+
 fn open_with(uri: &str, own: bool) {
-    if let (true, Some(target), Some(exe)) = (own, own_page(uri), own_exe()) {
-        let mut cmd = Command::new(exe);
-        if let Own::Page(page) = target {
-            cmd.arg(page);
-        }
-        if cmd.stdin(Stdio::null()).creation_flags(0x0800_0000).spawn().is_ok() {
-            return;
-        }
+    // with the desktop user's normal token: topbar runs elevated, and an elevated rust-settings would skip UAC on
+    // security changes, leak elevation to its children, and break drag-and-drop via UIPI (#2822)
+    if open_own_with(uri, own, own_exe, crate::launch::executable_args) {
+        return;
     }
     // run() ends the desktop, so the desktop cannot run it itself: it died half way, with a black screen left (#412)
     if has_desktop(std::process::id()) {
@@ -212,7 +226,8 @@ pub fn default_apps_uri(app: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Own, explorer::should_wait_for_explorer, own_page};
+    use super::{Own, explorer::should_wait_for_explorer, open_own_with, own_page};
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn default_apps_page_escapes_the_registered_name() {
@@ -275,5 +290,42 @@ mod tests {
             assert_eq!(own_page(super::native_uri(page)), Some(Own::Page(page)), "{page}");
         }
         assert_eq!(super::native_uri("nope"), "ms-settings:");
+    }
+
+    #[test]
+    fn open_own_with_passes_expected_exe_and_args() {
+        let fake = PathBuf::from(r"C:\Program Files\rust-settings\rust-settings.exe");
+        let mut seen: Option<(PathBuf, Vec<String>)> = None;
+        let ok = open_own_with("ms-settings:", true, || Some(fake.clone()), |exe: &Path, args: &[&str]| {
+            seen = Some((exe.to_path_buf(), args.iter().map(|s| (*s).to_string()).collect()));
+            true
+        });
+        assert!(ok);
+        assert_eq!(seen, Some((fake.clone(), Vec::new())));
+
+        seen = None;
+        let ok = open_own_with("MS-Settings:Network-Wifi", true, || Some(fake.clone()), |exe: &Path, args: &[&str]| {
+            seen = Some((exe.to_path_buf(), args.iter().map(|s| (*s).to_string()).collect()));
+            true
+        });
+        assert!(ok);
+        assert_eq!(seen, Some((fake.clone(), vec!["network".to_string()])));
+
+        // launch failure propagates so open_with can fall back to Windows Settings
+        let ok = open_own_with("ms-settings:display", true, || Some(fake.clone()), |exe: &Path, args: &[&str]| {
+            assert_eq!(exe, fake.as_path());
+            assert_eq!(args, &["display"]);
+            false
+        });
+        assert!(!ok);
+    }
+
+    #[test]
+    fn open_own_with_skips_launch_when_disabled_unmapped_or_missing() {
+        let never_exe = || -> Option<PathBuf> { panic!("exe lookup should be skipped") };
+        let never_launch = |_: &Path, _: &[&str]| -> bool { panic!("launch should be skipped") };
+        assert!(!open_own_with("ms-settings:", false, never_exe, never_launch));
+        assert!(!open_own_with("ms-settings:easeofaccess", true, never_exe, never_launch));
+        assert!(!open_own_with("ms-settings:sound", true, || None, never_launch));
     }
 }
