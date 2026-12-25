@@ -37,7 +37,7 @@ mod night_light;
 mod media;
 mod vpn;
 
-pub use radios::{refresh, take_radio_denied, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
+pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, has_wifi, has_bluetooth, has_airplane, has_hotspot, set, set_wifi};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::{NIGHT_STEPS, night_strengths, night_kelvin, set_night_kelvin, night_light, set_night_light};
 pub use media::{Media, wall_ms, MEDIA, media, seek};

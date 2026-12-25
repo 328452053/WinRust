@@ -71,6 +71,7 @@ pub(super) static LOOSE_WORK: OnceLock<(Mutex<Option<(u64, String, isize)>>, Con
 pub(super) struct NetworkSnapshot {
     pub(super) nets: Vec<Net>,
     pub(super) denied: bool,
+    pub(super) radio: Option<bool>,
 }
 
 // ---------- geometry ----------

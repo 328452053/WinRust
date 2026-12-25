@@ -50,6 +50,9 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
             redraw = true;
         }
     }
+    if matches!(k, Kind::Quick | Kind::Wifi) {
+        crate::show_wifi();
+    }
     if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
         if let Some(n) = network {
             apply_networks(n);

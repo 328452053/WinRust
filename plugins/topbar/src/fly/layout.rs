@@ -84,7 +84,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             });
             v.push((r(w - 58, 18, w - 16, 42), Act::WifiSwitch));
-            if NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0 {
+            if wifi_on() {
                 v.push((r(w - 96, 14, w - 64, 46), Act::WifiScan));
             }
             v.push((r(12, h - 44, w - 84, h - 8), Act::Settings("ms-settings:network-wifi")));

@@ -27,7 +27,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
-        let on = NETS.with_borrow(|n| !n.is_empty()) || WIFI.get() >= 0;
+        let on = wifi_on();
         let state = net();
         // header: the title, and a status line only when it says something the list does not
         let note = NOTE.with_borrow(|n| n.clone());
@@ -246,7 +246,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
 
 #[cfg(test)]
 mod tests {
-    use super::{EmptyWifi, empty_wifi_kind};
+    use super::{EmptyWifi, empty_wifi_kind, wifi_is_on};
 
     #[test]
     fn empty_wifi_reports_location_denied_before_empty_or_off() {
@@ -256,5 +256,8 @@ mod tests {
         assert_eq!(empty_wifi_kind(true, true, false), EmptyWifi::NoAccess);
         assert_eq!(empty_wifi_kind(true, false, true), EmptyWifi::NoNetworks);
         assert_eq!(empty_wifi_kind(true, false, false), EmptyWifi::RadioOff);
+        // ON-but-disconnected with empty list shows NoNetworks, not RadioOff (#2705)
+        assert_eq!(empty_wifi_kind(true, false, wifi_is_on(false, -1, Some(true))), EmptyWifi::NoNetworks);
+        assert_eq!(empty_wifi_kind(true, false, wifi_is_on(false, -1, Some(false))), EmptyWifi::RadioOff);
     }
 }

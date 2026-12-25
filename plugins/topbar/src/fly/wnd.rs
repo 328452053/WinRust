@@ -31,7 +31,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return 0;
         }
         READS_READY => deliver_reads(hw, k),
-        WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => networks_changed(),
+        WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => {
+            crate::read_wifi();
+            networks_changed();
+        }
         BT_CHANGED if k == Kind::Bt => bt_devices_changed(),
         BRIGHTNESS_CHANGED if k == Kind::Quick => {
             BRIGHT_READ.with_borrow_mut(ReadSlot::refresh);
