@@ -1,10 +1,7 @@
 //! The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses them.
 //! The calls wait, so they run in a thread; the flyout paints the last answer.
 use std::collections::{HashSet, VecDeque};
-use std::sync::{
-    Mutex,
-    atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}},
-};
+use std::sync::{Mutex, atomic::{AtomicUsize, Ordering::{Acquire, Relaxed, Release}}};
 use std::time::{Duration, Instant, SystemTime};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
@@ -30,9 +27,7 @@ struct Busy(AtomicUsize);
 struct BusyGuard(&'static AtomicUsize);
 
 impl Busy {
-    const fn new() -> Self {
-        Self(AtomicUsize::new(0))
-    }
+    const fn new() -> Self { Self(AtomicUsize::new(0)) }
 
     /// For a timer tick: `None` while any job is in flight, without changing the count.
     fn try_enter(&'static self) -> Option<BusyGuard> {
@@ -48,9 +43,7 @@ impl Busy {
 }
 
 impl Drop for BusyGuard {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Release);
-    }
+    fn drop(&mut self) { self.0.fetch_sub(1, Release); }
 }
 
 static BUSY: Busy = Busy::new();
@@ -102,6 +95,13 @@ impl Snapshot {
     fn due(&self, files: Stamp, age: Duration) -> bool {
         age >= Duration::from_secs(600) || (files != self.files && age >= self.delay)
     }
+
+    fn next_delay(last: Option<&Self>, unchanged: bool) -> Duration {
+        match last {
+            Some(s) if unchanged => (s.delay * 2).min(Duration::from_secs(30)),
+            _ => Duration::from_secs(4),
+        }
+    }
 }
 
 fn refresh_list(force: bool) {
@@ -113,10 +113,7 @@ fn refresh_list(force: bool) {
     let next = read().ok().flatten();
     let mut list = LIST.lock().unwrap();
     // Back off unrelated writes. Sample after enumeration to ignore our own writes.
-    let delay = match last.as_ref() {
-        Some(s) if *list == next => (s.delay * 2).min(Duration::from_secs(300)),
-        _ => Duration::from_secs(4),
-    };
+    let delay = Snapshot::next_delay(last.as_ref(), *list == next);
     *list = next;
     *last = Some(Snapshot { files: stamp(), at: Instant::now(), delay });
 }
@@ -138,14 +135,14 @@ fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool
             }
         }
         refresh_list(force);
+        remember_list();
     });
 }
 
-pub fn refresh() {
-    run(None, false);
-}
+pub fn refresh() { run(None, false); }
 
 pub fn opened() {
+    remember_list();
     run(None, true);
 }
 
@@ -188,6 +185,24 @@ fn record_seen(seen: &mut Option<Seen>, ids: &[u32]) {
             s.remember_recent(id);
         }
     }
+}
+
+/// Records every notification currently listed in Calendar as seen so a later poll does not re-pop them.
+fn remember_listed(seen: &mut Option<Seen>, now: &[Note]) { let _ = fresh(seen, now); }
+
+fn remember_list() {
+    if let Some(v) = LIST.lock().unwrap().as_ref() { remember_listed(&mut SEEN.lock().unwrap(), v); }
+}
+
+/// Records an opened notification as seen immediately, initializing from the listed panel items if needed.
+fn mark_seen_in(seen: &mut Option<Seen>, listed: Option<&[Note]>, id: u32) {
+    if seen.is_none() && let Some(now) = listed { remember_listed(seen, now); }
+    seen.get_or_insert_with(Seen::default).remember_recent(id);
+}
+
+pub fn mark_seen(id: u32) {
+    let list = LIST.lock().unwrap();
+    mark_seen_in(&mut SEEN.lock().unwrap(), list.as_deref(), id);
 }
 
 /// What is new in `now`; the first look only remembers.
@@ -263,13 +278,6 @@ pub fn activate(id: u32) -> bool {
     false
 }
 
-#[test]
-fn only_an_exact_nonempty_app_id_can_route_a_toast() {
-    assert!(same_app("Mail!App", "mail!app"));
-    assert!(!same_app("", ""));
-    assert!(!same_app("Mail", "Mail!App"));
-}
-
 pub fn dismiss(id: u32) {
     if let Some(v) = LIST.lock().unwrap().as_mut() {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it
@@ -291,6 +299,13 @@ pub fn clear() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_exact_nonempty_app_id_can_route_a_toast() {
+        assert!(super::same_app("Mail!App", "mail!app"));
+        assert!(!super::same_app("", ""));
+        assert!(!super::same_app("Mail", "Mail!App"));
+    }
+
     #[test]
     fn only_what_came_since_the_last_look_is_fresh() {
         let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
@@ -397,5 +412,66 @@ mod tests {
         let worker = move || { let _busy = guard; };
         drop(worker);
         assert!(BUSY.try_enter().is_some());
+    }
+
+    #[test]
+    fn calendar_viewed_notifications_do_not_repop_after_closing() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
+        // When SEEN is already initialized (normal poll happened before Calendar opened).
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        // A new notification arrives and is viewed in Calendar via opened()/refresh().
+        super::remember_listed(&mut seen, &[n(2), n(1)]);
+        // Poll after Calendar closes must not re-pop id 2, while a newer id 3 still pops.
+        assert!(super::fresh(&mut seen, &[n(2), n(1)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2), n(1)])), [3]);
+
+        // When SEEN was still None (Calendar opened before the first poll).
+        let mut seen = None;
+        super::remember_listed(&mut seen, &[n(10), n(11)]);
+        assert!(super::fresh(&mut seen, &[n(10), n(11)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(12), n(10), n(11)])), [12]);
+    }
+
+    #[test]
+    fn opened_notification_marked_seen_does_not_repop() {
+        let n = |id| super::Note { id, aumid: String::new(), app: String::new(), text: String::new() };
+        let ids = |v: Vec<super::Note>| v.iter().map(|n| n.id).collect::<Vec<_>>();
+        // When SEEN is initialized and a clicked notification was not in SEEN yet.
+        let mut seen = None;
+        assert!(super::fresh(&mut seen, &[n(1)]).is_empty());
+        super::mark_seen_in(&mut seen, Some(&[n(2), n(1)]), 2);
+        assert!(super::fresh(&mut seen, &[n(2), n(1)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2), n(1)])), [3]);
+
+        // When SEEN is None and the user clicks a listed notification before the first poll.
+        let mut seen = None;
+        super::mark_seen_in(&mut seen, Some(&[n(5), n(4)]), 5);
+        assert!(super::fresh(&mut seen, &[n(5), n(4)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(6), n(5), n(4)])), [6]);
+
+        // When SEEN is None and LIST is None, the clicked id itself is still suppressed.
+        let mut seen = None;
+        super::mark_seen_in(&mut seen, None, 7);
+        assert!(super::fresh(&mut seen, &[n(7)]).is_empty());
+        assert_eq!(ids(super::fresh(&mut seen, &[n(8), n(7)])), [8]);
+    }
+
+    #[test]
+    fn snapshot_backoff_is_bounded_and_resets_on_change() {
+        use super::*;
+        let mut snap = Snapshot { files: [None; 2], at: Instant::now(), delay: Duration::from_secs(4) };
+        let mut delays = Vec::new();
+        for _ in 0..5 {
+            snap.delay = Snapshot::next_delay(Some(&snap), true);
+            delays.push(snap.delay);
+        }
+        assert_eq!(
+            delays,
+            [Duration::from_secs(8), Duration::from_secs(16), Duration::from_secs(30), Duration::from_secs(30), Duration::from_secs(30)]
+        );
+        assert_eq!(Snapshot::next_delay(Some(&snap), false), Duration::from_secs(4));
+        assert_eq!(Snapshot::next_delay(None, true), Duration::from_secs(4));
     }
 }

@@ -12,6 +12,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         }
         Act::Note(id) => crate::notif::dismiss(id),
         Act::NoteOpen(id) => {
+            crate::notif::mark_seen(id);
             if READING.get() == Some(id) {
                 READING.set(None);
             } else if crate::notif::activate(id) {
