@@ -152,7 +152,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             });
         }
         WM_MOUSEWHEEL => {
-            let (steps, vis) = (((wp >> 16) as i16 as i32) / 120 * 3, vis_of(h));
+            thread_local!(static REST: std::cell::Cell<i32> = const { std::cell::Cell::new(0) });
+            let (steps, rest) = wheel_steps(REST.get(), (wp >> 16) as i16 as i32 * 3); // three rows a notch
+            REST.set(rest);
+            let vis = vis_of(h);
             CH.with_borrow_mut(|c| if let Some(c) = c { c.top = (c.top as i32 - steps).clamp(0, c.shown.len().saturating_sub(vis) as i32) as usize; });
             InvalidateRect(h, ptr::null(), 0);
         }
