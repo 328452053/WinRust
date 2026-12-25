@@ -1,7 +1,7 @@
 //! Main horizontal bar paint routine.
 
 use super::*;
-use super::icons::{battery_level, battery_moves};
+use super::icons::battery_level;
 use super::surface::{bg_layer, frame_buffer};
 use super::vertical::paint_vert;
 
@@ -209,7 +209,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if net_slot() > 0 { net_icon(dc, x + sc(SYS_WIFI) / 2, mid, icon_sc(17), f_glyph); }
     SelectObject(dc, f_glyph);
     let xv = x + sc(net_slot());
-    if vol_slot() > 0 {
+    if vol_slot() > 0 && !crate::status::themes::speaker(dc, xv + sc(SYS_VOL)/2, mid, icon_sc(19).min(sc(SYS_VOL)), pal().text) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
         text(dc, vg, cell(xv, sc(SYS_VOL)), if muted { BAD } else { pal().text }, DT_CENTER);
@@ -220,10 +220,12 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
         let (bw, bh) = (icon_sc(SYS_BAT_W), icon_sc(11));
         let by = mid - bh / 2;
-        fill(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, col, sc(4)); // outline
-        fill(dc, RECT { left: x + sc(1), top: by + sc(1), right: x + bw - sc(1), bottom: by + bh - sc(1) }, mix(pal().bg, pal().hover, tg), sc(3));
-        battery_level(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, pct, ac, col);
-        fill(dc, RECT { left: x + bw + sc(1), top: by + sc(3), right: x + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1)); // terminal nub
+        if !crate::status::themes::battery(dc, x + (bw + sc(3))/2, mid, bw + sc(1), col) {
+            fill(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, col, sc(4)); // outline
+            fill(dc, RECT { left: x + sc(1), top: by + sc(1), right: x + bw - sc(1), bottom: by + bh - sc(1) }, mix(pal().bg, pal().hover, tg), sc(3));
+            battery_level(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, pct, ac, col);
+            fill(dc, RECT { left: x + bw + sc(1), top: by + sc(3), right: x + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1)); // terminal nub
+        }
         SelectObject(dc, f_txt);
         text(dc, &format!("{pct}%"), cell(x + bw + sc(8), sc(SYS_BAT_PCT)), pal().text, DT_LEFT);
     }
@@ -273,7 +275,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     } else {
         KillTimer(hwnd, 4);
     }
-    // the charging bars move: a repaint per step, only while charging
+    // the charging icon pulses: a repaint per step, only while charging
     let (pct, ac) = BAT.get();
     if battery_moves(pct, ac) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);

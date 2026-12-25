@@ -145,7 +145,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     if st.lang > 0 { paint_language(dc, cell(tb.left, st.lang), mix(ink, pal().dim, 0.3)); }
     if net_slot() > 0 { net_icon(dc, tb.left + st.wifi.0, mid, st.wifi.1, f_glyph); }
     SelectObject(dc, f_glyph);
-    if vol_slot() > 0 {
+    if vol_slot() > 0 && !crate::status::themes::speaker(dc, tb.left + st.vol + vink[1]/2, mid, st.wifi.1, ink) {
         let (vol, muted) = VOL.get();
         let vg = if muted || vol == 0 { "\u{E74F}" } else if vol < 34 { "\u{E993}" } else if vol < 67 { "\u{E994}" } else { "\u{E995}" };
         SetTextColor(dc, if muted { BAD } else { ink });
@@ -158,27 +158,29 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let x = tb.left + st.bat.0;
         let (bw, bh) = (st.bat.1, st.bat.2);
         let by = mid - bh / 2;
-        let g = canvas(dc);
-        if !g.is_null() {
-            let mut pen: *mut GpPen = null_mut();
-            GdipCreatePen1(argb(ink, 0.55), sc(1) as f32, UnitPixel, &mut pen);
-            let o = round_path(x as f32 + 0.5, by as f32 + 0.5, bw as f32 - 1.0, bh as f32 - 1.0, sc(3) as f32);
-            windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, o);
-            GdipDeletePen(pen);
-            GdipDeletePath(o);
-            let col = battery_color(pct, ac, SAVER.load(Relaxed), ink);
-            let fw = ((bw - sc(4)) as f32 * pct as f32 / 100.0).max(sc(2) as f32);
-            let f = round_path(x as f32 + sc(2) as f32, by as f32 + sc(2) as f32, fw, (bh - sc(4)) as f32, sc(1) as f32 + 0.5);
-            let mut br: *mut GpSolidFill = null_mut();
-            GdipCreateSolidFill(argb(col, 1.0), &mut br);
-            GdipFillPath(g, br as *mut GpBrush, f);
-            GdipDeletePath(f);
-            let nub = round_path((x + bw) as f32 + sc(1) as f32 * 0.5, (by + bh / 2) as f32 - sc(2) as f32, sc(2) as f32, sc(4) as f32, sc(1) as f32);
-            windows_sys::Win32::Graphics::GdiPlus::GdipSetSolidFillColor(br, argb(ink, 0.55));
-            GdipFillPath(g, br as *mut GpBrush, nub);
-            GdipDeletePath(nub);
-            GdipDeleteBrush(br as *mut GpBrush);
-            GdipDeleteGraphics(g);
+        if !crate::status::themes::battery(dc, x + bw/2, mid, bw, battery_color(pct, ac, SAVER.load(Relaxed), ink)) {
+            let g = canvas(dc);
+            if !g.is_null() {
+                let mut pen: *mut GpPen = null_mut();
+                GdipCreatePen1(argb(ink, 0.55), sc(1) as f32, UnitPixel, &mut pen);
+                let o = round_path(x as f32 + 0.5, by as f32 + 0.5, bw as f32 - 1.0, bh as f32 - 1.0, sc(3) as f32);
+                windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, o);
+                GdipDeletePen(pen);
+                GdipDeletePath(o);
+                let col = battery_color(pct, ac, SAVER.load(Relaxed), ink);
+                let fw = ((bw - sc(4)) as f32 * pct as f32 / 100.0).max(sc(2) as f32);
+                let f = round_path(x as f32 + sc(2) as f32, by as f32 + sc(2) as f32, fw, (bh - sc(4)) as f32, sc(1) as f32 + 0.5);
+                let mut br: *mut GpSolidFill = null_mut();
+                GdipCreateSolidFill(argb(col, 1.0), &mut br);
+                GdipFillPath(g, br as *mut GpBrush, f);
+                GdipDeletePath(f);
+                let nub = round_path((x + bw) as f32 + sc(1) as f32 * 0.5, (by + bh / 2) as f32 - sc(2) as f32, sc(2) as f32, sc(4) as f32, sc(1) as f32);
+                windows_sys::Win32::Graphics::GdiPlus::GdipSetSolidFillColor(br, argb(ink, 0.55));
+                GdipFillPath(g, br as *mut GpBrush, nub);
+                GdipDeletePath(nub);
+                GdipDeleteBrush(br as *mut GpBrush);
+                GdipDeleteGraphics(g);
+            }
         }
         SelectObject(dc, f_small);
         text(dc, &format!("{pct}%"), RECT { left: tb.left + st.pct, top, right: tb.right + sc(40), bottom: bot }, ink, DT_LEFT | DT_NOCLIP);
