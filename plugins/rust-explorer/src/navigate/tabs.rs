@@ -74,7 +74,7 @@ pub(super) fn restore_tab_view(i: usize) {
     }
 }
 
-fn load_tab(h: HWND, i: usize) -> bool {
+pub(super) fn load_tab(h: HWND, i: usize) -> bool {
     wm::NETWORK_NAV.bump();
     let dir = ST.with_borrow(|st| st.tabs[i].dir.clone());
     load(h, dir.clone());
@@ -166,7 +166,7 @@ pub(crate) fn tab_give(h: HWND, i: usize) {
     });
     if was_active {
         let a = ST.with_borrow(|st| st.active);
-        load_tab(h, a);
+        closed::load_tab_or_parent(h, a);
     } else {
         tab_text(tab, 0, "", false);
     }
@@ -197,7 +197,7 @@ pub(crate) fn tab_detach(h: HWND, i: usize) {
     });
     if was_active {
         let a = ST.with_borrow(|st| st.active);
-        load_tab(h, a);
+        closed::load_tab_or_parent(h, a);
     } else {
         tab_text(tab, 0, "", false);
     }
@@ -229,7 +229,7 @@ pub(crate) fn tab_close_at(h: HWND, i: usize) {
         (st.tab, Some(i == before))
     });
     match was_active {
-        Some(true) => { let a = ST.with_borrow(|st| st.active); load_tab(h, a); }
+        Some(true) => { let a = ST.with_borrow(|st| st.active); closed::load_tab_or_parent(h, a); }
         Some(false) => tab_text(tab, 0, "", false),
         None => {}
     }
