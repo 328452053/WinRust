@@ -69,6 +69,9 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 15, "\u{E91B}", t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", es: "Vista previa al pasar el ratón", de: "Vorschau beim Zeigen", fr: "Aperçu au survol", tr: "Üzerine gelince önizle", tw: "滑鼠游標停留時預覽", uk: "Попередній перегляд при наведенні"), !preview::off_marker().exists());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", es: "Elementos ocultos", de: "Ausgeblendete Elemente", fr: "Éléments masqués", tr: "Gizli öğeler", tw: "隱藏的項目", uk: "Приховані елементи"), SHOW_HIDDEN.load(Relaxed));
+        if SHOW_HIDDEN.load(Relaxed) {
+            menu::item(m, 66, "\u{E72E}", t!("Защищённые системные файлы", "Protected operating system files", ja: "保護されたオペレーティング システム ファイル", pt: "Arquivos protegidos do sistema operacional", zh: "受保护的操作系统文件", cs: "Chráněné soubory operačního systému", es: "Archivos protegidos del sistema operativo", de: "Geschützte Systemdateien", fr: "Fichiers protégés du système d’exploitation", tr: "Korunan işletim sistemi dosyaları", tw: "受保護的作業系統檔案", ko: "보호된 운영 체제 파일", uk: "Захищені системні файли"), SHOW_SYSTEM.load(Relaxed));
+        }
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", es: "Agrupar por fecha", de: "Nach Datum gruppieren", fr: "Grouper par date", tr: "Tarihe göre grupla", tw: "依日期分組", uk: "Групувати за датою"), group_by(&cur_dir()) == Some(Group::Date));
         menu::item(m, 58, "\u{E7C3}", t!("Группировать по типу", "Group by type", ja: "種類でグループ化", pt: "Agrupar por tipo", zh: "按类型分组", es: "Agrupar por tipo", de: "Nach Typ gruppieren", fr: "Grouper par type", tr: "Türe göre grupla", tw: "依類型分組", ko: "유형별로 그룹화", uk: "Групувати за типом"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", es: "Todas las carpetas en una ventana", de: "Alle Ordner in einem Fenster", fr: "Tous les dossiers dans une seule fenêtre", tr: "Tüm klasörler tek pencerede", tw: "所有資料夾使用同一視窗", uk: "Усі теки в одному вікні"), single_marker().exists());
@@ -156,6 +159,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         57 => return flip_marker(&full_menu_marker()),
         64 => return switch_folder_program(h),
         16 => toggle_show_hidden(), // the reload below lists them
+        66 => toggle_show_system(),
         17 => open_cmd(&dir),
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return winrust_common::settings::open("ms-settings:display"),

@@ -126,12 +126,14 @@ pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Resul
         };
         for e in rd.flatten() {
             let m = e.metadata().ok();
+            // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
+            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)
             } else {
                 m
             };
-            if (desk() || !SHOW_HIDDEN.load(Relaxed)) && m.as_ref().is_some_and(|m| m.file_attributes() & 2 != 0) { continue; } // FILE_ATTRIBUTE_HIDDEN
             let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(e.path().as_os_str()) };
             rows.push(row(name, m.as_ref()));
         }

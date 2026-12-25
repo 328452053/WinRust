@@ -133,10 +133,27 @@ pub(crate) fn toggle_show_hidden_at(flag: &AtomicBool, path: &Path) -> bool {
 
 pub(crate) fn load_show_hidden() {
     load_show_hidden_from(&SHOW_HIDDEN, &show_hidden_marker());
+    load_show_hidden_from(&SHOW_SYSTEM, &show_system_marker());
 }
 
 pub(crate) fn toggle_show_hidden() {
     toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+}
+
+/// Among the hidden files also Windows' own protected ones (pagefile.sys, $RECYCLE.BIN, #2580).
+pub(crate) static SHOW_SYSTEM: AtomicBool = AtomicBool::new(false);
+/// Present: they are shown, as last picked in the folder menu.
+fn show_system_marker() -> PathBuf { mixed_marker().with_file_name("show-system") }
+
+pub(crate) fn toggle_show_system() {
+    toggle_show_hidden_at(&SHOW_SYSTEM, &show_system_marker());
+}
+
+/// Is an entry with these attributes left out? "Hidden" and "system" together mark a protected file, as in Explorer;
+/// "system" alone does not hide anything: folders with an icon of their own have it.
+pub(crate) fn concealed(attributes: u32, show_hidden: bool, show_system: bool) -> bool {
+    let (hidden, system) = (attributes & 2 != 0, attributes & 4 != 0); // FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM
+    hidden && !(show_hidden && (show_system || !system))
 }
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it

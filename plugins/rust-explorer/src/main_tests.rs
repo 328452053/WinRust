@@ -502,6 +502,16 @@ mod tests {
     }
 
     #[test]
+    fn protected_files_have_a_switch_of_their_own() {
+        let (plain, hidden, system, protected) = (0x20, 0x2, 0x4, 0x6);
+        let left_out = |show_hidden, show_system| [plain, hidden, system, protected].map(|a| concealed(a, show_hidden, show_system));
+        assert_eq!(left_out(false, false), [false, true, false, true]);
+        assert_eq!(left_out(true, false), [false, false, false, true]);
+        assert_eq!(left_out(true, true), [false; 4]);
+        assert_eq!(left_out(false, true), [false, true, false, true]); // only together with the hidden ones
+    }
+
+    #[test]
     fn show_hidden_persists_across_restarts_and_stays_in_sync_with_marker() {
         let dir = env::temp_dir().join(format!("rx-show-hidden-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
