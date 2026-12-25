@@ -233,6 +233,11 @@ pub fn data_object_for(h: *mut c_void, paths: &[PathBuf]) -> Result<IDataObject>
 
 pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
     unsafe {
+        if desktop && paths.is_empty() {
+            // Right-click on empty desktop: the desktop folder's own background menu, with DesktopBackground\Shell extensions (#2584)
+            let folder: IShellFolder = SHGetDesktopFolder()?;
+            return folder.CreateViewObject(h);
+        }
         let mut abs = Pidls(vec![]);
         for p in paths {
             abs.0.push(SHGetIDListFromObject(&item(p)?)?);
@@ -262,5 +267,25 @@ pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bo
         let parent: IShellFolder = SHBindToParent(abs.0[0], None)?;
         let kids: Vec<*const ITEMIDLIST> = abs.0.iter().map(|&p| ILFindLastID(p) as *const _).collect();
         parent.GetUIObjectOf(h, &kids, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{CreatePopupMenu, DestroyMenu, GetMenuItemCount};
+
+    #[test]
+    fn empty_desktop_selection_is_the_desktop_background_menu() {
+        super::super::init();
+        unsafe {
+            let cm: IContextMenu = selection_ui(HWND::default(), &[], true).unwrap();
+            let menu = CreatePopupMenu().unwrap();
+            let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL);
+            let items = GetMenuItemCount(Some(menu));
+            DestroyMenu(menu).unwrap();
+            loaded.ok().unwrap();
+            assert!(items > 0);
+        }
     }
 }

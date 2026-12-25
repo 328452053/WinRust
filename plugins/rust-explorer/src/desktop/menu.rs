@@ -2,6 +2,9 @@
 use crate::*;
 use super::{bin_hidden, bin_hidden_marker, desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
 
+/// "Show the full Windows menu on right-click" replaces WinRust's desktop background menu with Windows' (#2584).
+fn use_desktop_shell_bg(desktop: bool, full_menu: bool) -> bool { desktop && full_menu }
+
 /// Right click on empty space: the folder's own menu.
 #[allow(unsafe_op_in_unsafe_fn)]
 pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
@@ -18,6 +21,14 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             id => viewmode::pick(h, id),
         }
         return;
+    }
+    if use_desktop_shell_bg(desk(), full_menu_marker().exists()) && !sh::is_busy() {
+        let extra = [(MENU_BG_FULL, full_menu_label())];
+        match sh::show(h, &[], &extra, at, false) {
+            Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => return flip_marker(&full_menu_marker()),
+            Ok(_) => return,
+            Err(_) => {} // the shell refused: the quick menu below still opens
+        }
     }
     let m = CreatePopupMenu();
     let mut layouts_menu = layouts::Menu::default();
@@ -208,3 +219,15 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_windows_menu_applies_to_the_desktop_background_only() {
+        assert!(use_desktop_shell_bg(true, true));
+        assert!(!use_desktop_shell_bg(true, false));
+        assert!(!use_desktop_shell_bg(false, true));
+        assert!(!use_desktop_shell_bg(false, false));
+    }
+}
