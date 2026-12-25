@@ -1,19 +1,18 @@
 //! Search inside files without an index: `text:<phrase> [*.ext ...] [C:\folder]`. The rust-search service names the
 //! candidate files from its MFT index; this process reads them itself, with the user's own rights (the service runs as
 //! SYSTEM and must never read a file on a user's behalf).
+mod cache;
+mod stamp;
+
 use crate::{
     extract,
     search::{self, Exclude, parse_excludes},
 };
-use std::{
-    collections::HashMap,
-    fs,
-    os::windows::fs::MetadataExt,
-    path::PathBuf,
-    sync::{
-        LazyLock, Mutex,
-        atomic::{AtomicUsize, Ordering::Relaxed},
-    },
+use cache::{Cache, bloom};
+use stamp::Stamp;
+use std::sync::{
+    LazyLock, Mutex,
+    atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
 pub const PREFIX: &str = "text:";
@@ -102,7 +101,8 @@ pub fn search(query: &Query, alive: impl Fn() -> bool + Sync, found: impl Fn(&[S
 
 struct File<'a> {
     path: &'a str,
-    stamp: (u64, u64), // last write, size
+    last_write: u64,
+    stamp: Option<Stamp>,
 }
 
 /// The files worth reading (there, not huge, not only in the cloud), most recently changed first.
@@ -112,18 +112,17 @@ fn newest_first<'a>(paths: &[&'a str], alive: &(impl Fn() -> bool + Sync)) -> Ve
         let mut local = Vec::new();
         while alive() {
             let Some(&path) = paths.get(next.fetch_add(1, Relaxed)) else { break };
-            let Ok(m) = fs::metadata(path) else { continue };
             let office = [".pdf", ".docx", ".xlsx", ".pptx"].iter().any(|e| path.len() > e.len() && path.as_bytes()[path.len() - e.len()..].eq_ignore_ascii_case(e.as_bytes()));
-            if m.is_file() && m.len() <= MAX_SIZE * if office { 4 } else { 1 } && m.file_attributes() & IN_CLOUD == 0 {
-                local.push(File { path, stamp: (m.last_write_time(), m.len()) });
-            }
+            let max_size = MAX_SIZE * if office { 4 } else { 1 };
+            let Some(probed) = stamp::probe(path, max_size, IN_CLOUD) else { continue };
+            local.push(File { path, last_write: probed.last_write, stamp: probed.stamp });
         }
         if !local.is_empty() {
             out.lock().unwrap_or_else(|e| e.into_inner()).extend(local);
         }
     });
     let mut out = out.into_inner().unwrap_or_else(|e| e.into_inner());
-    out.sort_unstable_by(|a, b| b.stamp.0.cmp(&a.stamp.0).then(a.path.cmp(b.path)));
+    out.sort_unstable_by(|a, b| b.last_write.cmp(&a.last_write).then(a.path.cmp(b.path)));
     out
 }
 
@@ -169,136 +168,53 @@ fn grep(files: &[File], phrase: &str, cache: &Mutex<Cache>, alive: impl Fn() -> 
 }
 
 fn file_matches(f: &File, phrase: &str, cache: &Mutex<Cache>) -> bool {
-    let known = cache.lock().unwrap_or_else(|e| e.into_inner()).may_hold(f.path, f.stamp, phrase);
+    let known = f.stamp.and_then(|s| cache.lock().unwrap_or_else(|e| e.into_inner()).may_hold(f.path, s, phrase));
     if known == Some(false) {
         return false;
     }
     let Some(text) = extract::text(f.path) else { return false };
     if known.is_none() {
-        let bloom = bloom(&text);
-        cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, f.stamp, bloom);
+        if let Some(s) = f.stamp {
+            let bloom = bloom(&text);
+            cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, s, bloom);
+        }
     }
     text.contains(phrase)
-}
-
-/// Which three-byte sequences a text holds, one bit each: about 4 bits per different sequence, so some false yes and
-/// never a false no.
-fn bloom(text: &str) -> Vec<u8> {
-    if text.is_empty() {
-        return vec![]; // no phrase can be in it
-    }
-    if text.len() < 3 {
-        // one or two bytes still hold a one- or two-byte phrase: a zeroed bloom says "maybe", an empty one would
-        // say "never" and the cache would hide the file from every later search
-        return vec![0u8; 16];
-    }
-    let mut b = vec![0u8; BLOOM_MAX];
-    for t in text.as_bytes().windows(3) {
-        let (byte, bit) = slot(t, b.len());
-        b[byte] |= bit;
-    }
-    // the set bits count the different sequences; OR-ing the halves together keeps every bit where slot() looks for it
-    let used: u32 = b.iter().map(|x| x.count_ones()).sum();
-    let len = (used as usize / 2).next_power_of_two().clamp(16, BLOOM_MAX);
-    let mut small = vec![0u8; len];
-    for (i, x) in b.iter().enumerate() {
-        small[i % len] |= x;
-    }
-    small
-}
-
-fn slot(t: &[u8], len: usize) -> (usize, u8) {
-    let h = (u32::from_le_bytes([t[0], t[1], t[2], 0]).wrapping_mul(0x9E37_79B1) >> 8) as usize & (len * 8 - 1);
-    (h / 8, 1 << (h % 8))
-}
-
-const BLOOM_MAX: usize = 4 << 10;
-// A new number when `extract` finds text in files it used to take for empty: the old cache would go on hiding them.
-const MAGIC: &[u8; 8] = b"RSTXT003";
-// shortcut: entries of deleted files stay; the whole cache starts over past this size.
-const CACHE_MAX: u64 = 512 << 20;
-
-/// What earlier searches learned about each file, so a file that cannot hold the phrase is not opened again.
-/// %LOCALAPPDATA%\rs-search\content.bin, written only after a search: nothing runs in the background.
-#[derive(Default)]
-struct Cache {
-    files: HashMap<String, ((u64, u64), Vec<u8>)>,
-    dirty: bool,
-    loaded: bool, // holds what is on disk: only then may it be written back
-}
-
-impl Cache {
-    /// None: unknown or changed since. An empty bloom is a file without text.
-    fn may_hold(&self, path: &str, stamp: (u64, u64), phrase: &str) -> Option<bool> {
-        let (at, b) = self.files.get(path)?;
-        (*at == stamp).then(|| !b.is_empty() && phrase.as_bytes().windows(3).all(|t| {
-            let (byte, bit) = slot(t, b.len());
-            b[byte] & bit != 0
-        }))
-    }
-
-    fn put(&mut self, path: &str, stamp: (u64, u64), bloom: Vec<u8>) {
-        self.files.insert(path.to_string(), (stamp, bloom));
-        self.dirty = true;
-    }
-
-    fn to_bytes(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        for (path, ((time, size), b)) in &self.files {
-            out.extend((path.len() as u32).to_le_bytes());
-            out.extend((b.len() as u32).to_le_bytes());
-            out.extend(time.to_le_bytes());
-            out.extend(size.to_le_bytes());
-            out.extend(path.as_bytes());
-            out.extend(b);
-        }
-        out
-    }
-
-    /// A damaged file only loses what follows the damage.
-    fn from_bytes(data: &[u8]) -> Cache {
-        let mut c = Cache::default();
-        let Some(mut d) = data.strip_prefix(MAGIC) else { return c };
-        while let Some((head, rest)) = d.split_at_checked(24) {
-            let num = |at: usize, n: usize| head[at..at + n].iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
-            let (path, blen) = (num(0, 4) as usize, num(4, 4) as usize);
-            let Some((path, rest)) = rest.split_at_checked(path) else { break };
-            let Some((b, rest)) = rest.split_at_checked(blen) else { break };
-            // slot() needs a power of two
-            if !(b.is_empty() || b.len().is_power_of_two()) {
-                break;
-            }
-            c.files.insert(String::from_utf8_lossy(path).into_owned(), ((num(8, 8), num(16, 8)), b.to_vec()));
-            d = rest;
-        }
-        c
-    }
-
-    fn file() -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"rs-search\content.bin"))
-    }
-
-    fn load() -> Cache {
-        Cache { loaded: true, ..Self::read() }
-    }
-
-    fn read() -> Cache {
-        let read = |f: PathBuf| fs::metadata(&f).is_ok_and(|m| m.len() <= CACHE_MAX).then(|| fs::read(f).ok()).flatten();
-        Self::file().and_then(read).map_or_else(Cache::default, |d| Self::from_bytes(&d))
-    }
-
-    /// Temp file and rename: a crash never leaves a torn cache.
-    fn save(&mut self) {
-        let (true, Some(f)) = (self.dirty && self.loaded, Self::file()) else { return };
-        if crate::style::write_atomic_bytes(&f, &self.to_bytes()).is_ok() {
-            self.dirty = false;
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fs,
+        os::windows::fs::MetadataExt,
+        path::{Path, PathBuf},
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "winrust-{tag}-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn set_mtime(path: &Path, secs: u64) {
+        fs::File::options().write(true).open(path).unwrap().set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+    }
+
+    /// Re-probes after the non-USN racy window when the volume has no active USN journal.
+    fn probe_settled<'a>(paths: &[&'a str]) -> Vec<File<'a>> {
+        let files = newest_first(paths, &|| true);
+        if files.iter().all(|f| f.stamp.is_some()) {
+            return files;
+        }
+        std::thread::sleep(Duration::from_millis(70));
+        newest_first(paths, &|| true)
+    }
 
     #[test]
     fn query_splits_phrase_extensions_and_folder() {
@@ -312,33 +228,34 @@ mod tests {
 
     #[test]
     fn grep_reads_newest_first_and_the_cache_skips_the_rest() {
-        let dir = std::env::temp_dir().join(format!("winrust-grep-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("grep");
         let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
         fs::write(&a, "NEEDLE").unwrap();
         fs::write(&b, "haystack").unwrap();
         let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
-        let files = newest_first(&[b, a, "C:\\no such file"], &|| true);
+        let files = probe_settled(&[b, a, "C:\\no such file"]);
         assert_eq!(files.len(), 2);
         let cache = Mutex::new(Cache::default());
         assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [a]);
         assert!(grep(&files, "needle", &cache, || false, |_| ()).is_empty());
         let c = cache.into_inner().unwrap();
-        let stamp = |p: &str| files.iter().find(|f| f.path == p).unwrap().stamp;
-        assert_eq!(c.may_hold(a, stamp(a), "needle"), Some(true));
-        assert_eq!(c.may_hold(b, stamp(b), "needle"), Some(false));
-        assert_eq!(c.may_hold(b, (0, 0), "needle"), None, "a changed file is read again");
+        let stamp = |p: &str| files.iter().find(|f| f.path == p).unwrap().stamp.unwrap();
+        let sa = stamp(a);
+        let sb = stamp(b);
+        assert_eq!(c.may_hold(a, sa, "needle"), Some(true));
+        assert_eq!(c.may_hold(b, sb, "needle"), Some(false));
+        let mut changed = sb;
+        changed.last_write = 0;
+        assert_eq!(c.may_hold(b, changed, "needle"), None, "a changed file is read again");
         let back = Cache::from_bytes(&c.to_bytes());
-        assert_eq!(back.may_hold(b, stamp(b), "hay"), Some(true));
+        assert_eq!(back.may_hold(b, sb, "hay"), Some(true));
         assert!(Cache::from_bytes(&c.to_bytes()[..20]).files.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn grep_publishes_ordered_prefixes_at_the_limit() {
-        use std::time::{Duration, SystemTime};
-        let dir = std::env::temp_dir().join(format!("winrust-grep-limit-{}-{}", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir(&dir).unwrap();
+        let dir = temp_dir("grep-limit");
         let now = SystemTime::now();
         let paths: Vec<_> = (0..=LIMIT).map(|i| {
             let path = dir.join(format!("{i:03}.txt"));
@@ -377,14 +294,13 @@ mod tests {
 
     #[test]
     fn grep_advances_past_cached_misses_and_files_that_disappear() {
-        let dir = std::env::temp_dir().join(format!("winrust-grep-misses-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        let dir = temp_dir("grep-misses");
         let paths: Vec<_> = ["cached.txt", "missing.txt", "match.txt"].iter().map(|name| dir.join(name)).collect();
         fs::write(&paths[0], "haystack").unwrap();
         fs::write(&paths[1], "needle").unwrap();
         fs::write(&paths[2], "needle").unwrap();
         let names: Vec<_> = paths.iter().map(|p| p.to_str().unwrap()).collect();
-        let mut files = newest_first(&names, &|| true);
+        let mut files = probe_settled(&names);
         files.sort_by_key(|f| names.iter().position(|p| *p == f.path).unwrap());
         let cache = Mutex::new(Cache::default());
         assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [names[1], names[2]]);
@@ -435,10 +351,11 @@ mod tests {
     #[test]
     fn caches_from_before_new_text_extraction_start_over() {
         let mut c = Cache::default();
-        c.files.insert(r"C:\be.txt".into(), ((1, 2), vec![]));
+        let s = Stamp { last_write: 1, size: 2, change_time: 3, volume_serial: 4, file_id: [5; 16], usn: 6 };
+        c.put(r"C:\be.txt", s, vec![]);
         let mut saved = c.to_bytes();
         assert_eq!(Cache::from_bytes(&saved).files.len(), 1);
-        for old in [b"RSTXT001", b"RSTXT002"] {
+        for old in [b"RSTXT001", b"RSTXT002", b"RSTXT003"] {
             saved[..8].copy_from_slice(old);
             assert!(Cache::from_bytes(&saved).files.is_empty());
         }
@@ -446,17 +363,125 @@ mod tests {
 
     #[test]
     fn the_cache_does_not_hide_a_short_file_with_a_short_phrase() {
-        let dir = std::env::temp_dir().join(format!("winrust-short-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("short");
         let s = dir.join("s.txt");
         fs::write(&s, "ab").unwrap();
         let s = s.to_str().unwrap();
-        let files = newest_first(&[s], &|| true);
+        let files = probe_settled(&[s]);
         let cache = Mutex::new(Cache::default());
         assert_eq!(grep(&files, "ab", &cache, || true, |_| ()), [s]);
         // the cache knows the file now: it must still be read for a phrase it can hold
         assert_eq!(grep(&files, "ab", &cache, || true, |_| ()), [s], "a two-byte file is not ruled out by its cached bloom");
         assert!(grep(&files, "abc", &cache, || true, |_| ()).is_empty(), "it cannot hold a three-byte phrase");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn grep_finds_replaced_file_with_same_size_and_mtime() {
+        let dir = temp_dir("replace-same-stamp");
+        let (report, old, next) = (dir.join("report.txt"), dir.join("old.txt"), dir.join("next.txt"));
+        fs::write(&report, "orange").unwrap();
+        set_mtime(&report, 1_700_000_000);
+        let orig_meta = fs::metadata(&report).unwrap();
+        let report_str = report.to_str().unwrap();
+
+        let before = probe_settled(&[report_str]);
+        assert_eq!(before.len(), 1);
+        let before_stamp = before[0].stamp.unwrap();
+        let cache = Mutex::new(Cache::default());
+        assert!(grep(&before, "needle", &cache, || true, |_| ()).is_empty());
+        assert_eq!(cache.lock().unwrap().may_hold(report_str, before_stamp, "needle"), Some(false));
+        let saved = cache.lock().unwrap().to_bytes();
+
+        fs::write(&next, "needle").unwrap();
+        set_mtime(&next, 1_700_000_000);
+        fs::rename(&report, &old).unwrap();
+        fs::rename(&next, &report).unwrap();
+        let new_meta = fs::metadata(&report).unwrap();
+        assert_eq!(new_meta.len(), orig_meta.len());
+        assert_eq!(new_meta.last_write_time(), orig_meta.last_write_time());
+
+        let after = probe_settled(&[report_str]);
+        assert_eq!(after.len(), 1);
+        let after_stamp = after[0].stamp.unwrap();
+        assert_ne!(after_stamp, before_stamp);
+        assert_eq!(grep(&after, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(cache.lock().unwrap().may_hold(report_str, after_stamp, "orange"), Some(false));
+
+        let reloaded = Mutex::new(Cache::from_bytes(&saved));
+        assert_eq!(grep(&after, "needle", &reloaded, || true, |_| ()), [report_str]);
+
+        let fresh = Mutex::new(Cache::default());
+        assert_eq!(grep(&after, "needle", &fresh, || true, |_| ()), [report_str]);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn grep_finds_inplace_edit_with_preserved_mtime_and_size() {
+        let dir = temp_dir("inplace-same-stamp");
+        let report = dir.join("report.txt");
+        fs::write(&report, "orange").unwrap();
+        set_mtime(&report, 1_700_000_000);
+        let orig_meta = fs::metadata(&report).unwrap();
+        let report_str = report.to_str().unwrap();
+
+        let before = probe_settled(&[report_str]);
+        assert_eq!(before.len(), 1);
+        let before_stamp = before[0].stamp.unwrap();
+        let cache = Mutex::new(Cache::default());
+        assert!(grep(&before, "needle", &cache, || true, |_| ()).is_empty());
+        assert_eq!(cache.lock().unwrap().may_hold(report_str, before_stamp, "needle"), Some(false));
+        let saved = cache.lock().unwrap().to_bytes();
+
+        {
+            use std::io::Write;
+            let mut f = fs::File::options().write(true).open(&report).unwrap();
+            f.write_all(b"needle").unwrap();
+            f.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        }
+        let new_meta = fs::metadata(&report).unwrap();
+        assert_eq!(new_meta.len(), orig_meta.len());
+        assert_eq!(new_meta.last_write_time(), orig_meta.last_write_time());
+
+        let after = newest_first(&[report_str], &|| true);
+        assert_eq!(after.len(), 1);
+        assert_eq!(grep(&after, "needle", &cache, || true, |_| ()), [report_str]);
+
+        let reloaded = Mutex::new(Cache::from_bytes(&saved));
+        assert_eq!(grep(&after, "needle", &reloaded, || true, |_| ()), [report_str]);
+
+        let fresh = Mutex::new(Cache::default());
+        assert_eq!(grep(&after, "needle", &fresh, || true, |_| ()), [report_str]);
+
+        let settled = probe_settled(&[report_str]);
+        let settled_stamp = settled[0].stamp.unwrap();
+        assert_ne!(settled_stamp, before_stamp);
+        assert_eq!(grep(&settled, "needle", &cache, || true, |_| ()), [report_str]);
+        assert_eq!(cache.lock().unwrap().may_hold(report_str, settled_stamp, "orange"), Some(false));
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn grep_rereads_when_stamp_cannot_be_established() {
+        let dir = temp_dir("no-stamp");
+        let report = dir.join("report.txt");
+        fs::write(&report, "needle").unwrap();
+        let report_str = report.to_str().unwrap();
+
+        let cached_stamp = Stamp { last_write: 1, size: 6, change_time: 2, volume_serial: 3, file_id: [4; 16], usn: 5 };
+        let mut c = Cache::default();
+        c.put(report_str, cached_stamp, bloom("orange"));
+        assert_eq!(c.may_hold(report_str, cached_stamp, "needle"), Some(false));
+        let cache = Mutex::new(c);
+
+        let files = [File { path: report_str, last_write: 1, stamp: None }];
+        assert_eq!(grep(&files, "needle", &cache, || true, |_| ()), [report_str]);
+
+        let empty = Mutex::new(Cache::default());
+        assert_eq!(grep(&files, "needle", &empty, || true, |_| ()), [report_str]);
+        assert!(empty.into_inner().unwrap().files.is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 }
