@@ -255,11 +255,11 @@ use under::Under;
 pub use volume::{copy};
 pub(crate) use volume::{clear_seek_cache, seek_penalty, long_path};
 #[cfg(test)]
-use volume::{BIG, SEEK_CACHE, copy_file, drive_slot};
+use volume::{BIG, SEEK_CACHE, copy_file, copy_product, drive_slot};
 pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};
 pub(crate) use walk::{JobDone, is_itself};
 #[cfg(test)]
-use walk::{outermost, path_inside, walk};
+use walk::{JobProduct, job_done, outermost, path_inside, walk};
 
 #[cfg(test)]
 mod tests {
@@ -406,7 +406,7 @@ mod tests {
         assert!(can_fast_copy(std::slice::from_ref(&src), &other), "sibling folder remains allowed");
 
         let err = copy_now(std::slice::from_ref(&src), &alias.join("sub"), true, &Progress::new(String::new())).unwrap_err();
-        assert!(!err.1, "move refused before modifying anything");
+        assert!(!err.invalidate_undo, "move refused before modifying anything");
         assert_eq!(fs::read_to_string(src.join("keep.txt")).unwrap(), "safe");
 
         let _ = fs::remove_dir(&alias);
@@ -724,7 +724,7 @@ mod tests {
         let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(d.join("src").join("a").join("link")).arg(d.join("elsewhere")).output().unwrap().status.success();
         assert!(ok, "mklink /J");
         let failed = copy_now(&[d.join("src")], &d.join("dst"), true, &Progress::new(String::new())).unwrap_err();
-        assert!(failed.1, "a partial copy must invalidate older undo entries");
+        assert!(failed.invalidate_undo, "a partial copy must invalidate older undo entries");
         assert!(d.join("src/one.txt").is_file() && d.join("dst/src/one.txt").is_file());
         let _ = fs::remove_dir(d.join("src/a/link"));
         let _ = fs::remove_dir_all(&d);
@@ -983,6 +983,143 @@ mod tests {
         assert!(src.join("f1/in/late.txt").is_file() && !src.join("f1/in/a.txt").exists());
         assert_eq!(fs::read_dir(&src).unwrap().count(), 1, "every other source was removed");
         assert!(dst.join("f0.txt").is_file() && dst.join("f39/in/a.txt").is_file());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_a_locked_source_reports_the_error_and_records_no_undo() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("movecancel-locked-a");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (a, b) = (src.join("a.txt"), src.join("b.txt"));
+        fs::write(&a, "alpha").unwrap();
+        fs::write(&b, "beta").unwrap();
+        copy_now(&[a.clone(), b.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        walk(&a, "a.txt".into(), &mut entries).unwrap();
+        walk(&b, "b.txt".into(), &mut entries).unwrap();
+        let tops = vec![(a.clone(), dst.join("a.txt")), (b.clone(), dst.join("b.txt"))];
+        // Read + write sharing without FILE_SHARE_DELETE: copied fine, cannot be removed.
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&a).unwrap();
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls == 1 }).unwrap_err();
+        drop(lock);
+        assert!(err.moved.is_empty(), "a locked source that was not removed must not be recorded in Undo");
+        assert!(err.message.contains("a.txt"), "{}", err.message);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(dst.join("a.txt")).unwrap(), "alpha");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "beta");
+        assert!(!dst.join("b.txt").exists(), "cancelled item B must be rolled back at the destination");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_clean_and_locked_items_keeps_only_the_clean_item_in_undo() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp("movecancel-mixed");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (one, two, three) = (src.join("one.txt"), src.join("two.txt"), src.join("three.txt"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        fs::write(&three, "3").unwrap();
+        copy_now(&[one.clone(), two.clone(), three.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        for (p, name) in [(&one, "one.txt"), (&two, "two.txt"), (&three, "three.txt")] {
+            walk(p, name.into(), &mut entries).unwrap();
+        }
+        let tops = vec![
+            (one.clone(), dst.join("one.txt")),
+            (two.clone(), dst.join("two.txt")),
+            (three.clone(), dst.join("three.txt")),
+        ];
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&two).unwrap();
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls <= 2 }).unwrap_err();
+        drop(lock);
+        assert!(err.message.contains("two.txt"), "{}", err.message);
+        assert_eq!(err.moved, vec![(one.clone(), dst.join("one.txt"))]);
+        assert!(!one.exists() && fs::read_to_string(dst.join("one.txt")).unwrap() == "1");
+        assert_eq!(fs::read_to_string(&two).unwrap(), "2");
+        assert_eq!(fs::read_to_string(dst.join("two.txt")).unwrap(), "2");
+        assert_eq!(fs::read_to_string(&three).unwrap(), "3");
+        assert!(!dst.join("three.txt").exists(), "cancelled item 3 must be rolled back");
+        crate::undo::move_back_for_test(&err.moved).unwrap();
+        assert_eq!(fs::read_to_string(&one).unwrap(), "1");
+        assert!(!dst.join("one.txt").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_move_after_a_late_file_in_a_directory_keeps_only_moved_items() {
+        let d = tmp("movecancel-dirlate");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        let (dir1, dir2, dir3) = (src.join("dir1"), src.join("dir2"), src.join("dir3"));
+        for (dir, file, text) in [(&dir1, "a.txt", "a"), (&dir2, "b.txt", "b"), (&dir3, "c.txt", "c")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(file), text).unwrap();
+        }
+        fs::create_dir_all(&dst).unwrap();
+        copy_now(&[dir1.clone(), dir2.clone(), dir3.clone()], &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        for (dir, name) in [(&dir1, "dir1"), (&dir2, "dir2"), (&dir3, "dir3")] {
+            walk(dir, name.into(), &mut entries).unwrap();
+        }
+        fs::write(dir2.join("late.txt"), "late").unwrap();
+        let tops = vec![
+            (dir1.clone(), dst.join("dir1")),
+            (dir2.clone(), dst.join("dir2")),
+            (dir3.clone(), dst.join("dir3")),
+        ];
+        let mut calls = 0;
+        let err = finish_move_with(&tops, &entries, &Progress::new(String::new()), || { calls += 1; calls <= 2 }).unwrap_err();
+        assert!(err.message.contains("dir2"), "{}", err.message);
+        assert_eq!(err.moved, vec![(dir1.clone(), dst.join("dir1"))]);
+        assert!(!dir1.exists() && fs::read_to_string(dst.join("dir1/a.txt")).unwrap() == "a");
+        assert_eq!(fs::read_to_string(dir2.join("late.txt")).unwrap(), "late");
+        assert_eq!(fs::read_to_string(dst.join("dir2/b.txt")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(dir3.join("c.txt")).unwrap(), "c");
+        assert!(!dst.join("dir3").exists(), "cancelled dir3 must be rolled back");
+        crate::undo::move_back_for_test(&err.moved).unwrap();
+        assert_eq!(fs::read_to_string(dir1.join("a.txt")).unwrap(), "a");
+        assert!(!dst.join("dir1").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn partial_move_error_sets_undo_barrier_keeps_moved_items_and_preserves_cut_clipboard() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use crate::undo::UndoAction;
+        let d = tmp("movepartial-job");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let (one, two) = (src.join("one.txt"), src.join("two.txt"));
+        fs::write(&one, "1").unwrap();
+        fs::write(&two, "2").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(3).open(&two).unwrap();
+        let res = copy_now(&[one.clone(), two.clone()], &dst, true, &Progress::new(String::new()));
+        let product = copy_product(res, Some(42));
+        assert!(matches!(&product, Ok(JobProduct::Partial(UndoAction::Move(pairs), msg, true)) if *pairs == vec![(one.clone(), dst.join("one.txt"))] && msg.contains("two.txt")));
+        let done = job_done(product);
+        assert!(done.invalidate_undo, "failed cleanup must place an undo barrier before the partial move");
+        assert!(done.cut.is_none(), "cut clipboard must not be cleared on partial move failure");
+        assert!(done.err.as_deref().is_some_and(|m| m.contains("two.txt")));
+        let Some(UndoAction::Move(pairs)) = done.undo else { panic!("expected partial move undo") };
+        assert_eq!(pairs, vec![(one.clone(), dst.join("one.txt"))]);
+        // Only the locked file fails: no UndoAction is recorded, barrier is set, error is reported.
+        let dst2 = d.join("dst2");
+        fs::create_dir_all(&dst2).unwrap();
+        let done_none = job_done(copy_product(copy_now(std::slice::from_ref(&two), &dst2, true, &Progress::new(String::new())), Some(42)));
+        drop(lock);
+        assert!(done_none.invalidate_undo && done_none.undo.is_none() && done_none.cut.is_none());
+        assert!(done_none.err.as_deref().is_some_and(|m| m.contains("two.txt")));
+        crate::undo::move_back_for_test(&pairs).unwrap();
+        assert_eq!(fs::read_to_string(&one).unwrap(), "1");
+        assert!(!dst.join("one.txt").exists());
         let _ = fs::remove_dir_all(&d);
     }
 }

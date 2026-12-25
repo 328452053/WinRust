@@ -1,5 +1,5 @@
 use super::*;
-use super::copy::{Copied, copy_now};
+use super::copy::{Copied, CopyError, copy_now};
 use super::walk::{JobError, JobProduct, spawn};
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU8, AtomicU32, Ordering::Relaxed}}};
@@ -189,22 +189,26 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
     }
 }
 
+pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) -> Result<JobProduct, JobError> {
+    let pairs = match result {
+        Ok(Copied::Done(pairs)) => pairs,
+        Ok(Copied::Cancelled) => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
+        Ok(Copied::PartiallyMoved(moved)) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
+        Err(e) if !e.moved.is_empty() => return Ok(JobProduct::Partial(UndoAction::Move(e.moved), e.message, e.invalidate_undo)),
+        Err(e) => return Err(JobError { message: e.message, invalidate_undo: e.invalidate_undo }),
+    };
+    if pairs.is_empty() { return Ok(JobProduct::None); }
+    Ok(match cut {
+        Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
+        None => JobProduct::Undo(UndoAction::Copy(pairs)),
+    })
+}
+
 /// Copies `from` into `to` (names that exist there get " (2)"); `cut` (the clipboard sequence number) = a move across
 /// drives: the sources go away only when every file arrived.
 pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool {
     let then_delete = cut.is_some();
     let what = if then_delete { t!("Перемещение", "Moving", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення") } else { t!("Копирование", "Copying", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання") }.to_string();
-    spawn(h, what, move |p| {
-        let pairs = match copy_now(&from, &to, then_delete, p).map_err(|(message, invalidate_undo)| JobError { message, invalidate_undo })? {
-            Copied::Done(pairs) => pairs,
-            Copied::Cancelled => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
-            Copied::PartiallyMoved(moved) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
-        };
-        if pairs.is_empty() { return Ok(JobProduct::None); }
-        Ok(match cut {
-            Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
-            None => JobProduct::Undo(UndoAction::Copy(pairs)),
-        })
-    })
+    spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
 }
 

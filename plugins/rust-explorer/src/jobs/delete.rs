@@ -150,7 +150,7 @@ pub fn recycle_delete(h: isize, from: Vec<PathBuf>, asked: bool) -> bool {
         let r = recycle_queue(h, &from, asked, p);
         let changed = !r.deleted.is_empty() || matches!(r.outcome, crate::sh::Outcome::Done);
         match (r.fresh.is_empty(), r.outcome) {
-            (false, crate::sh::Outcome::Failed(e)) => Ok(JobProduct::Partial(UndoAction::Recycle(r.fresh), e)),
+            (false, crate::sh::Outcome::Failed(e)) => Ok(JobProduct::Partial(UndoAction::Recycle(r.fresh), e, false)),
             (false, _) => Ok(JobProduct::Undo(UndoAction::Recycle(r.fresh))),
             (true, crate::sh::Outcome::Failed(message)) => Err(JobError { message, invalidate_undo: changed }),
             (true, _) if changed => Ok(JobProduct::Invalidate),
