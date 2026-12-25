@@ -12,6 +12,7 @@ pub const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 pub const EM_SETCHARFORMAT: u32 = WM_USER + 68;
 pub const EM_SETEVENTMASK: u32 = WM_USER + 69;
 pub const EM_SETUNDOLIMIT: u32 = WM_USER + 82;
+pub const EM_SETTARGETDEVICE: u32 = WM_USER + 72;
 pub const EM_GETTEXTRANGE: u32 = WM_USER + 75;
 pub const EM_REDO: u32 = WM_USER + 84;
 pub const EM_SETTEXTMODE: u32 = WM_USER + 89;

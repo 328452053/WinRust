@@ -23,12 +23,13 @@ pub(super) fn switch(i: usize) {
 
 pub(super) fn new_tab() {
     let h = main_h();
-    let e = ctl(h, "RICHEDIT50W", "", WS_VSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN) as u32, 0, 1);
+    let e = ctl(h, "RICHEDIT50W", "", WS_VSCROLL | WS_HSCROLL | (ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN) as u32, 0, 1);
     send(e, EM_SETTEXTMODE, TM_PLAINTEXT as usize, 0);
     send(e, EM_EXLIMITTEXT, 0, 0x7FFF_FFFE);
     send(e, EM_SETUNDOLIMIT, 1000, 0);
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
     send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
+    super::wrap::apply(e);
     apply_font(e); // sets the colour too, after the font
     unsafe { SetWindowSubclass(e, Some(super::actions::wheel_proc), 1, 0) };
     pub(super) static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);

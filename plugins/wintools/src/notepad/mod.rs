@@ -9,6 +9,7 @@ mod session;
 mod session_store;
 mod state;
 mod tabs;
+mod wrap;
 
 pub use codec::{decode, write_atomic};
 
@@ -32,6 +33,7 @@ pub fn run(path: Option<PathBuf>) {
     let owns = _session_lock.is_some();
     OWNS_SESSION.set(owns);
     state::FACE.set(face::load());
+    wrap::load();
     let h = window("wintools-notepad", "", 860, 600, proc, MAIN, 0);
     let restored = owns && session_enabled() && restore_session();
     if !restored {
