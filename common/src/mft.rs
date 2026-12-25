@@ -1,5 +1,5 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI), with a directory-walk fallback for ReFS and other file systems.
-use std::{collections::HashMap, mem::size_of, ptr};
+use std::{collections::{HashMap, HashSet}, mem::size_of, ptr};
 use crate::mft_walk::scan_tree;
 use crate::{mft_runs, t, tf};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
@@ -104,8 +104,9 @@ pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
         let len = rd(b, o + 4, 4)? as usize;
         let attr_end = o.checked_add(len)?;
         if ty == 0xFFFF_FFFF || len == 0 || attr_end > used { break; }
+        if attr_end - o < 9 { o = attr_end; continue; }
         let nonres = rd(b, o + 8, 1)? != 0;
-        if ty == 0x30 && !nonres {
+        if ty == 0x30 && !nonres && attr_end - o >= 0x16 {
             if let (Some(co), Some(cl)) = (rd(b, o + 0x14, 2), rd(b, o + 0x10, 4)) {
                 if let (Some(c), Some(val_end)) = (o.checked_add(co as usize), o.checked_add(co as usize).and_then(|c| c.checked_add(cl as usize))) {
                     let bound = val_end.min(attr_end);
@@ -123,13 +124,20 @@ pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
             }
         } else if ty == 0x80 {
             // Size is the unnamed stream only; disk space is every stream: Compact OS keeps the data in a named one (#1570)
-            let main = rd(b, o + 0x09, 1)? == 0;
-            if !nonres { if main { logical += rd(b, o + 0x10, 4)?; } }
-            else if rd(b, o + 0x10, 8)? == 0 {
-                // compressed or sparse: 0x28 also counts the holes, what is really taken is at 0x40
-                let holes = rd(b, o + 0x0C, 2)? & 0x8001 != 0;
-                alloc += rd(b, o + if holes { 0x40 } else { 0x28 }, 8)?;
-                if main { logical += rd(b, o + 0x30, 8)?; }
+            if !nonres {
+                if attr_end - o >= 0x14 && rd(b, o + 0x09, 1)? == 0 {
+                    logical = logical.saturating_add(rd(b, o + 0x10, 4)?);
+                }
+            } else if attr_end - o >= 0x38 && rd(b, o + 0x10, 8)? == 0 {
+                let (name_len, name_off, aflags) = (rd(b, o + 0x09, 1)?, rd(b, o + 0x0A, 2)?, rd(b, o + 0x0C, 2)?);
+                let (runs_off, comp_unit) = (rd(b, o + 0x20, 2)?, rd(b, o + 0x22, 2)?);
+                // compressed (needs CompressionUnit != 0) or sparse: TotalAllocated at +0x40 only exists in the 0x48-byte extended header
+                let holes = ((aflags & 0x8000 != 0) || (aflags & 0x0001 != 0 && comp_unit != 0))
+                    && attr_end - o >= 0x48
+                    && runs_off >= 0x48
+                    && (name_len == 0 || name_off >= 0x48);
+                alloc = alloc.saturating_add(rd(b, o + if holes { 0x40 } else { 0x28 }, 8)?);
+                if name_len == 0 { logical = logical.saturating_add(rd(b, o + 0x30, 8)?); }
             }
         }
         o += len;
@@ -249,14 +257,31 @@ pub fn human(b: u64) -> String {
 
 /// Bytes under every record (a folder = everything below it), summed up the parent chain. Skips root and $BadClus.
 pub fn totals(recs: &HashMap<u32, Rec>, logical: bool) -> HashMap<u32, u64> {
-    let mut tot: HashMap<u32, u64> = HashMap::new();
+    let mut tot: HashMap<u32, u64> = HashMap::with_capacity(recs.len());
+    let mut seen_overflow: HashSet<u32> = HashSet::new();
     for (&id, r) in recs {
         let s = if logical { r.logical } else { r.alloc };
         if s == 0 || id == ROOT || id == 8 { continue; } // 8 = $BadClus, a sparse file that claims the whole volume
         let e = tot.entry(id).or_default();
         *e = e.saturating_add(s);
+        let mut seen = [0u32; 32];
+        seen[0] = id;
+        let (mut depth, mut use_set) = (1usize, false);
         let mut p = r.parent;
-        for _ in 0..MAX_CHAIN { // the cap also breaks parent cycles
+        for _ in 0..MAX_CHAIN {
+            if use_set {
+                if !seen_overflow.insert(p) { break; }
+            } else if seen[..depth].contains(&p) {
+                break;
+            } else if depth < seen.len() {
+                seen[depth] = p;
+                depth += 1;
+            } else {
+                seen_overflow.clear();
+                seen_overflow.extend(seen);
+                seen_overflow.insert(p);
+                use_set = true;
+            }
             let e = tot.entry(p).or_default();
             *e = e.saturating_add(s);
             if p == ROOT { break; }
@@ -700,6 +725,8 @@ mod tests {
             a[8] = 1; // non-resident
             a[9] = named;
             a[0x0C..0x0E].copy_from_slice(&flags.to_le_bytes());
+            let runs_off: u16 = if flags & 0x8001 != 0 { 0x48 } else { 0x40 };
+            a[0x20..0x22].copy_from_slice(&runs_off.to_le_bytes());
             for (at, v) in [(0x28, alloc), (0x30, size), (0x40, taken)] { a[at..at + 8].copy_from_slice(&v.to_le_bytes()); }
             a
         };
@@ -708,6 +735,175 @@ mod tests {
         let mut rec = make_record_with_filename(1, "a", 0x44, &extra);
         let (_, r) = parse(&mut rec).unwrap();
         assert_eq!((r.alloc, r.logical), (8192, 60000));
+    }
+
+    #[test]
+    fn parse_ignores_truncated_data_attributes() {
+        // Truncated resident $DATA (len 0x10 < 0x14) followed by bytes at +0x10..+0x14 from a dummy attribute
+        let mut trunc_res = vec![0u8; 0x10];
+        trunc_res[..4].copy_from_slice(&0x80u32.to_le_bytes());
+        trunc_res[4..8].copy_from_slice(&0x10u32.to_le_bytes());
+        let mut next_attr = vec![0x77u8; 0x18];
+        next_attr[..4].copy_from_slice(&0x99u32.to_le_bytes()); // unrelated attribute type
+        next_attr[4..8].copy_from_slice(&0x18u32.to_le_bytes());
+        let mut extra = trunc_res;
+        extra.extend(&next_attr);
+        let mut rec = make_record_with_filename(1, "a", 0x44, &extra);
+        let (_, r) = parse(&mut rec).unwrap();
+        assert_eq!((r.alloc, r.logical), (0, 0));
+
+        // Truncated non-resident $DATA (len 0x20 < 0x38) followed by a dummy attribute filling +0x28..+0x38
+        let mut trunc_nonres = vec![0u8; 0x20];
+        trunc_nonres[..4].copy_from_slice(&0x80u32.to_le_bytes());
+        trunc_nonres[4..8].copy_from_slice(&0x20u32.to_le_bytes());
+        trunc_nonres[8] = 1;
+        let mut pad_attr = vec![0x55u8; 0x28];
+        pad_attr[..4].copy_from_slice(&0x99u32.to_le_bytes());
+        pad_attr[4..8].copy_from_slice(&0x28u32.to_le_bytes());
+        let mut extra2 = trunc_nonres;
+        extra2.extend(&pad_attr);
+        let mut rec2 = make_record_with_filename(1, "a", 0x44, &extra2);
+        let (_, r2) = parse(&mut rec2).unwrap();
+        assert_eq!((r2.alloc, r2.logical), (0, 0));
+
+        // Truncated sparse/compressed $DATA (len 0x40 < 0x48) must fall back to +0x28 and not read +0x40 from next attr
+        let mut trunc_ext = vec![0u8; 0x40];
+        trunc_ext[..4].copy_from_slice(&0x80u32.to_le_bytes());
+        trunc_ext[4..8].copy_from_slice(&0x40u32.to_le_bytes());
+        trunc_ext[8] = 1;
+        trunc_ext[0x0C..0x0E].copy_from_slice(&0x0001u16.to_le_bytes());
+        trunc_ext[0x20..0x22].copy_from_slice(&0x48u16.to_le_bytes());
+        trunc_ext[0x22..0x24].copy_from_slice(&4u16.to_le_bytes());
+        trunc_ext[0x28..0x30].copy_from_slice(&4096u64.to_le_bytes());
+        trunc_ext[0x30..0x38].copy_from_slice(&1234u64.to_le_bytes());
+        let mut extra3 = trunc_ext;
+        extra3.extend(&pad_attr);
+        let mut rec3 = make_record_with_filename(1, "a", 0x44, &extra3);
+        let (_, r3) = parse(&mut rec3).unwrap();
+        assert_eq!((r3.alloc, r3.logical), (4096, 1234));
+
+        // Minimal 8-byte attribute followed by a valid resident $DATA must not fail parse or bleed into the next attr
+        let mut tiny = vec![0u8; 8];
+        tiny[..4].copy_from_slice(&0x99u32.to_le_bytes());
+        tiny[4..8].copy_from_slice(&8u32.to_le_bytes());
+        let mut res = vec![0u8; 0x18];
+        res[..4].copy_from_slice(&0x80u32.to_le_bytes());
+        res[4..8].copy_from_slice(&0x18u32.to_le_bytes());
+        res[0x10..0x14].copy_from_slice(&42u32.to_le_bytes());
+        tiny.extend(&res);
+        let mut rec4 = make_record_with_filename(1, "a", 0x44, &tiny);
+        let (_, r4) = parse(&mut rec4).unwrap();
+        assert_eq!((r4.alloc, r4.logical), (0, 42));
+    }
+
+    #[test]
+    fn parse_reads_compressed_size_only_for_valid_extended_headers() {
+        let make_nonres = |name_len: u8, name_off: u16, flags: u16, runs_off: u16, comp_unit: u16, alloc: u64, size: u64, at_40: u64| {
+            let mut a = vec![0u8; 0x50];
+            a[..4].copy_from_slice(&0x80u32.to_le_bytes());
+            a[4..8].copy_from_slice(&0x50u32.to_le_bytes());
+            a[8] = 1;
+            a[9] = name_len;
+            a[0x0A..0x0C].copy_from_slice(&name_off.to_le_bytes());
+            a[0x0C..0x0E].copy_from_slice(&flags.to_le_bytes());
+            a[0x20..0x22].copy_from_slice(&runs_off.to_le_bytes());
+            a[0x22..0x24].copy_from_slice(&comp_unit.to_le_bytes());
+            for (at, v) in [(0x28, alloc), (0x30, size), (0x40, at_40)] { a[at..at + 8].copy_from_slice(&v.to_le_bytes()); }
+            a
+        };
+
+        // Sparse flag with 64-byte header (MappingPairsOffset == 0x40): +0x40 holds runlist bytes, must use +0x28
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(0, 0, 0x8000, 0x40, 0, 16384, 12000, 0xDEAD_BEEF));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 16384);
+
+        // Compressed flag with CompressionUnit == 0: must not read +0x40, must use +0x28
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(0, 0, 0x0001, 0x48, 0, 16384, 12000, 0xDEAD_BEEF));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 16384);
+
+        // Named sparse attribute where NameOffset == 0x40 (name sits at +0x40 even though MappingPairsOffset >= 0x48): must use +0x28
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(4, 0x40, 0x8000, 0x48, 4, 16384, 12000, 0xDEAD_BEEF));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 16384);
+
+        // Valid compressed attribute (CompressionUnit != 0, MappingPairsOffset >= 0x48): must read CompressedSize at +0x40
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(0, 0, 0x0001, 0x48, 4, 65536, 60000, 4096));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 4096);
+
+        // Valid sparse attribute with CompressionUnit != 0 and MappingPairsOffset >= 0x48: must read TotalAllocated at +0x40
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(0, 0, 0x8000, 0x48, 4, 65536, 60000, 8192));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 8192);
+
+        // Valid NTFS 3.0+ sparse attribute with CompressionUnit == 0 and MappingPairsOffset >= 0x48: must read TotalAllocated at +0x40
+        let mut rec = make_record_with_filename(1, "a", 0x44, &make_nonres(0, 0, 0x8000, 0x48, 0, 65536, 60000, 4096));
+        assert_eq!(parse(&mut rec).unwrap().1.alloc, 4096);
+    }
+
+    #[test]
+    fn parse_saturates_multiple_large_data_attributes() {
+        let big = |alloc: u64, size: u64| {
+            let mut a = vec![0u8; 0x48];
+            a[..4].copy_from_slice(&0x80u32.to_le_bytes());
+            a[4..8].copy_from_slice(&0x48u32.to_le_bytes());
+            a[8] = 1;
+            a[0x20..0x22].copy_from_slice(&0x40u16.to_le_bytes());
+            a[0x28..0x30].copy_from_slice(&alloc.to_le_bytes());
+            a[0x30..0x38].copy_from_slice(&size.to_le_bytes());
+            a
+        };
+        let mut extra = big(u64::MAX - 10, u64::MAX - 10);
+        extra.extend(big(100, 100));
+        let mut rec = make_record_with_filename(1, "a", 0x44, &extra);
+        let (_, r) = parse(&mut rec).unwrap();
+        assert_eq!((r.alloc, r.logical), (u64::MAX, u64::MAX));
+
+        // Non-resident near-MAX logical size plus resident $DATA saturates cleanly
+        let mut res = vec![0u8; 0x18];
+        res[..4].copy_from_slice(&0x80u32.to_le_bytes());
+        res[4..8].copy_from_slice(&0x18u32.to_le_bytes());
+        res[0x10..0x14].copy_from_slice(&100u32.to_le_bytes());
+        let mut extra2 = big(0, u64::MAX - 5);
+        extra2.extend(res);
+        let mut rec2 = make_record_with_filename(1, "a", 0x44, &extra2);
+        let (_, r2) = parse(&mut rec2).unwrap();
+        assert_eq!(r2.logical, u64::MAX);
+    }
+
+    #[test]
+    fn totals_breaks_parent_cycles_without_amplification() {
+        let mut recs = std::collections::HashMap::new();
+        recs.insert(ROOT, Rec { parent: 0, name: String::new(), dir: true, alloc: 0, logical: 0 });
+        // Self-loop: 10 -> 10
+        recs.insert(10, Rec { parent: 10, name: "self".into(), dir: false, alloc: 100, logical: 200 });
+        // 2-node cycle: 20 -> 21 -> 20, plus a tail 30 -> 20
+        recs.insert(20, Rec { parent: 21, name: "a".into(), dir: true, alloc: 100, logical: 10 });
+        recs.insert(21, Rec { parent: 20, name: "b".into(), dir: true, alloc: 50, logical: 20 });
+        recs.insert(30, Rec { parent: 20, name: "leaf".into(), dir: false, alloc: 7, logical: 3 });
+        // Deep chain (> 32 nodes) leading into a 2-node cycle (200 <-> 201)
+        recs.insert(200, Rec { parent: 201, name: "c0".into(), dir: true, alloc: 0, logical: 0 });
+        recs.insert(201, Rec { parent: 200, name: "c1".into(), dir: true, alloc: 0, logical: 0 });
+        let mut parent = 200u32;
+        for i in 0..40u32 {
+            let id = 300 + i;
+            recs.insert(id, Rec { parent, name: format!("d{i}"), dir: true, alloc: 0, logical: 0 });
+            parent = id;
+        }
+        recs.insert(400, Rec { parent, name: "deep_leaf".into(), dir: false, alloc: 13, logical: 29 });
+
+        let alloc = totals(&recs, false);
+        assert_eq!(alloc[&10], 100);
+        assert_eq!(alloc[&30], 7);
+        assert_eq!(alloc[&20], 157);
+        assert_eq!(alloc[&21], 157);
+        assert_eq!(alloc[&200], 13);
+        assert_eq!(alloc[&201], 13);
+        assert_eq!(alloc[&400], 13);
+
+        let logical = totals(&recs, true);
+        assert_eq!(logical[&10], 200);
+        assert_eq!(logical[&30], 3);
+        assert_eq!(logical[&20], 33);
+        assert_eq!(logical[&21], 33);
+        assert_eq!(logical[&200], 29);
+        assert_eq!(logical[&201], 29);
     }
 
     #[test]
