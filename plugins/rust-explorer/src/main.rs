@@ -69,7 +69,7 @@ mod share; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod folders; // each folder's sort order, view and how often it is opened
-mod wm;
+mod wm; mod runtime_guard; // custom: crash breadcrumbs and a message pump that survives GetMessageW errors
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
 use places::*;
 use desktop::*;
@@ -103,7 +103,7 @@ mod sh;
 mod desk;
 
 fn main() {
-    winrust_common::crash::log_panics("rust-explorer");
+    runtime_guard::install();
     if winrust_common::launch::args().nth(1).as_deref() == Some("--settings") {
         return winrust_common::settings::open_and_wait(&winrust_common::launch::args().nth(2).unwrap_or_default());
     }
@@ -195,7 +195,7 @@ fn main() {
             win
         };
         let mut msg = std::mem::zeroed();
-        while winrust_common::msg::next(&mut msg) {
+        while runtime_guard::next_message(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
             // edit and navigation all share the close-tab and reopen-tab shortcuts, but owned dialogs have their own root
