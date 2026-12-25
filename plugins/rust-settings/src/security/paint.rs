@@ -5,21 +5,21 @@ use super::icons::draw_card_art;
 use super::*;
 
 thread_local! {
-    static CARD_TITLE_FONT: std::cell::Cell<(i32, bool, isize)> = const { std::cell::Cell::new((0, false, 0)) };
+    static CARD_TITLE_FONT: std::cell::Cell<(i32, &'static str, isize)> = const { std::cell::Cell::new((0, "", 0)) };
 }
 
-fn card_title_font(dpi: i32, mono: bool) -> isize {
+fn card_title_font(dpi: i32) -> isize {
+    let face = winrust_common::style::ui_face();
     CARD_TITLE_FONT.with(|cell| {
-        let (d, m, f) = cell.get();
-        if f != 0 && d == dpi && m == mono {
+        let (d, known, f) = cell.get();
+        if f != 0 && d == dpi && known == face {
             return f;
         }
         if f != 0 {
             unsafe { DeleteObject(f as _) };
         }
-        let face = winrust_common::style::ui_face();
         let nf = unsafe { CreateFontW(-((13.5 * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
-        cell.set((dpi, mono, nf));
+        cell.set((dpi, face, nf));
         nf
     })
 }
@@ -34,7 +34,7 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
     let p = |v: i32| v * a.dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
     let small = a.fonts[3];
-    let card_title = card_title_font(a.dpi, a.mono);
+    let card_title = card_title_font(a.dpi);
     unsafe {
         let glyph = if t.light { rgb(0, 120, 212) } else { rgb(110, 205, 255) };
         let sub_fg = mix(t.dim, t.fg, 0.12);
