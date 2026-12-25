@@ -1,6 +1,6 @@
 use std::{cell::RefCell, ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::IDataObject, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::WindowsAndMessaging::*}};
-use super::{drop_util::{hdrop_paths, create_shortcut}, drop::{to_do, transfer}};
+use super::{drop_util::{hdrop_paths, create_shortcut}, drop::{from_bin, restore_dropped, to_do, transfer}};
 
 /// Files dropped onto a tab go into that tab's folder; held over another tab for a moment, that tab opens, so they
 /// can be dropped into its list (or a second window's) instead.
@@ -56,6 +56,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
         unsafe { *e = DROPEFFECT_NONE };
         let Some((_, to)) = self.target(pt) else { return Ok(()) };
         let paths = hdrop_paths(o.ok()?)?;
+        if from_bin(&paths) { return restore_dropped(self.main, &paths, &to); } // as in the list: `e` says none, the source deletes nothing
         if crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0 {
             let mut made = false;
             for p in &paths {

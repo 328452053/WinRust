@@ -213,12 +213,10 @@ impl IDropTarget_Impl for DropT_Impl {
             unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
             return Ok(());
         }
-        if paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) {
+        if from_bin(&paths) {
             unsafe { *e = DROPEFFECT_NONE }; // done here: the source must not delete anything
             self.notify_drop(&o, pt, DROPEFFECT_NONE);
-            let failed = paths.iter().filter(|p| crate::recycle::restore_into(p, &to).is_err()).count();
-            unsafe { let _ = PostMessageW(Some(HWND(self.main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
-            return if failed == 0 { Ok(()) } else { Err(E_FAIL.into()) };
+            return restore_dropped(self.main, &paths, &to);
         }
         if crate::drop_effect::shortcut(k.0, allowed.0) == DROPEFFECT_LINK.0 {
             if paths.is_empty() {
@@ -258,6 +256,16 @@ impl IDropTarget_Impl for DropT_Impl {
     }
 }
 
+
+/// The dragged files are items of the Recycle Bin.
+pub(super) fn from_bin(paths: &[PathBuf]) -> bool { paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
+
+/// Puts the bin's items `paths` into `to` under their own names: a plain move would bring the raw "$R..." files.
+pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Result<()> {
+    let failed = paths.iter().filter(|p| crate::recycle::restore_into(p, to).is_err()).count();
+    unsafe { let _ = PostMessageW(Some(HWND(main as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0)); }
+    if failed == 0 { Ok(()) } else { Err(E_FAIL.into()) }
+}
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
