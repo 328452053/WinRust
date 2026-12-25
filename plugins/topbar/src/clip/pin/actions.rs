@@ -166,6 +166,7 @@ pub(super) unsafe fn menu(h: HWND) {
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
     SetForegroundWindow(h);
+    crate::i18n::style::menus();
     let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null()) as usize;
     DestroyMenu(menu);
     command(h, id);

@@ -80,6 +80,7 @@ unsafe fn menu(h: HWND, tool: Tool, undo: bool) -> usize {
     AppendMenuW(m, MF_STRING, 7, wide(t!("Отменить правки\tEsc", "Discard edits\tEsc", zh: "放弃标注\tEsc", tw: "捨棄標註\tEsc", ja: "変更を破棄\tEsc", pt: "Descartar alterações\tEsc", cs: "Zahodit změny\tEsc", es: "Descartar cambios\tEsc", de: "Änderungen verwerfen\tEsc", fr: "Ignorer les modifications\tEsc", tr: "Değişiklikleri at\tEsc", ko: "편집 취소\tEsc", uk: "Відкинути зміни\tEsc")).as_ptr());
     let mut p = POINT::default();
     GetCursorPos(&mut p);
+    crate::i18n::style::menus();
     let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null());
     DestroyMenu(m);
     id as usize

@@ -58,6 +58,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
     }
     let mut pt = POINT { x, y };
     ClientToScreen(hw, &mut pt);
+    i18n::style::menus();
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
     DestroyMenu(m);
     match cmd {
