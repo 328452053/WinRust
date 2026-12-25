@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn search_reads_the_exe_details_once_and_only_when_needed() {
         let p = Proc {
-            pid: 42, ppid: 0, name: "app.exe".into(), exe: Some(r"C:\X\app.exe".into()), cpu: 0.0, avg: 0.0,
+            pid: 42, ppid: 0, name: "app.exe".into(), exe: Some(r"C:\X\app.exe".into()), cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
             reasons: vec![], title: Some("Отчёт".into()), user: String::new(),
         };
@@ -82,7 +82,7 @@ mod tests {
 
     fn proc(pid: u32, name: &str, title: Option<&str>) -> Proc {
         Proc {
-            pid, ppid: 0, name: name.into(), exe: Some(format!(r"C:\no\such\{name}")), cpu: 0.0, avg: 0.0,
+            pid, ppid: 0, name: name.into(), exe: Some(format!(r"C:\no\such\{name}")), cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
             reasons: vec![], title: title.map(String::from), user: "me".into(),
         }

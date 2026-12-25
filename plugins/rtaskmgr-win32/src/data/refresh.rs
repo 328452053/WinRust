@@ -49,7 +49,17 @@ impl Data {
             }
         }
         // A fresh snapshot replaces all old titles, including those of windows that closed.
-        let mut titles = process_titles(slow.titles, self.procs.drain(..).map(|p| (p.pid, p.title)));
+        let mut prev_cmds: HashMap<(u32, u64), String> = HashMap::with_capacity(self.procs.len());
+        let mut old_titles = Vec::new();
+        for p in self.procs.drain(..) {
+            if !p.cmd.is_empty() {
+                prev_cmds.insert((p.pid, p.start_time), p.cmd);
+            }
+            if slow.titles.is_none() {
+                old_titles.push((p.pid, p.title));
+            }
+        }
+        let mut titles = process_titles(slow.titles, old_titles.into_iter());
         self.procs.reserve(cur.len());
 
         // ---- processes and suspicious activity ----
@@ -69,11 +79,15 @@ impl Data {
             let facts = suspect::Facts { name: &name, exe: exe.as_deref(), parent: parent.as_deref(), exists, sig, windir };
             let reasons = self.assessed.reasons(pid, &facts, lang, suspect::assess);
             let d = p.disk_usage();
+            let start_time = p.start_time();
+            let cmd = reuse_cmd(&mut prev_cmds, pid, start_time, p.cmd());
             self.procs.push(Proc {
                 pid,
                 ppid: p.parent().map_or(0, |x| x.as_u32()),
                 name,
                 exe,
+                cmd,
+                start_time,
                 cpu: cur.get(&pid).copied().unwrap_or(0.0),
                 avg: self.ema.get(&pid).copied().unwrap_or(0.0),
                 mem: p.memory(),
@@ -214,6 +228,14 @@ fn process_titles(fresh: Option<HashMap<u32, String>>, old: impl Iterator<Item =
     fresh.unwrap_or_else(|| old.filter_map(|(pid, title)| title.map(|t| (pid, t))).collect())
 }
 
+fn join_cmd(raw: &[std::ffi::OsString]) -> String {
+    raw.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+}
+
+fn reuse_cmd(prev: &mut HashMap<(u32, u64), String>, pid: u32, start_time: u64, raw: &[std::ffi::OsString]) -> String {
+    prev.remove(&(pid, start_time)).unwrap_or_else(|| join_cmd(raw))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,5 +286,45 @@ mod tests {
         assert_eq!(d.series.cores.len(), d.cpu_count);
         assert!(d.series.cores.iter().all(|q| q.back().copied() == Some(0.0)));
         assert!(d.series.core_kernel.is_empty());
+    }
+
+    #[test]
+    fn reuse_cmd_caches_by_pid_and_start_time_and_refreshes_on_reuse() {
+        use std::ffi::OsString;
+        let args = |xs: &[&str]| xs.iter().map(OsString::from).collect::<Vec<_>>();
+        let mut prev = HashMap::new();
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &args(&["app.exe", "--flag"])), "app.exe --flag");
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &[]), "");
+        prev.insert((42, 100), String::from("cached --arg"));
+        assert_eq!(reuse_cmd(&mut prev, 42, 100, &args(&["ignored"])), "cached --arg");
+        prev.insert((42, 100), String::from("stale"));
+        assert_eq!(reuse_cmd(&mut prev, 42, 200, &args(&["new.exe", "/q"])), "new.exe /q");
+    }
+
+    #[test]
+    fn apply_preserves_cmd_and_start_time_across_ticks() {
+        let mut d = Data::new(store::Settings::default());
+        let me = std::process::id();
+        d.refresh();
+        let cmd1 = super::super::process_cmd(&d, me);
+        let st1 = d.procs.iter().find(|p| p.pid == me).unwrap().start_time;
+        assert!(!cmd1.is_empty() && st1 > 0);
+
+        // Tick 2: non-empty cmd is reused when (pid, start_time) matches.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd = String::from("cached-cmd");
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), "cached-cmd");
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 3: a different start_time (PID reuse) refreshes cmd from sysinfo.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().start_time = st1.wrapping_sub(1);
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
+        assert_eq!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time, st1);
+
+        // Tick 4: an empty cmd is not cached, so sysinfo's cmd is read again.
+        d.procs.iter_mut().find(|p| p.pid == me).unwrap().cmd.clear();
+        d.apply(Gathered { dt: 1.0, real: 1.0, cpu: Default::default(), sample: Default::default(), slow: Default::default() });
+        assert_eq!(super::super::process_cmd(&d, me), cmd1);
     }
 }

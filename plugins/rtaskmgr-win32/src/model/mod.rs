@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn webview_processes_belong_to_their_app() {
         let proc = |pid, ppid, name: &str| Proc {
-            pid, ppid, name: name.into(), exe: None, cpu: 0.0, avg: 0.0,
+            pid, ppid, name: name.into(), exe: None, cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 0, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
             reasons: vec![], title: None, user: String::new(),
         };
@@ -384,7 +384,7 @@ mod tests {
     fn idle(n: u32, kinds: u32, turned: bool) -> Data {
         let mut d = Data::new(crate::store::Settings::default());
         d.procs = (1..=n).map(|i| Proc {
-            pid: i * 4, ppid: 0, name: format!("app{:02}.exe", i % kinds), exe: Some(format!(r"C:\no\such\folder\app{:02}.exe", i % kinds)), cpu: 0.0, avg: 0.0,
+            pid: i * 4, ppid: 0, name: format!("app{:02}.exe", i % kinds), exe: Some(format!(r"C:\no\such\folder\app{:02}.exe", i % kinds)), cmd: String::new(), start_time: 0, cpu: 0.0, avg: 0.0,
             mem: 50 << 20, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0, reasons: vec![], title: None, user: "u".into(),
         }).collect();
         if turned {
@@ -438,5 +438,40 @@ mod tests {
         let pid = std::process::id().to_string();
         let ctx3 = BuildCtx { page: Page::Processes, search: &pid, expanded: &exp, sort: default_sort(Page::Processes) };
         assert!(build_rows(&d, &ctx3).iter().any(|r| r.pids.contains(&std::process::id())));
+    }
+
+    #[test]
+    fn details_and_process_cmd_do_not_lock_sources() {
+        let mut d = Data::new(crate::store::Settings::default());
+        d.refresh();
+        let src = d.sources();
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _guard = src.lock().unwrap();
+            locked_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        struct Release(Option<std::sync::mpsc::Sender<()>>, Option<std::thread::JoinHandle<()>>);
+        impl Drop for Release {
+            fn drop(&mut self) {
+                drop(self.0.take());
+                if let Some(h) = self.1.take() {
+                    let _ = h.join();
+                }
+            }
+        }
+        locked_rx.recv().unwrap();
+        let _rel = Release(Some(release_tx), Some(holder));
+
+        let me = std::process::id();
+        let expanded = HashSet::new();
+        let ctx = BuildCtx { page: Page::Details, search: "", expanded: &expanded, sort: default_sort(Page::Details) };
+        let rows = build_rows(&d, &ctx);
+        let row = rows.iter().find(|r| r.pids == [me]).expect("current process row");
+        assert!(!row.cells[7].is_empty());
+        assert_eq!(row.cells[7], process_cmd(&d, me));
+        assert!(d.procs.iter().find(|p| p.pid == me).unwrap().start_time > 0);
+        assert_eq!(process_cmd(&d, u32::MAX), "");
     }
 }
