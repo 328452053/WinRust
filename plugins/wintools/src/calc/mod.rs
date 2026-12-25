@@ -24,7 +24,7 @@ fn after_result(r: &str, s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, ui::{negated, with_hex_digit}};
+    use super::{eval::{calc_with, clean, convert, eval, show}, num::Num, ui::{memory_step, negated, show_converted, with_hex_digit}};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
@@ -130,5 +130,49 @@ mod tests {
         assert!((eval(&show(big)).unwrap() / big - 1.0).abs() < 1e-9);
         assert_eq!(show(convert(5, 100.0, 0, 1)), "212");
         assert_eq!(show(convert(0, 1.0, 3, 2)), "1000");
+    }
+
+    #[test]
+    fn non_finite_values_show_as_empty_without_panicking() {
+        for v in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(show(v), "");
+            assert_eq!(Num::from(v).show(), "");
+        }
+        // f64::MAX / f64::MIN round past finite range under {:.14e}; show still formats them
+        assert_eq!(show(f64::MAX), "(1.7976931348623157*10^308)");
+        assert_eq!(show(f64::MIN), "(-1.7976931348623157*10^308)");
+    }
+
+    #[test]
+    fn converter_overflow_shows_empty_without_panicking() {
+        assert_eq!(show(convert(0, 1e308, 7, 0)), ""); // 1e308 mi -> mm
+        assert_eq!(show(convert(2, 1e300, 5, 0)), ""); // 1e300 TB -> bit
+        assert_eq!(show_converted(0, Some(Num::from(1e308)), 7, 0), "");
+        assert_eq!(show_converted(2, Some(Num::from(1e300)), 5, 0), "");
+        assert_eq!(show_converted(5, Some(Num::from(1e308)), 0, 1), "");
+        assert_eq!(show_converted(0, None, 3, 2), "");
+        assert_eq!(show_converted(0, Some(Num::from(1.0)), 3, 2), "1000");
+    }
+
+    #[test]
+    fn memory_overflow_keeps_previous_finite_value() {
+        let big = Num::from(1e308);
+        let stored = memory_step(Num::default(), big, true);
+        assert_eq!(stored.v, 1e308);
+        assert_eq!(stored.show(), "(1*10^308)");
+
+        let after_add = memory_step(stored, big, true);
+        assert!(after_add.v.is_finite());
+        assert_eq!(after_add.v, 1e308);
+        assert_eq!(after_add.show(), "(1*10^308)");
+
+        let after_sub = memory_step(stored, Num::from(-1e308), false);
+        assert!(after_sub.v.is_finite());
+        assert_eq!(after_sub.v, 1e308);
+        assert_eq!(after_sub.show(), "(1*10^308)");
+
+        let sum = memory_step(Num::from(10), Num::from(3), true);
+        assert_eq!(sum.show(), "13");
+        assert_eq!(memory_step(sum, Num::from(5), false).show(), "8");
     }
 }

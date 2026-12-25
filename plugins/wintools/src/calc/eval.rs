@@ -244,19 +244,22 @@ pub fn clean(s: &str, programmer: bool) -> String {
 }
 
 /// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
-/// The output parses back with `eval`.
+/// The output parses back with `eval`; non-finite values return an empty string.
 pub fn show(v: f64) -> String {
+    if !v.is_finite() {
+        return String::new();
+    }
     if let Some(n) = int(v) {
         return n.to_string();
     }
-    let r: f64 = format!("{v:.14e}").parse().unwrap_or(v);
+    let r: f64 = format!("{v:.14e}").parse().ok().filter(|x: &f64| x.is_finite()).unwrap_or(v);
     if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
         let s = format!("{r:e}");
-        let (m, e) = s.split_once('e').unwrap();
-        format!("({m}*10^{e})")
-    } else {
-        format!("{}", r + 0.0)
+        if let Some((m, e)) = s.split_once('e') {
+            return format!("({m}*10^{e})");
+        }
     }
+    format!("{}", r + 0.0)
 }
 
 /// (category, units as (name, size in the base unit)). Temperature is handled apart.
