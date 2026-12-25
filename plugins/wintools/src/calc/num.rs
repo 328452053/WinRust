@@ -26,6 +26,8 @@ impl Num {
     pub fn rem(self, o: Num) -> Num { self.with(o, |a, b| a % b, i128::checked_rem) }
     pub fn pow(self, o: Num) -> Num { self.with(o, f64::powf, |a, b| a.checked_pow(b.try_into().ok()?)) }
 
+    /// Preserve an exact integer rather than round it through f64; i128::MIN falls back to f64.
+    pub fn abs(self) -> Num { self.whole.and_then(i128::checked_abs).map_or_else(|| self.v.abs().into(), Num::from) }
     /// What the programmer's operators take: a whole number of 64 bits, signed or not.
     pub fn bits(self) -> Option<i128> { self.whole.filter(|i| (i64::MIN as i128..=u64::MAX as i128).contains(i)) }
 

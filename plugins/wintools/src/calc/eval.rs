@@ -149,7 +149,11 @@ impl Parser {
     fn atom(&mut self) -> Option<Num> {
         for f in FUNCS {
             if self.eat(f) {
-                let x = self.argument()?.v;
+                let arg = self.argument()?;
+                if f == "abs" {
+                    return Some(arg.abs());
+                }
+                let x = arg.v;
                 return Some(match f {
                     "sqrt" => x.sqrt(),
                     // whole multiples of 180 come out as exactly zero
@@ -160,7 +164,6 @@ impl Parser {
                     "asin" => x.asin().to_degrees(),
                     "acos" => x.acos().to_degrees(),
                     "atan" => x.atan().to_degrees(),
-                    "abs" => x.abs(),
                     "log" => x.log10(),
                     _ => x.ln(),
                 }.into());

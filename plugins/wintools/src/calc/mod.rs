@@ -59,6 +59,31 @@ mod tests {
     }
 
     #[test]
+    fn abs_preserves_exact_integers_and_fractional_behavior() {
+        for decimal_comma in [false, true] {
+            for (s, v) in [
+                ("(2^53+1)-2^53", "1"),
+                ("abs(2^53+1)-2^53", "1"),
+                ("abs(-(2^53+1))-2^53", "1"),
+                ("abs(-(2^63-1))-2^63", "-1"),
+                ("abs(-2^63)", "9223372036854775808"),
+                ("abs(-(2^100+1))-2^100", "1"),
+                ("abs(-(2^53+1))&1", "1"),
+                ("abs(-3)", "3"),
+                ("abs(-1/2)", "0.5"),
+                ("abs(0)", "0"),
+                ("abs(-3)^2", "9"),
+            ] {
+                let s = clean(s, true);
+                assert_eq!(calc_with(&s, decimal_comma).map(|n| n.show()).as_deref(), Some(v), "{s}, decimal_comma={decimal_comma}");
+            }
+        }
+        let min = calc_with("abs(-(2^126)-2^126)", false).unwrap();
+        assert_eq!(min.v, (i128::MIN as f64).abs());
+        assert!(min.bits().is_none());
+    }
+
+    #[test]
     fn letters_are_dropped() {
         assert_eq!(clean("2+аб3qz*(4,5)", false), "2+3*(4,5)");
         assert_eq!(clean("sqrt(9)z", false), "sqrt(9)");
