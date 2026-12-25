@@ -35,6 +35,7 @@ pub(crate) const BG: [u8; 3] = [24, 22, 22]; // BGR of rgb(22, 22, 24), the shar
 
 pub(crate) static GEN: AtomicU32 = AtomicU32::new(0); // newest load; older decodes that finish late are dropped
 pub(crate) static DECODING: AtomicU32 = AtomicU32::new(0);
+static STARTED: AtomicU32 = AtomicU32::new(0); // the load whose decode was started last
 pub(crate) static SCALE_GEN: AtomicU32 = AtomicU32::new(0); // newest HQ scale; older results are dropped
 
 #[derive(Default)]
@@ -100,8 +101,11 @@ pub(crate) fn start_decode(hwnd: HWND) {
         return; // the one that finishes next starts the newest
     }
     let Some(path) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
-    DECODING.fetch_add(1, Relaxed);
     let g = GEN.load(Relaxed);
+    if STARTED.swap(g, Relaxed) == g {
+        return; // already on its way: a second copy would arrive later and undo a turn made meanwhile
+    }
+    DECODING.fetch_add(1, Relaxed);
     let h = hwnd as isize;
     std::thread::spawn(move || {
         decode::com_init();
