@@ -174,8 +174,10 @@ fn select(s: &str, sel: &mut [bool]) {
 }
 
 
+mod own_bin;
 mod quarantine;
 mod system;
+use own_bin::own_bin;
 use system::{free_space, measure, records_access, system_items, system_tool};
 
 pub use quarantine::{purge, restore};
@@ -193,7 +195,7 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
     ] {
         items.push(Item { risk, how: How::Remove, label: label.into(), note, min_age: Duration::ZERO, bytes: list.iter().map(|x| x.1).sum(), paths: list.into_iter().map(|x| x.0).collect() });
     }
-    items.push(Item { risk: Risk::Ask, how: How::Wipe, label: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), note: t!("Файлы, которые вы уже удалили.", "Files you have already deleted.", ja: "すでに削除したファイルです。", pt: "Arquivos que você já excluiu.", zh: "你已经删除的文件。", es: "Archivos que ya eliminaste.", de: "Dateien, die Sie bereits gelöscht haben.", fr: "Fichiers que vous avez déjà supprimés.", tr: "Zaten silmiş olduğun dosyalar.", tw: "您已經刪除的檔案。", uk: "Файли, які ви вже видалили."), paths: vec![PathBuf::from(format!("{drive}:\\$Recycle.Bin"))], bytes: 0, min_age: Duration::ZERO }); // per-user subfolders need admin
+    items.push(Item { risk: Risk::Ask, how: How::Wipe, label: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), note: t!("Файлы, которые вы уже удалили.", "Files you have already deleted.", ja: "すでに削除したファイルです。", pt: "Arquivos que você já excluiu.", zh: "你已经删除的文件。", es: "Archivos que ya eliminaste.", de: "Dateien, die Sie bereits gelöscht haben.", fr: "Fichiers que vous avez déjà supprimés.", tr: "Zaten silmiş olduğun dosyalar.", tw: "您已經刪除的檔案。", uk: "Файли, які ви вже видалили."), paths: own_bin(drive).into_iter().collect(), bytes: 0, min_age: Duration::ZERO });
     let dl = old_downloads();
     let skip = dl.as_ref().map(|d| d.paths.clone()).unwrap_or_default();
     items.extend(dl);
