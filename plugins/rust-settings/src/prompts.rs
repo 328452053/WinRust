@@ -240,7 +240,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         match cmd {
-            1 if n.connected => drop(wifi::disconnect()),
+            1 if n.connected => drop(wifi::disconnect(&n.iface)),
             1 => wifi_click(hwnd, n),
             2 => drop(wifi::forget(&profile)),
             _ => return,

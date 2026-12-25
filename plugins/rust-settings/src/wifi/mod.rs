@@ -247,8 +247,9 @@ pub fn connect(profile: &str, guid: &GUID) -> bool {
     unsafe { WlanConnect(c.0, guid, &p, null()) == 0 }
 }
 
-pub fn disconnect() -> bool {
-    open_all().is_some_and(|(c, guids)| guids.iter().fold(false, |any, g| unsafe { WlanDisconnect(c.0, g, null()) == 0 } || any))
+/// Drops the network of one adapter; another adapter keeps its own.
+pub fn disconnect(iface: &GUID) -> bool {
+    open_all().is_some_and(|(c, _)| unsafe { WlanDisconnect(c.0, iface, null()) == 0 })
 }
 
 /// Deletes a saved profile (Windows forgets the password; a connected network drops).
