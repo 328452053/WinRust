@@ -238,13 +238,20 @@ pub(super) fn current_top_bar(s: &St) -> TopBarLayout {
     s.top_bar.offset_y(dy)
 }
 
+/// Where the selection's toolbar and size may go: its own monitor, as the virtual screen has corners no monitor shows. And
+/// what they keep clear of: the top bar where it is, else nothing but the edge.
+pub(super) fn sel_bounds(s: &St, sel: Rect) -> (Rect, Rect) {
+    let m = super::scroll::monitor(s, sel);
+    (m, if s.top_bar.bar.intersects(m) { s.top_bar.bar } else { Rect { right: m.left, bottom: m.top, ..m } })
+}
+
 pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     let sel = s.sel?;
     if s.drag.is_some() || sel.w() < 12 || sel.h() < 12 {
         return None;
     }
-    let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-    let sb = ui::selection_layout(sel, bounds, s.top_bar.bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
+    let (bounds, top_bar) = sel_bounds(s, sel);
+    let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
     let dy = if let Some(at) = s.sel_bar_at {
         let elapsed = at.elapsed().as_secs_f32() * 1000.0;
         let dist = (10.0 * s.scale).round() as i32;

@@ -78,7 +78,7 @@ pub(super) fn clear() {
     SESSION.take();
 }
 
-fn monitor(s: &St, sel: Rect) -> Rect {
+pub(super) fn monitor(s: &St, sel: Rect) -> Rect {
     unsafe {
         let pt = POINT { x:(sel.left + sel.right) / 2 + s.vx, y:(sel.top + sel.bottom) / 2 + s.vy };
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };

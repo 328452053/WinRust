@@ -52,8 +52,8 @@ pub(super) unsafe fn paint(hw: HWND) {
                 draw_selection_chrome(hdc, r, pal.accent, s.sel.is_some(), s.scale);
             }
 
-            let bounds = Rect { left: 0, top: 0, right: s.w, bottom: s.h };
-            let chip = ui::dim_chip_rect(r, bounds, top_bar.bar, s.scale);
+            let (bounds, keep) = sel_bounds(s, r);
+            let chip = ui::dim_chip_rect(r, bounds, keep, s.scale);
             if chip.intersects(paint_r) {
                 draw_rrect(hdc, chip, pal.bg, Some(pal.line), (8.0 * s.scale).round() as i32);
                 SetBkMode(hdc, TRANSPARENT as i32);
