@@ -52,6 +52,9 @@ pub(super) fn next_output() {
 
 /// The button of the open island at this window point.
 pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
+    if let Some(found) = card::button_at(x, y) {
+        return found;
+    }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
     if !has_controls(hh) {
         return None;
@@ -67,11 +70,13 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
             let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
-            let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
+            agent::CAN_SHOW.store(on() && !fs, Relaxed);
+            let asking = agent::lock().card.is_some() && !fs;
+            let hit = if (on() || alert) && !fs { pointer_in(h, was_open || asking) } else { None };
             // Pause only on the actual alert. The strip above it still opens the island.
             let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
             let over = if on() && !holding { hit } else { None };
-            let hot = over.filter(|_| was_open).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
+            let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
@@ -123,7 +128,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 };
                 let c = s.hover != hover || s.hot != hot;
                 (s.hover, s.hot) = (hover, hot);
-                (c, over.is_some() && !hover && !s.block, hover || s.pinned)
+                if asking {
+                    (s.hover, s.pinned) = (false, false); // the card is all there is until it is answered
+                }
+                (c, over.is_some() && !hover && !s.block, s.hover || s.pinned || asking)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
@@ -140,7 +148,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 FRAME_MS * 2 // the pointer rests on the edge, or the volume is about to change
             } else if moving {
                 50 // only the equalizer moves
-            } else if hover {
+            } else if hover || asking {
                 FRAME_MS * 4 // watching the pointer over the buttons
             } else {
                 if ST.with_borrow_mut(|s| {
@@ -173,6 +181,11 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_TIMER if wp == SNIP_TIMER => {
             KillTimer(h, SNIP_TIMER);
             PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 1, 0); // follow the PrtSc capture preference
+            0
+        }
+        WM_AGENT => {
+            card::notice();
+            SetTimer(h, TIMER, FRAME_MS, None);
             0
         }
         WM_MEDIA => {
@@ -215,7 +228,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_LBUTTONDOWN => {
             let host = HWND_ISL.load(Relaxed) as HWND;
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
+            let asking = agent::lock().card.is_some();
             match button_at(x, y) {
+                Some((_, b @ (Btn::Deny | Btn::Term | Btn::Allow))) => card::click(b),
+                None if asking => {}
                 Some((_, Btn::Prev)) => crate::quick::media(0),
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
@@ -256,6 +272,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_RBUTTONUP => {
+            agent::answer("", now()); // a card goes to the terminal
             let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {

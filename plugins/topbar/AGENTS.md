@@ -4,6 +4,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 
 | File under `src/` | What |
 |---|---|
+| `agent/` | Claude Code in the island: `topbar --hook` (the client, run by Claude Code with the user's rights) talks to the elevated bar over a named pipe (`pipe.rs`), `event.rs` (pure), `hooks.rs` (settings.json; written only by `topbar --claude-hooks on/off`, never elevated). The card is `island/card.rs`. No answer always means "ask in the terminal". |
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |

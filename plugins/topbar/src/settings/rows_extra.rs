@@ -183,6 +183,10 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
                     crate::set_opt(Opt::IslandAlertSize, value);
                     island::preview_size(value);
                 }),
+        toggle(t!("Claude Code: статус и разрешения в острове", "Claude Code: status and permissions in the island", zh: "Claude Code：在岛上显示状态和权限请求", tw: "Claude Code：在動態島顯示狀態和權限要求", es: "Claude Code: estado y permisos en la isla", uk: "Claude Code: стан і дозволи в острові"), crate::agent::hooks::installed(), || {
+            crate::agent::switch(!crate::agent::hooks::installed());
+            island::update();
+        }).hint(t!("добавляет хуки в settings.json Claude Code и делает его копию; без острова вопросы остаются в терминале", "adds hooks to Claude Code's settings.json and keeps a copy of it; without the island questions stay in the terminal", zh: "向 Claude Code 的 settings.json 添加钩子并保留副本", tw: "在 Claude Code 的 settings.json 加入掛鉤並保留備份", es: "añade hooks a settings.json de Claude Code y guarda una copia", uk: "додає хуки в settings.json Claude Code і зберігає копію")),
         toggle(t!("Показывать процессор, память и сеть", "Show the processor, memory and network", ja: "プロセッサ、メモリ、ネットワークを表示", pt: "Mostrar o processador, a memória e a rede", zh: "显示处理器、内存和网络", cs: "Zobrazit procesor, paměť a síť", es: "Mostrar el procesador, la memoria y la red", de: "Prozessor, Arbeitsspeicher und Netzwerk anzeigen", fr: "Afficher le processeur, la mémoire et le réseau", tr: "İşlemciyi, belleği ve ağı göster", tw: "顯示處理器、記憶體和網路", ko: "프로세서, 메모리, 네트워크 표시", uk: "Показувати процесор, пам'ять і мережу"), crate::opt(Opt::IslandStats) != 0, || {
             flip(Opt::IslandStats);
             island::update();

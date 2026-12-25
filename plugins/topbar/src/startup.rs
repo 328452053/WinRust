@@ -40,6 +40,21 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
+        // `topbar --hook`: Claude Code's hook, run for every event: first, and nothing else
+        if argv.get(1).is_some_and(|a| a == "--hook") {
+            agent::pipe::hook();
+            return;
+        }
+        // `topbar --claude-hooks on|off`: run with the user's rights by the settings window and the uninstaller
+        if argv.get(1).is_some_and(|a| a == "--claude-hooks") {
+            let exe = std::env::current_exe().ok().filter(|_| argv.get(2).is_some_and(|a| a == "on"));
+            let done = agent::hooks::path().ok_or_else(|| "USERPROFILE is not set".to_string()).and_then(|p| agent::hooks::write(&p, exe.as_deref().and_then(|e| e.to_str())));
+            if let Err(e) = done {
+                MessageBoxW(null_mut(), wide(&e).as_ptr(), wide("topbar").as_ptr(), 0x30);
+                std::process::exit(1);
+            }
+            return;
+        }
         if let Some(id) = activate_request(&argv) {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started

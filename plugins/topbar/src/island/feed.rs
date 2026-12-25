@@ -6,6 +6,9 @@ use super::*;
 pub(crate) unsafe fn update() {
     if !on() {
         ST.with_borrow_mut(|s| (s.pinned, s.hover) = (false, false));
+        agent::CAN_SHOW.store(false, Relaxed);
+    } else if agent::hooks::installed() {
+        agent::pipe::serve(card::changed);
     }
     if ST.with_borrow(|s| s.hwnd.is_null()) {
         if !on() && !hud_on() && ST.with_borrow(|s| s.hud.is_none()) {

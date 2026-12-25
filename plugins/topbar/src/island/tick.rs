@@ -101,13 +101,18 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
-        let size = if on() {
+        let mut size = if on() {
             target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
         } else if s.hud.is_some() {
             Size::Hud
         } else {
             Size::Hidden
         };
+        if agent::lock().card.is_some() {
+            size = Size::Card; // it asks: over everything
+        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
+            size = Size::Agent;
+        }
         let wide = playing && !timer;
         let (tw, th) = dims(size, wide, m.is_some());
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
@@ -145,7 +150,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
-        let draw = animating || s.dirty || s.hover || t.saturating_sub(s.last_draw) >= every;
+        let draw = animating || s.dirty || s.hover || size == Size::Card || t.saturating_sub(s.last_draw) >= every;
         if draw {
             s.last_draw = t;
             s.dirty = false;
