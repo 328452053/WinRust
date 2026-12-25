@@ -124,7 +124,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
                 sort_column(h, list, c, asc);
             }
-            LVN_BEGINDRAG => {
+            code if code == LVN_BEGINDRAG || (code == LVN_BEGINRDRAG && !desk()) => {
                 let (_, _, paths) = selected();
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));

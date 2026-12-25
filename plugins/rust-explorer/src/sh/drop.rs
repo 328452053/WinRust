@@ -1,9 +1,9 @@
 use std::{ffi::c_void, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, hdrop_paths, takes_files, open_with_files, create_shortcut}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
+use super::{fileop::{has_virtual_files, paste_data_object}, drop_util::{DropAt, handle_right_drop, hdrop_paths, takes_files, open_with_files, create_shortcut}};
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
 
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -116,6 +116,7 @@ impl IDropTarget_Impl for DropT_Impl {
         self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
         self.virtual_files.set(paths.is_empty() && o.ok().is_ok_and(has_virtual_files));
         *self.dragged.borrow_mut() = paths;
+        self.right.set(k.contains(MK_RBUTTON));
         unsafe {
             self.offer(k, pt, e);
             if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
@@ -173,6 +174,12 @@ impl IDropTarget_Impl for DropT_Impl {
             self.notify_drop(&o, pt, DROPEFFECT_NONE);
             return Ok(());
         };
+        if self.right.get() {
+            if let Some(res) = handle_right_drop(self.main, o.ok()?, &self.dragged.borrow(), pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
+                unsafe { *e = res? };
+                return Ok(());
+            }
+        }
         if self.virtual_files.get() {
             // no files on disk (a mail attachment): the folder's own drop target writes them
             if let DropAt::Folder(dir) = &to {
@@ -270,7 +277,7 @@ pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Resu
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper, virtual_files: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default() }.into();
     unsafe { RegisterDragDrop(HWND(list), &t) }
 }
 
