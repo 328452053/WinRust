@@ -2,8 +2,9 @@ use crate::autostart::{
     autostart, autostart_handled, expected_autostart,
     fallback_allowed, fallback_commands, last_start, launch, mark_autostart_done,
     mark_session_value, may_end_explorer, missing_autostart, record_running, start_night_light,
-    startup_run,
+    startup_folder_ran, startup_run,
 };
+use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts};
 use crate::schedule;
 use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows, wide};
@@ -75,6 +76,10 @@ fn start_native_explorer() {
 
 pub(crate) fn overlay() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    if !claim_overlay_singleton() {
+        log("overlay already running: duplicate start skipped");
+        return;
+    }
     let policy = DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1));
     let replace = policy.replace;
     log(&format!("overlay start (replace explorer: {replace}, native desktop: {})", !policy.custom_desktop));
@@ -92,7 +97,7 @@ pub(crate) fn overlay() {
     let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
     start_night_light();
     schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
-    if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
+    start_topbar_fast();
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session).
     let hk = find_exe("reshell.exe");
@@ -100,7 +105,10 @@ pub(crate) fn overlay() {
     let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
-    if policy.custom_desktop && desktop.exists() && !up() { log(&format!("desktop spawn -> {:?}", quiet(&desktop).arg("--desktop").spawn().map(|_| ()))); }
+    if policy.custom_desktop && desktop.exists() && !up() {
+        let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
+        log(&format!("desktop spawn (user token) -> {ok}"));
+    }
     if replace {
         // Explorer is being replaced: this thread watches, the main one owns Win+D / Win+E
         thread::spawn(move || overlay_watch(policy, desktop, up));
@@ -135,7 +143,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let (mut kids, mut last) = (vec![], began);
     let mut seen_procs = std::collections::HashSet::new();
     loop {
-        thread::sleep(Duration::from_secs(3));
+        // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
+        // Explorer is ended; after that the slower 3 s watch is enough.
+        thread::sleep(if replace && !killed { Duration::from_secs(1) } else { Duration::from_secs(3) });
         schedule::apply(); // turns Night Light on and off at the user's times while the session runs
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();
@@ -147,19 +157,59 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             record_running(&mut seen_procs, &winrust_common::proc::list());
             let missing = missing_autostart(&expected, &seen_procs);
             last = last_start(&mut kids, winrust_common::proc::children(&winrust_common::proc::shell_explorers()), last, Instant::now());
-            if stable >= 3 && may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed()) {
-                log(&format!("autostart done (markers: {}, after {} s, last start {} s ago, not running: {:?})", startup_run(), began.elapsed().as_secs(), last.elapsed().as_secs(), missing));
+            // Full custom desktop: do not keep Explorer's shell (a second Progman window) alive for 35-90 s of serial
+            // autostart waiting while Wallpaper Engine attaches to it and is then torn down (#1232). Once our desktop and
+            // bar are up and stable, hand over, launch whatever Run/Startup entries are still missing ourselves, and write
+            // the session markers so neither ShellAppRuntime nor a later Explorer pass launches them a second time.
+            // Hand over within ~9-12 s instead of waiting 63-69 s for Explorer's serial WaitForInputIdle pass.
+            // Never switch before Explorer has at least begun its Startup-folder pass (or before the 12 s cap),
+            // and relaunch anything still missing on our own non-blocking threads below.
+            // Give Explorer's Run/Startup pass room to do its own job (fewer apps killed mid-start and relaunched by us):
+            // hand over early once every tracked app is already running, or at a 22 s cap instead of 12 s. Untracked
+            // entries (e.g. one updater) no longer block early handoff.
+            // Hand over as soon as the bar and the desktop have been stable for three checks in a row: waiting for
+            // Explorer's Run pass gained nothing (on the 12-25 13:24 boot it had started none of the 11 entries 24 s
+            // in) and the overlay starts every missing entry itself right after the handover.
+            let fast_handoff = policy.custom_desktop && stable >= 3;
+            if stable >= 3 && (fast_handoff || may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed())) {
+                log(&format!("handoff to WinRust desktop (markers: {}, fast: {fast_handoff}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
                 let ended = kill_shell_explorer();
                 killed = true;
-                // Explorer wrote its markers before the pass and may have been stopped in the middle of it: start what
-                // it never reached ourselves. Only once per session, and never when it had finished before we started.
                 if ended {
-                    let relaunch = fallback_allowed(handled, markers_at_start, last != began);
-                    record_running(&mut seen_procs, &winrust_common::proc::list());
-                    for c in fallback_commands(&list, &seen_procs, relaunch) {
-                        log(&format!("autostart fallback: {c}"));
-                        launch(&c);
+                    thread::sleep(Duration::from_millis(600));
+                    // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
+                    // its host window on the first try.
+                    let progman = unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) };
+                    if !progman.is_null() {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
+                        let mut res: usize = 0;
+                        unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                     }
+                    let relaunch = if fast_handoff { !handled } else { fallback_allowed(handled, markers_at_start, last != began) };
+                    let include_untracked_startup = fast_handoff && !startup_folder_ran();
+                    record_running(&mut seen_procs, &winrust_common::proc::list());
+                    let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
+                    // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
+                    // Engine before the other missed entries (stable sort keeps the Run order for the rest).
+                    missing_cmds.sort_by_key(|c| {
+                        let low = c.to_lowercase();
+                        !(low.contains("wallpaper32.exe") || low.contains("wallpaper64.exe"))
+                    });
+                    if !missing_cmds.is_empty() {
+                        // Launch missed entries on a worker thread with 0.8 s spacing: the heavy apps (WeChat, QQ,
+                        // AdGuard, WE, Clash, Creative Cloud) fired all at once would initialise in the same few
+                        // seconds and spike CPU/disk right when the user first clicks the desktop; spread them out,
+                        // bar/desktop stay responsive.
+                        thread::spawn(move || {
+                            for c in missing_cmds {
+                                log(&format!("autostart fallback: {c}"));
+                                launch(&c);
+                                thread::sleep(Duration::from_millis(800));
+                            }
+                        });
+                    }
+                    mark_autostart_done();
+                    mark_session_value("StartupHasBeenRun");
                     mark_session_value("WinRustAutostartDone");
                 }
             }
@@ -182,7 +232,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             log("overlay: the desktop keeps dying, left alone for 5 minutes");
             (desk_rest, dmiss) = (Instant::now() + PAUSE, 0);
         }
-        if dmiss >= 2 && Instant::now() >= desk_rest { log(&format!("desktop respawn -> {:?}", quiet(&desktop).arg("--desktop").spawn().map(|_| ()))); dmiss = 0; }
+        if dmiss >= 2 && Instant::now() >= desk_rest { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop respawn (user token) -> {ok}")); dmiss = 0; }
         // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
         // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
         // than one 3 s poll tick; the tick itself bounds how often we act.
@@ -203,7 +253,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             log("overlay: topbar keeps dying, system shell restored");
             return;
         }
-        log(&format!("topbar respawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); // a failed start counts as one of the tries
+        log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
+        start_topbar_fast();
         misses = 0;
     }
 }
