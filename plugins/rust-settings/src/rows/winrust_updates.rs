@@ -26,18 +26,21 @@ fn localize_saved_note(note: &str) -> String {
     }
 }
 
+fn filter_latest_version(raw_latest: Option<String>, installed_ver: Option<&str>) -> Option<String> {
+    let cur = installed_ver.and_then(winrust_common::install::parse_ver);
+    raw_latest.filter(|l| match (winrust_common::install::parse_ver(l), &cur) {
+        (Some(lv), Some(cv)) => lv > *cv,
+        (Some(_), None) => true,
+        (None, _) => false,
+    })
+}
+
 pub(super) fn current_wr_state() -> WrCheck {
     if let Some(c) = WR_CHECK.lock().unwrap().clone() {
         return c;
     }
     let (_ts, raw_latest, raw_note) = winrust_common::install::read_update_state();
-    let cur = winrust_common::install::installed_version().and_then(|v| winrust_common::install::parse_ver(&v));
-    let latest = raw_latest.filter(|l| {
-        match (winrust_common::install::parse_ver(l), &cur) {
-            (Some(lv), Some(cv)) => lv > *cv,
-            _ => true,
-        }
-    });
+    let latest = filter_latest_version(raw_latest, winrust_common::install::installed_version().as_deref());
     let note = if latest.is_none() && raw_note.starts_with("Update available:") {
         localize_saved_note("Up to date")
     } else {
@@ -58,7 +61,7 @@ pub(crate) fn maybe_auto_check_winrust() {
 }
 
 pub(crate) fn check_winrust_unelevated() {
-    let known = current_wr_state().latest;
+    let known = current_wr_state().latest.filter(|v| winrust_common::install::parse_ver(v).is_some());
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -78,7 +81,7 @@ pub(crate) fn check_winrust_unelevated() {
     std::thread::spawn(move || {
         let res = winrust_common::install::check_latest_unelevated(&installed);
         let next = match res {
-            Ok(Some(v)) => WrCheck {
+            Ok(Some(v)) if winrust_common::install::parse_ver(&v).is_some() => WrCheck {
                 busy: false,
                 is_error: false,
                 prog_label: None,
@@ -86,7 +89,7 @@ pub(crate) fn check_winrust_unelevated() {
                 latest: Some(v.clone()),
                 note: tf!("Доступно обновление: {v}", "Update available: {v}", ja: "利用可能な更新: {v}", pt: "Atualização disponível: {v}", zh: "有可用更新：{v}", es: "Actualización disponible: {v}", de: "Update verfügbar: {v}", fr: "Mise à jour disponible : {v}", tr: "Güncelleme mevcut: {v}", tw: "有可用更新：{v}", ko: "업데이트 가능: {v}", uk: "Доступне оновлення: {v}"),
             },
-            Ok(None) => WrCheck {
+            Ok(_) => WrCheck {
                 busy: false,
                 is_error: false,
                 prog_label: None,
@@ -154,11 +157,11 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
             String::new(),
             Cmd::WinRustUpdate,
         ));
-        if let Some(v) = &st.latest {
+        if let Some(v) = st.latest.as_deref().filter(|v| winrust_common::install::parse_ver(v).is_some()) {
             rows.push(Row::Item(
                 tf!("Обновить сейчас ({v})", "Update now ({v})", ja: "今すぐ更新 ({v})", pt: "Atualizar agora ({v})", zh: "立即更新 ({v})", es: "Actualizar ahora ({v})", de: "Jetzt aktualisieren ({v})", fr: "Mettre à jour maintenant ({v})", tr: "Şimdi güncelle ({v})", tw: "立即更新 ({v})", ko: "지금 업데이트 ({v})", uk: "Оновити зараз ({v})"),
                 String::new(),
-                Cmd::WinRustApply(v.clone()),
+                Cmd::WinRustApply(v.to_string()),
             ));
         }
         if stale_count > 0 {
@@ -225,5 +228,40 @@ pub(crate) fn winrust_notify_only_on() -> Option<bool> {
 
 pub(crate) fn set_winrust_notify_only(on: bool) {
     run_winrust(if on { "autoupdate notify on" } else { "autoupdate notify off" });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_latest_version_accepts_only_valid_newer_or_unknown_cur() {
+        assert_eq!(filter_latest_version(Some("v0.9.0".into()), Some("v0.8.9")).as_deref(), Some("v0.9.0"));
+        assert_eq!(filter_latest_version(Some("0.10.0".into()), Some("0.9.9")).as_deref(), Some("0.10.0"));
+        assert_eq!(filter_latest_version(Some("v0.8.9".into()), Some("v0.8.9")), None);
+        assert_eq!(filter_latest_version(Some("v0.8.8".into()), Some("v0.8.9")), None);
+        assert_eq!(filter_latest_version(Some("v0.9.0".into()), None).as_deref(), Some("v0.9.0"));
+        assert_eq!(filter_latest_version(Some("0.9.0".into()), Some("-")).as_deref(), Some("0.9.0"));
+        assert_eq!(filter_latest_version(None, Some("v0.8.9")), None);
+    }
+
+    #[test]
+    fn filter_latest_version_rejects_malformed_and_injected_values() {
+        for bad in [
+            "",
+            "v9.9.9 --lang=en",
+            "--lang=en",
+            " v0.9.0",
+            "v0.9.0 ",
+            "\"v0.9.0\"",
+            "v0.9.0\0",
+            "v0.9.0\n",
+            "v+0.9.0",
+            "arbitrary text",
+        ] {
+            assert_eq!(filter_latest_version(Some(bad.into()), Some("v0.8.9")), None, "installed Some: {bad:?}");
+            assert_eq!(filter_latest_version(Some(bad.into()), None), None, "installed None: {bad:?}");
+        }
+    }
 }
 
