@@ -111,7 +111,6 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
             let out = free_name(dir, &stem, true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
-                let _ = fs::remove_dir_all(&out); // the folder is the one just made for this archive
                 return Ok(JobProduct::None);
             }
             if let Err(e) = r { failed.push(format!("{}: {e}", a.display())); }
@@ -128,10 +127,7 @@ pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBu
     spawn(h, what, move |p| {
         p.set_current(&archive);
         let r = crate::zipx::extract_some_with(&archive, &names, &out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() });
-        if r.is_err() && p.cancelled() {
-            let _ = fs::remove_dir_all(&out); // made just now, for this
-            return Ok(JobProduct::None);
-        }
+        if r.is_err() && p.cancelled() { return Ok(JobProduct::None); }
         r.map_err(|e| format!("{}: {e}", archive.display()))?;
         Ok(JobProduct::Invalidate)
     })
@@ -172,13 +168,16 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
         // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP
+        let mut made = crate::zipx::Made::default();
+        made.add(out);
         let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
             let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };
             let path = if entry.is_directory() { path } else { crate::zipx::unused(path) };
+            made.add(&path);
             sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path)
         });
-        if p.cancelled() { return Err("cancelled".into()); }
+        if p.cancelled() { made.remove(); return Err("cancelled".into()); }
         return r.map_err(|e| e.to_string());
     }
     crate::zipx::extract(archive, out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() })

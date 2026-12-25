@@ -103,6 +103,8 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 mod deflate;
 mod huffman;
 mod inflate;
+mod made;
+pub use made::Made;
 mod pick;
 pub use pick::size_of;
 mod read;

@@ -217,10 +217,18 @@ pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: im
     extract_where(archive, out, chosen(names), total, step)
 }
 
-fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
+fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    let mut made = Made::default();
+    let r = unpack(archive, out, pick, total, step, &mut made);
+    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
+    r
+}
+
+fn unpack(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<String>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
     central_directory(&mut f, |name, e| entries.push((name.into_owned(), e))).map_err(|e| e.to_string())?;
+    made.add(out);
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     total(entries.iter().filter(|(name, _)| pick(name).is_some()).map(|(_, e)| e.usize).sum());
     let mut dirs = vec![];
@@ -228,6 +236,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         let Some(rel) = pick(&name) else { continue };
         let Some(path) = safe_path(out, &rel)? else { continue };
         if name.ends_with('/') || name.ends_with('\\') {
+            made.add(&path);
             fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;
             dirs.push((path, from_dos(e.time)));
             continue;
@@ -242,10 +251,11 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
+        let path = unused(path);
+        made.add(&path);
         if let Some(d) = path.parent() {
             fs::create_dir_all(d).map_err(ctx)?;
         }
-        let path = unused(path);
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {
