@@ -118,13 +118,23 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     if started.is_err() { BUSY.store(false, Relaxed); }
 }}
 
+/// The folder still holds exactly the names on screen (folded groups included): nothing but our own rename happened.
+fn same_names(fresh: &[Row]) -> bool {
+    let names: std::collections::HashSet<&str> = fresh.iter().map(|r| r.name.as_str()).collect();
+    ST.with_borrow(|st| {
+        let mut shown = st.rows.iter().filter(|r| !r.hdr).chain(st.hidden.iter().flatten());
+        let mut n = 0;
+        shown.all(|r| { n += 1; names.contains(r.name.as_str()) }) && n == names.len()
+    })
+}
+
 fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed)) }
 
 unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
     if !wm::LISTING.is_live(c.era) || c.sort != sorted_by() || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
     if c.now == SEEN_CHANGE.get() { return; }
-    if ABSORB_POLLS.get() > 0 { // our own rename's folder time landing late: take it, do not reload
+    if ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
         ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
         SEEN_CHANGE.set(c.now);
         return;
