@@ -146,6 +146,18 @@ pub(crate) fn long_path(p: &Path) -> Vec<u16> {
     prefix.encode_utf16().chain(wide[skip..].iter().copied()).collect()
 }
 
+/// Bytes one CopyFileExW progress callback adds to the job's byte count: `done` is the file's bytes so far and `high`
+/// its highest reading yet. Windows can report a smaller `done` than before (`CALLBACK_STREAM_SWITCH`, an NTFS alternate
+/// data stream) or a negative one (#2326), so only growth past `high` counts and `high` never falls. The bytes added
+/// while copying a file therefore sum to `high` = the `last` the caller ends with, which the `size.saturating_sub(state.1)`
+/// top-up and the `fetch_sub(state.1)` rollback both rely on.
+fn copied_step(high: &mut u64, done: i64) -> u64 {
+    let cur = done.max(0) as u64;
+    let step = cur.saturating_sub(*high);
+    *high = (*high).max(cur);
+    step
+}
+
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
 /// Only on separate SSDs (`unbuffered`): on a spinning disk unbuffered I/O makes the head seek between the small
 /// alternating reads of the source and writes of the copy, cutting a same-disk copy to ~58 MB/s where the cached
@@ -154,8 +166,7 @@ pub(super) fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: 
     use windows_sys::Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_NO_BUFFERING, CopyFileExW};
     unsafe extern "system" fn cb(_total: i64, done: i64, _st: i64, _sd: i64, _id: u32, _r: u32, _s: *mut core::ffi::c_void, _d: *mut core::ffi::c_void, data: *const core::ffi::c_void) -> u32 {
         let (prog, last) = unsafe { &mut *(data as *mut (&Progress, u64)) };
-        prog.bytes.fetch_add(done as u64 - *last, Relaxed);
-        *last = done as u64;
+        prog.bytes.fetch_add(copied_step(last, done), Relaxed);
         // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
         if !prog.wait() { 1 } else { 0 }
     }
@@ -212,3 +223,22 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
     spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::copied_step;
+
+    #[test]
+    fn copied_step_counts_growth_only_and_never_underflows() {
+        let mut high = 0;
+        assert_eq!(copied_step(&mut high, 40), 40, "the first report counts in full");
+        assert_eq!(copied_step(&mut high, 100), 60, "normal growth since the last report");
+        assert_eq!(copied_step(&mut high, 100), 0, "a repeat adds nothing");
+        assert_eq!(copied_step(&mut high, 60), 0, "a smaller report (stream switch) adds nothing");
+        assert_eq!(high, 100, "the high-water mark stays");
+        assert_eq!(copied_step(&mut high, -5), 0, "a negative report adds nothing");
+        assert_eq!(high, 100);
+        assert_eq!(copied_step(&mut high, 0), 0, "a reset adds nothing");
+        assert_eq!(copied_step(&mut high, 130), 30, "growth past the mark counts again");
+        assert_eq!(high, 130, "the steps added for the file total the high-water mark");
+    }
+}
