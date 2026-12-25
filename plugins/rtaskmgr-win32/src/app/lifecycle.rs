@@ -156,6 +156,9 @@ impl App {
 
     pub fn show_window(&self) {
         self.refresh_system_theme();
+        if self.hidden() {
+            self.fresh_rows();
+        }
         self.win.set_visible(true);
         if let Some(h) = self.win.handle.hwnd() {
             unsafe {
@@ -167,6 +170,26 @@ impl App {
         // up to 5 s old from the tray: fresh numbers right away
         self.last_tick.set(Instant::now());
         self.tick();
+    }
+
+    /// The window is back from the taskbar: the rows are as old as the moment it was minimized (`ticked` leaves them alone
+    /// while nothing shows), with programs that ended long ago. Now what is known, at once the fresh numbers.
+    pub fn on_restored(&self) {
+        self.fresh_rows();
+        if Self::speed_ms(self.data.borrow().cfg.speed).is_some() {
+            self.last_tick.set(Instant::now());
+            self.tick();
+        }
+    }
+
+    /// The list from the last reading, in its order of now: the one held for the pointer or the selection is over.
+    fn fresh_rows(&self) {
+        {
+            let mut ui = self.ui.borrow_mut();
+            ui.hold = None;
+            ui.rows.clear();
+        }
+        self.rebuild();
     }
 
     /// The first close: keep running in the tray, or quit? `None` = cancelled, the window stays.

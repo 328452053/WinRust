@@ -26,6 +26,7 @@ pub(crate) fn run_loop(app: Rc<App>) {
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
 
+    let minimized = std::cell::Cell::new(false);
     let a = app.clone();
     let _raw = nwg::bind_raw_event_handler(&app.win.handle, 0x10000, move |hwnd, msg, w, l| -> Option<isize> {
         match msg {
@@ -55,6 +56,9 @@ pub(crate) fn run_loop(app: Rc<App>) {
             WM_SIZE => {
                 if w == SIZE_RESTORED {
                     single::ensure_on_screen(hwnd);
+                }
+                if minimized.replace(w == SIZE_MINIMIZED) && w != SIZE_MINIMIZED {
+                    a.on_restored();
                 }
                 a.invalidate();
                 None
