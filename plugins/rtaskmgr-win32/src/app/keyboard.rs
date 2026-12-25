@@ -45,7 +45,7 @@ impl App {
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
         if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
-            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0) {
+            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.search.set_text(&text);
                     self.on_search_changed();
