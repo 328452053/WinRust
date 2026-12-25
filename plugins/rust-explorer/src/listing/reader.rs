@@ -84,7 +84,10 @@ fn opened(h: HWND, o: Opened) {
         return;
     }
     if !live { return; }
-    let Some(rows) = o.rows else { return }; // unreadable: the view stays as it is
+    let Some(rows) = o.rows else { // unreadable: the view stays as it is
+        if o.trail { ST.with_borrow_mut(|st| st.hist.skip(&o.dir, &st.dir)); }
+        return;
+    };
     let was = NAV.swap(o.trail, Relaxed);
     show_folder(h, o.dir.clone(), o.seen, rows, o.sort);
     NAV.store(was, Relaxed);

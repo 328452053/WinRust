@@ -451,6 +451,25 @@ mod tests {
     }
 
     #[test]
+    fn history_goes_past_a_folder_that_is_gone() {
+        let mut h = Hist::default();
+        for p in ["a", "gone", "b", "gone", "c"] { h.visit(p.into()); }
+        assert_eq!(h.back(), Some("gone".into())); // c stays on screen
+        h.skip(Path::new("gone"), Path::new("c"));
+        assert_eq!(h.back(), Some("b".into()));
+        assert_eq!(h.forward(), Some("c".into()));
+        h.back();
+        h.back();
+        h.skip(Path::new("gone"), Path::new("b"));
+        h.visit("x".into());
+        assert_eq!(h.v, ["a", "b", "x"].map(PathBuf::from));
+        h.back();
+        assert_eq!(h.forward(), Some("x".into()));
+        h.skip(Path::new("x"), Path::new("b")); // the same the other way
+        assert_eq!((h.back(), h.forward()), (Some("a".into()), Some("b".into())));
+    }
+
+    #[test]
     fn type_and_size_read_like_explorers() {
         // the tests run in Russian (lang!() in a test build), like Explorer's own Type column
         assert_eq!(type_text("x", true), "Папка с файлами");

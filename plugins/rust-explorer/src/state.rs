@@ -69,6 +69,13 @@ impl Hist {
     }
     pub(crate) fn back(&mut self) -> Option<PathBuf> { if self.pos > 0 { self.pos -= 1; Some(self.v[self.pos].clone()) } else { None } }
     pub(crate) fn forward(&mut self) -> Option<PathBuf> { if self.pos + 1 < self.v.len() { self.pos += 1; Some(self.v[self.pos].clone()) } else { None } }
+    /// Back or forward led to `gone`, which cannot be opened any more, and `shown` stays on screen: the trail stands there
+    /// again, without `gone`, so the next press goes past it.
+    pub(crate) fn skip(&mut self, gone: &Path, shown: &Path) {
+        if self.v.get(self.pos).is_none_or(|p| p != gone) { return; }
+        self.v.remove(self.pos);
+        if self.v.get(self.pos).is_none_or(|p| p != shown) { self.pos = self.pos.saturating_sub(1); }
+    }
 }
 
 // list: the active list (details / plain icon view, or glist when grouped icons are on); main_list: the virtual list;
