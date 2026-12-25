@@ -1,5 +1,5 @@
 use super::layout::{activate, fullscreen, hit, layout, make_menus};
-use super::media::{frac, load_subs, open_all, save_list, seek_to, set_rate, step, tick, toggle};
+use super::media::{frac, load_subs, open_all, save_list, seek_by, seek_to, set_rate, step, tick, toggle};
 use super::paint::{paint_main, paint_screen};
 use super::state::*;
 use crate::{draw, gui::*};
@@ -238,7 +238,17 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 layout(h);
             }
             25 => fullscreen(h, false),
+            26 => {
+                mute();
+                redraw(h);
+            }
             id @ 30..=35 => set_rate(RATES[id - 30]),
+            40 => seek_by(h, -5),
+            41 => seek_by(h, 5),
+            id @ 42..=43 => {
+                set_vol(volume() + if id == 42 { 0.05 } else { -0.05 });
+                redraw(h);
+            }
             _ => {}
             }
         }

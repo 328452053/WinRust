@@ -195,16 +195,19 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     label(dc, t!("Открыть…", "Open…", ja: "開く…", pt: "Abrir…", zh: "打开…", es: "Abrir…", de: "Öffnen…", fr: "Ouvrir…", tr: "Aç…", tw: "開啟…", uk: "Відкрити…"), r(g.open_btn.left + px(34), g.open_btn.top, g.open_btn.right - px(8), g.open_btn.bottom), c.text, 9, 400, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     // ---- previous / next ----
-    for (part, rect, dir) in [(Part::Prev, g.prev_btn, -1.0f32), (Part::Next, g.next_btn, 1.0f32)] {
-        let (bx, by) = ((rect.left + rect.right) as f32 / 2.0, (rect.top + rect.bottom) as f32 / 2.0);
+    let round_back = |part: Part, rect: &RECT| {
         if hot == part || pressed == Some(part) {
             let col = if pressed == Some(part) { c.active } else { c.hover };
             if sq {
-                draw::fill(dc, &rect, col);
+                draw::fill(dc, rect, col);
             } else {
-                g::circle(dc, bx, by, (rect.right - rect.left) as f32, col);
+                g::circle(dc, (rect.left + rect.right) as f32 / 2.0, (rect.top + rect.bottom) as f32 / 2.0, (rect.right - rect.left) as f32, col);
             }
         }
+    };
+    for (part, rect, dir) in [(Part::Prev, g.prev_btn, -1.0f32), (Part::Next, g.next_btn, 1.0f32)] {
+        let (bx, by) = ((rect.left + rect.right) as f32 / 2.0, (rect.top + rect.bottom) as f32 / 2.0);
+        round_back(part, &rect);
         prev_next_icon(dc, bx, by, dir, if hot == part { c.text } else { mix(c.text, c.dim, 0.25) });
     }
 
@@ -223,7 +226,8 @@ pub(super) fn paint_main(dc: HDC, rc: RECT) {
     // ---- volume ----
     let vol = volume();
     let hot_vol = hot == Part::Volume || drag == Some(Part::Volume);
-    speaker_icon(dc, g.vol_icon, if hot_vol { c.text } else { c.dim }, vol);
+    round_back(Part::Speaker, &g.vol_icon);
+    speaker_icon(dc, g.vol_icon, if hot_vol || hot == Part::Speaker { c.text } else { c.dim }, vol);
     let vmid = (g.vol.top + g.vol.bottom) / 2;
     let vtrack = r(g.vol.left, vmid - line_h / 2, g.vol.right, vmid + line_h / 2);
     g::round_fill(dc, vtrack, track_col, line_h);

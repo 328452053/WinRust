@@ -157,6 +157,9 @@ pub(super) fn hit(g: &Geom, x: i32, y: i32) -> Part {
     if draw::inside(&g.vol, pt) {
         return Part::Volume;
     }
+    if draw::inside(&g.vol_icon, pt) {
+        return Part::Speaker;
+    }
     if g.list_shown && draw::inside(&g.playlist, pt) {
         let top = g.playlist.top + px(45);
         if y >= top {
@@ -231,6 +234,10 @@ pub(super) fn activate(h: HWND, part: Part) {
         Part::Prev => step(h, -1),
         Part::Play => toggle(h),
         Part::Next => step(h, 1),
+        Part::Speaker => {
+            mute();
+            redraw(h);
+        }
         Part::Row(i) => {
             if let Some(p) = LIST.with_borrow(|l| l.get(i).cloned()) {
                 open(h, p);

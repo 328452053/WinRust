@@ -239,6 +239,18 @@ pub(super) fn frac(r: &RECT, x: i32) -> f32 {
     ((x - r.left) as f32 / w as f32).clamp(0.0, 1.0)
 }
 
+/// The part of the track, 0..1, that is `seconds` after `pos`, not past the ends; None = nothing to seek in.
+pub(super) fn moved(pos: i64, len: i64, seconds: i64) -> Option<f32> {
+    (len > 0).then(|| ((pos + seconds * TICKS) as f32 / len as f32).clamp(0.0, 1.0))
+}
+
+pub(super) fn seek_by(h: HWND, seconds: i64) {
+    if let Some(f) = moved(POS.get(), DUR.get(), seconds) {
+        seek_to(f);
+        redraw(h);
+    }
+}
+
 pub(super) fn seek_to(f: f32) {
     let f = f.clamp(0.0, 1.0);
     PROG.set(f);
