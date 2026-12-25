@@ -71,6 +71,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                             }
                         }
                         a.scroll = 0;
+                        a.armed_reset = false; // it was armed for the page shown before
                     });
                     InvalidateRect(hwnd, null(), 0);
                 }
