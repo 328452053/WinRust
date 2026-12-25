@@ -53,6 +53,10 @@ name = "install-sid"
 path = "src/install/sid.rs"
 
 [[test]]
+name = "install-journal"
+path = "src/install/journal/ops.rs"
+
+[[test]]
 name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
