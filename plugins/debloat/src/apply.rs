@@ -87,6 +87,15 @@ impl Log {
     fn cut(&self, len: u64) {
         let _ = OpenOptions::new().write(true).open(&self.1).and_then(|f| f.set_len(len));
     }
+
+    /// Logs an undo entry before `op` runs, and rolls it back if `op` returns `false`.
+    fn record(&mut self, entry: &str, op: impl FnOnce() -> bool) -> Result<bool, String> {
+        let before = self.len();
+        self.line(entry)?;
+        let ok = op();
+        if !ok { self.cut(before); }
+        Ok(ok)
+    }
 }
 
 /// The left-margin marker of an apply line: six columns in every language, so the text after it starts in the same column.
@@ -99,15 +108,18 @@ fn done(ok: bool) -> &'static str {
 }
 
 fn apply_services(list: &[(&str, &str)], log: &mut Log) -> Result<u32, String> {
+    apply_services_with(list, log, start_mode, winrust_common::svc::set_start, winrust_common::svc::stop)
+}
+
+fn apply_services_with(list: &[(&str, &str)], log: &mut Log, mut query: impl FnMut(&str) -> Option<&'static str>, mut set_start: impl FnMut(&str, &str) -> bool, mut stop: impl FnMut(&str) -> bool) -> Result<u32, String> {
     let mut failed = 0;
     for (svc, _) in list {
-        match start_mode(svc) {
+        match query(svc) {
             None => println!("{}", tf!("пропуск {0}: не найдена", "skip   {0}: not present", ja: "スキップ {0}: 見つかりません", pt: "ignorar {0}: não existe", zh: "跳过   {0}：不存在", es: "omite  {0}: no existe", de: "überspr. {0}: nicht vorhanden", fr: "ignoré   {0} : absent", tr: "atla   {0}: mevcut değil", tw: "略過   {0}：不存在", uk: "пропуск {0}: не знайдено", svc)),
             Some("disabled") => println!("{}", tf!("пропуск {0}: уже отключена", "skip   {0}: already disabled", ja: "スキップ {0}: すでに無効です", pt: "ignorar {0}: já está desativado", zh: "跳过   {0}：已禁用", es: "omite  {0}: ya deshabilitado", de: "überspr. {0}: bereits deaktiviert", fr: "ignoré   {0} : déjà désactivé", tr: "atla   {0}: zaten kapalı", tw: "略過   {0}：已停用", uk: "пропуск {0}: уже вимкнено", svc)),
             Some(mode) => {
-                log.line(&format!("svc|{svc}|{mode}"))?; // log BEFORE changing
-                let ok = winrust_common::svc::set_start(svc, "disabled");
-                winrust_common::svc::stop(svc);
+                let ok = log.record(&format!("svc|{svc}|{mode}"), || set_start(svc, "disabled"))?;
+                if ok { stop(svc); }
                 failed += !ok as u32;
                 println!("{}", tf!("{0}  {1}: {2} -> disabled", "{0}  {1}: {2} -> disabled", ja: "{0}  {1}: {2} -> disabled", pt: "{0}  {1}: {2} -> disabled", zh: "{0}  {1}: {2} -> disabled", es: "{0}  {1}: {2} -> deshabilitado", fr: "{0}  {1} : {2} -> désactivé", tr: "{0}  {1}: {2} -> kapalı", tw: "{0}  {1}：{2} -> disabled", uk: "{0}  {1}: {2} -> вимкнено", done(ok), svc, mode));
             }
@@ -131,8 +143,7 @@ fn apply_regs(list: &[(&str, &str, u32, &str)], log: &mut Log) -> Result<u32, St
             Val::Dword(d) => d.to_string(),
             Val::Missing => "-".into(),
         };
-        log.line(&format!("reg|{key}|{value}|{old}"))?;
-        let ok = reg_set(key, value, *data);
+        let ok = log.record(&format!("reg|{key}|{value}|{old}"), || reg_set(key, value, *data))?;
         failed += !ok as u32;
         println!("{}", tf!("{0}  {value} = {data}", "{0}  {value} = {data}", ja: "{0}  {value} = {data}", pt: "{0}  {value} = {data}", zh: "{0}  {value} = {data}", es: "{0}  {value} = {data}", tw: "{0}  {value} = {data}", uk: "{0}  {value} = {data}", done(ok)));
     }
@@ -146,8 +157,7 @@ fn apply_tasks(list: &[&str], log: &mut Log) -> Result<u32, String> {
             println!("{}", tf!("пропуск {t}: уже отключена", "skip   {t}: already disabled", ja: "スキップ {t}: すでに無効です", pt: "ignorar {t}: já está desativada", zh: "跳过   {t}：已禁用", es: "omite  {t}: ya deshabilitada", de: "überspr. {t}: bereits deaktiviert", fr: "ignoré   {t} : déjà désactivée", tr: "atla   {t}: zaten kapalı", tw: "略過   {t}：已停用", uk: "пропуск {t}: уже вимкнено"));
             continue;
         }
-        log.line(&format!("task|{t}"))?;
-        let ok = run("schtasks.exe", &["/change", "/tn", &t, "/disable"]).0;
+        let ok = log.record(&format!("task|{t}"), || run("schtasks.exe", &["/change", "/tn", &t, "/disable"]).0)?;
         failed += !ok as u32;
         println!("{}", tf!("{0}  {t}: отключена", "{0}  {t}: disabled", ja: "{0}  {t}: 無効にしました", pt: "{0}  {t}: desativada", zh: "{0}  {t}：已禁用", es: "{0}  {t}: deshabilitada", de: "{0}  {t}: deaktiviert", fr: "{0}  {t} : désactivée", tr: "{0}  {t}: kapatıldı", tw: "{0}  {t}：已停用", uk: "{0}  {t}: вимкнено", done(ok)));
     }
@@ -168,8 +178,6 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
     if task_enabled(WINGET_TASK).is_some() {
         println!("{}", tf!("пропуск {WINGET_TASK}: уже есть", "skip   {WINGET_TASK}: already there", ja: "スキップ {WINGET_TASK}: すでにあります", pt: "ignorar {WINGET_TASK}: já existe", zh: "跳过   {WINGET_TASK}：已存在", es: "omite  {WINGET_TASK}: ya existe", de: "überspr. {WINGET_TASK}: bereits vorhanden", fr: "ignoré   {WINGET_TASK} : déjà présent", tr: "atla   {WINGET_TASK}: zaten var", tw: "略過   {WINGET_TASK}：已存在", uk: "пропуск {WINGET_TASK}: уже є"));
     } else {
-        let before = log.len();
-        log.line(&format!("newtask|{WINGET_TASK}"))?;
         // as the signed-in user (winget is a per-user app), elevated so installers do not ask; no window (conhost --headless).
         // Nothing is looked up in folders the user can write (PATH, the WindowsApps alias, their PowerShell modules): a planted
         // winget.cmd there would run as administrator. winget.exe is taken from the installed package itself.
@@ -186,12 +194,9 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
              $p=New-ScheduledTaskPrincipal -UserId {user} -LogonType Interactive -RunLevel Highest; \
              Register-ScheduledTask -TaskPath '\\WinRust\\' -TaskName 'Update apps' -Action $a -Trigger $t -Settings $s -Principal $p -Force -ErrorAction Stop | Out-Null"
         );
-        let ok = ps(&script).0;
+        let ok = log.record(&format!("newtask|{WINGET_TASK}"), || ps(&script).0)?;
         println!("{}", tf!("{0}  {WINGET_TASK}: еженедельно winget upgrade --all (в воскресенье в 12:00 или при следующем запуске)", "{0}  {WINGET_TASK}: weekly winget upgrade --all (Sunday 12:00, or at the next start)", ja: "{0}  {WINGET_TASK}: 毎週 winget upgrade --all (日曜 12:00、または次回起動時)", pt: "{0}  {WINGET_TASK}: winget upgrade --all semanalmente (domingo às 12:00 ou na próxima inicialização)", zh: "{0}  {WINGET_TASK}：每周 winget upgrade --all（周日 12:00，或下次启动时）", es: "{0}  {WINGET_TASK}: winget upgrade --all semanal (domingo 12:00, o en el próximo inicio)", de: "{0}  {WINGET_TASK}: wöchentlich winget upgrade --all (sonntags 12:00 Uhr oder beim nächsten Start)", fr: "{0}  {WINGET_TASK} : mise à jour hebdomadaire avec winget upgrade --all (dimanche à 12 :00, ou au prochain démarrage)", tr: "{0}  {WINGET_TASK}: haftalık winget upgrade --all (Pazar 12.00 veya sonraki açılışta)", tw: "{0}  {WINGET_TASK}：每週執行 winget upgrade --all（週日 12:00，或於下次啟動時）", uk: "{0}  {WINGET_TASK}: щотижнево winget upgrade --all (щонеділі о 12:00 або під час наступного запуску)", done(ok)));
-        if !ok {
-            log.cut(before);
-            return Ok(1);
-        }
+        if !ok { return Ok(1); }
     }
     Ok(apply_services(&upd_services(), log)? + apply_tasks(UPD_TASKS, log)?)
 }
@@ -287,5 +292,100 @@ pub(crate) fn apply(g: Group) -> Result<(), String> {
     let failed = result?;
     println!("{}", tf!("\nИнформация для отмены сохранена в {}. Некоторые изменения вступят в силу после перезагрузки или выхода из учётной записи.", "\nUndo information saved to {}. Some changes need a reboot or sign-out.", ja: "\n元に戻す情報を {} に保存しました。一部の変更は再起動またはサインアウト後に有効になります。", pt: "\nInformações de desfazer salvas em {}. Algumas alterações exigem reiniciar ou sair da conta.", zh: "\n撤销信息已保存到 {}。部分更改需要重启或注销后生效。", es: "\nInformación para deshacer guardada en {}. Algunos cambios necesitan reiniciar o cerrar sesión.", de: "\nRückgängig-Informationen in {} gespeichert. Einige Änderungen erfordern einen Neustart oder eine Abmeldung.", fr: "\nInformations d’annulation enregistrées dans {}. Certaines modifications nécessitent un redémarrage ou une déconnexion.", tr: "\nGeri alma bilgisi {} konumuna kaydedildi. Bazı değişiklikler için yeniden başlatma veya oturumu kapatma gerekir.", tw: "\n還原資訊已儲存至 {}。部分變更需要重新啟動或登出後生效。", uk: "\nДані для скасування збережено у {}. Деякі зміни набудуть чинності після перезавантаження або виходу з облікового запису.", path.display()));
     if failed > 0 { Err(tf!("не удалось применить изменения: {failed} (запустите от администратора)", "{failed} change(s) failed (run as administrator)", ja: "{failed} 件の変更に失敗しました (管理者として実行してください)", pt: "falha em {failed} alteração(ões) (execute como administrador)", zh: "{failed} 项更改失败（请以管理员身份运行）", es: "fallaron {failed} cambio(s) (ejecuta como administrador)", de: "{failed} Änderung(en) fehlgeschlagen (als Administrator ausführen)", fr: "{failed} modification(s) échouée(s) (exécutez en tant qu’administrateur)", tr: "{failed} değişiklik başarısız (yönetici olarak aç)", tw: "{failed} 項變更失敗（請以系統管理員身分執行）", uk: "не вдалося застосувати зміни: {failed} (запустіть від імені адміністратора)")) } else { Ok(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn temp_log() -> (Log, PathBuf) {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = env::temp_dir().join(format!("winrust-debloat-apply-{}-{id}.txt", std::process::id()));
+        let f = OpenOptions::new().create(true).truncate(true).write(true).open(&path).unwrap();
+        drop(f);
+        let f = OpenOptions::new().create(true).append(true).open(&path).unwrap();
+        (Log(f, path.clone()), path)
+    }
+
+    #[test]
+    fn record_truncates_failed_entry_leaving_no_phantom_undo() {
+        let (mut log, path) = temp_log();
+        assert_eq!(log.len(), 0);
+        let ok = log.record(r"reg|HKLM\Example|Value|-", || {
+            assert_eq!(fs::read_to_string(&path).unwrap(), "reg|HKLM\\Example|Value|-\n");
+            false
+        }).unwrap();
+        assert!(!ok);
+        assert_eq!(log.len(), 0);
+        drop(log);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn record_keeps_only_succeeded_entries() {
+        let (mut log, path) = temp_log();
+        assert!(log.record(r"reg|HKLM\Example|First|-", || true).unwrap());
+        let after_first = log.len();
+        assert!(!log.record(r"task|\Vendor\Update", || false).unwrap());
+        assert_eq!(log.len(), after_first);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "reg|HKLM\\Example|First|-\n");
+
+        assert!(log.record("svc|DiagTrack|auto", || true).unwrap());
+        drop(log);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "reg|HKLM\\Example|First|-\nsvc|DiagTrack|auto\n");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn apply_services_skips_stop_and_rolls_back_when_set_start_fails() {
+        let (mut log, path) = temp_log();
+        let mut stopped = Vec::new();
+        let failed = apply_services_with(
+            &[("FailSvc", "why")],
+            &mut log,
+            |_| Some("auto"),
+            |_, _| false,
+            |svc| {
+                stopped.push(svc.to_owned());
+                true
+            },
+        ).unwrap();
+        assert_eq!(failed, 1);
+        assert!(stopped.is_empty());
+        assert_eq!(log.len(), 0);
+        drop(log);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "");
+        let _ = fs::remove_file(path);
+
+        let (mut log, path) = temp_log();
+        let mut stopped = Vec::new();
+        let failed = apply_services_with(
+            &[("Missing", ""), ("AlreadyOff", ""), ("OkSvc", ""), ("FailSvc", "")],
+            &mut log,
+            |svc| match svc {
+                "Missing" => None,
+                "AlreadyOff" => Some("disabled"),
+                "OkSvc" => Some("auto"),
+                "FailSvc" => Some("demand"),
+                _ => unreachable!(),
+            },
+            |svc, mode| {
+                assert_eq!(mode, "disabled");
+                svc == "OkSvc"
+            },
+            |svc| {
+                stopped.push(svc.to_owned());
+                true
+            },
+        ).unwrap();
+        assert_eq!(failed, 1);
+        assert_eq!(stopped, ["OkSvc"]);
+        drop(log);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "svc|OkSvc|auto\n");
+        let _ = fs::remove_file(path);
+    }
 }
 
