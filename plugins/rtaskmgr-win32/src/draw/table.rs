@@ -187,7 +187,7 @@ impl App {
         g.unclip();
 
         if ui.rows.is_empty() {
-            let msg = if ui.search.is_empty() { t!("Нет данных", "No data", ja: "データなし", pt: "Sem dados", zh: "无数据", es: "Sin datos", de: "Keine Daten", fr: "Aucune donnée", tr: "Veri yok", tw: "無資料", uk: "Немає даних") } else { t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено") };
+            let msg = empty_table_msg(page, d.ticks, &ui.search);
             g.text_center(R::new(area.l, area.t + g.px(30.0), area.r, area.t + g.px(70.0)), msg, Font::Ui, th.dim);
         }
 
@@ -196,4 +196,54 @@ impl App {
     }
 
     // ---------------- «Что тормозит» ----------------
+}
+
+fn empty_table_msg(page: Page, ticks: u32, search: &str) -> &'static str {
+    if !search.is_empty() {
+        t!("Ничего не найдено", "Nothing found", ja: "見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено")
+    } else if ticks == 0 && matches!(page, Page::Processes | Page::Users | Page::Details | Page::Services) {
+        t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "加载中…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…")
+    } else {
+        t!("Нет данных", "No data", ja: "データなし", pt: "Sem dados", zh: "无数据", es: "Sin datos", de: "Keine Daten", fr: "Aucune donnée", tr: "Veri yok", tw: "無資料", uk: "Немає даних")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_table_msg_shows_loading_only_before_first_tick_on_live_pages() {
+        for page in [Page::Processes, Page::Users, Page::Details, Page::Services] {
+            assert_eq!(empty_table_msg(page, 0, ""), "Загрузка…");
+            assert_eq!(empty_table_msg(page, 1, ""), "Нет данных");
+            assert_eq!(empty_table_msg(page, 0, "abc"), "Ничего не найдено");
+            assert_eq!(empty_table_msg(page, 1, "abc"), "Ничего не найдено");
+        }
+        for page in [Page::Startup, Page::History, Page::Rules, Page::Boost] {
+            assert_eq!(empty_table_msg(page, 0, ""), "Нет данных");
+            assert_eq!(empty_table_msg(page, 1, ""), "Нет данных");
+            assert_eq!(empty_table_msg(page, 0, "abc"), "Ничего не найдено");
+        }
+    }
+
+    #[test]
+    fn initial_frame_before_first_tick_builds_every_page_safely() {
+        let d = Data::new(crate::store::Settings::default());
+        assert_eq!(d.ticks, 0);
+        let expanded = std::collections::HashSet::new();
+        for page in [Page::Processes, Page::Users, Page::Details, Page::Services] {
+            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: default_sort(page) };
+            assert!(build_rows(&d, &ctx).is_empty(), "{page:?}");
+        }
+        let boost = BuildCtx { page: Page::Boost, search: "", expanded: &expanded, sort: default_sort(Page::Boost) };
+        assert!(!build_rows(&d, &boost).is_empty());
+        for page in [Page::Startup, Page::History, Page::Rules] {
+            let ctx = BuildCtx { page, search: "", expanded: &expanded, sort: default_sort(page) };
+            let _ = build_rows(&d, &ctx);
+        }
+        let items = crate::draw::perf_items(&d);
+        assert!(items.len() >= 2);
+        assert!(!d.hints().is_empty());
+    }
 }

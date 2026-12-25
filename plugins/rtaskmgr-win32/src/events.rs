@@ -17,7 +17,7 @@ fn xy(l: isize) -> (i32, i32) {
 }
 
 
-pub(crate) fn run_loop(app: Rc<App>) {
+pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     // global hotkey (default Ctrl+Alt+T), changeable in rust-shortcuts
     let hwnd = app.win.handle.hwnd().unwrap();
     sync_hotkey(hwnd);
@@ -200,13 +200,6 @@ pub(crate) fn run_loop(app: Rc<App>) {
             _ => {}
         }
     });
-    // started by a hotkey or another process: Windows may keep it behind the app in front (#272)
-    if app.win.visible() {
-        if let Some(h) = app.win.handle.hwnd() {
-            winrust_common::fg::force(h as _);
-        }
-    }
-
     // Enter — запустить, Esc — закрыть: клавиши приходят в поле ввода, до окна они не доходят
     let a = app.clone();
     let _run_keys = nwg::bind_raw_event_handler(&app.run_input.handle, 0x10001, move |_hwnd, msg, w, _l| -> Option<isize> {
@@ -235,5 +228,16 @@ pub(crate) fn run_loop(app: Rc<App>) {
         }
     })
     .unwrap();
+    if show {
+        // Show only after theme and paint/GATHERED handlers are bound so the first frame paints immediately
+        // while tick 1 runs in the background (#2298).
+        app.win.set_visible(true);
+        single::ensure_on_screen(hwnd);
+        // started by a hotkey or another process: Windows may keep it behind the app in front (#272)
+        winrust_common::fg::force(hwnd as _);
+    }
+    app.last_tick.set(std::time::Instant::now());
+    app.tick();
+    app.apply_speed(); // сохранённая частота обновления (в том числе «Приостановлено»)
     nwg::dispatch_thread_events();
 }

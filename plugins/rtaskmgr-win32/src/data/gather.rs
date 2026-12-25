@@ -60,7 +60,8 @@ impl Data {
         lock(&self.src)
     }
 
-    /// Один такт целиком в этом потоке: первый такт окна (до показа ждать некого) и тесты.
+    /// Один такт целиком в этом потоке: только для тестов.
+    #[cfg(test)]
     pub fn refresh(&mut self) -> Vec<String> {
         let g = gather(&self.sources());
         self.apply(g)
@@ -78,5 +79,33 @@ impl Data {
             }
             warm::Ready::Failed => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_and_second_ticks_run_on_worker_thread_without_sync_refresh() {
+        let mut d = Data::new(crate::store::Settings::default());
+        assert_eq!(d.ticks, 0);
+
+        let src = d.sources();
+        let g1 = std::thread::spawn(move || gather(&src)).join().unwrap();
+        d.apply(g1);
+        assert_eq!(d.ticks, 1);
+        assert!(d.procs.len() > 20);
+        assert!(d.procs.iter().any(|p| p.pid == std::process::id()));
+        assert!(d.mem_total > 0);
+        assert!(d.series.cpu.is_empty());
+
+        let src = d.sources();
+        let g2 = std::thread::spawn(move || gather(&src)).join().unwrap();
+        d.apply(g2);
+        assert_eq!(d.ticks, 2);
+        assert_eq!(d.series.cpu.len(), 1);
+        assert!(d.meminfo.processes > 0);
+        assert!(!d.hints().is_empty());
     }
 }

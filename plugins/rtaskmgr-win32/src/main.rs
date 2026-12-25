@@ -176,7 +176,7 @@ fn main() {
 
     let mut win = nwg::Window::default();
     nwg::Window::builder()
-        .flags(if hidden { nwg::WindowFlags::MAIN_WINDOW } else { nwg::WindowFlags::MAIN_WINDOW | nwg::WindowFlags::VISIBLE })
+        .flags(nwg::WindowFlags::MAIN_WINDOW)
         .icon(Some(&icon_big))
         .size((cfg.size.0 as i32, cfg.size.1 as i32))
         .position(single::usable_position(cfg.pos, cfg.size.0 as i32, scale))
@@ -186,7 +186,6 @@ fn main() {
     // метка окна: по ней второй запуск находит это окно, не открывая доступ к процессу (UAC-граница)
     if let Some(h) = win.handle.hwnd() {
         single::mark_window(h);
-        single::ensure_on_screen(h);
     }
     let mut search = nwg::TextInput::default();
     nwg::TextInput::builder()
@@ -266,9 +265,6 @@ fn main() {
             _ => {}
         }
     }
-    app.tick();
-    app.apply_speed(); // сохранённая частота обновления (в том числе «Приостановлено»)
-
-
-    events::run_loop(app);
+    app.rebuild();
+    events::run_loop(app, !hidden);
 }

@@ -201,12 +201,6 @@ impl App {
             let ui = self.ui.borrow();
             self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
         }
-        let first = self.data.borrow().ticks == 0;
-        if first {
-            let notes = self.data.borrow_mut().refresh(); // the window is not shown yet: it opens with its list filled
-            self.ticked(notes);
-            return;
-        }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {
             let (src, hwnd) = (self.data.borrow_mut().sources(), self.win.handle.hwnd().map_or(0, |h| h as usize));
