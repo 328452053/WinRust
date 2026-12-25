@@ -152,7 +152,8 @@ fn cmd_ok(prog: &str, args: &[&str]) -> Result<(), u32> {
 const SELF_NAME: &str = "RTaskMgr";
 
 pub fn self_autostart() -> bool {
-    reg::get_text(&format!(r"HKCU\{}", startup::RUN_KEY), SELF_NAME).is_some()
+    // the Startup page and Windows' settings turn an entry off with a mark of its own and leave the value
+    reg::get_text(&format!(r"HKCU\{}", startup::RUN_KEY), SELF_NAME).is_some() && startup::is_approved(Scope::HkcuRun, SELF_NAME)
 }
 
 /// Добавляет/убирает саму программу в автозагрузке текущего пользователя (запуск сразу в трей).
@@ -165,6 +166,9 @@ pub fn set_self_autostart(on: bool, exe: &str) -> bool {
         unsafe { RegDeleteValueW(k, w(SELF_NAME).as_ptr()) }
     };
     unsafe { RegCloseKey(k) };
+    if on && !startup::is_approved(Scope::HkcuRun, SELF_NAME) {
+        let _ = startup::set_approved(Scope::HkcuRun, SELF_NAME, true);
+    }
     rc == 0 || !on // удалить отсутствующее значение — тоже успех
 }
 
