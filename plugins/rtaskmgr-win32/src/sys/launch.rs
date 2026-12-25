@@ -2,7 +2,7 @@ use std::ptr::null_mut;
 use winapi::um::{
     errhandlingapi::GetLastError,
     handleapi::CloseHandle,
-    winnt::{HANDLE, PROCESS_QUERY_LIMITED_INFORMATION},
+    winnt::{HANDLE, PROCESS_QUERY_LIMITED_INFORMATION, TOKEN_ELEVATION_TYPE, TokenElevationTypeLimited},
 };
 use super::{wide, process::with_proc};
 
@@ -16,10 +16,32 @@ pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
-/// Запускает запланированную задачу `rtaskmgr` (её регистрирует установщик, уровень "Highest"): та же программа
-/// с правами администратора и без окна UAC. false — задачи нет или она не запустилась.
+fn elevation_type() -> Option<TOKEN_ELEVATION_TYPE> {
+    use winapi::um::{processthreadsapi::{GetCurrentProcess, OpenProcessToken}, securitybaseapi::GetTokenInformation, winnt::{TOKEN_QUERY, TokenElevationType}};
+    let mut token = null_mut();
+    let mut kind: TOKEN_ELEVATION_TYPE = 0;
+    let mut len = 0;
+    unsafe {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return None;
+        }
+        let ok = GetTokenInformation(token, TokenElevationType, (&mut kind as *mut TOKEN_ELEVATION_TYPE).cast(), size_of::<TOKEN_ELEVATION_TYPE>() as u32, &mut len);
+        CloseHandle(token);
+        (ok != 0).then_some(kind)
+    }
+}
+
+// For a standard user "Highest" starts another standard instance, which would request the task again.
+fn can_elevate_via_task(kind: Option<TOKEN_ELEVATION_TYPE>) -> bool {
+    kind == Some(TokenElevationTypeLimited)
+}
+
+/// Запускает задачу `rtaskmgr` только для администратора с ограниченным токеном.
 pub fn run_elevated_task() -> bool {
     use std::os::windows::process::CommandExt;
+    if !can_elevate_via_task(elevation_type()) {
+        return false;
+    }
     std::process::Command::new("schtasks").args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
@@ -183,6 +205,15 @@ pub fn run_unelevated(donors: &[u32], cmdline: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_limited_split_token_can_use_the_highest_task() {
+        use winapi::um::winnt::{TokenElevationTypeDefault, TokenElevationTypeFull};
+        assert!(!can_elevate_via_task(Some(TokenElevationTypeDefault)));
+        assert!(!can_elevate_via_task(Some(TokenElevationTypeFull)));
+        assert!(!can_elevate_via_task(None));
+        assert!(can_elevate_via_task(Some(TokenElevationTypeLimited)));
+    }
 
     #[test]
     fn a_typed_line_is_split_into_program_and_arguments() {
