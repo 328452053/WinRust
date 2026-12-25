@@ -10,7 +10,8 @@
 //! the program gets the session's own token, borrowed from sihost.exe (or Explorer), so it can still ask UAC for more.
 //! `runas /trustlevel:0x20000` made a "basic user" token out of the caller's admin one instead, and UAC cannot raise that:
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (WinRust Disk relaunched
-//! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
+//! itself that way forever). Elevated callers only fall back to `runas /trustlevel` when no session token can be
+//! borrowed; unelevated callers start executables directly (with ShellExecuteW for apps that ask UAC).
 
 mod job;
 mod lnk;
@@ -39,7 +40,6 @@ pub fn args() -> impl Iterator<Item = String> {
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
 pub fn program(target: &str) -> bool {
-    use std::os::windows::process::CommandExt;
     let target = target.trim().trim_matches('"');
     if target.is_empty() {
         return false;
@@ -57,36 +57,28 @@ pub fn program(target: &str) -> bool {
     }
     if matches!(ext_of(target).as_str(), "exe" | "com" | "scr") {
         let exe = exe_target(target);
+        let dir = exe_dir(Path::new(&exe));
         if elevated() {
-            return as_session_user(&format!("\"{exe}\""), exe_dir(Path::new(&exe)).as_deref())
-                || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok();
+            return as_session_user(&format!("\"{exe}\""), dir.as_deref()) || runas_basic(&exe, dir.as_deref());
         }
-        // Task Manager asks an admin for elevation ("highestAvailable"): a limited token cannot start it, and runas
-        // fails after it has started, so nothing happened without rtaskmgr-win32 (#1000)
-        if Path::new(target).file_name().is_some_and(|n| n.eq_ignore_ascii_case("taskmgr.exe")) {
-            return shell_execute(&system_program(target));
-        }
-        if Command::new(system_program("runas")).args(["/trustlevel:0x20000", &exe]).creation_flags(NO_WINDOW).spawn().is_ok() {
-            return true;
-        }
+        return create_process(&format!("\"{exe}\""), dir.as_deref()) || shell_execute(&exe);
     }
     let ext = ext_of(target);
     if matches!(ext.as_str(), "bat" | "cmd" | "msc") && elevated() {
         // never with the caller's admin rights: no ShellExecute fallback here
         let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
-        return as_session_user(&line, None) || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &line]).creation_flags(NO_WINDOW).spawn().is_ok();
+        return as_session_user(&line, None) || runas_basic(&line, None);
     }
     shell_execute(target)
 }
 
 /// Starts an executable with arguments using the desktop user's normal token.
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
-    use std::{os::windows::process::CommandExt, process::Stdio};
+    use std::process::Stdio;
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = args_cmdline(exe, args);
-        return as_session_user(&cmdline, dir.as_deref())
-            || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).current_dir_opt(dir.as_deref()).spawn().is_ok();
+        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
     }
     let mut c = Command::new(exe);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -168,13 +160,27 @@ pub fn open_files_with(exe: &str, args: &str, files: &[String]) -> bool {
     started
 }
 
+/// Elevated fallback when no session token can be borrowed: `runas /trustlevel:0x20000` with detached stdio so
+/// callers that ran `FreeConsole()` do not fail `Command::spawn` with `ERROR_INVALID_HANDLE`.
+fn runas_basic(arg: &str, dir: Option<&Path>) -> bool {
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    Command::new(system_program("runas"))
+        .args(["/trustlevel:0x20000", arg])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .current_dir_opt(dir)
+        .spawn()
+        .is_ok()
+}
+
 fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> bool {
-    use std::os::windows::process::CommandExt;
     // a shortcut's Start in wins over the program's own folder; a console program gets neither
     let dir = start_in.map(Path::to_path_buf).or_else(|| exe_dir(Path::new(exe)));
     if elevated() {
         // never the bar's own rights, and no ShellExecute fallback (it would start an app that wants admin silently elevated)
-        return as_session_user(line, dir.as_deref()) || Command::new(system_program("runas")).args(["/trustlevel:0x20000", line]).creation_flags(NO_WINDOW).current_dir_opt(dir.as_deref()).spawn().is_ok();
+        return as_session_user(line, dir.as_deref()) || runas_basic(line, dir.as_deref());
     }
     // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
     create_process(line, dir.as_deref()) || shell_execute_args(exe, params)
@@ -191,8 +197,8 @@ fn create_process(line: &str, cwd: Option<&Path>) -> bool {
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut cmd: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        let dir_w: Vec<u16> = cwd.map(|p| p.to_string_lossy().encode_utf16().chain([0]).collect()).unwrap_or_default();
-        let dir_ptr = if dir_w.is_empty() { std::ptr::null() } else { dir_w.as_ptr() };
+        let dir_w = session::cwd_wide(cwd);
+        let dir_ptr = dir_w.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
         let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), dir_ptr, &si, &mut pi) != 0;
         if ok {
             CloseHandle(pi.hProcess);
@@ -212,8 +218,7 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = format!("{} {args}", quoted_arg(&exe.to_string_lossy()));
-        return as_session_user(&cmdline, dir.as_deref())
-            || Command::new(system_program("runas")).args(["/trustlevel:0x20000", &cmdline]).creation_flags(NO_WINDOW).current_dir_opt(dir.as_deref()).spawn().is_ok();
+        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
     }
     let mut c = Command::new(exe);
     c.raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

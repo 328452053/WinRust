@@ -79,14 +79,17 @@ unsafe fn create_under(parent: HANDLE, line: &str, app: bool, cwd: Option<&std::
         if InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &mut size) == 0 {
             return false;
         }
+        // the program's own folder when the caller has one (#2510), else the target user's, as CreateProcessWithTokenW would
+        let mut dir = super::session::cwd_wide(cwd);
         let mut env = null_mut();
         let mut tok: HANDLE = null_mut();
         if app && OpenProcessToken(parent, TOKEN_QUERY | TOKEN_DUPLICATE, &mut tok) != 0 {
             CreateEnvironmentBlock(&mut env, tok, 0);
+            if dir.is_none() {
+                dir = super::session::token_profile_dir(tok);
+            }
             CloseHandle(tok);
         }
-        // the program's own folder when the caller has one (#2510), else the user's, as CreateProcessWithTokenW would
-        let dir = cwd.map(|d| wide(&d.to_string_lossy())).or_else(|| std::env::var("USERPROFILE").ok().filter(|_| app).map(|d| wide(&d)));
         let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | if app { CREATE_NEW_CONSOLE } else { CREATE_NO_WINDOW };
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let ok = UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS as usize, (&raw const parent).cast(), size_of::<HANDLE>(), null_mut(), null()) != 0
