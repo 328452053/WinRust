@@ -14,7 +14,20 @@ pub(super) unsafe extern "system" fn screen_proc(h: HWND, msg: u32, wp: WPARAM, 
     match msg {
         WM_ERASEBKGND => 1,
         WM_PAINT => {
-            draw::paint(h, paint_screen);
+            // the video keeps its frame here, also while it is paused; our own paint would cover it with black
+            let video = SCREEN.with_borrow(|s| *s == ScreenKind::Video);
+            if let Some(p) = player().filter(|_| video) {
+                unsafe {
+                    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                    let dc = BeginPaint(h, &mut ps);
+                    if p.UpdateVideo().is_err() {
+                        draw::fill(dc, &ps.rcPaint, 0);
+                    }
+                    EndPaint(h, &ps);
+                }
+            } else {
+                draw::paint(h, paint_screen);
+            }
             0
         }
         WM_LBUTTONDOWN => {
