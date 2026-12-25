@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::cell::{Cell, RefCell};
 use winrust_common::{reg, t};
 
+mod address;
 mod multi;
 mod ops;
 mod value;
@@ -175,9 +176,9 @@ pub(super) fn select_value(name: &str) -> bool {
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
-            PATH.set(ctl(h, "EDIT", "", (ES_READONLY | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, 1) as isize);
             TREE.set(tree(h, 2) as isize);
             LIST.set(list(h, 3, &[(t!("Имя", "Name", tw: "名稱", uk: "Ім'я", es: "Nombre", fr: "Nom", de: "Name", tr: "Ad"), 200), (t!("Тип", "Type", tw: "類型", uk: "Тип", es: "Tipo", fr: "Type", de: "Typ", tr: "Tür"), 130), (t!("Значение", "Data", tw: "資料", uk: "Значення", es: "Datos", fr: "Données", de: "Daten", tr: "Veri"), 420)]) as isize);
+            PATH.set(address::create(h) as isize); // after the tree: that one has the focus at the start
             for (name, _) in ROOTS {
                 node(tree_h(), 0, name, 0, true);
             }
@@ -250,7 +251,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             21 => find(h, true),
             22 => find(h, false),
-            23 => STOP.store(true, Ordering::Relaxed),
+            23 => {
+                STOP.store(true, Ordering::Relaxed);
+                address::restore();
+            }
+            24 => address::focus(),
             _ => {}
         },
         FOUND => {
@@ -281,7 +286,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 pub fn run() {
     let h = window("wintools-regedit", t!("Редактор реестра", "Registry Editor", tw: "登錄編輯程式", uk: "Редактор реєстру", es: "Editor del Registro", fr: "Éditeur du Registre", de: "Registrierungs-Editor", tr: "Kayıt Defteri Düzenleyicisi"), 960, 600, proc, MAIN, 0);
     keep_focus(h);
-    crate::gui::run(h, &[(false, VK_F5, 2), (true, b'F' as u16, 21), (false, VK_F3, 22), (false, VK_ESCAPE, 23), (false, VK_F2, 19)]);
+    crate::gui::run(h, &[(false, VK_F5, 2), (true, b'F' as u16, 21), (true, b'L' as u16, 24), (false, VK_F3, 22), (false, VK_ESCAPE, 23), (false, VK_F2, 19)]);
 }
 
 #[cfg(test)]
