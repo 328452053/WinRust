@@ -83,7 +83,7 @@ pub(super) fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Re
 /// A file or folder to create: (source, path relative to the destination, size; None = folder).
 pub(super) type Entry = (PathBuf, PathBuf, Option<u64>);
 
-pub(super) fn is_folder_link(p: &Path) -> bool {
+pub fn is_folder_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()))
 }
 

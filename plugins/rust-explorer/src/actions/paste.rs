@@ -87,6 +87,8 @@ thread_local! {
 
 /// Our own copier can take `paths` into `dir` directly: no name clash other than the items themselves, and writable.
 fn direct_copy(paths: &[PathBuf], dir: &PathBuf, cut: bool) -> bool {
+    // our copier leaves folder links out (no loops): one copied on its own goes to the shell, which copies what it shows
+    if !cut && paths.iter().any(|p| jobs::is_folder_link(p)) { return false; }
     !(cut && paths.iter().all(|p| jobs::same_volume(p, dir))) && jobs::can_fast_copy(paths, dir) && !jobs::clashes(paths, dir) && jobs::writable(dir)
 }
 
@@ -205,6 +207,22 @@ mod tests {
         assert!(!folder_merge(&[], dest));
         from.push(PathBuf::from(r"\\server\share\other"));
         assert!(!folder_merge(&from, dest));
+    }
+
+    #[test]
+    fn a_folder_link_is_not_left_to_our_copier() {
+        use std::os::windows::process::CommandExt;
+        let d = std::env::temp_dir().join(format!("rx-linkcopy-{}", std::process::id()));
+        let (real, link, to) = (d.join("real"), d.join("link"), d.join("to"));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&real).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(&link).arg(&real).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+        assert!(direct_copy(std::slice::from_ref(&real), &to, false));
+        assert!(!direct_copy(&[real, link.clone()], &to, false));
+        let _ = fs::remove_dir(&link);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
