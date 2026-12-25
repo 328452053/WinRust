@@ -8,6 +8,7 @@ use winapi::um::{
 };
 use winrust_common::{reg, startup::{self, Scope}};
 
+mod apps;
 mod boot_log;
 mod sources;
 
@@ -32,9 +33,9 @@ static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| [
 ]);
 
 pub struct Item {
-    pub name: String, // имя значения реестра или имя файла; путь задачи; имя службы
+    pub name: String, // имя значения реестра или имя файла; путь задачи; имя службы; Store app: its title
     pub command: String,
-    pub source: usize, // индекс в SOURCES, либо TASK / SERVICE
+    pub source: usize, // индекс в SOURCES, либо TASK / SERVICE / APP
     pub enabled: bool,
 }
 
@@ -42,18 +43,21 @@ pub struct Item {
 pub const TASK: usize = 5;
 /// Сторонняя служба с автозапуском (не из папки Windows).
 pub const SERVICE: usize = 6;
+/// A startup task of a Store (packaged) app.
+pub const APP: usize = 7;
 
 impl Item {
     pub fn source_label(&self) -> &'static str {
         match self.source {
             TASK => t!("Планировщик заданий (при входе или загрузке)", "Task Scheduler (at sign-in or boot)", ja: "タスク スケジューラ (サインイン時または起動時)", pt: "Agendador de Tarefas (no logon ou na inicialização)", zh: "任务计划程序（登录或启动时）", es: "Programador de tareas (al iniciar sesión o arrancar)", de: "Aufgabenplanung (bei Anmeldung oder Start)", fr: "Planificateur de tâches (à l’ouverture de session ou au démarrage)", tr: "Görev Zamanlayıcı (oturum açılışında veya sistem açılışında)", tw: "工作排程器（登入或開機時）", uk: "Планувальник завдань (під час входу або завантаження)"),
             SERVICE => t!("Служба с автозапуском (отключение = запуск вручную)", "Auto-start service (disabling = manual start)", ja: "自動開始サービス (無効にすると手動開始)", pt: "Serviço de início automático (desativar = início manual)", zh: "自动启动服务（禁用 = 手动启动）", es: "Servicio de inicio automático (deshabilitar = inicio manual)", de: "Dienst mit Autostart (Deaktivieren = manueller Start)", fr: "Service à démarrage automatique (la désactivation entraîne un démarrage manuel)", tr: "Otomatik hizmet (devre dışı bırakılınca elle başlar)", tw: "自動啟動服務（停用 = 手動啟動）", uk: "Служба з автозапуском (вимкнення = запуск вручну)"),
+            APP => t!("Приложение из Store", "Store app", ja: "ストア アプリ", pt: "Aplicativo da Store", zh: "应用商店应用", cs: "Aplikace ze Storu", es: "Aplicación de la Store", de: "Store-App", fr: "Application du Store", tr: "Mağaza uygulaması", tw: "市集應用程式", ko: "스토어 앱", uk: "Застосунок зі Store"),
             i => SOURCES[i].label,
         }
     }
     /// Для HKLM, задач и служб нужны права администратора.
     pub fn needs_admin(&self) -> bool {
-        self.source >= TASK || SOURCES[self.source].scope.is_hklm()
+        self.source != APP && (self.source >= TASK || SOURCES[self.source].scope.is_hklm())
     }
     /// Имя исполняемого файла в нижнем регистре (для сопоставления с журналом загрузки).
     pub fn exe_name(&self) -> Option<String> {
@@ -61,6 +65,9 @@ impl Item {
         Some(exe.rsplit(['\\', '/']).next()?.to_lowercase())
     }
     pub fn key(&self) -> String {
+        if self.source == APP {
+            return format!("{APP}|{}|{}", self.name, self.command); // the title alone may repeat
+        }
         format!("{}|{}", self.source, self.name)
     }
 }
@@ -82,6 +89,7 @@ pub(super) fn from_utf16_bytes(b: &[u8]) -> String {
 pub fn list() -> Vec<Item> {
     let mut out = tasks();
     out.extend(services());
+    out.extend(apps::apps().into_iter().map(|a| a.1));
     for (i, s) in SOURCES.iter().enumerate() {
         if let Some(path) = s.scope.run_path() {
             for (name, command) in startup::parse_run_values(&reg::values(&path)) {
@@ -105,6 +113,7 @@ pub fn list() -> Vec<Item> {
 /// Err(код Win32) — например 5 (нет прав) для HKLM без администратора.
 pub fn set_enabled(it: &Item, on: bool) -> Result<(), u32> {
     match it.source {
+        APP => return apps::set(it, on),
         TASK => return cmd_ok("schtasks.exe", &["/change", "/tn", &it.name, if on { "/enable" } else { "/disable" }]),
         SERVICE => {
             // отложенный автозапуск помним в значении SVC_OFF (2), иначе включение сделало бы его обычным
@@ -220,6 +229,11 @@ mod tests {
         assert_eq!(log.slow, vec![("steam client service".to_string(), "Steam".to_string(), 3000), ("onedrive.exe".to_string(), "Microsoft OneDrive".to_string(), 2100)]);
         let it = Item { name: "OneDrive".into(), command: r#""C:\Users\a\OneDrive.exe" /background"#.into(), source: 0, enabled: true };
         assert_eq!(boot_impact(&it, &log), Some(2100));
+        // two Store apps may have the same title: their rows are told apart by the program, and the user's own state needs no administrator
+        let app = |dir: &str| Item { name: "OneDrive".into(), command: format!(r#""C:\{dir}\OneDrive.exe""#), source: APP, enabled: true };
+        assert_ne!(app("A").key(), app("B").key());
+        assert!(!app("").needs_admin() && Item { source: SERVICE, ..app("") }.needs_admin());
+        assert_eq!(boot_impact(&app(""), &log), Some(2100));
         assert_eq!(parse_boot_log(""), BootLog::default());
     }
 
