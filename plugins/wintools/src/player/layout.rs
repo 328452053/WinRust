@@ -187,6 +187,9 @@ pub(super) fn make_menus() {
                 let kind = MF_OWNERDRAW | if id == 0 { MF_SEPARATOR } else { 0 };
                 AppendMenuW(m, kind, id, theme::add_menu_label(&label) as *const u16);
             }
+            if GetMenuState(m, 30, MF_BYCOMMAND) != u32::MAX {
+                theme::mark_checkable_menu(m); // the speeds
+            }
             MENUS.with_borrow_mut(|v| v.push(m as isize));
             TITLES.with_borrow_mut(|v| v.push(title));
         }
@@ -204,6 +207,10 @@ pub(super) fn open_menu(h: HWND, i: usize) {
     }
     UI.with_borrow_mut(|u| u.open = Some(i));
     redraw(h);
+    for (i, &rate) in RATES.iter().enumerate() {
+        let mark = if rate == RATE.get() { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { CheckMenuItem(m, 30 + i as u32, MF_BYCOMMAND | mark) }; // the other menus have no such command
+    }
     theme::menu_bg(m);
     let cmd = unsafe { TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, h, std::ptr::null()) };
     UI.with_borrow_mut(|u| u.open = None);
