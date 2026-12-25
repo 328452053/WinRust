@@ -18,11 +18,13 @@ mod menus;
 mod mouse;
 mod navigate;
 mod row_actions;
+mod search_edit;
 
 pub use columns::HeadDrag;
 pub use layout::{REPAINT_TIMER, TOAST_TIMER};
 pub use menus::set_menu_theme;
 pub use navigate::{EDIT_KEYS, LIST_KEYS};
+pub(crate) use search_edit::new_search_edit;
 #[cfg(test)]
 pub use row_actions::descendants;
 
