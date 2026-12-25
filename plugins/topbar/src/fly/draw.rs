@@ -112,7 +112,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
-    let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick) || style().glass();
     let mut canvas = CANVAS.take();
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
         EndPaint(hw, &ps);
@@ -125,7 +125,9 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
-    let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
+    // clips nothing (the direct fill knows no clip region)
+    let _frame = (style().glass() || k == Kind::Quick).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if style().glass() {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
