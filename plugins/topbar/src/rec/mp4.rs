@@ -120,7 +120,9 @@ impl<'a> Mp4<'a> {
 
         let coded = mf.picture(&MFVideoFormat_H264, w, h)?;
         coded.SetUINT32(&MF_MT_AVG_BITRATE, bitrate(w, h))?;
-        coded.SetUINT32(&MF_MT_MPEG2_PROFILE, 100)?; // High
+        // Main, not High: a graphics card's encoder can announce High's 8x8 transform in the file's header and not use it, and
+        // every player then shows coloured noise (#2391). Main has no such switch.
+        coded.SetUINT32(&MF_MT_MPEG2_PROFILE, 77)?;
         let video = out.AddStream(&coded)?;
         let raw = mf.picture(&MFVideoFormat_RGB32, w, h)?;
         raw.SetUINT32(&MF_MT_DEFAULT_STRIDE, w as u32 * 4)?; // positive: the top row first

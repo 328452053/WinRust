@@ -144,7 +144,10 @@ mod tests {
                 }
                 out.finish().unwrap();
                 let film = mp4::play(&mf, &path, 5_000_000).unwrap();
+                let file = std::fs::read(&path).unwrap();
                 let _ = std::fs::remove_file(&path);
+                let header = file.windows(4).rposition(|b| b == b"avcC").unwrap() + 4;
+                assert_eq!(file[header + 1], 77, "the encoder must take the Main profile (#2391)");
                 assert_eq!((film.size, film.frames), ((w, h), 30));
                 // everywhere but close to the borders between the colours: rows read at a wrong width would come out slanted
                 for (x, y) in (0..h).step_by(7).flat_map(|y| (0..w).step_by(7).map(move |x| (x, y))) {
