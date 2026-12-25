@@ -131,6 +131,13 @@ fn background_io() {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
+/// Takes a job thread out of background mode again. For a job that is one call into the shell: on a busy PC a background
+/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+fn foreground_io() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+}
+
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
 #[derive(Clone)]
 pub struct Snapshot {
@@ -279,6 +286,19 @@ mod tests {
         fs::write(root.join("src/one.txt"), "hello").unwrap();
         fs::write(root.join("src/a/two.bin"), vec![7u8; 300_000]).unwrap();
         fs::write(root.join("src/a/b/empty"), "").unwrap();
+    }
+
+    #[test]
+    fn a_job_thread_can_leave_background_mode() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        // Windows refuses to enter background mode twice, so that call tells which mode the thread is in
+        let enters = || unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0;
+        std::thread::spawn(move || {
+            background_io();
+            assert!(!enters(), "the thread is in background mode");
+            foreground_io();
+            assert!(enters(), "the thread has left background mode");
+        }).join().unwrap();
     }
 
     #[test]
