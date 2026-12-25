@@ -53,8 +53,7 @@ pub(super) fn run() {
             return;
         }
         if let Some(file) = winrust_common::launch::args().skip_while(|a| a != "--edit").nth(1) {
-            shot::edit(std::path::Path::new(&file)); // a picture in the editor a screenshot's notice opens
-            return;
+            std::process::exit(if shot::edit(std::path::Path::new(&file)) { 0 } else { 1 }); // a picture in the editor a screenshot's notice opens
         }
         if winrust_common::launch::args().any(|a| a == "--shot") {
             init_dpi_awareness();
