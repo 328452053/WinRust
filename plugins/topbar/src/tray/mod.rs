@@ -10,7 +10,7 @@ mod tray_tests;
 
 pub(crate) use msg::window_pid;
 pub(crate) use proc::{tray_px, main_icon_bounds, overflow_icon_bounds};
-use proc::tray_proc;
+pub(crate) use proc::tray_proc;
 pub(crate) use order::{tray_click, bar_idx, drag_shown, windows_promoted, chevron_shown, tray_count, tray_slot, drag_overflow, over_idx, reset_shown, toggle_shown};
 #[cfg(test)]
 pub(crate) use order::TEST_SHOW_ALL;
@@ -30,7 +30,7 @@ pub(super) unsafe fn create_host() {
     HOST.set(host);
     HOST_HWND.store(host as isize, Relaxed);
     // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (icon data).
-    for m in [WM_COPYDATA, SET_OVERLAY, THUMBBAR_ADD, THUMBBAR_UPDATE, DESKTOP_SWIPE, SH_MSG.get()] {
+    for m in [WM_COPYDATA, SET_OVERLAY, progress::SET_VALUE, progress::SET_STATE, THUMBBAR_ADD, THUMBBAR_UPDATE, DESKTOP_SWIPE, SH_MSG.get()] {
         ChangeWindowMessageFilterEx(host, m, MSGFLT_ALLOW, null_mut());
     }
     // ITaskbarList::HrInit reads the task band from this property of the first Shell_TrayWnd, which is ours: without it

@@ -11,6 +11,7 @@ pub(crate) fn refresh_buttons() {
         DestroyIcon(icon);
         false
     }));
+    progress::forget_closed();
     BTNS.set(build_buttons(wins));
     unsafe { snap_group::refresh(); }
 }

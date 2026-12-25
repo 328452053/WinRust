@@ -184,6 +184,7 @@ pub(crate) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, 
     } else if attention {
         attention_dot(dc, x, y, size);
     }
+    progress::paint(dc, x, y, size, wins, false); // over the overlay icon, whose lower corner it shares
 }
 
 pub(crate) unsafe fn tray_attention(dc: HDC, ix: usize, x: i32, y: i32, size: i32) {

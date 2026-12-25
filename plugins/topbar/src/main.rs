@@ -94,6 +94,7 @@ mod fullscreen;
 mod activate;
 mod attention;
 mod paint;
+mod progress; // an app's progress on its button
 mod events;
 mod clock;
 mod appmenu;

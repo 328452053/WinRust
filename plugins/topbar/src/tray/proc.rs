@@ -185,9 +185,13 @@ fn notify_state(explorer: usize, fullscreen: bool, quiet: bool) -> LRESULT {
     }
 }
 
-pub(super) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
+        return 0;
+    }
+    if msg == progress::SET_VALUE || msg == progress::SET_STATE {
+        progress::receive(msg, wp as HWND, lp);
         return 0;
     }
     if msg == THUMBBAR_ADD || msg == THUMBBAR_UPDATE {
