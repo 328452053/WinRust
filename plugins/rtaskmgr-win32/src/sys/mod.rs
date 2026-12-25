@@ -125,6 +125,17 @@ unsafe extern "system" {
 }
 
 
+/// Cuts the sides off an edit box that sits in a frame of ours. nwg asks for a border, which the box draws itself, whatever
+/// its style says later, and nwg paints over its top and bottom only: two dark lines stayed around the text.
+pub fn cut_border(h: winapi::shared::windef::HWND) {
+    unsafe {
+        let mut r = std::mem::zeroed();
+        winapi::um::winuser::GetWindowRect(h, &mut r);
+        let inside = winapi::um::wingdi::CreateRectRgn(1, 0, r.right - r.left - 1, r.bottom - r.top);
+        winapi::um::winuser::SetWindowRgn(h, inside, 1); // the region is the window's from here on
+    }
+}
+
 /// Тёмная/светлая рамка и заголовок окна.
 pub fn set_titlebar(h: winapi::shared::windef::HWND, th: crate::ui::Theme) {
     // Windows 10 keeps the dark/light fallback when the Windows 11 colour attributes are unsupported.

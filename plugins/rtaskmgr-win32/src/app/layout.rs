@@ -227,6 +227,7 @@ impl App {
             let lg = |v: i32| (v as f64 / s).round() as i32;
             self.search.set_position(lg(r.l) + 10, lg(r.t) + 7);
             self.search.set_size((lg(r.w()) - 44).max(40) as u32, 20);
+            self.search.handle.hwnd().into_iter().for_each(sys::cut_border);
             self.search.set_visible(show);
         }
     }

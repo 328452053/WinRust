@@ -67,6 +67,7 @@ impl App {
             let lg = |v: i32| (v as f64 / s).round() as i32;
             self.run_input.set_position(lg(r.l) + 2, lg(r.t) + 4);
             self.run_input.set_size((lg(r.w()) - 4).max(40) as u32, 22);
+            self.run_input.handle.hwnd().into_iter().for_each(sys::cut_border);
             self.run_input.set_visible(show);
         }
     }
