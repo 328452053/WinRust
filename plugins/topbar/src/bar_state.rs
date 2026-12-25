@@ -87,6 +87,7 @@ pub(crate) const DIM_CHANGED: u32 = WM_APP + 28; // dim settings updated
 pub(crate) const LANG_TIMER: usize = 10; // 9 is the charging animation
 pub(crate) const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 pub(crate) const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
+pub(crate) const TILER: u32 = WM_APP + 77; // posted by the keyboard hook: a tiler shortcut (wp = tiler::Command)
 pub(crate) const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
 pub(crate) const WIN_PANEL: u32 = WM_APP + 39; // Win+A / N / P without Explorer
 pub(crate) const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)

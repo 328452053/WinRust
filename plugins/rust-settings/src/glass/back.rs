@@ -33,12 +33,14 @@ fn aurora(w: usize, h: usize, base: u32, strength: f32) -> Vec<u32> {
         for gx in 0..gw {
             let (x, y) = ((gx * CELL) as f32 / w as f32, (gy * CELL) as f32 / h as f32);
             let mut c = ch(base);
-            for g in &GLOWS {
+            let tint = style::style().glows();
+            for (i, g) in GLOWS.iter().enumerate() {
+                let color = tint.map_or(g.color, |t| t[i % 3]);
                 let (dx, dy) = (x - g.at.0, y - g.at.1);
                 let (s, k) = g.tilt.sin_cos();
                 let (u, v) = ((dx * k + dy * s) / g.r.0, (dy * k - dx * s) / g.r.1);
                 let a = g.a * strength * (-(u * u + v * v)).exp();
-                for (c, t) in c.iter_mut().zip(ch(g.color)) {
+                for (c, t) in c.iter_mut().zip(ch(color)) {
                     *c += (t - *c) * a;
                 }
             }

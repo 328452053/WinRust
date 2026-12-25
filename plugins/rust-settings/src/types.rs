@@ -34,6 +34,8 @@ pub(crate) enum Row {
     Optional(String, String, bool),
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8),
+    /// One of the two rows of a line of wallpaper thumbnails (up to four), drawn like `Styles`.
+    Walls(Vec<live::Video>, u8),
     /// The colour circles, over two rows.
     Swatches(u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
@@ -178,6 +180,8 @@ pub(crate) enum Cmd {
     LiveOff,
     /// Wallpaper Engine's own window.
     Engine,
+    /// Shows every wallpaper, or only the first ones again.
+    MoreWalls,
     /// Asks for a video of the user's own and plays it.
     AddVideo,
     /// Removes one of the user's own videos after a second click on its trash button.

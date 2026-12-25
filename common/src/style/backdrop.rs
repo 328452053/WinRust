@@ -7,7 +7,8 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let s = style();
     let ruby = s == Style::Ruby;
-    if s != Style::Road && !ruby {
+    let glows = s.glows();
+    if s != Style::Road && !ruby && glows.is_none() {
         return;
     }
     let mut g: *mut GpGraphics = std::ptr::null_mut();
@@ -15,6 +16,16 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         return;
     }
     let argb = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    // the glows and the lattice reach far past `r`: unclipped, a thin strip cost as much as the whole window
+    unsafe { GdipSetClipRectI(g, r.left, r.top, r.right - r.left, r.bottom - r.top, CombineModeIntersect) };
+    let argb = |c: u32, a: f32| ((a.clamp(0.0, 1.0) * 255.0) as u32) << 24 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
+    if let Some(glows) = glows {
+        unsafe {
+            tinted(g, r, glows, argb);
+            GdipDeleteGraphics(g);
+        }
+        return;
+    }
     if ruby {
         // smooth: a vertical ruby gradient (lighter on top, near-black garnet below) and a soft gloss over the upper third
         let (x, y, w, h) = (r.left, r.top, (r.right - r.left).max(1), (r.bottom - r.top).max(1));
@@ -70,6 +81,58 @@ pub unsafe fn backdrop(dc: windows_sys::Win32::Graphics::Gdi::HDC, r: windows_sy
         GdipDeletePen(pen);
         GdipDeleteBrush(br as *mut GpBrush);
         GdipDeleteGraphics(g);
+    }
+}
+
+/// The background of Sakura and Lagoon: the plain colour with three soft glows, top left, right and bottom. The glows
+/// are soft enough to be made at an eighth of the size and stretched: at full size a resize repainted for too long.
+unsafe fn tinted(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics, r: windows_sys::Win32::Foundation::RECT, glows: [u32; 3], argb: impl Fn(u32, f32) -> u32) {
+    use windows_sys::Win32::Graphics::GdiPlus::*;
+    const PARGB32: i32 = 0x000E_200B;
+    let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
+    let (sw, sh) = ((w / 8).max(2), (h / 8).max(2));
+    unsafe {
+        let mut bmp: *mut GpBitmap = std::ptr::null_mut();
+        let mut small: *mut GpGraphics = std::ptr::null_mut();
+        if GdipCreateBitmapFromScan0(sw, sh, 0, PARGB32, std::ptr::null(), &mut bmp) != 0 {
+            return;
+        }
+        if GdipGetImageGraphicsContext(bmp as *mut GpImage, &mut small) != 0 {
+            GdipDisposeImage(bmp as *mut GpImage);
+            return;
+        }
+        let (x, y) = (0, 0);
+        let (full, g, w, h) = (g, small, sw, sh);
+        let mut solid: *mut GpSolidFill = std::ptr::null_mut();
+        GdipCreateSolidFill(argb(pal().bg, 1.0), &mut solid);
+        GdipFillRectangleI(g, solid as *mut GpBrush, x, y, w, h);
+        GdipDeleteBrush(solid as *mut GpBrush);
+        for (color, (at_x, at_y)) in glows.into_iter().zip([(0.05, 0.0), (1.0, 0.3), (0.35, 1.05)]) {
+            let size = w.max(h) as f32 * 1.2;
+            let mut path: *mut GpPath = std::ptr::null_mut();
+            GdipCreatePath(FillModeAlternate, &mut path);
+            GdipAddPathEllipse(path, x as f32 + w as f32 * at_x - size / 2.0, y as f32 + h as f32 * at_y - size / 2.0, size, size);
+            let mut br: *mut GpPathGradient = std::ptr::null_mut();
+            GdipCreatePathGradientFromPath(path, &mut br);
+            if !br.is_null() {
+                GdipSetPathGradientCenterColor(br, argb(color, 0.34));
+                let (edge, mut n) = (argb(color, 0.0), 1);
+                GdipSetPathGradientSurroundColorsWithCount(br, &edge, &mut n);
+                GdipFillPath(g, br as *mut GpBrush, path);
+                GdipDeleteBrush(br as *mut GpBrush);
+            }
+            GdipDeletePath(path);
+        }
+        GdipDeleteGraphics(g);
+        let mut wrap: *mut GpImageAttributes = std::ptr::null_mut();
+        GdipCreateImageAttributes(&mut wrap);
+        GdipSetImageAttributesWrapMode(wrap, WrapModeTileFlipXY, 0, 0); // no fading toward the edges
+        GdipSetInterpolationMode(full, InterpolationModeBilinear);
+        GdipSetPixelOffsetMode(full, PixelOffsetModeHalf);
+        let (dw, dh) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
+        GdipDrawImageRectRectI(full, bmp as *mut GpImage, r.left, r.top, dw, dh, 0, 0, sw, sh, UnitPixel, wrap, 0, std::ptr::null_mut());
+        GdipDisposeImageAttributes(wrap);
+        GdipDisposeImage(bmp as *mut GpImage);
     }
 }
 

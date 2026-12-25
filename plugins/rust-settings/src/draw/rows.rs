@@ -1,6 +1,6 @@
 //! The rows of a page: their cards, texts, switches, sliders, fields and pictures.
 
-use super::cache::{preview_picture, program_icon};
+use super::cache::{picture, preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
 use super::video::video_row;
 use super::*;
@@ -47,7 +47,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _)) {
+                if !first && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -229,6 +229,28 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let pr = RECT { left: r.left, top, right: r.right, bottom: top + p(ROW_H * 2) };
                     if let Row::BarPreview(kind, _) = row { topbar_opts::preview::paint(mem, ink, pr, *kind, &t, a.dpi); } else { topbar_opts::position_ui::paint_position(mem, ink, pr, &t, a.dpi); }
                     (ink.clip, _) = (whole, RestoreDC(mem, sv));
+                }
+                Row::Walls(line, half) => {
+                    // a line of pictures drawn whole in each of its two rows, clipped to it
+                    let top = r.top - p(ROW_H * *half as i32);
+                    let sv = SaveDC(mem);
+                    IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
+                    let whole = ink.clip;
+                    ink.clip = RECT { left: r.left, top: r.top.max(whole.top), right: r.right, bottom: r.bottom.min(whole.bottom) };
+                    let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
+                    let w = (r.right - r.left) / live::PER_LINE as i32;
+                    for (c, v) in line.iter().enumerate() {
+                        let x = r.left + w * c as i32;
+                        let view = RECT { left: x + p(8), top: top + p(6), right: x + w - p(8), bottom: top + p(78) };
+                        let chosen = live::chosen(playing, &v.path);
+                        if chosen {
+                            shape(mem, RECT { left: view.left - p(3), top: view.top - p(3), right: view.right + p(3), bottom: view.bottom + p(3) }, t.accent, rd(11));
+                        }
+                        picture(mem, view, rd(8), (v.preview.as_deref(), None));
+                        ink.body(12.0, &v.title, RECT { left: view.left, top: view.bottom + p(3), right: view.right, bottom: top + p(ROW_H * 2) }, if chosen { t.fg } else { t.dim }, DT_CENTER);
+                    }
+                    ink.clip = whole;
+                    RestoreDC(mem, sv);
                 }
                 Row::Styles(k) | Row::Swatches(k) => {
                     // drawn whole in each of its two rows, clipped to it

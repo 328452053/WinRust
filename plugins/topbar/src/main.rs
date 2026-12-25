@@ -101,6 +101,8 @@ mod clock;
 mod appmenu;
 mod launch;
 mod snap;
+mod tiler; // automatic tiling while it is switched on
+mod tiler; // automatic tiling while it is switched on
 mod snap_group;
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)

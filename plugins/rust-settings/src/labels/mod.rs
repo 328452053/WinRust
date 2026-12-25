@@ -47,6 +47,9 @@ pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     if a.contains("winrust") {
         return WINRUST_UPDATE_PAGE;
     }
+    if a.contains("personalization-background") {
+        return WALL_PAGE; // also says "personal"
+    }
     let idx = PAGE_KEYS.iter().position(|ks| ks.iter().any(|k| a.contains(k))).unwrap_or(0);
     if page_visible_with(idx, has_topbar) { idx } else { 0 }
 }

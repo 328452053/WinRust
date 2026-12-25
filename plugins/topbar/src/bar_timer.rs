@@ -99,6 +99,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
             refresh_lang();
         }
+        _ if wp == tiler::SETTLE_TIMER => {
+            KillTimer(hwnd, tiler::SETTLE_TIMER);
+            tiler::settle();
+        }
         _ if wp == FLASH_TIMER => {
             if blink_pending() {
                 FLASH_ON.set(!FLASH_ON.get());

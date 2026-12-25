@@ -263,7 +263,32 @@ fn fit_text() -> String {
 }
 fn pause_on() -> Option<bool> { Some(Live::load().pause) }
 
-/// The end of the Personalization page.
+/// Thumbnails in a line, and how many are shown before "show all".
+pub(super) const PER_LINE: usize = 4;
+const FIRST: usize = PER_LINE * 2;
+static ALL_WALLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn toggle_all() {
+    ALL_WALLS.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Wallpapers as a grid of pictures: two lines of them, the rest behind one row.
+fn grid(rows: &mut Vec<Row>, list: Vec<Video>) {
+    let (total, all) = (list.len(), ALL_WALLS.load(std::sync::atomic::Ordering::Relaxed));
+    for line in list.chunks(PER_LINE).take(if all { usize::MAX } else { FIRST / PER_LINE }) {
+        rows.extend([Row::Walls(line.to_vec(), 0), Row::Walls(line.to_vec(), 1)]);
+    }
+    if total > FIRST {
+        let text = if all {
+            t!("Свернуть", "Show less", ja: "折りたたむ", pt: "Mostrar menos", zh: "收起", es: "Mostrar menos", de: "Weniger anzeigen", fr: "Réduire", tr: "Daha az göster", tw: "收合", ko: "간략히 보기", uk: "Згорнути").to_string()
+        } else {
+            tf!("Показать все ({})", "Show all ({})", ja: "すべて表示 ({})", pt: "Mostrar todos ({})", zh: "全部显示（{}）", es: "Mostrar todos ({})", de: "Alle anzeigen ({})", fr: "Tout afficher ({})", tr: "Tümünü göster ({})", tw: "顯示全部（{}）", ko: "모두 보기 ({})", uk: "Показати всі ({})", total)
+        };
+        rows.push(Row::Item(text, String::new(), Cmd::MoreWalls));
+    }
+}
+
+/// The live part of the Wallpapers page.
 pub(super) fn rows() -> Vec<Row> {
     let mut rows = vec![
         Row::Header(t!("Живые обои", "Live wallpapers", ja: "ライブ壁紙", pt: "Planos de fundo animados", zh: "动态壁纸", es: "Fondos animados", de: "Live-Hintergründe", fr: "Fonds animés", tr: "Canlı duvar kâğıtları", tw: "動態桌布", ko: "라이브 배경 화면", uk: "Живі шпалери").into()),
@@ -287,7 +312,7 @@ pub(super) fn rows() -> Vec<Row> {
         Row::Switch(t!("Пауза в играх и на весь экран", "Pause in games and fullscreen", ja: "ゲームと全画面表示中は一時停止", pt: "Pausar em jogos e tela cheia", zh: "游戏和全屏时暂停", es: "Pausar en juegos y pantalla completa", de: "Bei Spielen und Vollbild anhalten", fr: "Pause en jeu et en plein écran", tr: "Oyunlarda ve tam ekranda duraklat", tw: "遊戲與全螢幕時暫停", ko: "게임 및 전체 화면에서 일시 중지", uk: "Пауза в іграх і на весь екран").into(), pause_on, Op::LivePause),
         Row::Item(t!("Выключить живые обои", "Turn live wallpaper off", ja: "ライブ壁紙をオフにする", pt: "Desativar plano de fundo animado", zh: "关闭动态壁纸", es: "Desactivar el fondo animado", de: "Live-Hintergrund ausschalten", fr: "Désactiver le fond animé", tr: "Canlı duvar kâğıdını kapat", tw: "關閉動態桌布", ko: "라이브 배경 화면 끄기", uk: "Вимкнути живі шпалери").into(), String::new(), Cmd::LiveOff),
     ]);
-    rows.extend(videos.into_iter().map(|v| Row::Item(v.title.clone(), String::new(), Cmd::Video(v))));
+    grid(&mut rows, videos);
     rows
 }
 

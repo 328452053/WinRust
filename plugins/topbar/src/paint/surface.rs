@@ -99,6 +99,17 @@ pub(crate) unsafe fn aero_layer(dc: HDC, cr: RECT) {
         fill(dc, RECT { left: catch, top: 0, right: catch + 1, bottom: h }, mix(p.bg, p.text, 0.07), 0);
         return;
     }
+    // Sakura and Lagoon: the colour runs along the bar from the first glow to the second, with a bright edge to the windows
+    if let Some([a, b, _]) = i18n::style::style().glows() {
+        let step = sc(3).max(1);
+        for x in (0..cr.right).step_by(step as usize) {
+            let t = x as f32 / cr.right.max(1) as f32;
+            fill(dc, RECT { left: x, top: 0, right: x + step, bottom: h }, mix(p.bg, mix(a, b, t), 0.22), 0);
+        }
+        let edge = if at_top() { h - 2 } else { 0 };
+        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 2 }, mix(p.bg, p.accent, 0.75), 0);
+        return;
+    }
     let half = (h / 2).max(1);
     for y in 0..h {
         let c = if y < half {

@@ -247,6 +247,7 @@ pub(super) fn run() {
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
         place(hwnd);
+        tiler::load(); // before the first look at the windows
         refresh();
         update_remote_fg(GetForegroundWindow());
         quick::refresh();
