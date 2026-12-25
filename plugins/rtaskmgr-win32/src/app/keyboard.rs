@@ -126,6 +126,7 @@ impl App {
             ui.sel = None;
             ui.search.clear();
             ui.rows.clear();
+            ui.lay = None; // the old page's columns: the mouse may cross the header before the new page is painted
             ui.hold = None;
             ui.tip = None;
         }
