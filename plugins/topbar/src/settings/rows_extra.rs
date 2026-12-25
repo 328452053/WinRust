@@ -204,20 +204,7 @@ pub(super) unsafe fn reset_rows() -> Vec<Row> {
     Row {
         confirm: true,
         ..Row::new(t!("Сбросить всё по умолчанию", "Reset everything to defaults", ja: "すべて初期設定に戻す", pt: "Restaurar tudo ao padrão", zh: "将所有设置恢复默认", es: "Restablecer todo a los valores predeterminados", de: "Alles auf Standard zurücksetzen", fr: "Tout réinitialiser aux valeurs par défaut", tr: "Her şeyi varsayılana sıfırla", tw: "將所有設定重設為預設值", ko: "모든 설정을 기본값으로 초기화", uk: "Скинути все до типових"), Kind::Danger, |_| {
-            clock_format::reset();
-            i18n::style::reset_all();
-            crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
-            crate::barmon::set_chosen("");
-            crate::set_power_shown(true);
-            crate::set_stick(false);
-            _ = std::fs::remove_file(crate::barmenu::file()); // the menu's order and the lock go back to their own defaults too
-            _ = std::fs::remove_file(crate::arrange::lock_file());
-            crate::arrange::LOCK.store(0xFF, Relaxed);
-            second::set_enabled(true);
-            second::invalidate();
-            reset_shown();
-            crate::refresh_windows();
-            relook(true);
+            super::reset::reset_everything();
         })
     },
 ]
