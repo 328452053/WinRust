@@ -263,6 +263,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             open_all(h, files);
         }
         WM_DESTROY => {
+            save_vol();
             unsafe {
                 KillTimer(h, 1);
                 MENUS.with_borrow_mut(|v| for m in v.drain(..) {

@@ -28,6 +28,7 @@ pub fn run(path: Option<PathBuf>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     g::start();
+    state::load_vol();
     let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
@@ -39,8 +40,15 @@ pub fn run(path: Option<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::playlist::{Shown, clock, folder_of, m3u, neighbour, srt, tick_repaints};
-    use super::state::TICKS;
+    use super::state::{TICKS, kept_volume};
     use std::path::PathBuf;
+
+    #[test]
+    fn only_an_audible_volume_is_kept() {
+        assert_eq!(kept_volume("35\r\n"), Some(0.35));
+        assert_eq!(kept_volume("100"), Some(1.0));
+        assert!(["", "0", "101", "-5", "loud"].iter().all(|s| kept_volume(s).is_none()));
+    }
 
     #[test]
     fn a_folder_plays_in_the_order_explorer_shows() {
