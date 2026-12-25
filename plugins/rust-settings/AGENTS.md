@@ -22,6 +22,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `display/` (`mod`, `config`, `arrange`) | resolution, refresh rate, orientation, DisplayConfig topology/DPI/HDR, and monitor arrangement |
 | `audio.rs` | volume, mute, device lists (uses `winrust-common` feature `audio`) |
+| `netdata.rs` | the Network page's data, read in a thread (`WM_NET`) |
 | `net.rs`, `wifi/` (`mod`, `profile`), `hotspot.rs`, `bt/` (`mod`, `device`) | adapters, WLAN API and XML profiles, mobile hotspot, Bluetooth radios/pairing/audio |
 | `power.rs`, `power_mode.rs`, `disk.rs` | battery, power plan, lid/timeout actions; power mode row; drive info and free space |
 | `security/` (`mod`, `ops`, `wmi`, `defender`, `status`, `cards`, `icons`, `paint`, `rows`), `wu.rs` | Security Center, WMI/Defender CLI, security page cards/painting/rows; Windows Update Agent |

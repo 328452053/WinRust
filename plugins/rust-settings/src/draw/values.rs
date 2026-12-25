@@ -21,6 +21,7 @@ thread_local! {
 pub(crate) fn stale() {
     VALUES.with_borrow_mut(HashMap::clear);
     security::stale();
+    audio::forget();
 }
 
 pub(super) fn value(i: usize, read: impl FnOnce() -> Value) -> Value {

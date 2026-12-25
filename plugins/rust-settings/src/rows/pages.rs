@@ -81,6 +81,12 @@ pub(crate) fn about_storage_rows() -> Vec<Row> {
 }
 
 pub(crate) fn pages() -> Vec<Page> {
+    pages_for(|_| true)
+}
+
+/// Every page with its title; the rows only of those `build` asks for: reading all of them was a third of the start.
+pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
+    let rows = |i: usize, read: &dyn Fn() -> Vec<Row>| if build(i) { read() } else { vec![] };
     let reg = |n| sys::string(HKEY_LOCAL_MACHINE, NT, n).unwrap_or_default();
     let build: u32 = reg("CurrentBuild").parse().unwrap_or(0);
     let mut mem: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
@@ -89,17 +95,17 @@ pub(crate) fn pages() -> Vec<Page> {
     let cpu = cpu_text(&cpu_name(), cpu_cores(), logical_processors());
     let head = |s: &str| Row::Header(s.into());
     vec![
-        Page { title: t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран").into(), rows: display_rows() },
-        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", es: "Sonido", fr: "Son", tr: "Ses", tw: "音效", ko: "소리", uk: "Звук").into(), rows: sound_rows() },
-        Page { title: t!("Питание и диски", "Power & storage", ja: "電源とストレージ", pt: "Energia e armazenamento", zh: "电源和存储", es: "Energía y almacenamiento", de: "Energie und Speicher", fr: "Alimentation et stockage", tr: "Güç ve depolama", tw: "電源與儲存空間", ko: "전원 및 저장소", uk: "Живлення та диски").into(), rows: power_rows() },
-        Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа").into(), rows: network_rows() },
-        Page { title: "Bluetooth".into(), rows: bt_rows() },
+        Page { title: t!("Экран", "Display", ja: "ディスプレイ", pt: "Tela", zh: "显示器", es: "Pantalla", de: "Bildschirm", fr: "Écran", tr: "Ekran", tw: "顯示器", ko: "디스플레이", uk: "Екран").into(), rows: rows(0, &display_rows) },
+        Page { title: t!("Звук", "Sound", ja: "サウンド", pt: "Som", zh: "声音", es: "Sonido", fr: "Son", tr: "Ses", tw: "音效", ko: "소리", uk: "Звук").into(), rows: rows(1, &sound_rows) },
+        Page { title: t!("Питание и диски", "Power & storage", ja: "電源とストレージ", pt: "Energia e armazenamento", zh: "电源和存储", es: "Energía y almacenamiento", de: "Energie und Speicher", fr: "Alimentation et stockage", tr: "Güç ve depolama", tw: "電源與儲存空間", ko: "전원 및 저장소", uk: "Живлення та диски").into(), rows: rows(2, &power_rows) },
+        Page { title: t!("Сеть", "Network", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа").into(), rows: rows(NET_PAGE, &network_rows) },
+        Page { title: "Bluetooth".into(), rows: rows(BT_PAGE, &bt_rows) },
         Page { title: t!("Приложения", "Apps", ja: "アプリ", pt: "Apps", zh: "应用", es: "Aplicaciones", fr: "Applications", tr: "Uygulamalar", tw: "應用程式", ko: "앱", uk: "Програми").into(), rows: vec![] }, // read when the page opens
         Page { title: t!("Приложения по умолчанию", "Default apps", ja: "既定のアプリ", pt: "Aplicativos padrão", zh: "默认应用", es: "Aplicaciones predeterminadas", de: "Standard-Apps", fr: "Applications par défaut", tr: "Varsayılan uygulamalar", tw: "預設應用程式", ko: "기본 앱", uk: "Програми за замовчуванням").into(), rows: vec![] }, // read live
-        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", ko: "Windows 업데이트", tw: "Windows Update", uk: "Центр оновлення", fr: "Windows Update", de: "Windows Update", tr: "Windows Update").into(), rows: wu_rows() },
+        Page { title: t!("Центр обновления", "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", ko: "Windows 업데이트", tw: "Windows Update", uk: "Центр оновлення", fr: "Windows Update", de: "Windows Update", tr: "Windows Update").into(), rows: rows(WU_PAGE, &wu_rows) },
         Page {
             title: t!("Персонализация", "Personalization", ja: "個人用設定", pt: "Personalização", zh: "个性化", es: "Personalización", de: "Personalisierung", fr: "Personnalisation", tr: "Kişiselleştirme", tw: "個人化", ko: "개인 설정", uk: "Персоналізація").into(),
-            rows: {
+            rows: rows(PERSONAL_PAGE, &|| {
                 let mut rows = vec![head(t!("Стиль WinRust", "WinRust style", ja: "WinRust のスタイル", pt: "Estilo WinRust", zh: "WinRust 风格", es: "Estilo WinRust", de: "WinRust-Stil", fr: "Style WinRust", tr: "WinRust stili", tw: "WinRust 風格", ko: "WinRust 스타일", uk: "Стиль WinRust"))];
                 rows.extend((0..look::GALLERY_SLOTS).map(Row::Styles));
                 rows.push(head(t!("Свои цвета", "Your colors", ja: "カスタム カラー", pt: "Suas cores", zh: "自定义颜色", es: "Tus colores", de: "Eigene Farben", fr: "Vos couleurs", tr: "Renkleriniz", tw: "自訂色彩", ko: "사용자 색상", uk: "Власні кольори")));
@@ -129,21 +135,21 @@ pub(crate) fn pages() -> Vec<Page> {
                 ]);
             rows.extend(live::rows());
                 rows
-            },
+            }),
         },
-        Page { title: t!("Панель задач", "Topbar", ja: "トップバー", pt: "Topbar", zh: "任务栏", es: "Barra superior", de: "Topbar", fr: "Barre supérieure", tr: "Üst çubuk", tw: "工作列", ko: "상단 표시줄", uk: "Панель завдань").into(), rows: topbar_opts::rows() },
-        Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴", uk: "Меню правої кнопки").into(), rows: menu_rows() },
-        Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안", uk: "Безпека").into(), rows: security::rows() },
-        Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", tw: "快速鍵", uk: "Гарячі клавіші", fr: "Raccourcis", de: "Tastenkürzel", tr: "Kısayollar").into(), rows: shortcuts_rows() },
-        Page { title: t!("Обновления WinRust", "WinRust Updates", ja: "WinRust 更新", pt: "Atualizações do WinRust", zh: "WinRust 更新", es: "Actualizaciones de WinRust", de: "WinRust-Updates", fr: "Mises à jour WinRust", tr: "WinRust Güncellemeleri", tw: "WinRust 更新", ko: "WinRust 업데이트", uk: "Оновлення WinRust").into(), rows: winrust_update_rows() },
+        Page { title: t!("Панель задач", "Topbar", ja: "トップバー", pt: "Topbar", zh: "任务栏", es: "Barra superior", de: "Topbar", fr: "Barre supérieure", tr: "Üst çubuk", tw: "工作列", ko: "상단 표시줄", uk: "Панель завдань").into(), rows: rows(TOPBAR_PAGE, &topbar_opts::rows) },
+        Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴", uk: "Меню правої кнопки").into(), rows: rows(MENU_PAGE, &menu_rows) },
+        Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안", uk: "Безпека").into(), rows: rows(SECURITY_PAGE, &security::rows) },
+        Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", tw: "快速鍵", uk: "Гарячі клавіші", fr: "Raccourcis", de: "Tastenkürzel", tr: "Kısayollar").into(), rows: rows(SHORTCUTS_PAGE, &shortcuts_rows) },
+        Page { title: t!("Обновления WinRust", "WinRust Updates", ja: "WinRust 更新", pt: "Atualizações do WinRust", zh: "WinRust 更新", es: "Actualizaciones de WinRust", de: "WinRust-Updates", fr: "Mises à jour WinRust", tr: "WinRust Güncellemeleri", tw: "WinRust 更新", ko: "WinRust 업데이트", uk: "Оновлення WinRust").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему").into(),
-            rows: {
+            rows: rows(14, &|| {
                 let mut rows = vec![
                     head(t!("Устройство", "Device", ja: "デバイス", pt: "Dispositivo", zh: "设备", es: "Dispositivo", de: "Gerät", fr: "Appareil", tr: "Aygıt", tw: "裝置", uk: "Пристрій")),
                     Row::Info(t!("Имя компьютера", "Computer name", ja: "コンピューター名", pt: "Nome do computador", zh: "计算机名", es: "Nombre del equipo", de: "Computername", fr: "Nom de l’ordinateur", tr: "Bilgisayar adı", tw: "電腦名稱", uk: "Ім'я комп'ютера").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
-                    Row::Info(t!("Процессор", "Processor", ja: "プロセッサ", pt: "Processador", zh: "处理器", es: "Procesador", de: "Prozessor", fr: "Processeur", tr: "İşlemci", tw: "處理器", uk: "Процесор").into(), cpu),
-                    Row::Info(t!("Оперативная память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Оперативна пам'ять").into(), ram),
+                    Row::Info(t!("Процессор", "Processor", ja: "プロセッサ", pt: "Processador", zh: "处理器", es: "Procesador", de: "Prozessor", fr: "Processeur", tr: "İşlemci", tw: "處理器", uk: "Процесор").into(), cpu.clone()),
+                    Row::Info(t!("Оперативная память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Оперативна пам'ять").into(), ram.clone()),
                 ];
                 rows.extend(about_storage_rows());
                 rows.extend([
@@ -156,7 +162,7 @@ pub(crate) fn pages() -> Vec<Page> {
                     // About keeps installed version visible; update controls live on the WinRust Updates page.
                 ]);
                 rows
-            },
+            }),
         },
     ]
 }

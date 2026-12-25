@@ -16,7 +16,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         let r = handle(hwnd, msg, wp, lp);
         // everything but a hover, a scroll or a paint may have changed what the rows show
-        let quiet = matches!(msg, WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR | WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && wp == 4);
+        let quiet = matches!(msg, WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR | WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && (wp == 4 || wp == FILL_TIMER));
         if !quiet {
             stale();
         }
@@ -138,6 +138,22 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 APP.with_borrow_mut(|a| a.msg = Some(m));
                 SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
                 refresh_page(hwnd);
+                0
+            }
+            netdata::WM_NET => {
+                net_arrived(hwnd);
+                0
+            }
+            // one page a tick: input and painting go on in between
+            WM_TIMER if wp == FILL_TIMER => {
+                let next = APP.with_borrow(|a| (0..a.pages.len()).find(|&i| a.pages[i].rows.is_empty() && !matches!(i, APPS_PAGE | DEFAULT_APPS_PAGE) && !a.filled.contains(&i)));
+                match next {
+                    Some(i) => {
+                        APP.with_borrow_mut(|a| a.filled.push(i)); // one that stays empty is not asked again
+                        fill(i);
+                    }
+                    None => _ = KillTimer(hwnd, FILL_TIMER),
+                }
                 0
             }
             WM_REFRESH => {

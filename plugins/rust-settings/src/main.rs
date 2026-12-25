@@ -43,6 +43,7 @@ mod glass;
 mod hotspot;
 mod menu;
 mod net;
+mod netdata;
 mod overview;
 mod power;
 mod power_mode;
@@ -152,7 +153,8 @@ fn main() {
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
         let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
-        let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
+        // the overview takes some labels from Display and Sound; the other pages are read after the first paint
+        let (pg, lay) = (pages_for(|i| start.is_none() && i < 2), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         APP.with_borrow_mut(|a| a.home = start.is_none());
         overview::read_display();
@@ -169,6 +171,7 @@ fn main() {
         // SWP_FRAMECHANGED: Windows asks for the client area again, only then it takes the caption's place
         SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         wifi::watch(hwnd);
+        UpdateWindow(hwnd);
         if let Some(ver) = apply_ver {
             let already = winrust_common::install::installed_version()
                 .and_then(|cur| winrust_common::install::parse_ver(&cur))
@@ -184,6 +187,7 @@ fn main() {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
         }
         SetTimer(hwnd, 2, 4000, None);
+        SetTimer(hwnd, FILL_TIMER, 10, None);
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);

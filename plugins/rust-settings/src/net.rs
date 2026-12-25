@@ -11,6 +11,7 @@ const IF_ETHERNET: u32 = 6;
 const IF_WIFI: u32 = 71;
 const OPER_UP: i32 = 1;
 
+#[derive(Clone)]
 pub struct Adapter {
     pub name: String,
     pub desc: String,

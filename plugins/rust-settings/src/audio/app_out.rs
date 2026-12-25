@@ -1,7 +1,7 @@
 //! The playback device of one app, as in Windows' own "Volume mixer". Windows keeps the choice for the program, also after a
 //! restart. There is no documented API: this is the class behind that page, which other mixers (EarTrumpet) use as well. Only
 //! its two methods for a program's device are called, by their place in the vtable.
-use super::devices;
+use super::outputs;
 use std::{ffi::c_void, mem::{transmute, transmute_copy}};
 use windows::{
     Win32::{Media::Audio::{eConsole, eMultimedia, eRender}, System::WinRT::RoGetActivationFactory},
@@ -60,18 +60,18 @@ fn set(pid: u32, id: Option<&str>) -> bool {
 
 /// Whether the page offers a device for this app: there is more than one, or it was given one before.
 pub fn offered(pid: u32) -> bool {
-    pid != 0 && (devices(false).len() > 1 || chosen(pid).is_some())
+    pid != 0 && (outputs().len() > 1 || chosen(pid).is_some())
 }
 
 /// The values of the list ("Default" first) and the index of the current one; None: the chosen device is unplugged.
 pub fn choices(pid: u32) -> (Vec<String>, Option<usize>) {
-    let (devs, now) = (devices(false), chosen(pid));
+    let (devs, now) = (outputs(), chosen(pid));
     let at = match &now {
         None => Some(0),
         Some(id) => devs.iter().position(|d| d.id.eq_ignore_ascii_case(id)).map(|i| i + 1),
     };
     let follows = t!("По умолчанию", "Default", ja: "既定", pt: "Padrão", zh: "默认", es: "Predeterminado", de: "Standard", fr: "Par défaut", tr: "Varsayılan", tw: "預設", ko: "기본값", uk: "За замовчуванням");
-    (std::iter::once(follows.to_string()).chain(devs.into_iter().map(|d| d.name)).collect(), at)
+    (std::iter::once(follows.to_string()).chain(devs.iter().map(|d| d.name.clone())).collect(), at)
 }
 
 pub fn text(pid: u32) -> String {
@@ -86,7 +86,7 @@ pub fn text(pid: u32) -> String {
 pub fn choose(pid: u32, i: usize) -> bool {
     match i.checked_sub(1) {
         None => set(pid, None),
-        Some(k) => devices(false).get(k).is_some_and(|d| set(pid, Some(&d.id))),
+        Some(k) => outputs().get(k).is_some_and(|d| set(pid, Some(&d.id))),
     }
 }
 
@@ -106,7 +106,7 @@ mod tests {
     #[ignore]
     fn a_program_gets_a_device_and_gives_it_back() {
         crate::audio::init();
-        let (pid, dev) = (std::process::id(), devices(false).into_iter().next().expect("no playback device"));
+        let (pid, dev) = (std::process::id(), winrust_common::audio::devices(false).into_iter().next().expect("no playback device"));
         assert_eq!(chosen(pid), None);
         assert!(choose(pid, 1));
         assert!(chosen(pid).is_some_and(|c| c.eq_ignore_ascii_case(&dev.id)));

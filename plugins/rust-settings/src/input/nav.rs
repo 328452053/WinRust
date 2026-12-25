@@ -5,6 +5,35 @@ use super::*;
 /// Reads the rows of the page on screen again (not while a list is open or something is being dragged). The rows are read
 /// outside the borrow of the state: the Win32/COM calls that read them can run the window procedure (STA message pumping).
 pub(crate) unsafe fn refresh_page(hwnd: HWND) {
+    if APP.with_borrow(|a| a.page == NET_PAGE) {
+        netdata::read(); // `net_arrived` shows what it found
+    }
+    unsafe { show_page(hwnd) }
+}
+
+/// Builds the rows of a page that does not have them yet (the start skips what is not on screen).
+pub(crate) fn fill(i: usize) {
+    if APP.with_borrow(|a| a.pages.get(i).is_none_or(|p| !p.rows.is_empty())) {
+        return;
+    }
+    if i == NET_PAGE {
+        netdata::read();
+    }
+    let rows = pages_for(|j| j == i).swap_remove(i).rows; // outside the borrow, as in show_page
+    APP.with_borrow_mut(|a| a.pages[i].rows = rows);
+}
+
+/// The network was read in its thread.
+pub(crate) unsafe fn net_arrived(hwnd: HWND) {
+    if APP.with_borrow(|a| a.page == NET_PAGE) {
+        unsafe { show_page(hwnd) }
+    } else {
+        let rows = network_rows();
+        APP.with_borrow_mut(|a| if let Some(p) = a.pages.get_mut(NET_PAGE) { p.rows = rows });
+    }
+}
+
+unsafe fn show_page(hwnd: HWND) {
     unsafe {
         let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
         let (rows, layout) = if busy { (None, None) } else { (dynamic(page, &mut apps), (page == 0).then(display::layout)) };
@@ -51,6 +80,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 topbar_opts::go_cards();
             }
         });
+        fill(i);
         // Reads below can pump messages: the first paint of the page must already know that it is new.
         fx::FX.with_borrow_mut(|f| f.enter());
         match i {

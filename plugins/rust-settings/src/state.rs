@@ -18,6 +18,7 @@ pub(crate) const PICK_MAX: usize = 8;
 pub(crate) struct App {
     pub(crate) pages: Vec<Page>,
     pub(crate) page: usize,
+    pub(crate) filled: Vec<usize>, // the pages read after the start, see FILL_TIMER
     pub(crate) home: bool, // the overview is on screen instead of `page`
     pub(crate) dpi: i32,
     pub(crate) fonts: [isize; 7], // see refresh_fonts
@@ -105,6 +106,7 @@ pub(crate) const ROWS_TOP: i32 = 106;
 pub(crate) const COL_MAX: i32 = 860;
 pub(crate) const SIDE: i32 = 244; // the sidebar
 
+pub(crate) const FILL_TIMER: usize = 6;
 pub(crate) const MSG_TIMER: usize = 5;
 pub(crate) const MSG_MS: u32 = 2500;
 
