@@ -61,14 +61,29 @@ pub(crate) unsafe fn launch_instance(button: DragButton) {
     }
 }
 
+/// The app id to activate for a shortcut whose target is `target`, the AppUserModelID `known` the shortcut carries
+/// ("" if none) and the exe's own names `names`: the app `pick_app_id` picks for the package `target` lies in,
+/// the rule the icons use (#2072). None for a target outside a package folder, or a package whose apps name neither.
+pub(super) fn shortcut_target_id(target: &str, known: &str, names: &[String], entries: &[(String, String)]) -> Option<String> {
+    let (family, _) = msix_family(target)?;
+    pick_app_id(&family, known, names, entries)
+}
+
 /// App id of the Store app a .lnk of a pin points into (its package folder) or names (no file target), None for anything else.
+/// A package can hold several apps that run one exe - ChatGPT and Skydive are both ChatGPT.exe (#2072) - so the id
+/// is never the package's first Apps folder entry: the shortcut's own AppUserModelID first, else the app whose Start
+/// menu name is the exe's own (`shortcut_target_id`).
 unsafe fn msix_app_id(lnk: &str) -> Option<String> {
     if lnk.to_lowercase().ends_with(".lnk") && file_manager::link_path(&wide(lnk)).is_some_and(|p| p.is_empty()) {
         return Some(lnk_aumid(&wide(lnk))).filter(|id| packaged(id));
     }
-    let (family, _) = msix_family(&lnk_target(&wide(lnk)))?;
-    let prefix = format!("{family}!").to_lowercase();
-    fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix))
+    let w = wide(lnk);
+    let target = lnk_target(&w);
+    // the exe's version strings and the Apps folder listing only for a shortcut into a package folder
+    let (family, _) = msix_family(&target)?;
+    let known = lnk_aumid(&w);
+    let names = if known.trim().to_lowercase().starts_with(&format!("{family}!")) { vec![] } else { exe_names(&target) };
+    shortcut_target_id(&target, &known, &names, &fly::apps_folder())
 }
 
 /// Starts a Store app by its app id. false = it did not start (the caller falls back to explorer).

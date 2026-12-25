@@ -13,7 +13,7 @@ pub(crate) use focus::{force_fg, clear_toggle, toggle_window, minimize, note_min
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, activate_request, activate_here};
 pub(crate) use wheel::wheel_window;
 #[cfg(test)]
-use launch::{instance_click, direct_app, packaged};
+use launch::{instance_click, direct_app, packaged, shortcut_target_id};
 
 #[cfg(test)]
 mod tests {
@@ -71,6 +71,31 @@ mod tests {
         assert!(!instance_click(WM_LBUTTONDOWN, keys, true));
         assert!(!instance_click(WM_MBUTTONDOWN, MK_MBUTTON | MK_SHIFT, false));
         assert!(!instance_click(WM_RBUTTONDOWN, keys, false));
+    }
+
+    #[test]
+    fn a_store_shortcut_launches_its_own_app_of_the_package() {
+        const CODEX: &str = r"c:\program files\windowsapps\openai.codex_26.1218.6710.0_x64__2p2nqsd0c76g0\chatgpt.exe";
+        const CHATGPT: &str = "OpenAI.Codex_2p2nqsd0c76g0!App";
+        const SKYDIVE: &str = "OpenAI.Codex_2p2nqsd0c76g0!Skydive";
+        // the Apps folder lists Skydive before ChatGPT on some PCs
+        let codex = || vec![("Skydive".to_string(), SKYDIVE.to_string()), ("ChatGPT".to_string(), CHATGPT.to_string())];
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // a pin .lnk that points straight at ChatGPT.exe with no AppUserModelID of its own starts ChatGPT, not Skydive
+        assert_eq!(shortcut_target_id(CODEX, "", &names(&["chatgpt.exe", "chatgpt"]), &codex()), Some(CHATGPT.to_string()));
+        // a shortcut carrying the AppUserModelID of one app of the package starts that app
+        assert_eq!(shortcut_target_id(CODEX, SKYDIVE, &names(&["chatgpt"]), &codex()), Some(SKYDIVE.to_string()));
+        assert_eq!(shortcut_target_id(CODEX, CHATGPT, &names(&["skydive"]), &codex()), Some(CHATGPT.to_string()));
+        assert_eq!(shortcut_target_id(CODEX, SKYDIVE, &[], &[]), Some(SKYDIVE.to_string()));
+        // a package of one app (WhatsApp) starts it without a name to match
+        const WHATSAPP: &str = r"c:\program files\windowsapps\5319275a.whatsappdesktop_2.2522.3.0_x64__cv1g1gvanyjgm\whatsapp.root.exe";
+        let id = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
+        let whatsapp = vec![("WhatsApp".to_string(), id.to_string())];
+        assert_eq!(shortcut_target_id(WHATSAPP, "", &[], &whatsapp), Some(id.to_string()));
+        // nothing to go on, or not a package folder at all: no app id
+        assert_eq!(shortcut_target_id(CODEX, "", &[], &[]), None);
+        assert_eq!(shortcut_target_id(r"c:\program files\app\app.exe", "", &names(&["app"]), &codex()), None);
+        assert_eq!(shortcut_target_id("", "", &[], &codex()), None);
     }
 
     #[test]

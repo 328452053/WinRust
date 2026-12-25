@@ -62,8 +62,12 @@ pub(crate) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
             return ic;
         }
     }
-    let ic = cached_exe_icon(&exe, || {
-        let ic = msix_exe_icon(&exe);
+    // the app id the window names picks its entry of the package: one exe can run several apps of it (ChatGPT and
+    // Skydive are both ChatGPT.exe, #2072)
+    let exe_l = exe.to_lowercase();
+    let key = if aumid.is_empty() { exe_l } else { format!("{exe_l}|{}", aumid.to_lowercase()) };
+    let ic = cached_exe_icon(&key, || {
+        let ic = msix_exe_icon(&exe, || aumid.to_string());
         if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
     });
     if ic.is_null() { own(w) } else { ic }

@@ -8,35 +8,12 @@ thread_local! {
 
 /// The product name of an exe ("Google Chrome"), else its file name; cached.
 pub(crate) unsafe fn app_name(exe: &str) -> String {
-    use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
     if let Some(n) = NAMES.with_borrow(|m| m.get(exe).cloned()) {
         return n;
     }
     let stem = || std::path::Path::new(exe).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let w = wide(exe);
-    let size = GetFileVersionInfoSizeW(w.as_ptr(), null_mut());
-    let mut name = String::new();
-    if size > 0 {
-        let mut buf = vec![0u8; size as usize];
-        if GetFileVersionInfoW(w.as_ptr(), 0, size, buf.as_mut_ptr() as _) != 0 {
-            // the first language / code page the file lists
-            let (mut p, mut n) = (null_mut(), 0u32);
-            if VerQueryValueW(buf.as_ptr() as _, wide(r"\VarFileInfo\Translation").as_ptr(), &mut p, &mut n) != 0 && n >= 4 {
-                let (lang, cp) = (*(p as *const u16), *(p as *const u16).add(1));
-                for key in ["FileDescription", "ProductName"] {
-                    let q = wide(&format!(r"\StringFileInfo\{lang:04x}{cp:04x}\{key}"));
-                    let (mut v, mut vn) = (null_mut(), 0u32);
-                    if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && vn > 1 {
-                        let s = String::from_utf16_lossy(std::slice::from_raw_parts(v as *const u16, vn as usize - 1)).trim().to_string();
-                        if !s.is_empty() && s.chars().count() < 48 {
-                            name = s;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // the version resource's FileDescription, else its ProductName (`version_strings`)
+    let mut name = crate::apps::version_strings(exe).into_iter().next().unwrap_or_default();
     if name.is_empty() {
         name = stem();
     }
