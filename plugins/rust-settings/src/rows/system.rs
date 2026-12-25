@@ -2,12 +2,11 @@
 
 use super::*;
 
-/// Version, size and install date, whatever of them the program registered (#357).
+/// Version, size and install date, whatever of them the program registered (#357); a program without EstimatedSize
+/// gets the size of its install folder once the background measurement has read it (#2080).
 pub(crate) fn app_info(a: &ext::App) -> String {
-    let size = if a.kb == 0 { String::new() } else { format!("{:.1} MB", a.kb as f64 / 1024.0) };
-    let d = &a.date;
-    let date = if d.len() == 8 && d.bytes().all(|c| c.is_ascii_digit()) { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { String::new() };
-    [a.version.clone(), size, date].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+    let kb = if a.kb != 0 { a.kb } else { ext::app_kb(&a.location).unwrap_or(0) };
+    super::app_meta::info_text(&a.version, kb, &a.date)
 }
 
 pub(crate) fn filter_apps(a: &mut App, text: &str) {
@@ -141,6 +140,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
             let Some(list) = apps else {
                 return Some(vec![Row::Header(t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…").into())]);
             };
+            ext::measure_app_sizes(list, ping);
             Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed))))
         }
         WU_PAGE => Some(wu_rows()),

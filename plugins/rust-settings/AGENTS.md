@@ -10,7 +10,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | File or directory under `src/` | What |
 |---|---|
 | `main.rs`, `types.rs`, `state.rs`, `wndproc.rs`, `events.rs` | entry point and CLI helpers; shared UI/command types; `App` state and constants; main window procedure and its longer arms |
-| `rows/` (`mod`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`) | row builders for every page and WinRust updater status/apply rows |
+| `rows/` (`mod`, `app_meta`, `devices`, `system`, `pages`, `winrust_updates`, `winrust_apply`) | row builders for every page and WinRust updater status/apply rows |
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
@@ -27,7 +27,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `security/` (`mod`, `ops`, `wmi`, `defender`, `status`, `cards`, `icons`, `paint`, `rows`), `wu.rs` | Security Center, WMI/Defender CLI, security page cards/painting/rows; Windows Update Agent |
 | `wall.rs` | a solid color as the wallpaper; keeping a picture as the wallpaper |
 | `live/` (`mod`, `engine`) | local video wallpapers and Wallpaper Engine Workshop integration (played by `plugins/rs-wallpaper`) |
-| `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`), `menu.rs` | proxy, VPN, disk cleanup, night light, installed apps; right-click menu extensions |
+| `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`, `app_sizes`), `menu.rs` | proxy, VPN, disk cleanup, night light, installed apps and sizes; right-click menu extensions |
 
 A frame draws its shapes first and all its texts in one pass at the end (`Ink`): every Direct2D pass copies the whole window, so
 do not call `text()` per row. Values of the rows on screen are cached between frames; `stale()` drops them after every message

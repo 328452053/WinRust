@@ -194,7 +194,7 @@ mod tests {
     fn program(name: &str, date: &str) -> ext::App {
         ext::App {
             name: name.into(), search_name: name.to_lowercase(), date: date.into(),
-            uninstall: format!("remove {name}"), version: String::new(), kb: 0, icon: None,
+            uninstall: format!("remove {name}"), version: String::new(), kb: 0, location: String::new(), icon: None,
         }
     }
 

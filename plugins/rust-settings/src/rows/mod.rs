@@ -4,6 +4,7 @@
 use super::*;
 
 
+mod app_meta;
 mod devices;
 mod pages;
 mod system;

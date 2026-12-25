@@ -18,6 +18,8 @@ pub struct App {
     pub uninstall: String,
     pub date: String, // "YYYYMMDD", empty when the program did not say
     pub kb: u32,
+    /// InstallLocation as registered (may hold %VARS% or quotes); measured in a thread when EstimatedSize is missing.
+    pub location: String,
     /// (file, index) of the program's icon, as Windows' own list finds it; None: the generic program icon.
     pub icon: Option<(String, i32)>,
 }
@@ -135,7 +137,7 @@ pub(super) fn programs() -> Vec<App> {
             }
             if !out.iter().any(|a| a.name == name) {
                 let icon = app_icon(key.0, "", &sub, &cmd);
-                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: cmd, icon });
+                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: cmd, icon });
             }
         }
     }

@@ -1,11 +1,13 @@
 //! Proxy, VPN, disk cleanup, Night Light, and installed programs helpers.
 
+mod app_sizes;
 mod apps;
 mod cleanup;
 mod night;
 mod proxy_vpn;
 mod sched;
 
+pub use app_sizes::{kb_of as app_kb, measure as measure_app_sizes};
 pub use apps::{App, read_programs, take_programs, uninstall};
 pub use cleanup::{TEMP_BYTES, bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
 pub use night::{NIGHT, NIGHT_STEPS, night_helper, night_kelvin, night_text, set_night};

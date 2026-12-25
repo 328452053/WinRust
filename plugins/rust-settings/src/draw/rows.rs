@@ -196,9 +196,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         }
                     } else {
                     let armed = a.armed.as_deref() == Some(label.as_str());
-                    let lw = text_width(mem, body, label).min((inner.right - inner.left) * 3 / 5);
-                    ink.body(14.5, label, RECT { right: inner.left + lw, ..inner }, if armed { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
                     let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
+                    let avail = (inner.right - inner.left - p(38)).max(0);
+                    let vw = text_width(mem, body, &value).min(avail / 2);
+                    let lw = text_width(mem, body, label).min((avail - vw).max(avail / 2));
+                    ink.body(14.5, label, RECT { right: inner.left + lw, ..inner }, if armed { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
                     let default = match cmd {
                         Cmd::DefaultApps(_, done) => Some(*done),
                         _ => None,
