@@ -133,6 +133,7 @@ pub(super) fn drop_menu(i: usize) {
         let sub = GetSubMenu(BAR.get() as HMENU, i as i32);
         theme::menu_bg(sub);
         TrackPopupMenu(sub, TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom + px(2), 0, h, std::ptr::null());
+        SetFocus(edit()); // the click left it on the menu's button: the next letters would go there
     }
 }
 
