@@ -40,6 +40,19 @@ fn a_look_stays_on_over_another_base_theme() {
 }
 
 #[test]
+fn a_sections_reset_covers_the_options_its_rows_set() {
+    let reset = include_str!("reset.rs");
+    // one section's arm of `reset_section`: from its number to the next one's
+    let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
+    let missed: Vec<&str> = [(2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (5, "IslandRest"), (6, "RecNoSound")]
+        .into_iter()
+        .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
+        .map(|(_, o)| o)
+        .collect();
+    assert!(missed.is_empty(), "left as they were by their section's reset: {missed:?}");
+}
+
+#[test]
 fn keys_skip_captions_and_stop_at_the_ends() {
     let live = [false, true, true, false, true];
     assert_eq!(step(&live, None, true), Some(1)); // the caption on top is skipped
