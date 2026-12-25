@@ -254,13 +254,13 @@ mod tests {
         let nul = fs::File::open("NUL").unwrap();
         let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
-        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        let started = spawn_console(&sys.join("cmd.exe"), "", &env::temp_dir(), SW_HIDE);
         unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
         let p = started.unwrap();
         let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
         unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
         assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
-        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
+        assert!(spawn_console(&sys.join("no such console.exe"), "", &env::temp_dir(), SW_HIDE).is_err());
     }
 
     #[test]

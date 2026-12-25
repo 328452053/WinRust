@@ -4,15 +4,20 @@ use crate::*;
 /// Opens a command prompt in `dir`.
 pub(crate) fn open_cmd(dir: &Path) {
     let comspec = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    let _ = spawn_console(Path::new(&comspec), dir, SW_SHOWNORMAL);
+    let d = dir.to_string_lossy();
+    // cmd refuses a network folder as its current folder and opens in C:\Windows: `pushd` gives the folder a drive letter
+    let _ = match system32().filter(|_| d.starts_with(r"\\") && !d.starts_with(r"\\?\")) {
+        Some(sys) => spawn_console(Path::new(&comspec), &cmd_args(&d), &sys, SW_SHOWNORMAL),
+        None => spawn_console(Path::new(&comspec), "", dir, SW_SHOWNORMAL),
+    };
 }
 
-/// Starts the console program `exe` in `dir`, in a console of its own and with that console's input and output.
+/// Starts the console program `exe` with `args` in `dir`, in a console of its own and with that console's input and output.
 /// `Command` would hand it ours, and rs-shell starts us with NUL: cmd and PowerShell read its end and close at once (#1890).
-pub(crate) fn spawn_console(exe: &Path, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+pub(crate) fn spawn_console(exe: &Path, args: &str, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
-    let (mut cmd, cwd) = (w(&format!("\"{}\"", exe.display())), w(&dir.to_string_lossy()));
+    let (mut cmd, cwd) = (w(&format!("\"{}\" {args}", exe.display())), w(&dir.to_string_lossy()));
     unsafe {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
@@ -51,7 +56,7 @@ fn system32() -> Option<PathBuf> {
 /// Windows PowerShell in `dir`.
 pub(crate) fn open_ps(h: HWND, dir: &Path) {
     let Some(sys) = system32() else { return };
-    if let Err(e) = spawn_console(&sys.join(POWERSHELL), dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
+    if let Err(e) = spawn_console(&sys.join(POWERSHELL), "", dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
 }
 
 /// cmd or Windows PowerShell as administrator in `dir` (UAC asks), by full path from System32. An elevated System32
