@@ -1,6 +1,6 @@
 use crate::{data::*, model::*, ui::*};
 use std::collections::{HashMap, VecDeque};
-use super::{GLayout, GraphSpec, PerfItem, PerfKind, mem_dimm_facts, perf_kinds, ru_date, series_color};
+use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, mem_dimm_facts, perf_kinds, ru_date, series_color};
 
 pub(super) fn gb(b: u64) -> String {
     tf!("{} ГБ", "{} GB", ja: "{} GB", pt: "{} GB", zh: "{} GB", es: "{} GB", fr: "{} Go", tw: "{} GB", uk: "{} ГБ", dec(b as f64 / 1_073_741_824.0, 1))
@@ -188,7 +188,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                     (k, b) => format!("{k} ({b})"),
                 };
                 let title = tf!("Диск {} ({})", "Disk {} ({})", ja: "ディスク {} ({})", pt: "Disco {} ({})", zh: "磁盘 {}（{}）", es: "Disco {} ({})", de: "Datenträger {} ({})", fr: "Disque {} ({})", tw: "磁碟 {}（{}）", uk: "Диск {} ({})", dk.number, dk.letters.trim());
-                let xfer_max = dk.s_rd.iter().chain(dk.s_wr.iter()).cloned().fold(1.0f32, f32::max) * 1.15;
+                let xfer_max = round_max(dk.s_rd.iter().chain(dk.s_wr.iter()).cloned().fold(0.0f32, f32::max), 1.0);
                 let system = dk.letters.to_uppercase().contains("C:");
                 v.push(PerfItem {
                     kind,
@@ -225,7 +225,7 @@ pub fn perf_items_for<'a>(d: &'a Data, only: Option<PerfKind>) -> Vec<PerfItem<'
                 let n = &d.nics[i];
                 let title = nic_titles[i].clone();
                 let (rx, tx) = (last(&n.s_rx), last(&n.s_tx));
-                let ymax = n.s_rx.iter().chain(n.s_tx.iter()).cloned().fold(1000.0f32, f32::max) * 1.15;
+                let ymax = round_max(n.s_rx.iter().chain(n.s_tx.iter()).cloned().fold(0.0f32, f32::max), 1000.0);
                 let conn = conn_name(&n.name);
                 v.push(PerfItem {
                     kind,

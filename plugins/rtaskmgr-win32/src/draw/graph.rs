@@ -2,6 +2,14 @@ use crate::{data::CAP, ui::*};
 use std::collections::VecDeque;
 use winapi::shared::windef::POINT;
 
+/// The top of a graph that has no natural maximum (disk and network rates): 1, 2 or 5 times a power of ten, `least` or more.
+/// Such a label is easy to read, and the scale stays put while the peak wanders below it.
+pub(super) fn round_max(peak: f32, least: f32) -> f32 {
+    let need = (peak * 1.05).max(least);
+    let unit = 10f32.powf(need.log10().floor());
+    [1.0, 2.0, 5.0].into_iter().map(|m| m * unit).find(|&top| top >= need).unwrap_or(10.0 * unit)
+}
+
 // One set of buffers per paint, shared by thumbnails and all graph tiles.
 #[derive(Default)]
 pub(super) struct GraphBuffers {
@@ -66,6 +74,19 @@ impl GraphBuffers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_tops_are_round_and_hold_the_peak() {
+        assert_eq!([0.0, 0.9, 1.0, 37.0, 413.0, 3100.0].map(|v| round_max(v, 1.0)), [1.0, 1.0, 2.0, 50.0, 500.0, 5000.0]);
+        assert_eq!([0.0, 900.0, 301_000.0, 960_000.0].map(|v| round_max(v, 1000.0)), [1000.0, 1000.0, 500_000.0, 2_000_000.0]);
+        for i in 1..5000 {
+            let peak = i as f32 * 0.73;
+            let top = round_max(peak, 1.0);
+            assert!(top >= peak * 1.04 && top <= (peak * 2.7).max(1.0), "{peak} -> {top}");
+        }
+        // a peak that drifts by a tenth does not move the scale
+        assert_eq!(round_max(300.0, 1.0), round_max(330.0, 1.0));
+    }
 
     #[test]
     fn graph_buffers_keep_shade_separate_and_reuse_shorter_lines() {
