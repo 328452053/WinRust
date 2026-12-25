@@ -13,9 +13,11 @@ thread_local! {
 
 mod detect;
 mod dock;
+mod exclusive;
 mod rules;
 
-pub(crate) use detect::{fullscreen_now, quns_fullscreen, exclusive_fullscreen, fullscreen_monitors, bare, covers_monitor};
+pub(crate) use detect::{fullscreen_now, quns_fullscreen, fullscreen_monitors, bare, covers_monitor};
+pub(crate) use exclusive::exclusive_fullscreen;
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;
 #[cfg(test)]
