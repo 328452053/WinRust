@@ -120,13 +120,14 @@ mod cards;
 mod icons;
 mod preview_draw;
 mod preview_state;
+mod preview_click;
 mod preview_wnd;
 pub(crate) mod thumbbar;
 
 pub(crate) use cards::paint;
 pub(crate) use icons::{Thumbnail, next_card, take_exe_icons, unregister};
 pub(crate) use preview_state::{PVWND, mouse_down};
-pub(crate) use preview_wnd::{hide_preview, preview_of, pv_proc, show_preview, show_preview_pinned};
+pub(crate) use preview_wnd::{hide_preview, preview_of, pv_proc, show_preview, show_preview_on, show_preview_pinned};
 
 #[cfg(test)]
 #[path = "thumbs_tests.rs"]

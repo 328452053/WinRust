@@ -7,6 +7,20 @@ use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
 
+const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+
+/// The previews of the windows behind the button the pointer rests on (#2550).
+unsafe fn preview(hwnd: HWND) {
+    let (on, h) = HOT.get();
+    if on != hwnd || h <= 0 || h >= TAPP || fly::any_open() {
+        return;
+    }
+    let cx = at_monitor(hwnd, || if crate::mac_dock() { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
+    if !cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx, wins_here(hwnd, h))) {
+        crate::thumbs::hide_preview(); // another button's
+    }
+}
+
 /// Start and the calendar open next to this bar instead of the primary one.
 pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
     fly::toggle_click(kind);
@@ -104,7 +118,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     let x = (lp & 0xffff) as i16 as i32;
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
         tray::hover::leave(hwnd);
+        KillTimer(hwnd, PREVIEW_TIMER);
     }
+    if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
     let over = || at_monitor(hwnd, || hit(hwnd, x));
@@ -129,6 +145,10 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
+        WM_TIMER if wp == PREVIEW_TIMER => {
+            KillTimer(hwnd, wp);
+            preview(hwnd);
+        }
         WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
         WM_TIMER if wp == dock::FRAME_TIMER => {
             KillTimer(hwnd, wp);
@@ -152,6 +172,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
+                SetTimer(hwnd, PREVIEW_TIMER, crate::bar_input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if crate::mac_dock() && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons

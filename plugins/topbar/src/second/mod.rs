@@ -1,8 +1,8 @@
 //! topbar: a bar on every other monitor (#124), like Windows 11's: Start, the same pins and windows, the clock, and the
 //! tray icons chosen for that monitor (#305). The system group stays on the main bar. With the Oxid style it is the main
 //! dock itself, drawn a second time (dock.rs).
-//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips
-//! or previews; a button with several windows steps through them. A right click opens the same menus as on the primary
+//! shortcut: always horizontal (a side bar is a plain strip here), no tooltips; a button with windows shows their
+//! previews on hover, and a click on one with several steps through them. A right click opens the same menus as on the primary
 //! bar (app menu, the bar menu, Start, the clock), over this bar at the click.
 use super::*;
 use super::workarea::{bar_rect, work};
@@ -202,3 +202,15 @@ mod second_tests;
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+
+/// The rectangle of the bar `hwnd` on the screen and that of its monitor, None for a window that is not one of these bars.
+pub(crate) unsafe fn bar_and_monitor(hwnd: HWND) -> Option<(RECT, [i32; 4])> {
+    let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
+    let mut r: RECT = zeroed();
+    (GetWindowRect(hwnd, &mut r) != 0).then_some((r, m))
+}
+
+/// The bar and the button the pointer is on.
+pub(crate) fn hovered() -> (HWND, i32) {
+    HOT.get()
+}

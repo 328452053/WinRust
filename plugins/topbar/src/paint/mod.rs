@@ -22,7 +22,7 @@ thread_local! {
 
 pub(crate) use bar::paint;
 pub(crate) use icons::{
-    CHARGING, SAVER, app_mark, battery_color, fill, icon_of, mark_colors, set_mark_color,
+    CHARGING, SAVER, app_mark, app_pill, battery_color, fill, icon_of, mark_colors, set_mark_color,
     task_icon, text, tray_attention,
 };
 pub(crate) use logo::{navigation_px, start_logo};

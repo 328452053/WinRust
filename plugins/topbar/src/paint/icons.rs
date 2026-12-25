@@ -244,6 +244,14 @@ pub(crate) unsafe fn app_mark(dc: HDC, mut r: RECT, along: i32, wins: &[HWND], c
     style == 0
 }
 
+/// The pill under a compact button: `app_mark`, and a second, shorter pill when more than one window is behind it.
+pub(crate) unsafe fn app_pill(dc: HDC, r: RECT, along: i32, wins: &[HWND], col: u32, active: bool) {
+    if app_mark(dc, r, along, wins, col, active, false) && wins.len() > 1 {
+        let col = mark_color(wins).map_or(col, |c| if active { c } else { mix(pal().bg, c, 0.65) });
+        fill(dc, RECT { left: r.right + sc(2), right: r.right + sc(5), ..r }, col, sc(3));
+    }
+}
+
 /// A red pill with a number over the icon's top right corner.
 unsafe fn count_badge(dc: HDC, x: i32, y: i32, size: i32, label: &str) {
     let h = sc(14).max(9);
