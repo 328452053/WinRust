@@ -69,8 +69,13 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_TIMER if wp == CLOSE_TIMER => {
             // A no-activate panel never gets WA_INACTIVE, so light-dismiss by polling for a click
             // outside our rect. Skip while dragging: the pointer legitimately leaves the rect then.
-            let dragging = PANEL.with_borrow(|p| p.as_ref().is_some_and(|s| s.dragging));
-            if !dragging && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+            let (dragging, target) = PANEL.with_borrow(|p| p.as_ref().map_or((false, null_mut()), |s| (s.dragging, s.target)));
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != target && !target.is_null() && crate::layout_state::pid_of(target) != std::process::id() {
+                close_panel(); // Alt+Tab, or a window that opened: the keys and the paste belong to it now
+                return 0;
+            }
+            if clicked() && !dragging {
                 let mut pt: POINT = zeroed();
                 let mut rc: RECT = zeroed();
                 if GetCursorPos(&mut pt) != 0 && GetWindowRect(hw, &mut rc) != 0 && PtInRect(&rc, pt) == 0 {
