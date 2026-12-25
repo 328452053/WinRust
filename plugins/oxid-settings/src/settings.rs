@@ -52,15 +52,15 @@ impl Glass {
                 0 => {
                     section(ui, t!("Материал", "Material", zh: "材质", es: "Material", tw: "材質", uk: "Матеріал"), |ui| {
                         ui.spacing = 4.0;
-                        SettingsRow::new("Liquid Glass").icon(Icon::Drop, Color::TEAL).show(ui, |ui| {
+                        SettingsRow::new(t!("Жидкое стекло", "Liquid Glass", zh: "液态玻璃", es: "Vidrio líquido", tw: "液態玻璃", uk: "Рідке скло")).icon(Icon::Drop, Color::TEAL).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.liquid));
                         });
                         ui.separator();
-                        SettingsRow::new(t!("Тема", "Appearance", zh: "主题", es: "Apariencia", tw: "外觀", uk: "Вигляд")).icon(Icon::Moon, Color::PURPLE).show(ui, |ui| {
-                            ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light", zh: "浅色", es: "Claro", tw: "淺色", uk: "Світла"), t!("Тёмная", "Dark", zh: "深色", es: "Oscuro", tw: "深色", uk: "Темна"), t!("Авто", "Auto", zh: "跟随系统", es: "Automático", tw: "自動", uk: "Авто")]).width(250.0));
+                        SettingsRow::new(t!("Тема", "Appearance", zh: "外观", es: "Apariencia", tw: "外觀", uk: "Вигляд")).icon(Icon::Moon, Color::PURPLE).show(ui, |ui| {
+                            ui.add(Segmented::new(&mut appearance, &[t!("Светлая", "Light", zh: "浅色", es: "Claro", tw: "淺色", uk: "Світла"), t!("Тёмная", "Dark", zh: "深色", es: "Oscuro", tw: "深色", uk: "Темна"), t!("Авто", "Auto", zh: "自动", es: "Automático", tw: "自動", uk: "Авто")]).width(250.0));
                         });
                         ui.separator();
-                        SettingsRow::new(t!("Оттенок", "Tint", zh: "着色强度", es: "Tinte", tw: "色調", uk: "Відтінок")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
+                        SettingsRow::new(t!("Оттенок", "Tint", zh: "着色", es: "Tinte", tw: "色調", uk: "Відтінок")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
                             ui.add(Slider::new(&mut tint, 0.0..=1.0).width(200.0));
                         });
                         ui.separator();
@@ -69,7 +69,7 @@ impl Glass {
                         });
                         if cfg.liquid {
                             ui.separator();
-                            SettingsRow::new(t!("Обновление", "Refresh", zh: "背景刷新", es: "Actualizar", tw: "更新頻率", uk: "Оновлення")).icon(Icon::Layers, Color::GREEN).show(ui, |ui| {
+                            SettingsRow::new(t!("Обновление", "Refresh", zh: "刷新频率", es: "Actualizar", tw: "更新頻率", uk: "Оновлення")).icon(Icon::Layers, Color::GREEN).show(ui, |ui| {
                                 const EVERY: [u8; 5] = [0, 1, 2, 5, 10];
                                 let was = EVERY.iter().rposition(|&s| s <= cfg.look).unwrap_or(0);
                                 let mut pick = was;
@@ -79,7 +79,7 @@ impl Glass {
                                 }
                             });
                             ui.caption(match cfg.look {
-                                0 => t!("Стекло обновляет фон только когда окно появляется, исчезает или двигается под доком.", "The glass looks at what is behind it only when a window comes, goes or moves under the dock.", zh: "仅当停靠栏后方有窗口出现、移开或移动时更新玻璃背景。", es: "El vidrio mira lo que hay detrás solo cuando una ventana aparece, desaparece o se mueve bajo el dock.", tw: "僅在視窗於 Dock 下方開啟、關閉或移動時，液態玻璃才會更新背景。", uk: "Скло оновлює тло лише тоді, коли вікно з'являється, зникає або рухається під доком."),
+                                0 => t!("Стекло обновляет фон только когда окно появляется, исчезает или двигается под доком.", "The glass looks at what is behind it only when a window comes, goes or moves under the dock.", zh: "仅当停靠栏后方有窗口出现、关闭或移动时，才更新玻璃背景。", es: "El vidrio mira lo que hay detrás solo cuando una ventana aparece, desaparece o se mueve bajo el dock.", tw: "僅在視窗於 Dock 下方開啟、關閉或移動時，液態玻璃才會更新背景。", uk: "Скло оновлює тло лише тоді, коли вікно з'являється, зникає або рухається під доком."),
                                 1 => t!("Стекло обновляет фон каждую секунду, пока под доком есть окно, плавно переходя к новому кадру. Больше всего нагружает процессор.", "The glass looks at what is behind it every second while a window lies under the dock, and blends each look into the next: it never stands still. Uses the most processor time.", zh: "停靠栏后方有窗口时，每秒刷新背景并平滑过渡。此模式占用的处理器资源最多。", es: "El vidrio mira lo que hay detrás cada segundo mientras una ventana está bajo el dock y funde cada mirada con la siguiente: nunca se queda quieto. Es lo que más tiempo de procesador usa.", tw: "當 Dock 下方有視窗時，液態玻璃每秒都會更新背景並平滑過渡至下一個畫面，始終保持動態。此模式耗用最多處理器資源。", uk: "Скло оновлює тло щосекунди, поки під доком є вікно, плавно переходячи до нового кадру. Найбільше навантажує процесор."),
                                 _ => t!("Как часто стекло обновляет фон, пока под доком есть окно. Каждый новый кадр плавно проявляется за секунду.", "How often the glass looks at what is behind it while a window lies under the dock. Each new look is blended in over a second.", zh: "停靠栏后方有窗口时，按选定间隔刷新背景。每次刷新会在一秒内平滑过渡。", es: "Cada cuánto mira el vidrio lo que hay detrás mientras una ventana está bajo el dock. Cada nueva mirada se funde durante un segundo.", tw: "當 Dock 下方有視窗時，液態玻璃更新背景的頻率。每次新畫面都會在 1 秒內平滑過渡。", uk: "Як часто скло оновлює фон, доки під доком є вікно. Кожен новий кадр плавно проявляється за секунду."),
                             });
@@ -93,7 +93,7 @@ impl Glass {
                         if font == 3 {
                             let name = st::custom_ui_font().unwrap_or_default();
                             if name.is_empty() {
-                                ui.caption(t!("Выберите шрифт в настройках WinRust (Персонализация → Оформление).", "Choose a custom font in WinRust Settings (Personalization → Appearance).", zh: "请在 WinRust 设置的「个性化 → 外观」中选择自定义字体。", es: "Elija una fuente personalizada en Configuración de WinRust (Personalización → Apariencia).", tw: "請在 WinRust 設定（個人化 → 外觀）中選擇自訂字型。", uk: "Виберіть шрифт у налаштуваннях WinRust (Персоналізація → Оформлення)."));
+                                ui.caption(t!("Выберите шрифт в настройках WinRust (Персонализация → Оформление).", "Choose a custom font in WinRust Settings (Personalization → Appearance).", zh: "请在 WinRust 设置的“个性化 → 外观”中选择自定义字体。", es: "Elija una fuente personalizada en Configuración de WinRust (Personalización → Apariencia).", tw: "請在 WinRust 設定（個人化 → 外觀）中選擇自訂字型。", uk: "Виберіть шрифт у налаштуваннях WinRust (Персоналізація → Оформлення)."));
                             } else {
                                 let note = format!("{}: {name}", t!("Выбрано в настройках WinRust", "Selected in WinRust Settings", zh: "已在 WinRust 设置中选择", es: "Seleccionada en Configuración de WinRust", tw: "已於 WinRust 設定中選取", uk: "Вибрано в налаштуваннях WinRust"));
                                 ui.caption(&note);
@@ -121,13 +121,13 @@ impl Glass {
                             ui.add(Slider::new(&mut round, 0.0..=1.0).width(200.0));
                         });
                     });
-                    section(ui, t!("Развёрнутые окна", "Maximized apps", zh: "窗口最大化", es: "Aplicaciones maximizadas", tw: "最大化視窗", uk: "Розгорнуті вікна"), |ui| {
+                    section(ui, t!("Развёрнутые окна", "Maximized apps", zh: "最大化窗口", es: "Aplicaciones maximizadas", tw: "最大化視窗", uk: "Розгорнуті вікна"), |ui| {
                         ui.spacing = 4.0;
-                        ui.add(Segmented::new(&mut fill, &[t!("Над доком", "With the dock below", zh: "保留停靠栏", es: "Con el dock debajo", tw: "停留在 Dock 上方", uk: "Над доком"), t!("Во весь экран", "Full screen", zh: "铺满屏幕", es: "Pantalla completa", tw: "全螢幕", uk: "На весь екран")]).fit());
+                        ui.add(Segmented::new(&mut fill, &[t!("Над доком", "With the dock below", zh: "停靠栏下方显示", es: "Con el dock debajo", tw: "停留在 Dock 上方", uk: "Над доком"), t!("Во весь экран", "Full screen", zh: "全屏显示", es: "Pantalla completa", tw: "全螢幕", uk: "На весь екран")]).fit());
                         ui.caption(if fill == 1 { t!("Развёрнутые окна занимают весь экран. Выбранные ниже приложения останавливаются над доком.", "Maximized apps take the whole screen. The apps switched on below keep the dock under them instead.", zh: "最大化窗口默认铺满屏幕。下方单独开启的应用会为停靠栏留出空间。", es: "Las aplicaciones maximizadas ocupan toda la pantalla. Las aplicaciones activadas abajo dejan el dock debajo de ellas.", tw: "最大化視窗會佔滿整個螢幕。下方開啟的應用程式則會改為停留在 Dock 上方。", uk: "Розгорнуті вікна займають увесь екран. Вибрані нижче програми зупиняються над доком.") } else { t!("Развёрнутые окна останавливаются над доком. Выбранные ниже приложения занимают весь экран.", "Maximized apps stop above the dock. The apps switched on below take the whole screen instead.", zh: "最大化窗口默认停在停靠栏上方。下方单独开启的应用会铺满屏幕。", es: "Las aplicaciones maximizadas se detienen encima del dock. Las aplicaciones activadas abajo ocupan toda la pantalla.", tw: "最大化視窗會停留在 Dock 上方。下方開啟的應用程式則會改為佔滿整個螢幕。", uk: "Розгорнуті вікна зупиняються над доком. Вибрані нижче програми займають увесь екран.") });
                         ui.separator();
-                        SettingsRow::new(t!("Док поверх полноэкранного окна", "Dock over a full-screen app", zh: "全屏时的停靠栏", es: "Dock sobre una aplicación en pantalla completa", tw: "全螢幕視窗上的 Dock", uk: "Док поверх повноекранного вікна")).icon(Icon::Eye, Color::TEAL).show(ui, |ui| {
-                            ui.add(Segmented::new(&mut float, &[t!("Выступ", "Notch", zh: "收起", es: "Muesca", tw: "底座", uk: "Виступ"), t!("Скрыт", "Hides", zh: "自动隐藏", es: "Se oculta", tw: "隱藏", uk: "Приховано"), t!("Поверх", "Stays", zh: "始终显示", es: "Se queda", tw: "保持顯示", uk: "Поверх")]).width(280.0));
+                        SettingsRow::new(t!("Док поверх полноэкранного окна", "Dock over a full-screen app", zh: "全屏应用上的停靠栏", es: "Dock sobre una aplicación en pantalla completa", tw: "全螢幕視窗上的 Dock", uk: "Док поверх повноекранного вікна")).icon(Icon::Eye, Color::TEAL).show(ui, |ui| {
+                            ui.add(Segmented::new(&mut float, &[t!("Выступ", "Notch", zh: "底部收起", es: "Muesca", tw: "底座", uk: "Виступ"), t!("Скрыт", "Hides", zh: "自动隐藏", es: "Se oculta", tw: "隱藏", uk: "Приховано"), t!("Поверх", "Stays", zh: "始终显示", es: "Se queda", tw: "保持顯示", uk: "Поверх")]).width(280.0));
                         });
                         ui.caption(match float {
                             0 => t!("Док сворачивается в компактный выступ у нижнего края с запущенными приложениями и часами. Наведите на него, чтобы поднять док.", "The dock folds into a small notch on the bottom edge with the running apps and the clock. It stands up when you point at it.", zh: "停靠栏收至屏幕底边，保留正在运行的应用和时钟。将鼠标移到上面即可展开。", es: "El dock se pliega en una pequeña muesca en el borde inferior con las aplicaciones abiertas y el reloj. Se levanta al apuntarlo.", tw: "Dock 會收合為螢幕底部的精簡底座，顯示執行中的應用程式與時鐘。將滑鼠游標移至 Dock 上即可展開。", uk: "Док згортається в компактний виступ біля нижнього краю із запущеними програмами та годинником. Наведіть на нього, щоб підняти док."),
@@ -137,7 +137,14 @@ impl Glass {
                         for (exe, name) in &offer {
                             ui.separator();
                             let mut on = apps.contains(exe);
-                            SettingsRow::new(name).icon(Icon::Window, if on { Color::BLUE } else { Color::gray(0.45) }).show(ui, |ui| {
+                            let display_name = match exe.as_str() {
+                                "explorer.exe" => t!("Проводник", "File Explorer", zh: "文件资源管理器", es: "Explorador de archivos", tw: "檔案總管", uk: "Провідник"),
+                                "chrome.exe" => t!("Google Chrome", "Google Chrome", zh: "Google Chrome", es: "Google Chrome", tw: "Google Chrome", uk: "Google Chrome"),
+                                "msedge.exe" => t!("Microsoft Edge", "Microsoft Edge", zh: "Microsoft Edge", es: "Microsoft Edge", tw: "Microsoft Edge", uk: "Microsoft Edge"),
+                                "notepad.exe" => t!("Блокнот", "Notepad", zh: "记事本", es: "Bloc de notas", tw: "記事本", uk: "Блокнот"),
+                                _ => name.as_str(),
+                            };
+                            SettingsRow::new(display_name).icon(Icon::Window, if on { Color::BLUE } else { Color::gray(0.45) }).show(ui, |ui| {
                                 ui.add(Toggle::new(&mut on));
                             });
                             if on != apps.contains(exe) {
@@ -151,7 +158,7 @@ impl Glass {
                             ui.add(Segmented::new(&mut search, &[t!("Выкл", "Off", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк"), t!("Значок", "Icon", zh: "图标", es: "Icono", tw: "圖示", uk: "Значок"), t!("Поле", "Pill", zh: "搜索框", es: "Píldora", tw: "搜尋列", uk: "Поле")]).width(240.0));
                         });
                         ui.separator();
-                        SettingsRow::new(t!("Представление задач и рабочие столы", "Task View and desktops", zh: "任务视图与桌面", es: "Vista de tareas y escritorios", tw: "工作檢視與虛擬桌面", uk: "Подання завдань і робочі столи")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
+                        SettingsRow::new(t!("Представление задач и рабочие столы", "Task View and desktops", zh: "任务视图与虚拟桌面", es: "Vista de tareas y escritorios", tw: "工作檢視與虛擬桌面", uk: "Подання завдань і робочі столи")).icon(Icon::Layers, Color::INDIGO).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.taskview));
                         });
                         ui.separator();
@@ -159,7 +166,7 @@ impl Glass {
                             ui.add(Toggle::new(&mut cfg.bell));
                         });
                         ui.separator();
-                        SettingsRow::new(t!("Индикаторы запущенных приложений", "Show running apps", zh: "显示应用运行指示标记", es: "Mostrar aplicaciones abiertas", tw: "顯示執行中的應用程式指示點", uk: "Індикатори запущених програм")).icon(Icon::Flash, Color::GREEN).show(ui, |ui| {
+                        SettingsRow::new(t!("Индикаторы запущенных приложений", "Show running apps", zh: "显示运行中的应用指示点", es: "Mostrar aplicaciones abiertas", tw: "顯示執行中的應用程式指示點", uk: "Індикатори запущених програм")).icon(Icon::Flash, Color::GREEN).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.dots));
                         });
                     });
@@ -181,19 +188,19 @@ impl Glass {
                             });
                         }
                         ui.caption(if cfg.mostused {
-                            t!("По шесть приложений в строке: закреплённые в Пуске, затем часто открываемые. Если закреплено больше, добавляется строка. Правый клик по плитке закрепляет или открепляет её.", "Six apps a row: the ones pinned to Start, then the ones you open most. More pins than the rows hold add a row. Right-click a tile to pin it or take it off.", zh: "每行六个应用，先显示固定的应用，再显示常用应用。固定项超出时会自动增加行数。右击图标即可固定或取消固定。", es: "Seis aplicaciones por fila: las ancladas a Inicio y luego las que más abre. Más ancladas de las que caben en las filas añaden una fila. Haga clic derecho en un mosaico para anclarlo o quitarlo.", tw: "每列顯示六個應用程式：先顯示釘選至「開始」的項目，再顯示最常使用的項目。若釘選數量超過列數上限會自動增加一列。在磚塊上按右鍵可釘選或取消釘選。", uk: "По шість програм у рядку: закріплені в Пуску, а потім ті, що відкриваються найчастіше. Якщо закріплено більше, додається рядок. Правий клік по плитці закріплює або відкріплює її.")
+                            t!("По шесть приложений в строке: закреплённые в Пуске, затем часто открываемые. Если закреплено больше, добавляется строка. Правый клик по плитке закрепляет или открепляет её.", "Six apps a row: the ones pinned to Start, then the ones you open most. More pins than the rows hold add a row. Right-click a tile to pin it or take it off.", zh: "每行显示六个应用，先显示固定到开始菜单的应用，再显示常用应用。固定项超出时会自动增加行数。右击图标即可固定或取消固定。", es: "Seis aplicaciones por fila: las ancladas a Inicio y luego las que más abre. Más ancladas de las que caben en las filas añaden una fila. Haga clic derecho en un mosaico para anclarlo o quitarlo.", tw: "每列顯示六個應用程式：先顯示釘選至「開始」的項目，再顯示最常使用的項目。若釘選數量超過列數上限會自動增加一列。在磚塊上按右鍵可釘選或取消釘選。", uk: "По шість програм у рядку: закріплені в Пуску, а потім ті, що відкриваються найчастіше. Якщо закріплено більше, додається рядок. Правий клік по плитці закріплює або відкріплює її.")
                         } else {
-                            t!("По шесть приложений в строке: только закреплённые в Пуске. Если закреплено больше, добавляется строка. Правый клик по приложению в списке закрепляет его.", "Six apps a row: only the ones pinned to Start. More pins than the rows hold add a row. Right-click an app in the list to pin it.", zh: "每行六个应用，仅显示已固定到开始菜单的应用。固定项超出时会自动增加行数。右击列表中的应用即可固定。", es: "Seis aplicaciones por fila: solo las ancladas a Inicio. Más ancladas de las que caben en las filas añaden una fila. Haga clic derecho en una aplicación de la lista para anclarla.", tw: "每列顯示六個應用程式：僅顯示釘選至「開始」的項目。若釘選數量超過列數上限會自動增加一列。在清單中的應用程式按右鍵即可釘選。", uk: "По шість програм у рядку: лише закріплені в Пуску. Якщо закріплено більше, додається рядок. Правий клік по програмі у списку закріплює її.")
+                            t!("По шесть приложений в строке: только закреплённые в Пуске. Если закреплено больше, добавляется строка. Правый клик по приложению в списке закрепляет его.", "Six apps a row: only the ones pinned to Start. More pins than the rows hold add a row. Right-click an app in the list to pin it.", zh: "每行显示六个应用，仅显示固定到开始菜单的应用。固定项超出时会自动增加行数。右击列表中的应用即可固定。", es: "Seis aplicaciones por fila: solo las ancladas a Inicio. Más ancladas de las que caben en las filas añaden una fila. Haga clic derecho en una aplicación de la lista para anclarla.", tw: "每列顯示六個應用程式：僅顯示釘選至「開始」的項目。若釘選數量超過列數上限會自動增加一列。在清單中的應用程式按右鍵即可釘選。", uk: "По шість програм у рядку: лише закріплені в Пуску. Якщо закріплено більше, додається рядок. Правий клік по програмі у списку закріплює її.")
                         });
                     });
                     section(ui, t!("Список приложений", "App list", zh: "应用列表", es: "Lista de aplicaciones", tw: "應用程式清單", uk: "Список програм"), |ui| {
                         ui.spacing = 4.0;
-                        SettingsRow::new(t!("Недавние приложения сверху", "Recent apps first", zh: "最近使用的应用置顶", es: "Aplicaciones recientes primero", tw: "優先顯示最近使用的應用程式", uk: "Нещодавні програми згори")).icon(Icon::Layers, Color::BLUE).show(ui, |ui| {
+                        SettingsRow::new(t!("Недавние приложения сверху", "Recent apps first", zh: "最近使用的应用优先", es: "Aplicaciones recientes primero", tw: "優先顯示最近使用的應用程式", uk: "Нещодавні програми згори")).icon(Icon::Layers, Color::BLUE).show(ui, |ui| {
                             let mut pick = match cfg.recent { 0 => 0, 1..=4 => 1, 5..=6 => 2, _ => 3 };
                             ui.add(Segmented::new(&mut pick, &[t!("Выкл", "Off", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк"), "4", "6", "8"]).width(200.0));
                             cfg.recent = [0, 4, 6, 8][pick];
                         });
-                        ui.caption(if cfg.recent == 0 { t!("Список идёт по алфавиту.", "The list runs from A to Z.", zh: "按字母顺序显示应用。", es: "La lista va de la A a la Z.", tw: "清單會依字母順序排列。", uk: "Список іде за абеткою.") } else { t!("Сначала идут недавно установленные приложения (пока вы их не откроете), затем последние открытые. Остальные по алфавиту.", "Apps you just installed lead the list until you open them, then the ones you used last. The rest follows from A to Z.", zh: "尚未打开过的新安装应用排在最前，其次是最近使用的应用，其余应用按字母顺序排列。", es: "Las aplicaciones recién instaladas encabezan la lista hasta que las abre; luego, las usadas por última vez. El resto sigue de la A a la Z.", tw: "剛安裝的應用程式會排在最前面（直到開啟為止），其次是最近使用的項目，其餘則依字母順序排列。", uk: "Спочатку йдуть нещодавно встановлені програми (поки ви їх не відкриєте), далі — останні відкриті. Решта — за абеткою.") });
+                        ui.caption(if cfg.recent == 0 { t!("Список идёт по алфавиту.", "The list runs from A to Z.", zh: "应用列表按字母顺序排列。", es: "La lista va de la A a la Z.", tw: "清單會依字母順序排列。", uk: "Список іде за абеткою.") } else { t!("Сначала идут недавно установленные приложения (пока вы их не откроете), затем последние открытые. Остальные по алфавиту.", "Apps you just installed lead the list until you open them, then the ones you used last. The rest follows from A to Z.", zh: "尚未打开过的新安装应用排在最前，其次是最近使用的应用，其余应用按字母顺序排列。", es: "Las aplicaciones recién instaladas encabezan la lista hasta que las abre; luego, las usadas por última vez. El resto sigue de la A a la Z.", tw: "剛安裝的應用程式會排在最前面（直到開啟為止），其次是最近使用的項目，其餘則依字母順序排列。", uk: "Спочатку йдуть нещодавно встановлені програми (поки ви їх не відкриєте), далі — останні відкриті. Решта — за абеткою.") });
                         ui.separator();
                         SettingsRow::new(t!("Магазин модов", "Mod store", zh: "模组商店", es: "Tienda de mods", tw: "模組商店", uk: "Магазин модів")).icon(Icon::Download, Color::PURPLE).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.store));
@@ -202,7 +209,7 @@ impl Glass {
                     });
                     section(ui, t!("Боковой список", "Side list", zh: "侧边栏", es: "Lista lateral", tw: "側邊清單", uk: "Бічний список"), |ui| {
                         ui.spacing = 4.0;
-                        SettingsRow::new(t!("Папки и инструменты рядом со списком", "Places and tools beside the list", zh: "显示常用位置和工具", es: "Lugares y herramientas junto a la lista", tw: "清單旁的資料夾與工具", uk: "Теки й інструменти поруч зі списком")).icon(Icon::Folder, Color::TEAL).show(ui, |ui| {
+                        SettingsRow::new(t!("Папки и инструменты рядом со списком", "Places and tools beside the list", zh: "在列表旁显示常用位置和工具", es: "Lugares y herramientas junto a la lista", tw: "清單旁的資料夾與工具", uk: "Теки й інструменти поруч зі списком")).icon(Icon::Folder, Color::TEAL).show(ui, |ui| {
                             let mut on = cfg.links != 0;
                             ui.add(Toggle::new(&mut on));
                             if on != (cfg.links != 0) {
@@ -220,7 +227,7 @@ impl Glass {
                                 }
                             });
                             cfg.links = links;
-                            ui.caption(t!("Показываются в этом порядке. В Пуске помещается десять пунктов. Во время ввода их заменяют результаты поиска.", "Shown in this order. Start has room for ten. Search results take their place while you type.", zh: "按下列顺序显示，开始菜单最多容纳十项。输入搜索词后，这一区域会显示搜索结果。", es: "Se muestran en este orden. Inicio tiene sitio para diez. Los resultados de búsqueda ocupan su lugar mientras escribe.", tw: "依此順序顯示。「開始」最多可容納十個項目，輸入時會由搜尋結果取代。", uk: "Показуються в цьому порядку. У Пуску вміщується десять пунктів. Під час введення їх замінюють результати пошуку."));
+                            ui.caption(t!("Показываются в этом порядке. В Пуске помещается десять пунктов. Во время ввода их заменяют результаты поиска.", "Shown in this order. Start has room for ten. Search results take their place while you type.", zh: "按此顺序显示。开始菜单最多容纳十项。输入时，这些项目会被搜索结果替代。", es: "Se muestran en este orden. Inicio tiene sitio para diez. Los resultados de búsqueda ocupan su lugar mientras escribe.", tw: "依此順序顯示。「開始」最多可容納十個項目，輸入時會由搜尋結果取代。", uk: "Показуються в цьому порядку. У Пуску вміщується десять пунктів. Під час введення їх замінюють результати пошуку."));
                         }
                     });
                     section(ui, t!("Часы", "Clock", zh: "时钟", es: "Reloj", tw: "時鐘", uk: "Годинник"), |ui| {
@@ -244,4 +251,3 @@ impl Glass {
         self.preview(ctx, area);
     }
 }
-
