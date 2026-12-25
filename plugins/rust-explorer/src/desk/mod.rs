@@ -163,7 +163,7 @@ fn work_area(m: RECT, (vx, vy): (i32, i32)) -> RECT {
 
 /// The icon grid: cell size, and the cells that lie wholly on a monitor, in the order new icons take them.
 /// `edge`: the x of the cells in a monitor's last column that is a little too narrow and is moved left to fit (#1459).
-struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32> }
+struct Grid { cx: i32, cy: i32, cells: Vec<(i32, i32)>, edge: HashMap<(i32, i32), i32>, areas: Vec<(i32, i32, i32, i32)> }
 
 impl Grid {
     fn of(list: HWND) -> Grid {
@@ -197,7 +197,7 @@ impl Grid {
                 edge.extend(rows.map(|row| ((end, row), r - cx)));
             }
         }
-        Grid { cx, cy, cells, edge }
+        Grid { cx, cy, cells, edge, areas: areas.to_vec() }
     }
     fn nearest(&self, (x, y): (i32, i32)) -> (i32, i32) { ((x + self.cx / 2).div_euclid(self.cx), (y + self.cy / 2).div_euclid(self.cy)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
@@ -255,20 +255,26 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let mut taken = HashSet::new();
     let mut later = vec![];
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.cell(p)).filter(|c| !taken.contains(c)) {
+        match old.get(name).and_then(|&p| place::loose_cell(&g, p)).filter(|c| !taken.contains(c)) {
             Some(c) => { taken.insert(c); set_pos(list, i, g.at(c)); }
             None => later.push(i),
         }
     }
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
+    let moved_count = plan.placements.len();
     for (i, c) in plan.placements {
         set_pos(list, i, g.at(c));
     }
     // a screen not settled yet (boot) must not overwrite existing saved positions (#288);
-    // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
-    if persist_new && !RENAMING.load(Relaxed) {
-        if plan.only_new { save(list); }
-        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+    // for partial `later`, append only the newly created entries so renames keep their cell (#1763).
+    // Outside boot (`relayout` / work-area change), persist assigned cells so the next reload does not move them again.
+    if !RENAMING.load(Relaxed) {
+        if persist_new {
+            if plan.only_new { save(list); }
+            else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
+        } else if moved_count > 0 && g.cells.len() >= 16 {
+            save(list);
+        }
     }
     unsafe { desk_alpha::request_render(list) };
 }
