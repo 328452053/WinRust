@@ -139,14 +139,18 @@ pub(crate) fn from() -> [i32; 4] {
     FROM.get().into()
 }
 
-/// The drag ended (or must be given up): the preview goes away and the watch stops.
-pub(crate) unsafe fn stop() {
+unsafe fn clear_preview() {
     DRAG.set(None);
     let p = PREVIEW.get();
     if !p.is_null() {
         KillTimer(p, TIMER);
         hide(p);
     }
+}
+
+/// The drag ended (or must be given up): the preview goes away and the watch stops.
+pub(crate) unsafe fn stop() {
+    end_drag(|| clear_preview(), || crate::drag_watch(false));
 }
 
 pub(super) unsafe fn hide(p: HWND) {
@@ -169,8 +173,16 @@ unsafe fn on_tick() {
     let w = w as HWND;
     let now = GetTickCount64();
     let exists = IsWindow(w) != 0;
-    if !alive(now.saturating_sub(t0), exists, exists && moving(w), exists && IsHungAppWindow(w) != 0) {
-        return stop();
+    if !check_drag(
+        Some(t0),
+        now,
+        exists,
+        exists && moving(w),
+        exists && IsHungAppWindow(w) != 0,
+        || clear_preview(),
+        || crate::drag_watch(false),
+    ) {
+        return;
     }
     let target = if IsWindowVisible(w) != 0 { targets(w)[0] } else { None };
     let mut d = DWELL.get();

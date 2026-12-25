@@ -147,6 +147,29 @@ pub(crate) fn alive(age: u64, exists: bool, moving: bool, hung: bool) -> bool {
     age <= CAP_MS && exists && moving && !hung
 }
 
+/// Ends a drag watch: tears down the preview state and releases `DRAG_HOOK`.
+pub(crate) fn end_drag(clear_preview: impl FnOnce(), release_hook: impl FnOnce()) {
+    clear_preview();
+    release_hook();
+}
+
+/// Checks on a timer tick whether the watched drag is still alive; when not, stops the watch and releases `DRAG_HOOK`.
+pub(crate) fn check_drag(
+    drag_started: Option<u64>,
+    now: u64,
+    exists: bool,
+    moving: bool,
+    hung: bool,
+    clear_preview: impl FnOnce(),
+    release_hook: impl FnOnce(),
+) -> bool {
+    if drag_started.is_some_and(|t0| alive(now.saturating_sub(t0), exists, exists && moving, exists && hung)) {
+        return true;
+    }
+    end_drag(clear_preview, release_hook);
+    false
+}
+
 
 mod window;
 
@@ -422,6 +445,32 @@ mod tests {
         assert!(!alive(10, false, false, false));
         assert!(!alive(10, true, false, false));
         assert!(!alive(10, true, true, true));
+    }
+
+    #[test]
+    fn aborted_drag_stops_preview_and_releases_drag_hook() {
+        // Active drag keeps running without tearing down preview or DRAG_HOOK.
+        let (mut preview_stopped, mut hook_released) = (false, false);
+        assert!(check_drag(Some(1_000), 1_500, true, true, false, || preview_stopped = true, || hook_released = true));
+        assert!(!preview_stopped && !hook_released);
+
+        // Every abort condition (closed window, exited move-size, hung, timed out, missing drag state) releases DRAG_HOOK.
+        for (started, now, exists, moving, hung) in [
+            (Some(1_000), 1_100, false, false, false),
+            (Some(1_000), 1_100, true, false, false),
+            (Some(1_000), 1_100, true, true, true),
+            (Some(1_000), 1_000 + CAP_MS + 1, true, true, false),
+            (None, 1_100, true, true, false),
+        ] {
+            let order = RefCell::new(Vec::new());
+            assert!(!check_drag(started, now, exists, moving, hung, || order.borrow_mut().push("preview"), || order.borrow_mut().push("hook")));
+            assert_eq!(order.take(), ["preview", "hook"]);
+        }
+
+        // Direct stop path also releases DRAG_HOOK.
+        let order = RefCell::new(Vec::new());
+        end_drag(|| order.borrow_mut().push("preview"), || order.borrow_mut().push("hook"));
+        assert_eq!(order.take(), ["preview", "hook"]);
     }
 
     /// Live: shows the preview for every target on every monitor under a scratch window of this test, in a process that

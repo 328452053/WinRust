@@ -133,6 +133,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         }
         _ => {
             second::follow_hidden(); // a display taken off or put back on the list in rust-settings
+            outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             if bar_sliding() {
                 return;
             }
