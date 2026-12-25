@@ -115,6 +115,23 @@ impl St {
         };
         self.position(next, shift);
     }
+    /// A double click: the word at the caret, or the run of spaces or signs there.
+    pub(super) fn select_word(&mut self) {
+        let kind = |i: usize| match char::from_u32(self.text[i].into()) {
+            Some(c) if c.is_whitespace() => 0,
+            Some(c) if !c.is_alphanumeric() && c != '_' => 1,
+            _ => 2, // a letter, or half of a character outside the BMP
+        };
+        let len = self.text.len();
+        let Some(mut i) = len.checked_sub(1).map(|last| self.cursor().min(last)) else { return };
+        if i > 0 && kind(i) != 2 && kind(i - 1) == 2 {
+            i -= 1; // the right half of the last letter puts the caret after the word
+        }
+        let start = (0..i).rev().take_while(|&j| kind(j) == kind(i)).last().unwrap_or(i);
+        let end = (i..len).take_while(|&j| kind(j) == kind(i)).count() + i;
+        self.position(end, false);
+        self.edit.anchor = Some(start);
+    }
     pub(super) fn erase(&mut self, forward: bool, word: bool) {
         if self.range().is_empty() {
             self.position(self.advance(forward, word), true);
@@ -200,6 +217,15 @@ pub(super) unsafe fn press(h: HWND, x: i32, y: i32, drag: bool) -> bool {
     }
     ok
 }
+/// The second press of a double click. Outside the text it is one more press.
+pub(super) unsafe fn press_word(h: HWND, x: i32, y: i32) {
+    if press(h, x, y, false) && st(|s| s.edit.drag) {
+        ReleaseCapture(); // a hand that shakes must not drag the selection away from the word
+        st(|s| s.select_word());
+        ime_follow(h);
+        InvalidateRect(h, null(), 0);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +242,19 @@ mod tests {
         assert_eq!(pasted(&mut s, &format!("{}😀", "x".repeat(199))), (true, "x".repeat(199)));
         s.run = true;
         assert_eq!(pasted(&mut s, &"y".repeat(300)).1.len(), 499);
+    }
+
+    #[test]
+    fn a_double_click_selects_the_word_under_it() {
+        let mut s = St { text: "my report_2.pdf 😀中 ".encode_utf16().collect(), ..St::default() };
+        for (caret, word) in [(0, "my"), (1, "my"), (2, "my"), (3, "report_2"), (11, "report_2"), (12, "pdf"), (16, "😀中"), (19, "😀中"), (20, "😀中")] {
+            s.position(caret, false);
+            s.select_word();
+            assert_eq!(s.selected(), word, "{caret}");
+        }
+        s.text.clear();
+        s.select_word();
+        assert!(s.range().is_empty());
     }
     #[test]
     fn selected_text_and_reopened_history_use_utf16_boundaries() {

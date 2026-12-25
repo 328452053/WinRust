@@ -158,7 +158,7 @@ fn main() {
         let hi = GetModuleHandleW(null());
         let cls = wide("rs_launcher");
         RegisterClassW(&WNDCLASSW {
-            style: CS_DROPSHADOW,
+            style: CS_DROPSHADOW | CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             cbClsExtra: 0,
             cbWndExtra: 0,
