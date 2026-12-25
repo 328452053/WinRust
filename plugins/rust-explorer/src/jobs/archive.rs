@@ -1,6 +1,6 @@
 use super::*;
 use super::volume::{seek_penalty};
-use super::walk::{Entry, JobProduct, free_name, spawn, walk};
+use super::walk::{Entry, JobError, JobProduct, free_name, spawn, walk};
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
@@ -98,6 +98,7 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
     let what = tf!("Распаковка {}", "Extracting {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", archives.iter().map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", "));
     spawn(h, what, move |p| {
         p.total_files.store(archives.len() as u64, Relaxed);
+        let mut failed = Vec::new(); // one bad archive does not keep the others packed
         for (a, dir) in &archives {
             if !p.wait() { return Ok(JobProduct::None); }
             p.set_current(a);
@@ -108,10 +109,11 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
                 let _ = fs::remove_dir_all(&out); // the folder is the one just made for this archive
                 return Ok(JobProduct::None);
             }
-            r.map_err(|e| format!("{}: {e}", a.display()))?;
+            if let Err(e) = r { failed.push(format!("{}: {e}", a.display())); }
             p.files.fetch_add(1, Relaxed);
         }
-        Ok(JobProduct::Invalidate)
+        if failed.is_empty() { return Ok(JobProduct::Invalidate); }
+        Err(JobError { message: failed.join("\n"), invalidate_undo: failed.len() < archives.len() })
     })
 }
 
