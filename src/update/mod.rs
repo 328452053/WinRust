@@ -24,12 +24,14 @@ mod apply;
 mod locks;
 mod settings;
 mod release_targets;
+mod stage2;
 mod watch;
 
 use apply::*;
 use locks::*;
 use settings::*;
 use release_targets::*;
+use stage2::*;
 use watch::*;
 
 pub(crate) use apply::{autoupdate, autoupdate_apply};

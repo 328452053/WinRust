@@ -62,8 +62,18 @@ pub(super) fn run_self_apply() -> Result<String, String> {
     }
 }
 
+/// The answer of `autoupdate` and `autoupdate apply` when another run holds the UpdateLock.
+fn already_running() -> String {
+    t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується").into()
+}
+
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
 pub(crate) fn autoupdate_apply() -> Result<String, String> {
+    // The same lock as `autoupdate`: this swaps plugin exes and writes plugins.txt, so it must not race a check.
+    // Return Err on contention so a parent `run_self_apply()` does not treat a skipped Stage 2 as success.
+    let Some(_lock) = UpdateLock::acquire() else {
+        return Err(already_running());
+    };
     let work = home().join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
@@ -83,7 +93,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         return Ok(t!("автообновление отключено", "autoupdate: disabled", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", tw: "自動更新：已停用", uk: "автооновлення: вимкнено").into());
     }
     let Some(lock) = UpdateLock::acquire() else {
-        return Ok(t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується").into());
+        return Ok(already_running());
     };
     sweep();
     // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
@@ -104,26 +114,27 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         }
     }
     let _ = fs::remove_dir_all(&work);
-    // Release UpdateLock before invoking the newly swapped WinRust.exe so legacy releases (like v0.8.7)
-    // that fall back to `WinRust.exe autoupdate` can acquire the mutex cleanly.
-    drop(lock);
     let plugins_pending = fs::read_to_string(version_file()).ok().is_some_and(|v| {
         let v = v.trim();
         !v.is_empty() && fs::read_to_string(home().join("plugins.txt")).ok().is_none_or(|p| p.trim() != v)
     });
-    let own = if swapped_self || (is_standalone_updater() && r.is_ok() && plugins_pending) {
-        run_self_apply()
-    } else if approved.is_some() && r.is_err() {
-        Ok(String::new())
-    } else if is_standalone_updater() {
-        // Standalone updater never overwrites plugins with its own (possibly dev) payload.
-        Ok(String::new())
-    } else {
-        let w2 = home().join(format!("update-self-{}", std::process::id()));
-        let _ = fs::create_dir_all(&w2);
-        let out = from_self(&w2);
-        let _ = fs::remove_dir_all(&w2);
-        out
+    let own = match stage2_action(swapped_self, is_standalone_updater(), r.is_ok(), approved.is_some(), plugins_pending) {
+        Stage2::Child => {
+            // Release UpdateLock before invoking the newly swapped WinRust.exe: its `autoupdate apply` (and legacy
+            // releases like v0.8.7 that fall back to `WinRust.exe autoupdate`) acquires the same mutex itself.
+            drop(lock);
+            run_self_apply()
+        }
+        // A failed manual check, or the standalone updater, which never overwrites plugins with its own payload.
+        Stage2::Skip => Ok(String::new()),
+        Stage2::InProcess => {
+            // The lock stays held here: `from_self` swaps plugin exes and writes plugins.txt.
+            let w2 = home().join(format!("update-self-{}", std::process::id()));
+            let _ = fs::create_dir_all(&w2);
+            let out = from_self(&w2);
+            let _ = fs::remove_dir_all(&w2);
+            out
+        }
     };
     for r in [&r, &own] {
         match r {
