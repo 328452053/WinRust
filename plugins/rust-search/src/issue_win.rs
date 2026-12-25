@@ -60,10 +60,10 @@ pub unsafe fn open(main: HWND) {
     restyle(hw);
     let p = |v: i32| (v as f32 * sc).round() as i32;
     let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOHSCROLL as u32,
-        p(24), p(150), p(IW - 48), p(28), hw, null_mut(), GetModuleHandleW(null()), null());
+        p(24), p(158), p(IW - 48), p(28), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_TITLE.store(et as isize, std::sync::atomic::Ordering::Relaxed);
     let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
-        p(24), p(190), p(IW - 48), p(160), hw, null_mut(), GetModuleHandleW(null()), null());
+        p(24), p(212), p(IW - 48), p(146), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_DESC.store(ed as isize, std::sync::atomic::Ordering::Relaxed);
     ShowWindow(hw, SW_SHOW);
     winrust_common::fg::force(hw);
@@ -172,8 +172,8 @@ unsafe fn paint(h: HWND) {
         let fg = if typ == i { bg } else { txt };
         draw_text(dc, types[i as usize], l + p(8), t_ + p(6), fg, 12, 600, sc);
     }
-    draw_text(dc, t!("Название", "Title", ja: "タイトル", pt: "Título", zh: "标题", cs: "Název", es: "Título", de: "Titel", fr: "Titre", tr: "Başlık", tw: "標題", ko: "제목", uk: "Назва"), p(24), p(132), dim, 11, 400, sc);
-    draw_text(dc, t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", cs: "Popis", es: "Descripción", de: "Beschreibung", fr: "Description", tr: "Açıklama", tw: "描述", ko: "설명", uk: "Опис"), p(24), p(172), dim, 11, 400, sc);
+    draw_text(dc, t!("Название", "Title", ja: "タイトル", pt: "Título", zh: "标题", cs: "Název", es: "Título", de: "Titel", fr: "Titre", tr: "Başlık", tw: "標題", ko: "제목", uk: "Назва"), p(24), p(137), dim, 11, 400, sc);
+    draw_text(dc, t!("Описание", "Description", ja: "説明", pt: "Descrição", zh: "描述", cs: "Popis", es: "Descripción", de: "Beschreibung", fr: "Description", tr: "Açıklama", tw: "描述", ko: "설명", uk: "Опис"), p(24), p(191), dim, 11, 400, sc);
     let sb = (p(24), p(370), p(160), p(402));
     let br = CreateSolidBrush(rgb(acc)); let rr = RECT { left: sb.0, top: sb.1, right: sb.2, bottom: sb.3 }; FillRect(dc, &rr, br); DeleteObject(br);
     draw_text(dc, t!("Отправить", "Submit", ja: "送信", pt: "Enviar", zh: "提交", cs: "Odeslat", es: "Enviar", de: "Absenden", fr: "Envoyer", tr: "Gönder", tw: "送出", ko: "제출", uk: "Надіслати"), sb.0 + p(8), sb.1 + p(6), bg, 12, 700, sc);
@@ -190,7 +190,7 @@ unsafe fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight
     let of = SelectObject(dc, f);
     SetTextColor(dc, rgb(fg));
     SetBkMode(dc, 1); // TRANSPARENT
-    let mut r = RECT { left: x, top: y, right: x + 400, bottom: y + 40 };
+    let mut r = RECT { left: x, top: y, right: x + (400.0 * sc) as i32, bottom: y + (20.0 * sc) as i32 };
     DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     SelectObject(dc, of);
     DeleteObject(f);
