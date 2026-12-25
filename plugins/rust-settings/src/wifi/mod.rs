@@ -139,8 +139,10 @@ fn tidy(v: Vec<Net>) -> Vec<Net> {
     for n in v.into_iter().filter(|n| !n.raw.is_empty()) {
         match out.iter_mut().find(|o| o.raw == n.raw) {
             Some(o) => {
-                if n.connected || (!o.connected && n.quality > o.quality) {
-                    o.iface = n.iface; // the adapter that is connected, else the one with the better signal
+                // the adapter that is connected, else the one that has the profile (each keeps its own), else the better signal
+                if n.connected || (!o.connected && (n.profile.is_some(), n.quality) > (o.profile.is_some(), o.quality)) {
+                    o.iface = n.iface;
+                    o.profile = n.profile.clone().or(o.profile.take());
                 }
                 o.quality = o.quality.max(n.quality);
                 o.connected |= n.connected;

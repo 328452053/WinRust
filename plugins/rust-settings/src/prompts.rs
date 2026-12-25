@@ -176,6 +176,8 @@ pub(super) unsafe fn wifi_click(hwnd: HWND, n: wifi::Net) {
             (Some(p), _) => {
                 if wifi::connect(p, &n.iface) {
                     start_wait(hwnd, n.ssid.clone(), p.clone(), false);
+                } else {
+                    note(tf!("Не удалось подключиться к «{}»", "Could not connect to \"{}\"", ja: "「{}」に接続できませんでした", pt: "Não foi possível conectar a \"{}\"", zh: "无法连接到“{}”", es: "No se pudo conectar a «{}»", de: "Verbindung mit „{}“ nicht möglich", fr: "Impossible de se connecter à « {} »", tr: "\"{}\" ağına bağlanılamadı", tw: "無法連線至「{}」", uk: "Не вдалося підключитися до «{}»", n.ssid));
                 }
             }
             (None, Some(s)) if !s.needs_key() => drop(add_network(hwnd, &n, s, "", false)),
