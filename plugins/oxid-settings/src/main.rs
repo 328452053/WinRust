@@ -20,9 +20,9 @@ mod accent;
 mod preview;
 mod settings;
 
-use accent::{ACCENTS, hex, logo, read_accent, swatches, wallpaper, write_accent};
+use accent::{accent_color, hex, logo, read_accent, swatches, wallpaper, write_accent};
 #[cfg(test)]
-use accent::accent_colorref;
+use accent::{ACCENTS, accent_colorref, index_of};
 
 struct Glass {
     cfg: GlassCfg,
@@ -121,7 +121,7 @@ impl App for Glass {
             st::welcome_seen();
         }
         ctx.theme.dark = true;
-        ctx.theme.accent = hex(ACCENTS[self.accent].2);
+        ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (see rust-glass)
         if let Some((w, h, px)) = self.wall.take() {
             self.wall_size = (w as f32, h as f32);
@@ -135,7 +135,7 @@ impl App for Glass {
     fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
         let screen = ctx.screen;
         ctx.theme.dark = true;
-        ctx.theme.accent = hex(ACCENTS[self.accent].2);
+        ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (reread while open)
         // the wallpaper, cropped to fill the window
         match self.wall_id {
@@ -229,5 +229,12 @@ mod accent_tests {
         assert_eq!(accent_colorref(1), Some(st::rgb(0xBF, 0x5A, 0xF2)));
         assert_eq!(accent_colorref(3), Some(st::rgb(0xFF, 0x45, 0x3A)));
         assert_eq!(accent_colorref(ACCENTS.len()), None);
+    }
+
+    #[test]
+    fn a_colour_of_the_users_own_marks_no_swatch() {
+        assert_eq!(index_of(None), 0);
+        assert_eq!(index_of(Some(0xBF5AF2)), 1);
+        assert_eq!(index_of(Some(0x123456)), ACCENTS.len());
     }
 }
