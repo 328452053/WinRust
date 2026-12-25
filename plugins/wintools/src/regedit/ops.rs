@@ -1,5 +1,5 @@
 use super::value::{Key, kind, open, parse, show, split};
-use super::{SHOWN, current, list_h, multi, path_of, show_values, tree_h};
+use super::{SHOWN, current, list_h, multi, path_of, select_value, show_values, tree_h};
 use crate::gui::*;
 use std::os::windows::process::CommandExt;
 use std::ptr::{null, null_mut};
@@ -67,7 +67,10 @@ pub(super) fn rename(h: HWND) {
             }
         });
         match done {
-            Ok(0) => show_values(),
+            Ok(0) => {
+                show_values();
+                select_value(&new);
+            }
             Ok(e) | Err(e) => os_error(h, &path, e),
         }
         return;
@@ -94,7 +97,10 @@ pub(super) fn rename(h: HWND) {
 pub(super) fn set_value(h: HWND, path: &str, name: &str, ty: u32, data: &[u8]) {
     let r = open(path, KEY_SET_VALUE).map(|k| unsafe { RegSetValueExW(k.0, w(name).as_ptr(), 0, ty, data.as_ptr(), data.len() as u32) });
     match r {
-        Ok(0) => show_values(),
+        Ok(0) => {
+            show_values();
+            select_value(name);
+        }
         Ok(e) | Err(e) => os_error(h, path, e),
     }
 }

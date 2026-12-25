@@ -152,16 +152,23 @@ pub(super) fn go_to(path: &str, value: Option<&str>) {
     }
     send(tree_h(), TVM_SELECTITEM, TVGN_CARET as usize, item);
     show_values();
-    let at = value.filter(|_| reached).and_then(|n| SHOWN.with_borrow(|v| v.iter().position(|v| v.0 == n)));
+    if value.filter(|_| reached).is_some_and(select_value) {
+        unsafe { SetFocus(list_h()) };
+    } else {
+        unsafe { SetFocus(tree_h()) };
+    }
+}
+
+/// Selects the value `name` of the list and scrolls to it; false when it is not there.
+pub(super) fn select_value(name: &str) -> bool {
+    let at = SHOWN.with_borrow(|v| v.iter().position(|v| v.0.eq_ignore_ascii_case(name)));
     if let Some(i) = at {
         let mut state: LVITEMW = unsafe { std::mem::zeroed() };
         (state.state, state.stateMask) = (LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         send(list_h(), LVM_SETITEMSTATE, i, &state as *const _ as isize);
         send(list_h(), LVM_ENSUREVISIBLE, i, 0);
-        unsafe { SetFocus(list_h()) };
-    } else {
-        unsafe { SetFocus(tree_h()) };
     }
+    at.is_some()
 }
 
 
