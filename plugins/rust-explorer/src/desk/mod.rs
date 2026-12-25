@@ -248,7 +248,10 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
-    let (g, old) = (Grid::of(list), saved());
+    let (g, mut old) = (Grid::of(list), saved());
+    // just created here: a saved cell under its name is a deleted file's
+    let pending = place::take_pending_area_pt(list, &names);
+    let stale = pending.as_ref().and_then(|(n, _)| names.iter().find(|name| name.eq_ignore_ascii_case(n))).filter(|n| old.remove(*n).is_some());
     let mut taken = HashSet::new();
     let mut later = vec![];
     for (i, name) in names.iter().enumerate() {
@@ -257,7 +260,6 @@ fn layout_grid(list: HWND, persist_new: bool) {
             None => later.push(i),
         }
     }
-    let pending = place::take_pending_area_pt(list, &names);
     let plan = place::plan_later(&g, &names, &old, &later, &mut taken, pending.as_ref().map(|(n, p)| (n.as_str(), *p)));
     for (i, c) in plan.placements {
         set_pos(list, i, g.at(c));
@@ -266,7 +268,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
     // for partial `later`, append only the newly created entries so renames keep their cell (#1763)
     if persist_new && !RENAMING.load(Relaxed) {
         if plan.only_new { save(list); }
-        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries); }
+        else if !plan.new_entries.is_empty() { layouts::add_positions(list, &plan.new_entries, stale.map(String::as_str)); }
     }
     unsafe { desk_alpha::request_render(list) };
 }
