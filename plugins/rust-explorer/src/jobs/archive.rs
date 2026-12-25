@@ -13,7 +13,7 @@ const PAR_MAX: u64 = 64 << 20;
 pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     let what = tf!("Упаковка {}", "Packing {}", ja: "{} を圧縮中", pt: "Compactando {}", zh: "正在压缩 {}", es: "Comprimiendo {}", de: "{} wird gepackt", fr: "Création de l’archive {}", tr: "{} paketleniyor", tw: "正在壓縮 {}", uk: "Пакування {}", dest.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
-        let r = zip_now(&from, &dest, p).inspect_err(|_| _ = fs::remove_file(&dest));
+        let r = zip_now(&from, &dest, p);
         if p.cancelled() { return Ok(JobProduct::None); }
         r.map(|_| JobProduct::Invalidate).map_err(Into::into)
     })
@@ -25,7 +25,6 @@ pub(super) fn zip_name(rel: &Path) -> String {
 }
 
 pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
-    use crate::zipx::{self, Prepared, Writer};
     let mut entries = vec![];
     let mut taken = std::collections::HashSet::new(); // lowercased: Windows unpacks names that differ in case onto one file
     for src in from {
@@ -38,10 +37,17 @@ pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(),
     entries.retain(|e| e.0 != dest); // packing the folder the archive is written into
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
-    let file = fs::File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    // only a file this job made is written and, on failure, removed: the name may have been taken since it was chosen (#2594)
+    let file = fs::File::create_new(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    write_zip(file, from, dest, &entries, p).inspect_err(|_| _ = fs::remove_file(dest))
+}
+
+fn write_zip(file: std::fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p: &Progress) -> Result<(), String> {
+    use crate::zipx::{self, Prepared, Writer};
+    let cancelled = || t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string();
     let mut w = Writer::new(std::io::BufWriter::with_capacity(1 << 20, file));
     let err = |e: &dyn std::fmt::Display, path: &Path| format!("{}: {e}", path.display());
-    for (src, rel, size) in &entries {
+    for (src, rel, size) in entries {
         if size.is_none() {
             w.add_dir(&zip_name(rel), zipx::dos_time(src)).map_err(|e| err(&e, src))?;
         }
@@ -67,9 +73,7 @@ pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(),
         }
         drop(tx);
         for r in rx {
-            if !p.wait() {
-                return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string());
-            }
+            if !p.wait() { return Err(cancelled()); }
             let f = r?;
             let n = f.uncompressed_size();
             w.add_prepared(f).map_err(|e| e.to_string())?;
@@ -80,11 +84,12 @@ pub(super) fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(),
     });
     written?;
     for (src, rel, _) in entries.iter().filter(|e| e.2.is_some_and(|s| s > PAR_MAX)) {
-        if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
+        if !p.wait() { return Err(cancelled()); }
         p.set_current(rel);
         w.add_stream(zip_name(rel), src, |n| { p.bytes.fetch_add(n, Relaxed); p.wait() }).map_err(|e| err(&e, src))?;
         p.files.fetch_add(1, Relaxed);
     }
+    if !p.wait() { return Err(cancelled()); } // the workers only stop: without this an empty archive would stay
     w.finish().map_err(|e| err(&e, dest))?;
     Ok(())
 }

@@ -49,7 +49,11 @@ same_as_std!(metadata -> Metadata, symlink_metadata -> Metadata, read_dir -> Rea
 pub(crate) struct File;
 impl File {
     pub(crate) fn open(p: impl AsRef<Path>) -> io::Result<std::fs::File> { std::fs::File::open(exact(p.as_ref())) }
-    pub(crate) fn create(p: impl AsRef<Path>) -> io::Result<std::fs::File> { std::fs::File::create(exact(p.as_ref())) }
+    /// A new file only, which nobody else can write, rename or delete while it is open.
+    pub(crate) fn create_new(p: impl AsRef<Path>) -> io::Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().write(true).create_new(true).share_mode(1 /* FILE_SHARE_READ */).open(exact(p.as_ref()))
+    }
 }
 
 pub(crate) fn set_permissions(p: &Path, perm: Permissions) -> io::Result<()> { std::fs::set_permissions(exact(p), perm) }
