@@ -155,6 +155,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_TIMER if wp == MSG_TIMER => {
+                if bt::pin_shown() {
+                    return 0;
+                }
                 KillTimer(hwnd, MSG_TIMER);
                 let cleared = APP.with_borrow_mut(|a| a.prompt.is_none() && a.connecting.is_none() && a.msg.take().is_some());
                 if cleared {

@@ -37,6 +37,12 @@ pub struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { bt: None, air: None, paired: vec![], nearby: vec![], scanning: false, note: String::new() });
 pub(super) static BUSY: AtomicBool = AtomicBool::new(false);
+static PIN_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// A device being paired waits for the PIN in the note: it stays until the pairing ends.
+pub fn pin_shown() -> bool {
+    PIN_SHOWN.load(Relaxed)
+}
 
 pub fn state() -> State {
     STATE.lock().map(|s| s.clone()).unwrap_or_default()

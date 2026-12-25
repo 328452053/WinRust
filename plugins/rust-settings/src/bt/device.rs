@@ -1,6 +1,6 @@
 //! Bluetooth device pairing, audio endpoint connection/disconnection via Kernel Streaming, and unpairing.
 
-use super::{BUSY, refresh, with};
+use super::{BUSY, PIN_SHOWN, refresh, with};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::{
     Devices::{
@@ -49,7 +49,9 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
                         }
                     } else if kind == DevicePairingKinds::DisplayPin {
                         let pin = a.Pin().map(|p| p.to_string()).unwrap_or_default();
-                        with(|s| s.note = tf!("PIN: {}  (сравните с устройством)", "PIN: {}  (compare with the device)", ja: "PIN: {}  (デバイスと照合してください)", pt: "PIN: {}  (compare com o dispositivo)", zh: "PIN：{}（与设备比对）", es: "PIN: {}  (compáralo con el del dispositivo)", de: "PIN: {}  (mit dem Gerät vergleichen)", fr: "PIN : {}  (à comparer avec l’appareil)", tr: "PIN: {}  (cihazdakini karşılaştır)", tw: "PIN 碼：{}（請與裝置端比對）", uk: "PIN: {}  (звірте з пристроєм)", pin));
+                        with(|s| s.note = tf!("Введите PIN {} на устройстве и нажмите Enter", "Type PIN {} on the device, then press Enter", ja: "デバイスで PIN {} を入力し、Enter を押してください", pt: "Digite o PIN {} no dispositivo e pressione Enter", zh: "请在设备上输入 PIN {}，然后按 Enter", es: "Escribe el PIN {} en el dispositivo y pulsa Intro", de: "PIN {} auf dem Gerät eingeben und Eingabetaste drücken", fr: "Tapez le code PIN {} sur l’appareil, puis Entrée", tr: "Cihazda {} PIN kodunu yazıp Enter tuşuna basın", tw: "請在裝置上輸入 PIN 碼 {}，然後按 Enter", uk: "Введіть PIN {} на пристрої та натисніть Enter", pin));
+                        PIN_SHOWN.store(true, Relaxed);
+                        crate::ping(); // now: the device waits for it
                     }
                     a.Accept()?;
                 }
@@ -63,6 +65,7 @@ pub fn pair(id: String, done: impl FnOnce() + Send + 'static) {
             Ok(pairing_text(r.Status()?.0))
         })()
         .unwrap_or_else(|e| tf!("Не удалось сопрячь: {}", "Could not pair: {}", ja: "ペアリングできませんでした: {}", pt: "Não foi possível parear: {}", zh: "无法配对：{}", es: "No se pudo emparejar: {}", de: "Koppeln nicht möglich: {}", fr: "Impossible d’associer : {}", tr: "Eşleştirilemedi: {}", tw: "無法配對：{}", uk: "Не вдалося створити пару: {}", e.message()));
+        PIN_SHOWN.store(false, Relaxed);
         with(|s| s.note = msg);
         BUSY.store(false, Relaxed);
         refresh(|| {});

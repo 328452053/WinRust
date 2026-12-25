@@ -98,9 +98,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
-        // a finished Wi-Fi message goes with the next click; a prompt or a running connection keeps its own
+        // a finished Wi-Fi message goes with the next click; a prompt, a running connection or a pairing keeps its own
         APP.with_borrow_mut(|a| {
-            if a.prompt.is_none() && a.connecting.is_none() && a.msg.take().is_some() {
+            if a.prompt.is_none() && a.connecting.is_none() && !bt::pin_shown() && a.msg.take().is_some() {
                 KillTimer(hwnd, MSG_TIMER);
             }
         });
