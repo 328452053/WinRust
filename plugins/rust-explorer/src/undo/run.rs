@@ -57,7 +57,8 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 error: (!failed_text.is_empty()).then(|| tf!("Не удалось восстановить:\n{}", "Couldn't restore:\n{}", ja: "元に戻せませんでした:\n{}", pt: "Não foi possível restaurar:\n{}", zh: "无法还原：\n{}", es: "No se pudo restaurar:\n{}", de: "Konnte nicht wiederhergestellt werden:\n{}", fr: "Impossible de restaurer :\n{}", tr: "Geri yüklenemedi:\n{}", tw: "無法還原：\n{}", ko: "복원할 수 없습니다:\n{}", uk: "Не вдалося відновити:\n{}", failed_text.join("\n"))),
             }
         }
-        UndoAction::Created { path, dir: _ } => match remove_created(path) {
+        UndoAction::Created { path, dir: _, made } => match remove_created(path, *made) {
+            Ok(()) if made.0 != 0 => noop(), // redo could only bring back an empty file, not what the template held
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
         },
@@ -111,7 +112,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 error,
             }
         }
-        UndoAction::Created { path, dir } => match recreate_created(path, *dir) {
+        UndoAction::Created { path, dir, .. } => match recreate_created(path, *dir) {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
         },

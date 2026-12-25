@@ -14,9 +14,9 @@ pub(super) fn moved_missing_text(path: &Path) -> String {
     tf!("Перемещённый объект не найден: {}", "The moved item is no longer there: {}", ja: "移動した項目はもうありません: {}", pt: "O item movido não está mais lá: {}", zh: "找不到被移动的项目：{}", es: "El elemento movido ya no está ahí: {}", de: "Das verschobene Element ist nicht mehr vorhanden: {}", fr: "L’élément déplacé n’est plus là : {}", tr: "Taşınan öğe artık orada değil: {}", tw: "找不到被移動的項目：{}", ko: "이동한 항목이 더 이상 없습니다: {}", uk: "Переміщений елемент не знайдено: {}", path.display())
 }
 
-/// Removes a folder / empty file made by New folder / New text document, never anything that has been filled in
-/// or replaced by a link since.
-pub(super) fn remove_created(path: &Path) -> Result<(), String> {
+/// Removes a folder / file made by New folder / New text document, never anything that has been filled in, changed
+/// since it was `made` or replaced by a link.
+pub(super) fn remove_created(path: &Path, made: super::Made) -> Result<(), String> {
     let md = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -31,7 +31,7 @@ pub(super) fn remove_created(path: &Path) -> Result<(), String> {
         if !empty { return Err(tf!("Папка {} не пуста", "The folder {} is not empty", ja: "フォルダー {} は空ではありません", pt: "A pasta {} não está vazia", zh: "文件夹 {} 不为空", es: "La carpeta {} no está vacía", de: "Der Ordner {} ist nicht leer", fr: "Le dossier {} n’est pas vide", tr: "{} klasörü boş değil", tw: "資料夾 {} 不是空的", ko: "{} 폴더가 비어 있지 않습니다", uk: "Тека {} не порожня", path.display())); }
         fs::remove_dir(path).map_err(|e| format!("{}: {e}", path.display()))
     } else if kind.is_file() {
-        if md.len() != 0 { return Err(tf!("Файл {} был изменён", "The file {} has been changed", ja: "ファイル {} は変更されています", pt: "O arquivo {} foi alterado", zh: "文件 {} 已被修改", es: "El archivo {} ha cambiado", de: "Die Datei {} wurde geändert", fr: "Le fichier {} a été modifié", tr: "{} dosyası değiştirildi", tw: "檔案 {} 已被修改", ko: "{} 파일이 변경되었습니다", uk: "Файл {} було змінено", path.display())); }
+        if md.len() != made.0 || (made.0 != 0 && md.modified().ok() != made.1) { return Err(tf!("Файл {} был изменён", "The file {} has been changed", ja: "ファイル {} は変更されています", pt: "O arquivo {} foi alterado", zh: "文件 {} 已被修改", es: "El archivo {} ha cambiado", de: "Die Datei {} wurde geändert", fr: "Le fichier {} a été modifié", tr: "{} dosyası değiştirildi", tw: "檔案 {} 已被修改", ko: "{} 파일이 변경되었습니다", uk: "Файл {} було змінено", path.display())); }
         fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
     } else {
         Err(tf!("Объект {} больше не является обычным файлом или папкой", "The item {} is no longer a regular file or folder", ja: "項目 {} は通常のファイルまたはフォルダーではなくなりました", pt: "O item {} não é mais um arquivo ou pasta comum", zh: "项目 {} 不再是普通文件或文件夹", es: "El elemento {} ya no es un archivo o carpeta normal", de: "Das Element {} ist kein normaler Datei- oder Ordner mehr", fr: "L’élément {} n’est plus un fichier ou dossier ordinaire", tr: "{} artık normal bir dosya veya klasör değil", tw: "項目 {} 不再是普通檔案或資料夾", ko: "항목 {}이(가) 더 이상 일반 파일이나 폴더가 아닙니다", uk: "Елемент {} більше не є звичайним файлом або текою", path.display()))

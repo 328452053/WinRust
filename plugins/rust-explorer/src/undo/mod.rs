@@ -11,11 +11,14 @@ const MAX: usize = 64;
 pub(super) enum UndoAction {
     Rename { from: PathBuf, to: PathBuf }, // undo: to -> from; redo: from -> to
     Recycle(Vec<recycle::Item>), // undo: put the $R files back; redo: delete the originals again
-    Created { path: PathBuf, dir: bool }, // undo: remove; redo: create the same kind again
+    Created { path: PathBuf, dir: bool, made: Made }, // undo: remove; redo: create the same kind again
     Move(Vec<(PathBuf, PathBuf)>), // (original, now): undo moves back; redo moves forward
     Copy(Vec<(PathBuf, PathBuf)>), // (source, destination): undo deletes destinations; redo copies again
     Layout { before: String, after: String }, // desktop icon positions: undo applies before; redo applies after
 }
+
+/// Size and time of a file as it was created: more than nothing when its type has a template ("New > ...").
+type Made = (u64, Option<std::time::SystemTime>);
 
 struct UndoStack<T> {
     items: Vec<T>,
@@ -138,7 +141,8 @@ pub(super) fn record_unsupported() {
 }
 
 pub(super) fn record_created(path: &Path, dir: bool) {
-    record(UndoAction::Created { path: path.to_path_buf(), dir });
+    let made = if dir { (0, None) } else { fs::symlink_metadata(path).map_or((0, None), |m| (m.len(), m.modified().ok())) };
+    record(UndoAction::Created { path: path.to_path_buf(), dir, made });
 }
 
 pub(super) fn record_layout(before: String, after: String) {
@@ -299,23 +303,27 @@ mod tests {
         fs::create_dir_all(&d).unwrap();
         let dir = d.join("new folder");
         fs::create_dir(&dir).unwrap();
-        assert!(remove_created(&dir).is_ok() && !dir.exists());
+        assert!(remove_created(&dir, (0, None)).is_ok() && !dir.exists());
         assert!(recreate_created(&dir, true).is_ok() && dir.is_dir());
         fs::write(dir.join("kept.txt"), "x").unwrap();
-        assert!(remove_created(&dir).is_err() && dir.exists());
+        assert!(remove_created(&dir, (0, None)).is_err() && dir.exists());
         fs::remove_dir_all(&dir).unwrap();
         let file = d.join("new.txt");
         fs::write(&file, "").unwrap();
-        assert!(remove_created(&file).is_ok() && !file.exists());
+        assert!(remove_created(&file, (0, None)).is_ok() && !file.exists());
         assert!(recreate_created(&file, false).is_ok() && file.is_file());
         fs::write(&file, "text").unwrap();
-        assert!(remove_created(&file).is_err() && file.exists());
+        assert!(remove_created(&file, (0, None)).is_err() && file.exists());
+        // made from a template: removed as it was made, kept once saved again
+        let made = fs::metadata(&file).map(|m| (m.len(), m.modified().ok())).unwrap();
+        assert!(remove_created(&file, (made.0, made.1.map(|t| t - std::time::Duration::from_secs(5)))).is_err() && file.exists());
+        assert!(remove_created(&file, made).is_ok() && !file.exists());
         let target = d.join("target.txt");
         fs::write(&target, "").unwrap();
         let link = d.join("new-link.txt");
         let linked = std::os::windows::fs::symlink_file(&target, &link).is_ok();
         if linked {
-            assert!(remove_created(&link).is_err() && fs::symlink_metadata(&link).is_ok());
+            assert!(remove_created(&link, (0, None)).is_err() && fs::symlink_metadata(&link).is_ok());
         }
         let _ = fs::remove_dir_all(&d);
     }
