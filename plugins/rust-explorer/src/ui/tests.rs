@@ -54,6 +54,15 @@ mod column_tests {
     use super::*;
 
     #[test]
+    fn a_folder_is_not_inside_one_whose_name_it_starts_with() {
+        for (dir, root) in [(r"c:\work", r"c:\work"), (r"c:\work\a", r"c:\work"), (r"c:\work", r"c:\"), (RECENT, RECENT)] {
+            assert!(is_inside(dir, root), "{dir} / {root}");
+        }
+        assert!(!is_inside(r"c:\work2", r"c:\work"));
+        assert!(!is_inside(r"c:\", r"c:\work"));
+    }
+
+    #[test]
     fn detail_columns_fit_their_content_and_name_takes_the_rest() {
         // a wide list: the detail columns keep their wanted widths, Name gets the rest
         assert_eq!(column_widths(900, [120, 80, 60], [100, 60, 50], 200), [640, 120, 80, 60]);
