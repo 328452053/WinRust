@@ -32,11 +32,29 @@ fn an_icon_button_keeps_its_id_and_handle() {
 
 #[test]
 fn a_button_without_its_own_icon_is_skipped() {
-    // THB_BITMAP only (image list) and THB_ICON with a null handle: neither has anything we could draw
+    // THB_BITMAP only (image list) and THB_ICON with a null handle: neither has anything we could draw; the
+    // second one's flags stay for an icon that comes later
     let b = marshaled(&[(0x1, 1, 0x168069F, "bmp"), (0xA, 2, 0, "no icon"), (0xA, 3, 0x1234, "ok")]);
     let got = parse_buttons(&b);
-    assert_eq!(got.len(), 1);
-    assert_eq!(got[0].id, 3);
+    assert_eq!(got.iter().map(|b| b.id).collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(shown(&got).iter().map(|b| b.id).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn an_update_with_flags_alone_hides_and_brings_back_a_button() {
+    let mut have = parse_buttons(&marshaled(&[(0xA, 1, 0x11, "Play"), (0xA, 2, 0x22, "Next")]));
+    let ids = |v: &[TbButton]| shown(v).iter().map(|b| (b.id, b.icon, b.enabled())).collect::<Vec<_>>();
+    let flags = |id: u32, f: u32| {
+        let mut b = marshaled(&[(THB_FLAGS, id, 0, "")]);
+        b[4 + 536..4 + 540].copy_from_slice(&f.to_le_bytes());
+        parse_buttons(&b)
+    };
+    merge(&mut have, flags(2, THBF_HIDDEN));
+    assert_eq!(ids(&have), [(1, 0x11, true)]);
+    merge(&mut have, flags(2, THBF_DISABLED));
+    assert_eq!(ids(&have), [(1, 0x11, true), (2, 0x22, false)]);
+    merge(&mut have, flags(2, 0));
+    assert_eq!(ids(&have), [(1, 0x11, true), (2, 0x22, true)]);
 }
 
 #[test]
@@ -73,7 +91,7 @@ fn a_card_with_buttons_gets_the_bottom_strip_and_a_group_never_does() {
         PreviewCard::Window(1usize as HWND),
         PreviewCard::Group { members: Vec::new(), work: RECT::default(), focus: null_mut() },
     ];
-    let tb = vec![vec![TbButton { id: 1, icon: 0x1234 }], vec![]];
+    let tb = vec![vec![TbButton { id: 1, icon: 0x1234, flags: None }], vec![]];
     assert_eq!(strip_flags(&cards, &tb), vec![true, false]);
     let plain = vec![vec![], vec![]];
     assert_eq!(strip_flags(&cards, &plain), vec![false, false]);

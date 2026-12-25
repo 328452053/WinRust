@@ -140,7 +140,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 let k = card_at(&p.rects, x, y);
                 let mh = k.filter(|&idx| p.media.get(idx).copied().unwrap_or(false)).and_then(|idx| {
                     let n = p.tb.get(idx).map_or(0, Vec::len); // the app's own buttons replace the media glyphs
-                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y) } else { media_hit(&p.rects[idx], x, y) };
+                    let hit = if n > 0 { tb_hit(&p.rects[idx], n, x, y).filter(|&j| p.tb[idx][j as usize].enabled()) } else { media_hit(&p.rects[idx], x, y) };
                     hit.map(|b| (idx, b))
                 });
                 let c = p.sel != k || p.media_hot != mh;
@@ -172,6 +172,9 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         return 0;
                     }
                 } else if let Some(j) = tb_hit(&r, tb.len(), x, y) {
+                    if !tb[j as usize].enabled() {
+                        return 0;
+                    }
                     if let Some(w) = card.window_hwnd() {
                         thumbbar::click(w, tb[j as usize].id);
                     }

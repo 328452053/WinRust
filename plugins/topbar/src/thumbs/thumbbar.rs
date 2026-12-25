@@ -10,20 +10,30 @@ use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery}
 const BTN: usize = 540;
 const MAX_BTNS: usize = 7; // the taskbar shows no more than seven thumbnail-toolbar buttons
 const THB_ICON: u32 = 2;
+const THB_FLAGS: u32 = 8;
+const THBF_DISABLED: u32 = 1;
+const THBF_HIDDEN: u32 = 8;
 const THBN_CLICKED: u32 = 0x1800;
 
 #[derive(Clone)]
 pub(crate) struct TbButton {
     pub(crate) id: u32,
-    pub(crate) icon: isize, // the app's HICON: a GDI handle of the session, valid here and never destroyed by us
+    pub(crate) icon: isize, // the app's HICON: a GDI handle of the session, valid here and never destroyed by us; 0 = not given
+    pub(crate) flags: Option<u32>, // THBF_*; None = not given
+}
+
+impl TbButton {
+    pub(super) fn enabled(&self) -> bool {
+        self.flags.unwrap_or(0) & THBF_DISABLED == 0
+    }
 }
 
 thread_local! {
     static TB: RefCell<Vec<(isize, Vec<TbButton>)>> = const { RefCell::new(Vec::new()) }; // per app window
 }
 
-/// The buttons in one marshaled block: a u32 count, then `cButtons` entries of 540 bytes. Buttons drawn from an image
-/// list (THB_BITMAP only) are skipped: ThumbBarSetImageList is not implemented, so there is nothing for us to draw.
+/// The buttons in one marshaled block: a u32 count, then `cButtons` entries of 540 bytes. One that brings
+/// neither an icon nor flags is skipped, as one drawn from an image list is: ThumbBarSetImageList is not implemented.
 pub(crate) fn parse_buttons(b: &[u8]) -> Vec<TbButton> {
     if b.len() < 4 {
         return Vec::new();
@@ -34,16 +44,32 @@ pub(crate) fn parse_buttons(b: &[u8]) -> Vec<TbButton> {
             let o = 4 + i * BTN;
             let btn = b.get(o..o + BTN)?;
             let word = |k: usize| u32::from_le_bytes(btn[k..k + 4].try_into().unwrap());
-            (word(0) & THB_ICON != 0 && word(12) != 0).then(|| TbButton { id: word(4), icon: word(12) as isize })
+            let icon = if word(0) & THB_ICON != 0 { word(12) as isize } else { 0 };
+            let flags = (word(0) & THB_FLAGS != 0).then(|| word(536));
+            (icon != 0 || flags.is_some()).then(|| TbButton { id: word(4), icon, flags })
         })
         .collect()
 }
 
-/// The buttons registered for a window; entries of windows that are gone are dropped.
+/// An update changes only what it brings: Windows has no call to take a button away, so apps hide it with the flags alone.
+fn merge(have: &mut Vec<TbButton>, got: Vec<TbButton>) {
+    for b in got {
+        match have.iter_mut().find(|x| x.id == b.id) {
+            Some(x) => *x = TbButton { id: b.id, icon: if b.icon != 0 { b.icon } else { x.icon }, flags: b.flags.or(x.flags) },
+            None => have.push(b),
+        }
+    }
+}
+
+fn shown(all: &[TbButton]) -> Vec<TbButton> {
+    all.iter().filter(|b| b.icon != 0 && b.flags.unwrap_or(0) & THBF_HIDDEN == 0).cloned().collect()
+}
+
+/// The buttons registered for a window that it does not hide; entries of windows that are gone are dropped.
 pub(crate) fn buttons_of(w: HWND) -> Vec<TbButton> {
     TB.with_borrow_mut(|all| {
         all.retain(|&(h, _)| unsafe { IsWindow(h as HWND) != 0 });
-        all.iter().find(|(h, _)| *h == w as isize).map_or_else(Vec::new, |(_, b)| b.clone())
+        all.iter().find(|(h, _)| *h == w as isize).map_or_else(Vec::new, |(_, b)| shown(b))
     })
 }
 
@@ -67,12 +93,7 @@ pub(crate) unsafe fn receive(wp: HWND, lp: LPARAM, add: bool) {
             if add {
                 slot.1 = got; // the whole list replaces the old one
             } else {
-                for b in got {
-                    match slot.1.iter_mut().find(|x| x.id == b.id) {
-                        Some(x) => *x = b,
-                        None => slot.1.push(b),
-                    }
-                }
+                merge(&mut slot.1, got);
             }
         } else if !got.is_empty() {
             all.push((key, got));
