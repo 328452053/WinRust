@@ -80,6 +80,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             off!(Opt::NoMenuHints);
         }
         10 => clock_format::reset(),
+        about::SECTION => {} // no settings there
         // the Reset section: everything at once, the way its own row does
         _ => reset_everything(),
     }

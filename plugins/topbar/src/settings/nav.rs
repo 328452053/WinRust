@@ -154,7 +154,7 @@ pub(super) unsafe fn goto(h: HWND, s: usize) {
 
 /// Runs row `i` (chip `opt` of a row of choices; a click beside the chips only puts the focus there) and shows the result.
 pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
-    if bar_settings_locked() && SEC.get() != 7 {
+    if bar_settings_locked() && !matches!(SEC.get(), 7 | about::SECTION) {
         return; // the policy forbids changing bar settings
     }
     let rows = page();

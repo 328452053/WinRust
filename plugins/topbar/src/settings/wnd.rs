@@ -44,6 +44,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
     match msg {
         m if m == WM_APP + 86 => commit_key(h, wp as u32),
+        about::CHECKED => {
+            refresh_page();
+            InvalidateRect(h, null(), 0);
+        }
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => {

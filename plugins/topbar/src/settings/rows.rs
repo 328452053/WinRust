@@ -14,10 +14,11 @@ pub(super) unsafe fn rows(s: usize) -> Vec<Row> {
         7 => rows_extra::language_rows(),
         9 => rows_extra::barmenu_rows(),
         10 => clock_format::rows(),
+        about::SECTION => about::rows(),
         _ => rows_extra::reset_rows(),
     };
     if s == 8 { v.splice(..0, snapshot::rows()); }
-    if bar_settings_locked() && s != 7 {
+    if bar_settings_locked() && s != 7 && s != about::SECTION {
         v.insert(0, Row::new(t!("Настройки панели заблокированы политикой (NoSetTaskbar)", "Bar settings are locked by policy (NoSetTaskbar)", ja: "ポリシー (NoSetTaskbar) によりバー設定はロックされています", pt: "Configurações da barra bloqueadas pela política (NoSetTaskbar)", zh: "任务栏设置已被策略 (NoSetTaskbar) 锁定", es: "La configuración de la barra está bloqueada por directiva (NoSetTaskbar)", tw: "工作列設定已由原則 (NoSetTaskbar) 鎖定", uk: "Налаштування панелі заблоковано політикою (NoSetTaskbar)"), Kind::Note, |_| {}));
     }
     v
