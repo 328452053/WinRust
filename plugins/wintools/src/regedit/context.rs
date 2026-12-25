@@ -45,19 +45,14 @@ pub(super) fn open(h: HWND, from: HWND, lp: LPARAM) {
 
 /// The lower left corner of the selected row, in the control's own coordinates; its top left corner without one.
 fn below_selected(in_list: bool) -> POINT {
+    if in_list {
+        return crate::gui::below_selected(list_h());
+    }
     let mut r: RECT = unsafe { std::mem::zeroed() };
-    let found = if in_list {
-        r.left = LVIR_LABEL as i32;
-        selected(list_h()).is_some_and(|i| {
-            send(list_h(), LVM_ENSUREVISIBLE, i, 0);
-            send(list_h(), LVM_GETITEMRECT, i, &mut r as *mut _ as isize) != 0
-        })
-    } else {
-        let item = current().0;
-        send(tree_h(), TVM_ENSUREVISIBLE, 0, item);
-        unsafe { (&raw mut r).cast::<HTREEITEM>().write_unaligned(item) }; // the message takes the item in the rectangle's place
-        item != 0 && send(tree_h(), TVM_GETITEMRECT, 1, &mut r as *mut _ as isize) != 0
-    };
+    let item = current().0;
+    send(tree_h(), TVM_ENSUREVISIBLE, 0, item);
+    unsafe { (&raw mut r).cast::<HTREEITEM>().write_unaligned(item) }; // the message takes the item in the rectangle's place
+    let found = item != 0 && send(tree_h(), TVM_GETITEMRECT, 1, &mut r as *mut _ as isize) != 0;
     if found { POINT { x: r.left, y: r.bottom } } else { POINT { x: 0, y: 0 } }
 }
 
