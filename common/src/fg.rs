@@ -15,13 +15,19 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
         },
     },
 };
 
 /// Sent to a window of ours: take the foreground from inside its own message loop. Only our own windows understand it.
 pub const WM_FORCE: u32 = 0x0400 + 0x51; // WM_APP + 0x51
+
+/// Whether it is safe and useful to attach our input queue to the foreground thread `ft`.
+/// Skipping hung foreground windows avoids blocking the caller until Windows' hung-app timeout.
+fn should_attach(me: u32, ft: u32, fg_hung: bool) -> bool {
+    ft != 0 && ft != me && !fg_hung
+}
 
 pub fn force(h: HWND) {
     if h.is_null() {
@@ -35,8 +41,10 @@ pub fn force(h: HWND) {
         }
         let me = GetCurrentThreadId();
         // 1) share the input queue of the foreground thread for a moment: while attached we may set the foreground
-        let ft = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
-        let attach = ft != 0 && ft != me && AttachThreadInput(me, ft, 1) != 0;
+        let fg = GetForegroundWindow();
+        let ft = if fg.is_null() { 0 } else { GetWindowThreadProcessId(fg, std::ptr::null_mut()) };
+        let fg_hung = !fg.is_null() && IsHungAppWindow(fg) != 0;
+        let attach = should_attach(me, ft, fg_hung) && AttachThreadInput(me, ft, 1) != 0;
         BringWindowToTop(h);
         SetForegroundWindow(h);
         if attach {
@@ -138,8 +146,31 @@ pub fn take_foreground(h: HWND) {
 
 #[cfg(test)]
 mod tests {
+    use super::should_attach;
+
     #[test]
     fn wm_force_is_a_private_message() {
         assert_eq!(super::WM_FORCE, 0x0451);
+    }
+
+    #[test]
+    fn should_attach_allows_responsive_other_thread() {
+        assert!(should_attach(100, 200, false));
+    }
+
+    #[test]
+    fn should_attach_skips_same_thread() {
+        assert!(!should_attach(100, 100, false));
+    }
+
+    #[test]
+    fn should_attach_skips_zero_thread() {
+        assert!(!should_attach(100, 0, false));
+        assert!(!should_attach(0, 0, false));
+    }
+
+    #[test]
+    fn should_attach_skips_hung_foreground() {
+        assert!(!should_attach(100, 200, true));
     }
 }
