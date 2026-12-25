@@ -11,6 +11,7 @@ const LIMIT: usize = 400; // folders without a sort order or view of their own; 
 const VIEW_LIMIT: usize = 5000; // folders with a saved view: much larger, still bounded
 const HALF_LIFE: f32 = 30.0; // days after which a visit counts half
 const FLUSH_MS: u64 = 300; // visit-only changes are written after a short pause
+const EVERYWHERE: &str = "*"; // no folder has this name: the entry with the order of the folders without one of their own
 
 #[derive(Clone, Debug, PartialEq)]
 struct Folder { sort: Option<(usize, bool)>, view: Option<(bool, i32)>, score: f32, day: u32, path: String }
@@ -175,7 +176,7 @@ fn schedule_flush() {
 }
 
 /// Re-reads the file before each change: other windows write it too.
-fn edit_entry(from: HWND, dir: &Path, today: u32, edit: impl FnOnce(&mut Folder)) {
+fn edit_entry(from: HWND, dir: &Path, today: u32, edit: impl FnOnce(&mut [Folder], usize)) {
     let mut c = synced();
     let key = norm(&dir.to_string_lossy());
     let i = match c.index.get(&key) {
@@ -187,7 +188,7 @@ fn edit_entry(from: HWND, dir: &Path, today: u32, edit: impl FnOnce(&mut Folder)
             i
         }
     };
-    edit(&mut c.v[i]);
+    edit(&mut c.v, i);
     (c.v[i].score, c.v[i].day) = (c.v[i].score_on(today) + 1.0, today);
     prune(&mut c.v, &dir.to_string_lossy(), today);
     reindex(&mut c);
@@ -219,7 +220,7 @@ fn broadcast(from: HWND, folder: isize) {
 }
 
 /// Whether the `lp` of a `changed_msg` is about `dir`.
-pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(&norm(&dir.to_string_lossy())) }
+pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { lp == id(EVERYWHERE) || lp == id(&norm(&dir.to_string_lossy())) }
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
@@ -231,11 +232,12 @@ pub(super) fn default_view() -> (bool, i32) {
 fn sized((thumbs, size): (bool, i32), usual: i32) -> (bool, i32) { (thumbs, if size == 0 { usual } else { size }) }
 
 /// The order and view `dir` is shown in, in one cache lookup.
-/// Sort defaults to Downloads newest first and the rest by name; view defaults to `default_view()`, This PC's to details.
+/// Sort defaults to the one picked for all folders, else Downloads newest first and the rest by name; view defaults to `default_view()`, This PC's to details.
 pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
-    let default_sort = if is_downloads(dir) { (1, false) } else { (0, true) };
     let default_view = || if this_pc(dir) { (false, default_view().1) } else { default_view() };
     let c = synced();
+    let everywhere = c.index.get(EVERYWHERE).and_then(|&i| c.v[i].sort).filter(|_| !this_pc(dir));
+    let default_sort = everywhere.unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
     match c.index.get(&norm(&dir.to_string_lossy())) {
         Some(&i) => {
             let f = &c.v[i];
@@ -249,12 +251,23 @@ pub(super) fn for_dir(dir: &Path) -> ((usize, bool), (bool, i32)) {
 pub(super) fn remember_sort(from: HWND, dir: &Path) {
     if ui::recent() { return; } // the order of the recent files, not of the folder behind them
     let sort = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
-    edit_entry(from, dir, today(), |f| f.sort = Some(sort));
+    edit_entry(from, dir, today(), |v, i| v[i].sort = Some(sort));
+}
+
+/// The user wants the order shown now in every folder: those picked for single folders go.
+pub(super) fn sort_everywhere(from: HWND) {
+    let sort = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
+    edit_entry(from, Path::new(EVERYWHERE), today(), |v, i| only_sort(v, i, sort));
+}
+
+fn only_sort(v: &mut [Folder], i: usize, sort: (usize, bool)) {
+    v.iter_mut().for_each(|f| f.sort = None);
+    v[i].sort = Some(sort);
 }
 
 /// The user picked the view `(thumbs, logical size)` shown now for `dir`.
 pub(super) fn remember_view(from: HWND, dir: &Path, view: (bool, i32)) {
-    edit_entry(from, dir, today(), |f| f.view = Some(view));
+    edit_entry(from, dir, today(), |v, i| v[i].view = Some(view));
 }
 
 /// `dir` was opened: score it in memory and write back after a pause.
@@ -323,6 +336,18 @@ mod tests {
         let lp = id(&norm(r"C:\Users\Me\Pictures"));
         assert!(changed_is(lp, Path::new(r"c:\users\me\pictures\")));
         assert!(!changed_is(lp, Path::new(r"C:\Users\Me\Music")));
+        assert!(changed_is(id(&norm(EVERYWHERE)), Path::new(r"C:\Users\Me\Music")), "an order for all folders is about each of them");
+    }
+
+    #[test]
+    fn an_order_for_all_folders_replaces_the_picked_ones_and_keeps_the_views() {
+        let mut v = Vec::new();
+        entry(&mut v, r"C:\a", 1).sort = Some((3, true));
+        entry(&mut v, r"C:\a", 1).view = Some((true, 96));
+        entry(&mut v, EVERYWHERE, 1);
+        only_sort(&mut v, 1, (1, false));
+        assert_eq!((v[0].sort, v[0].view, v[1].sort), (None, Some((true, 96)), Some((1, false))));
+        assert_eq!(parse(&format(&v)), v);
     }
 
     #[test]
