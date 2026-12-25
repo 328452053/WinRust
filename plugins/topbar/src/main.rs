@@ -63,6 +63,7 @@ mod days; // days off, moved working days and day names of the calendar, from th
 mod lunar; // Chinese lunar dates of the calendar, pure so they can be tested on the host
 mod week; // the week number of a date: pure, testable on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
+mod soda_music; // the floating taskbar player beside Search
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
 mod arrange; // the Windows 10 arrangements of the menu: cascade, stacked, side by side, and their undo

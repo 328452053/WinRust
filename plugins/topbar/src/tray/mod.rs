@@ -107,6 +107,7 @@ pub(super) unsafe fn host_back(bar: HWND) {
 
 /// Tears down our Shell_TrayWnd host while handing the shell back to Explorer (or on exit).
 pub(super) unsafe fn release_host(bar: HWND) {
+    soda_music::release();
     argus::release(bar); // its original parent must still exist
     KillTimer(bar, HOST_TIMER);
     WATCHED.set(0);

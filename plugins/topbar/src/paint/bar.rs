@@ -248,7 +248,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
     if win7() && !vert() {
-        let sd = RECT { left: l.clock.1, top, right: cr.right, bottom: bot };
+        let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
         if t > 0.01 {
