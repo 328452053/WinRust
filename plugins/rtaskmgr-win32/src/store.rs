@@ -1,5 +1,5 @@
 //! Настройки, правила и история в %APPDATA%\rtaskmgr (обычные текстовые файлы).
-use std::{collections::HashMap, fs, io::Write, path::PathBuf};
+use std::{collections::HashMap, fs, io::{self, Write}, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum RuleAct {
@@ -181,12 +181,22 @@ pub fn parse(text: &str) -> Settings {
 }
 
 pub fn load() -> Settings {
-    fs::read_to_string(dir().join("settings.ini")).map(|t| parse(&t)).unwrap_or_default()
+    read_text(&dir().join("settings.ini")).map(|t| parse(&t)).unwrap_or_default()
 }
 
 pub fn save(s: &Settings) {
-    let _ = fs::create_dir_all(dir());
-    let _ = fs::write(dir().join("settings.ini"), render(s));
+    let _ = replace(&dir().join("settings.ini"), &render(s));
+}
+
+/// The whole file or the old one: `fs::write` empties the file first, so a crash or a full disk in the middle of it would
+/// lose every setting and rule. The new text goes to a file of its own, which then takes the place of the old one.
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+    winrust_common::style::write_atomic_bytes(path, text.as_bytes())
+}
+
+/// One damaged byte (a line cut in the middle of a letter) must cost that line, not the whole file.
+fn read_text(path: &Path) -> io::Result<String> {
+    fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 // ---------- история: одна строка в минуту, поля через ';' ----------
@@ -203,22 +213,50 @@ pub fn append_history(line: &str) {
 
 /// Оставляет в файле последние `max` строк (≈ 7 суток при max = 10080).
 pub fn trim_history(max: usize) {
-    let Ok(t) = fs::read_to_string(hist_path()) else { return };
+    trim(&hist_path(), max);
+}
+
+fn trim(path: &Path, max: usize) {
+    let Ok(t) = read_text(path) else { return };
     let lines: Vec<&str> = t.lines().collect();
     if lines.len() > max {
-        let _ = fs::write(hist_path(), lines[lines.len() - max..].join("\n") + "\n");
+        let _ = replace(path, &(lines[lines.len() - max..].join("\n") + "\n"));
     }
 }
 
 /// Последние `limit` записей, новые сверху.
 pub fn read_history(limit: usize) -> Vec<Vec<String>> {
-    let t = fs::read_to_string(hist_path()).unwrap_or_default();
+    let t = read_text(&hist_path()).unwrap_or_default();
     t.lines().rev().take(limit).map(|l| l.split(';').map(str::to_string).collect()).filter(|r: &Vec<String>| r.len() >= 6).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_replaces_the_file_and_never_empties_it() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("rtaskmgr-store-{}", std::process::id()));
+        let f = dir.join("settings.ini");
+        replace(&f, "view=1\n").unwrap(); // makes the folder too
+        let mut before = fs::File::open(&f).unwrap();
+        replace(&f, "view=2\n").unwrap();
+        // whoever has the old file still sees all of it: it was never cut to zero bytes on the way
+        let mut old = String::new();
+        before.read_to_string(&mut old).unwrap();
+        assert_eq!(old, "view=1\n");
+        assert_eq!(parse(&read_text(&f).unwrap()).view, 2);
+        drop(before);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "no temporary file stays");
+
+        // a line cut inside a letter: the others are still read and still trimmed
+        let h = dir.join("history.csv");
+        fs::write(&h, b"a;1\nb;\xD0\nc;3\nd;4\n").unwrap();
+        trim(&h, 2);
+        assert_eq!(read_text(&h).unwrap(), "c;3\nd;4\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn legacy_rules_load_enabled_and_match_names_case_insensitively() {

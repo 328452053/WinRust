@@ -101,7 +101,8 @@ fn write_profile(text: &str) -> Result<(), String> {
     if f.exists() && !admin_owned(&f) {
         fs::remove_file(&f).map_err(|e| e.to_string())?;
     }
-    fs::create_dir_all(f.parent().unwrap()).and_then(|_| fs::write(&f, text)).map_err(|e| e.to_string())
+    // the undo list: written again while services are already stopped, so the old one must survive a failed write
+    crate::store::replace(&f, text).map_err(|e| e.to_string())
 }
 
 pub(super) fn active_profile() -> Option<Id> {
