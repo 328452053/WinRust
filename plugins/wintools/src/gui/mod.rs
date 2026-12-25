@@ -212,6 +212,29 @@ pub fn menu(h: HWND, items: &[(&str, &[Item])]) {
     }
 }
 
+/// A right-click menu at `pt` (screen) made of commands of the window's menu bar, with the labels they have there; 0 = separator.
+/// Returns the chosen command, or 0.
+pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
+    unsafe {
+        let m = CreatePopupMenu();
+        for &id in ids {
+            if id == 0 {
+                AppendMenuW(m, MF_OWNERDRAW | MF_SEPARATOR, 0, usize::MAX as *const u16); // no such label: theme draws a line
+                continue;
+            }
+            let mut it: MENUITEMINFOW = std::mem::zeroed();
+            it.cbSize = size_of::<MENUITEMINFOW>() as u32;
+            it.fMask = MIIM_DATA;
+            GetMenuItemInfoW(GetMenu(h), id as u32, 0, &mut it);
+            AppendMenuW(m, MF_OWNERDRAW, id, it.dwItemData as *const u16);
+        }
+        theme::menu_bg(m);
+        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
+        DestroyMenu(m);
+        cmd as usize
+    }
+}
+
 
 mod controls;
 mod dialogs;
