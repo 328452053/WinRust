@@ -79,7 +79,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             }
             Kind::Cal => {
                 reset_notes();
-                crate::notif::refresh();
+                crate::notif::opened();
                 crate::days::refresh();
             }
             Kind::Start => {

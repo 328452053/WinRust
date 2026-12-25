@@ -3,8 +3,9 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed},
+    atomic::{AtomicBool, Ordering::Relaxed},
 };
+use std::time::{Duration, Instant, SystemTime};
 use windows::UI::Notifications::{KnownNotificationBindings, Management::UserNotificationListener, Management::UserNotificationListenerAccessStatus, NotificationKinds, UserNotification};
 
 #[derive(Clone, PartialEq)]
@@ -46,28 +47,74 @@ fn read() -> windows::core::Result<Option<Vec<Note>>> {
     Ok(Some(v))
 }
 
-/// Runs `f` on the listener (if given), then reads the list again. One thread at a time.
-fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
-    if BUSY.swap(true, Relaxed) && f.is_none() {
+// GetNotificationsAsync can make WpnUserService rewrite hundreds of MiB even
+// when no toast changed. Use timestamps and sizes as hints only, never read the DB.
+type Stamp = [Option<(SystemTime, u64)>; 2];
+
+fn stamp() -> Stamp {
+    let Some(root) = std::env::var_os("LOCALAPPDATA") else { return [None; 2] };
+    let dir = std::path::PathBuf::from(root).join(r"Microsoft\Windows\Notifications");
+    ["wpndatabase.db", "wpndatabase.db-wal"].map(|name| {
+        let file = dir.join(name).metadata().ok()?;
+        Some((file.modified().ok()?, file.len()))
+    })
+}
+
+struct Snapshot {
+    files: Stamp,
+    at: Instant,
+    delay: Duration,
+}
+
+impl Snapshot {
+    fn due(&self, files: Stamp, age: Duration) -> bool {
+        age >= Duration::from_secs(600) || (files != self.files && age >= self.delay)
+    }
+}
+
+fn refresh_list(force: bool) {
+    static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if !force && last.as_ref().is_some_and(|s| !s.due(stamp(), s.at.elapsed())) {
+        return;
+    }
+    let next = read().ok().flatten();
+    let mut list = LIST.lock().unwrap();
+    // Back off unrelated writes. Sample after enumeration to ignore our own writes.
+    let delay = match last.as_ref() {
+        Some(s) if *list == next => (s.delay * 2).min(Duration::from_secs(300)),
+        _ => Duration::from_secs(4),
+    };
+    *list = next;
+    *last = Some(Snapshot { files: stamp(), at: Instant::now(), delay });
+}
+
+/// Timer ticks share a cache. Opening the calendar and user actions force a read.
+fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool) {
+    if !force && BUSY.swap(true, Relaxed) {
         return;
     }
     let started = crate::shared::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let (Some(f), Ok(l)) = (f, UserNotificationListener::Current()) {
-            f(&l);
+        if let Some(f) = f {
+            if let Ok(l) = UserNotificationListener::Current() {
+                f(&l);
+            }
         }
-        *LIST.lock().unwrap() = read().ok().flatten();
-        BUSY.store(false, Relaxed);
+        refresh_list(force);
+        if !force { BUSY.store(false, Relaxed); }
     });
-    if !started {
+    if !started && !force {
         BUSY.store(false, Relaxed);
     }
 }
 
 pub fn refresh() {
-    IDLE.store(0, Relaxed); // the calendar is open or was just used: look again at once (#2027)
-    NEXT.store(0, Relaxed);
-    run(None);
+    run(None, false);
+}
+
+pub fn opened() {
+    run(None, true);
 }
 
 const MAX_SEEN: usize = 1024;
@@ -143,41 +190,15 @@ pub fn welcome() -> bool {
     !crate::quiet::on() && unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) < 0 || quns == 5 } // QUNS_ACCEPTS_NOTIFICATIONS
 }
 
-/// How long to wait before reading the toast list again while nothing changes (#2027): four seconds for the first
-/// idle reads, then doubling up to half a minute. Every read makes Windows write the whole history to the
-/// WpnUserService database, so a bar asking every four seconds all day keeps that service busy for nothing. Anything
-/// new, or opening the calendar, starts again at four seconds.
-pub(crate) const IDLE_CAP_MS: u64 = 30_000;
-
-pub(crate) const fn idle_gap(unchanged: u32) -> u64 {
-    let step = if unchanged > 4 { 4 } else { unchanged };
-    let gap = 4_000u64 << step;
-    if gap > IDLE_CAP_MS {
-        IDLE_CAP_MS
-    } else {
-        gap
-    }
-}
-
-/// Reads that found nothing new in a row, and when the next one is due (#2027).
-static IDLE: AtomicU32 = AtomicU32::new(0);
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
 /// Looks for new notifications and, with `pop`, tells the bar; nothing pops up over a game, a presentation, in quiet hours
 /// or with "Do not disturb" on: the list has it all the same.
 // shortcut: asked every 4 s; Windows gives its own event only to packaged apps
 pub fn poll(pop: bool) {
-    if unsafe { crate::anim::now_ms() } < NEXT.load(Relaxed) {
-        return; // the list has not changed: leave the notification service alone (#2027)
-    }
     crate::shared::spawn_one(&BUSY, move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let Ok(Some(v)) = read() {
-            let new = fresh(&mut SEEN.lock().unwrap(), &v); // also without `pop`: what came meanwhile is no news later
-            *LIST.lock().unwrap() = Some(v);
-            let idle = if new.is_empty() { IDLE.load(Relaxed).saturating_add(1) } else { 0 };
-            IDLE.store(idle, Relaxed);
-            NEXT.store(unsafe { crate::anim::now_ms() } + idle_gap(idle), Relaxed);
+        refresh_list(false);
+        let new = LIST.lock().unwrap().as_ref().map(|v| fresh(&mut SEEN.lock().unwrap(), v)); // also without `pop`: what came meanwhile is no news later
+        if let Some(new) = new {
             if pop && !new.is_empty() && welcome() {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };
@@ -220,7 +241,7 @@ pub fn dismiss(id: u32) {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it
     }
     record_seen(&mut SEEN.lock().unwrap(), &[id]);
-    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))));
+    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))), true);
 }
 
 pub fn clear() {
@@ -231,7 +252,7 @@ pub fn clear() {
         for id in ids {
             let _ = l.RemoveNotification(id);
         }
-    })));
+    })), true);
 }
 
 #[cfg(test)]
@@ -295,24 +316,18 @@ mod tests {
     }
 
     #[test]
-    fn toast_lines_become_one() {
-        assert_eq!(super::one_line(&["Title".into(), "two\r\n lines".into(), String::new()]), "Title two lines");
+    fn idle_ticks_skip_enumeration_but_changes_and_reconciliation_refresh() {
+        use super::*;
+        let files = [Some((SystemTime::UNIX_EPOCH, 1)), None];
+        let s = Snapshot { files, at: Instant::now(), delay: Duration::from_secs(4) };
+        assert!(!s.due(files, Duration::from_secs(300)));
+        assert!(!s.due([None; 2], Duration::from_secs(1)));
+        assert!(s.due([None; 2], Duration::from_secs(4)));
+        assert!(s.due(files, Duration::from_secs(600)));
     }
 
     #[test]
-    fn an_idle_notification_list_is_read_less_and_less_often() {
-        // #2027: every read makes Windows write the whole toast history, so a list that never changes must not be
-        // asked for every four seconds all day. The first idle read still costs four seconds, then it doubles ...
-        assert_eq!(super::idle_gap(0), 4_000);
-        assert_eq!(super::idle_gap(1), 8_000);
-        assert_eq!(super::idle_gap(2), 16_000);
-        // ...and stops growing, so a toast that turns up later is still picked up within half a minute.
-        assert_eq!(super::idle_gap(3), 30_000);
-        assert_eq!(super::idle_gap(4), 30_000);
-        assert_eq!(super::idle_gap(500), 30_000);
-        let mut gaps: Vec<u64> = (0..8).map(super::idle_gap).collect();
-        let before = gaps.clone();
-        gaps.sort_unstable();
-        assert_eq!(gaps, before, "the wait only ever grows");
+    fn toast_lines_become_one() {
+        assert_eq!(super::one_line(&["Title".into(), "two\r\n lines".into(), String::new()]), "Title two lines");
     }
 }
