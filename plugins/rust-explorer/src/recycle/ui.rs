@@ -142,13 +142,17 @@ pub(super) fn ask(h: HWND, text: &str) -> bool {
     unsafe { MessageBoxW(h, w(text).as_ptr(), w(title()).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES }
 }
 
-/// Runs `op` on the items at `idx`; the ones that failed are named in one message. The ones that succeeded leave the
+/// The items at rows `idx`, by their `$I` file: rows move when a scan ends behind a question.
+fn picked(idx: &[usize]) -> HashSet<PathBuf> {
+    ITEMS.with_borrow(|v| idx.iter().filter_map(|&i| v.get(i)).map(|it| it.info.clone()).collect())
+}
+
+/// Runs `op` on the items `which`; the ones that failed are named in one message. The ones that succeeded leave the
 /// list right here: rescanning the bin after restoring one item of a full one would read every `$I` file again.
-pub(super) unsafe fn each(h: HWND, idx: &[usize], op: impl Fn(&Item) -> io::Result<()>) {
-    let (done, failed): (HashSet<PathBuf>, Vec<String>) = ITEMS.with_borrow(|v| {
+pub(super) unsafe fn each(h: HWND, which: &HashSet<PathBuf>, op: impl Fn(&Item) -> io::Result<()>) {
+    let (done, failed): (HashSet<PathBuf>, Vec<String>) = ALL.with_borrow(|v| {
         let (mut done, mut failed) = (HashSet::new(), vec![]);
-        for &i in idx {
-            let Some(it) = v.get(i) else { continue };
+        for it in v.iter().filter(|it| which.contains(&it.info)) {
             match op(it) {
                 Ok(()) => { done.insert(it.info.clone()); }
                 Err(e) => failed.push(format!("{}: {e}", it.orig.display())),
@@ -165,16 +169,16 @@ pub(super) unsafe fn each(h: HWND, idx: &[usize], op: impl Fn(&Item) -> io::Resu
 }
 
 pub(super) unsafe fn command(h: HWND, id: usize) {
-    let all: Vec<usize> = (0..count()).collect();
     match id {
-        RESTORE => each(h, &selected(), |it| restore(it).map(|_| ())),
+        RESTORE => each(h, &picked(&selected()), |it| restore(it).map(|_| ())),
         RESTORE_ALL => {
+            let all = picked(&(0..count()).collect::<Vec<_>>());
             if !all.is_empty() && ask(h, &tf!("Восстановить все объекты ({}) на прежние места?", "Restore all {} item(s) to where they were?", ja: "{} 個の項目をすべて元の場所に戻しますか?", pt: "Restaurar todos os {} itens para onde estavam?", zh: "将全部 {} 个项目还原到原位置？", es: "¿Restaurar los {} elemento(s) a su ubicación original?", de: "Alle {} Elemente an ihren ursprünglichen Ort wiederherstellen?", fr: "Restaurer les {} élément(s) à leur emplacement d’origine ?", tr: "{} öğe eski konumlarına geri yüklensin mi?", tw: "要將全部 {} 個項目還原到原位置嗎？", uk: "Відновити всі об'єкти ({}) на попередні місця?", all.len())) {
                 each(h, &all, |it| restore(it).map(|_| ()));
             }
         }
         DELETE => {
-            let sel = selected();
+            let sel = picked(&selected());
             if !sel.is_empty() && ask(h, &tf!("Удалить навсегда ({})? Это нельзя отменить.", "Delete {} item(s) permanently? This cannot be undone.", ja: "{} 個の項目を完全に削除しますか? 元に戻せません。", pt: "Excluir {} item(ns) permanentemente? Isso não pode ser desfeito.", zh: "永久删除 {} 个项目？此操作无法撤消。", es: "¿Eliminar {} elemento(s) de forma permanente? No se puede deshacer.", de: "{} Elemente endgültig löschen? Das kann nicht rückgängig gemacht werden.", fr: "Supprimer définitivement {} élément(s) ? Cette action est irréversible.", tr: "{} öğe kalıcı olarak silinsin mi? Bu işlem geri alınamaz.", tw: "確定要永久刪除 {} 個項目嗎？此動作無法復原。", uk: "Видалити назавжди ({})? Цю дію не можна скасувати.", sel.len())) {
                 each(h, &sel, purge);
             }
