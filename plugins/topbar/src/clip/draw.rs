@@ -163,8 +163,8 @@ pub(super) unsafe fn draw_selection_chrome(dc: HDC, r: Rect, accent: u32, show_h
     }
 }
 
-pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy: i32, scale: f32) {
-    let width = (2.5 * scale).max(2.0);
+pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy: i32, scale: f32, ink: ink::Ink) {
+    let width = ink.width * scale;
     if let Stroke::Blur(a, b) = *stroke {
         let r = Rect::from_corners(a, b);
         let (rw, rh) = (r.w(), r.h());
@@ -195,7 +195,7 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let mut pen: *mut GpPen = null_mut();
-    if GdipCreatePen1(argb(STROKE_COLOR, 255), width, UnitPixel, &mut pen) == 0 && !pen.is_null() {
+    if GdipCreatePen1(argb(ink.color, 255), width, UnitPixel, &mut pen) == 0 && !pen.is_null() {
         GdipSetPenStartCap(pen, LineCapRound);
         GdipSetPenEndCap(pen, LineCapRound);
         match stroke {

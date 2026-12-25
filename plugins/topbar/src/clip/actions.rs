@@ -18,7 +18,7 @@ unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)>
         let (o1, o2) = (SelectObject(src, s.orig), SelectObject(dst, piece));
         BitBlt(dst, 0, 0, rw, rh, src, r.left, r.top, SRCCOPY);
         for st in &s.strokes {
-            draw_stroke(dst, src, st, r.left, r.top, s.scale);
+            draw_stroke(dst, src, st, r.left, r.top, s.scale, st.ink);
         }
         let covered = redact::masks(dst, s, r.left, r.top);
         SelectObject(src, o1);
@@ -240,7 +240,7 @@ pub(crate) unsafe fn text_notice(bar: HWND) {
 }
 
 
-fn transfer(from: &mut Vec<Stroke>, to: &mut Vec<Stroke>) -> bool {
+fn transfer(from: &mut Vec<ink::Mark>, to: &mut Vec<ink::Mark>) -> bool {
     let Some(stroke) = from.pop() else { return false };
     to.push(stroke);
     true
@@ -258,13 +258,20 @@ pub(super) unsafe fn history_step(hw: HWND, redo: bool) {
 
 #[test]
 fn redo_replays_strokes_in_original_order() {
-    let mut strokes = vec![Stroke::Pen(Vec::new()), Stroke::Rect((0,0), (20,10))];
+    let first = ink::Ink::default();
+    let second = ink::Ink { color: rgb(22, 126, 247), width: 5.0 };
+    let mut strokes = vec![
+        ink::Mark { stroke: Stroke::Pen(Vec::new()), ink: first },
+        ink::Mark { stroke: Stroke::Rect((0,0), (20,10)), ink: second },
+    ];
     let mut undone = Vec::new();
     assert!(transfer(&mut strokes, &mut undone));
     assert!(transfer(&mut strokes, &mut undone));
     assert!(transfer(&mut undone, &mut strokes));
-    assert!(matches!(strokes[0], Stroke::Pen(_)));
+    assert!(matches!(strokes[0].stroke, Stroke::Pen(_)));
+    assert_eq!(strokes[0].ink, first);
     assert!(transfer(&mut undone, &mut strokes));
-    assert!(matches!(strokes[1], Stroke::Rect(..)));
+    assert!(matches!(strokes[1].stroke, Stroke::Rect(..)));
+    assert_eq!(strokes[1].ink, second);
     assert!(!transfer(&mut undone, &mut strokes));
 }

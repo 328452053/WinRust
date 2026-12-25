@@ -34,10 +34,10 @@ pub(super) unsafe fn paint(hw: HWND) {
                 SelectClipRgn(hdc, clip_rgn);
                 // a recording has no marks; they are back when the user returns to Photo
                 for st in s.strokes.iter().filter(|_| !s.video) {
-                    draw_stroke(hdc, mem, st, 0, 0, s.scale);
+                    draw_stroke(hdc, mem, st, 0, 0, s.scale, st.ink);
                 }
                 if let Some(st) = &s.active_stroke {
-                    draw_stroke(hdc, mem, st, 0, 0, s.scale);
+                    draw_stroke(hdc, mem, st, 0, 0, s.scale, st.ink);
                 }
                 if !s.video {
                     redact::masks(hdc, s, 0, 0);
@@ -143,6 +143,9 @@ pub(super) unsafe fn paint(hw: HWND) {
             if let Some(ind) = ui::indicator_rect(ind_from, tool_to, tool_t, press_width_scale(s.sel_press_anim), s.scale) {
                 draw_rrect_f(hdc, ind, pal.accent, None, ind.h());
             }
+        }
+        if let Some(palette) = ink::palette(s) {
+            palette.paint(hdc, s.ink);
         }
         lens::paint(hdc, s);
         if let (Some(message), Some(sel)) = (s.scroll_hint, s.sel) {

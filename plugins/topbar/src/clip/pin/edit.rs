@@ -49,7 +49,7 @@ impl PinState {
         let prev = SelectObject(dst, edit.preview);
         BitBlt(dst, 0, 0, self.src_w, self.src_h, src, 0, 0, SRCCOPY);
         for mark in edit.marks.iter().chain(&edit.pending) {
-            draw_stroke(dst, src, mark, 0, 0, 1.0);
+            draw_stroke(dst, src, mark, 0, 0, 1.0, Default::default());
         }
         SelectObject(dst, prev);
         SelectObject(src, orig);

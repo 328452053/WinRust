@@ -119,6 +119,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         sel: (initial == Mode::Full).then_some(bounds),
         drag: None,
         tool: None,
+        ink: ink::Ink::default(),
         strokes: Vec::new(),
         undone: Vec::new(),
         active_stroke: None,
