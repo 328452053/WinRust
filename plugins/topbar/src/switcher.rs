@@ -21,7 +21,7 @@ thread_local! {
 }
 
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
-/// only for an unlisted foreground. An unknown monitor leaves the list empty.
+/// only for an unlisted foreground (or none: the option for the pointer's monitor). An unknown monitor leaves the list empty.
 fn per_monitor<W: Copy + PartialEq, M: Copy + PartialEq>(
     wins: &mut Vec<W>, foreground: Option<W>, monitor_of: impl Fn(W) -> Option<M>, pointer: impl FnOnce() -> Option<M>, on: bool,
 ) -> Option<M> {
@@ -55,7 +55,9 @@ pub(super) unsafe fn alt_tab(back: bool) {
             if GetCursorPos(&mut p) != 0 { known(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST)) } else { known(crate::barmon::hmon()) }
         };
         let of = |w: HWND| known(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
-        let target = per_monitor(&mut v, Some(front), of, pointer, i18n::style::alttab_per_monitor());
+        // the user can pick the pointer's monitor instead, wherever the active window is
+        let active = (opt(Opt::AltTabPointer) == 0).then_some(front);
+        let target = per_monitor(&mut v, active, of, pointer, i18n::style::alttab_per_monitor());
         if let Some(m) = target {
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
