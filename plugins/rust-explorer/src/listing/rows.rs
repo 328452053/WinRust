@@ -88,24 +88,29 @@ pub(crate) fn date_text(ft: u64) -> String {
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
 /// The same in the order `(col, asc)`; for a plain folder also away from the UI thread.
-pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Vec<Row>> {
-    if this_pc(dir) { return Some(ui::drive_rows()); }
+pub(super) fn rows_sorted(dir: &PathBuf, order: (usize, bool)) -> Option<Vec<Row>> {
+    rows_sorted_res(dir, order).ok()
+}
+
+/// Like `rows_sorted`, keeping the OS error code when reading the target folder itself fails.
+pub(super) fn rows_sorted_res(dir: &PathBuf, (col, asc): (usize, bool)) -> Result<Vec<Row>, Option<i32>> {
+    if this_pc(dir) { return Ok(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server)?.into_iter().map(|name| Row { name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
-        return Some(rows);
+        return Ok(rows);
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
-        return Some(rows);
+        return Ok(rows);
     }
     if !desk() {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).ok()?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
-            return Some(rows);
+            return Ok(rows);
         }
     }
     let mut dirs = vec![dir.clone()];
@@ -114,7 +119,11 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     // View -> Show Recycle Bin switches it off (#1073), while the bar's own Recycle Bin button stays independent
     let mut rows = if desk() && !bin_hidden() { vec![Row { name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }] } else { vec![] };
     for (n, d) in dirs.iter().enumerate() {
-        let Ok(rd) = exact::read_dir(d) else { if n == 0 { return None } else { continue } };
+        let rd = match exact::read_dir(d) {
+            Ok(rd) => rd,
+            Err(e) if n == 0 => return Err(e.raw_os_error()),
+            Err(_) => continue,
+        };
         for e in rd.flatten() {
             let m = e.metadata().ok();
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
@@ -129,7 +138,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
     sort_rows(&mut rows, col, asc, by);
-    Some(rows)
+    Ok(rows)
 }
 
 /// Loads `dir` into the file list and the active tab. Unreadable dir (access denied, gone) leaves the view unchanged.

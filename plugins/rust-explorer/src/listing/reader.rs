@@ -3,9 +3,9 @@
 // shortcut: tabs, the start folder and reloads (F5, after an action) still read on the UI thread, their callers act on the
 // new rows at once; move them here when a big folder in a tab is felt
 
-use super::folder_path;
+use super::{folder_path, locked};
 use super::load::{load_rows, show_folder};
-use super::rows::{rows_changed_from, rows_sorted};
+use super::rows::{rows_changed_from, rows_sorted, rows_sorted_res};
 use super::select::{selected, selection_indices};
 use crate::*;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -17,7 +17,7 @@ const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 pub(crate) enum Answer { Opened(Opened), Changed(Changed), Recent(finding::Recent) }
 
 /// The rows of a folder the user goes to; None = unreadable. `tab`: the closed tab that comes back with them.
-pub(crate) struct Opened { request: u32, trail: bool, tab: Option<Closed>, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>> }
+pub(crate) struct Opened { request: u32, trail: bool, tab: Option<Closed>, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>>, err: Option<i32> }
 
 /// The rows of the folder on screen, whose write time moved.
 pub(crate) struct Changed { era: u32, dir: PathBuf, now: Option<std::time::SystemTime>, sort: (usize, bool), rows: Vec<Row> }
@@ -49,8 +49,8 @@ pub(crate) fn reopen(h: HWND, closed: Closed) {
     let dir = folder_path::normalize(closed.tab.dir.clone());
     if this_pc(&dir) || sh::is_portable(&dir) { // read on the UI thread only
         let (request, sort) = (wm::NETWORK_NAV.bump(), folders::for_dir(&dir).0);
-        let rows = rows_sorted(&dir, sort);
-        return opened(h, Opened { request, trail: false, tab: Some(closed), dir, seen: None, sort, rows });
+        let (rows, err) = match rows_sorted_res(&dir, sort) { Ok(r) => (Some(r), None), Err(e) => (None, e) };
+        return opened(h, Opened { request, trail: false, tab: Some(closed), dir, seen: None, sort, rows, err });
     }
     let _ = read(h, false, Some(closed), dir);
 }
@@ -61,8 +61,8 @@ fn read(h: HWND, trail: bool, tab: Option<Closed>, dir: PathBuf) -> Result<(), (
     let (tx, rx) = sync_channel(0);
     let started = std::thread::Builder::new().spawn(move || {
         let (seen, sort) = (changed_at(&dir), folders::for_dir(&dir).0); // the time before the rows: a change in between is not missed
-        let rows = rows_sorted(&dir, sort);
-        hand_over(tx, Opened { request, trail, tab, dir, seen, sort, rows }, |o| _ = wm::ROWS.post(hw, Answer::Opened(o)));
+        let (rows, err) = match rows_sorted_res(&dir, sort) { Ok(r) => (Some(r), None), Err(e) => (None, e) };
+        hand_over(tx, Opened { request, trail, tab, dir, seen, sort, rows, err }, |o| _ = wm::ROWS.post(hw, Answer::Opened(o)));
     });
     if let Some(o) = started.map_err(|_| ()).and_then(|_| soon(rx, WAIT))? { opened(h, o); }
     Ok(())
@@ -85,7 +85,11 @@ fn opened(h: HWND, o: Opened) {
     }
     if !live { return; }
     let Some(rows) = o.rows else { // unreadable: the view stays as it is
-        if o.trail { ST.with_borrow_mut(|st| st.hist.skip(&o.dir, &st.dir)); }
+        if locked::is_locked(o.err) {
+            locked::ask(h, o.dir, o.request);
+        } else if o.trail {
+            ST.with_borrow_mut(|st| st.hist.skip(&o.dir, &st.dir));
+        }
         return;
     };
     let was = NAV.swap(o.trail, Relaxed);

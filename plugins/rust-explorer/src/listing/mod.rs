@@ -8,6 +8,7 @@ pub(super) use rows::rows_of;
 mod folder_path;
 mod group;
 mod load;
+mod locked;
 mod reader;
 mod rows;
 mod select;

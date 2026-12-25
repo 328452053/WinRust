@@ -47,7 +47,7 @@ pub(crate) fn ps_cd(dir: &str) -> String {
 
 const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
 
-fn system32() -> Option<PathBuf> {
+pub(crate) fn system32() -> Option<PathBuf> {
     let mut sys = [0u16; 260];
     let n = unsafe { windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(sys.as_mut_ptr(), 260) } as usize;
     (n > 0 && n < sys.len()).then(|| PathBuf::from(String::from_utf16_lossy(&sys[..n])))
