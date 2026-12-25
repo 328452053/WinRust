@@ -140,6 +140,10 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                 }
             }
             st::reset_all();
+            if !super::enhancements::reset() {
+                reload_topbar(0);
+                return Some(t!("Не удалось сбросить часть модификаций", "Some enhancements could not be reset", tw: "部分增強功能無法重設").into());
+            }
             reload_topbar(0);
             Some(t!("Настройки панели сброшены", "Topbar settings reset to defaults", zh: "任务栏设置已恢复默认", tw: "工作列設定已恢復預設", es: "Configuración restablecida", ja: "設定を既定値に戻しました", pt: "Configurações restauradas", uk: "Налаштування панелі скинуто").into())
         }

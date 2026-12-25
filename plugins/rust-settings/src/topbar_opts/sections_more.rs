@@ -6,6 +6,7 @@ use crate::*;
 pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
     use super::cards::TopbarView as V;
     match view {
+        V::Enhancements => super::enhancements::rows(),
         V::Buttons => buttons_rows(),
         V::Windows => windows_rows(),
         V::Shots => shot_rows(),

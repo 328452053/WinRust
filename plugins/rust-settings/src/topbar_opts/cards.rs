@@ -1,4 +1,4 @@
-//! Topbar card grid: 8 horizontal glass cards (2x4) opening focused sub-pages.
+//! Topbar card grid: responsive glass cards opening focused sub-pages.
 
 use super::*;
 use std::cell::Cell;
@@ -14,10 +14,11 @@ pub(crate) enum TopbarView {
     Shots,
     Clock,
     More,
+    Enhancements,
     BarMenu,
 }
 
-const VIEWS: [TopbarView; 8] = [
+const VIEWS: [TopbarView; 9] = [
     TopbarView::Taskbar,
     TopbarView::Island,
     TopbarView::Position,
@@ -26,6 +27,7 @@ const VIEWS: [TopbarView; 8] = [
     TopbarView::Shots,
     TopbarView::Clock,
     TopbarView::More,
+    TopbarView::Enhancements,
 ];
 
 thread_local! {
@@ -78,6 +80,9 @@ fn card_meta(v: TopbarView) -> (&'static str, u32, String, String) {
         TopbarView::Clock => ("\u{E823}", rgb(48, 209, 88),
             t!("Часы", "Clock", ja: "時計", pt: "Relógio", zh: "时钟", es: "Reloj", tw: "時鐘", uk: "Годинник").into(),
             t!("Время 12/24 ч, дата, секунды, день и номер недели.", "12/24 h time, date format, seconds, weekday and week.", zh: "12/24 小时制、日期格式、秒数、星期与周数。", tw: "12/24 小時制、日期格式、秒數、星期與週數。", es: "Hora 12/24 h, fecha, segundos, día y semana.", ja: "12/24時間・日付・秒・曜日・週番号。", pt: "Hora 12/24 h, data, segundos, dia e semana.", uk: "Час 12/24 год, дата, секунди, день і номер тижня.").into()),
+        TopbarView::Enhancements => ("\u{E9E9}", rgb(30, 165, 133),
+            enhancements::title().into(),
+            t!("F1, миниатюры, папки, расширения и вставка файлов.", "F1, previews, folders, extensions and pasting files.", tw: "F1、縮圖、資料夾、副檔名和貼上檔案。").into()),
         _ => ("\u{E771}", rgb(48, 176, 199),
             t!("Тема и редакторы", "Theme & editors", ja: "テーマと編集", pt: "Tema e editores", zh: "主题与编辑器", es: "Tema y editores", tw: "佈景主題與編輯器", uk: "Тема й редактори").into(),
             t!("Цвета, затемнение, виды, меню, клавиши и сброс.", "Colors, dimming, looks, bar menu, hotkeys and reset.", zh: "颜色、变暗、外观、菜单、快捷键与重置。", tw: "色彩、變暗、外觀、選單、快速鍵與重設。", es: "Colores, atenuación, aspectos, menú, atajos y reinicio.", ja: "色・減光・外観・メニュー・キー・リセット。", pt: "Cores, escurecimento, visuais, menu, atalhos e reset.", uk: "Кольори, затемнення, вигляди, меню, клавіші й скидання.").into()),

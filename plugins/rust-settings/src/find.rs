@@ -50,6 +50,15 @@ pub(super) fn hits_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> 
             hits.extend(views.map(|(n, name)| (n, Hit { page, section: String::new(), name })));
         }
         if page == TOPBAR_PAGE {
+            // These rows are static labels and callbacks. Searching never reads the registry.
+            let section = topbar_opts::enhancements::title();
+            for row in topbar_opts::enhancements::rows() {
+                let Some(name) = label(&row) else { continue };
+                let hint = if let Row::Hint(_, text) = &row { text.as_str() } else { "" };
+                if let Some(n) = rank(&words, name, section, &pg.title).or_else(|| rank(&words, hint, name, &pg.title)) {
+                    hits.push((n, Hit { page, section: section.into(), name: name.into() }));
+                }
+            }
             let views = topbar_opts::view_titles().into_iter().filter_map(|name| Some((rank(&words, &name, "", &pg.title)?, name)));
             hits.extend(views.map(|(n, name)| (n, Hit { page, section: String::new(), name })));
         }
@@ -101,9 +110,9 @@ pub(super) unsafe fn open(hwnd: HWND, page: usize, section: String, name: String
             return;
         }
         if page == TOPBAR_PAGE {
-            topbar_opts::open_view(&name);
+            topbar_opts::open_view(if section.is_empty() { &name } else { &section });
             refresh_page(hwnd);
-            return;
+            if section.is_empty() { return; }
         }
         APP.with_borrow_mut(|a| {
             if let Some(i) = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name)).filter(|_| !name.is_empty()) {
@@ -134,6 +143,21 @@ mod tests {
     /// The results as (label, section, page).
     fn found(q: &str) -> Vec<(String, String, usize)> {
         hits_with(&pages(), q, |_| true).into_iter().map(|h| (h.name, h.section, h.page)).collect()
+    }
+
+    #[test]
+    fn enhancements_are_searchable_without_opening_the_card() {
+        let v = pages();
+        let hits = hits_with(&v, "f1", |_| true);
+        assert!(hits.iter().any(|h| h.page == TOPBAR_PAGE && h.section == topbar_opts::enhancements::title()));
+        assert!(hits_with(&v, "f1", |i| i != TOPBAR_PAGE).is_empty());
+        let sources = hits_with(&v, "Everything", |i| i == TOPBAR_PAGE);
+        assert_eq!(sources.len(), 2);
+        for hit in sources {
+            topbar_opts::open_view(&hit.section);
+            assert!(place(&topbar_opts::rows(), &hit.section, &hit.name).is_some());
+            topbar_opts::close_view();
+        }
     }
 
     #[test]
