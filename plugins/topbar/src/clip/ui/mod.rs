@@ -117,6 +117,13 @@ mod tests {
     fn pin_aspect_ratio_and_dim_chip_outside_vs_fullscreen() {
         let r = pin_aspect_rect(8, Rect { left: 10, top: 20, right: 414, bottom: 300 }, 400, 200);
         assert_eq!((r.w(), r.h()), (404, 204));
+        let size = |w: i32, (sw, sh)| {
+            let r = pin_aspect_rect(8, Rect { left: 0, top: 0, right: w, bottom: 40 }, sw, sh);
+            (r.w() - 4, r.h() - 4)
+        };
+        assert_eq!(size(604, (1200, 60)), (1200, 60)); // a line of text keeps its shape instead of growing to 64 px high
+        assert_eq!(size(10, (400, 200)), (128, 64));
+        assert_eq!(size(10, (20, 10)), (64, 32));
 
         let bounds = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
         let tb = top_bar_layout(bounds, 1.0);
