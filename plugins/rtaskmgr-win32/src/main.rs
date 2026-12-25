@@ -200,7 +200,7 @@ fn main() {
     let mut run_input = nwg::TextInput::default();
     nwg::TextInput::builder()
         .parent(&win)
-        .placeholder_text(Some(t!("например, notepad.exe", "e.g. notepad.exe", ja: "例: notepad.exe", pt: "por exemplo, notepad.exe", zh: "例如 notepad.exe", es: "p. ej., notepad.exe", tw: "例如 notepad.exe", uk: "наприклад, notepad.exe")))
+        .placeholder_text(Some(t!("например, notepad.exe", "e.g. notepad.exe", ja: "例: notepad.exe", pt: "por exemplo, notepad.exe", zh: "例如 notepad.exe", es: "p. ej., notepad.exe", tw: "例如 notepad.exe", uk: "наприклад, notepad.exe", fr: "p. ex. notepad.exe", de: "z. B. notepad.exe", tr: "ör. notepad.exe")))
         .flags(nwg::TextInputFlags::TAB_STOP)
         .position((0, 0))
         .size((200, 22))
