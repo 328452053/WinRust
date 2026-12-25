@@ -220,8 +220,15 @@ fn shell_open(h: HWND, p: PathBuf) {
     // "open", so the default verb opened an empty Player and left the menu loop stuck.
     let hw = h as usize; // HWND is not Send
     let path = p;
+    let (on_desk, request) = (desk(), wm::NETWORK_NAV.current());
     std::thread::spawn(move || unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+        // a shortcut to a folder is that folder: Windows would open it in its own Explorer (#2455)
+        if let Some(dir) = link_path(&path).filter(|t| t.is_dir()) {
+            if on_desk { return folder::open_desk_folder(hw as HWND, dir); }
+            let _ = wm::NET.post(hw as isize, (request, dir, Ok(())));
+            return;
+        }
         // like Explorer: the program starts in the file's folder (games look for files next to it)
         let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
         let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());

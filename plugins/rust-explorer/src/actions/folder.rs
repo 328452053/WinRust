@@ -1,5 +1,5 @@
 //! rust-explorer: the folders of the desktop opened by a program the user chose (#1395). Off by default; files, archives,
-//! programs and shortcuts never come here, and neither do the folder windows.
+//! programs and shortcuts to them never come here, and neither do the folder windows.
 use super::*;
 
 /// The full path of the program. The file is absent by default: folders then open in a window of ours.
