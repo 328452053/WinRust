@@ -108,6 +108,7 @@ pub(crate) enum Op {
     Nop, // a live value that does nothing when clicked
     OutDev, // playback device
     InDev,  // recording device
+    AppOut(u32), // the playback device of one app (its process)
     Night,  // night-light strength
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address

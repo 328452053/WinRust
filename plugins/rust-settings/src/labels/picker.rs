@@ -5,7 +5,7 @@ use crate::*;
 
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::LiveScreen)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::Night | Op::UiLang | Op::Look(_) | Op::BarOpt(_) | Op::LiveScreen)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -40,6 +40,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
             let d = audio::devices(matches!(op, Op::InDev));
             (d.iter().map(|d| d.name.clone()).collect(), d.iter().position(|d| d.default))
         }
+        Op::AppOut(pid) => audio::app_out::choices(pid),
         Op::Night => (night_labels(), ext::NIGHT_STEPS.iter().position(|&k| k == ext::night_kelvin())),
         Op::Plan => power::plans(),
         Op::PowerMode => power_mode::choices(),
@@ -127,6 +128,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                 audio::set_default(&d.id);
             }
         }
+        (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(t!("Не удалось сменить устройство вывода программы.", "Could not change the app's output device.", ja: "アプリの出力デバイスを変更できませんでした。", pt: "Não foi possível mudar o dispositivo de saída do app.", zh: "无法更改该应用的输出设备。", es: "No se pudo cambiar el dispositivo de salida de la aplicación.", de: "Das Ausgabegerät der App konnte nicht geändert werden.", fr: "Impossible de changer le périphérique de sortie de l’application.", tr: "Uygulamanın çıkış aygıtı değiştirilemedi.", tw: "無法變更該應用程式的輸出裝置。", ko: "앱의 출력 장치를 변경할 수 없습니다.", uk: "Не вдалося змінити пристрій виводу програми.").to_string()),
         (Op::Night, _) => ext::set_night(ext::NIGHT_STEPS.get(i).copied().unwrap_or(0)),
         (Op::Plan, _) => {
             power::set_plan(i);

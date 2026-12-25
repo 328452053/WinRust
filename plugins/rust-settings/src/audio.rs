@@ -2,12 +2,14 @@
 //! default one, and the volume of every app that plays sound. Every call asks for the default device again, so a device change
 //! in Windows is followed. All calls come from the UI thread, which initializes COM in `init`.
 use std::ptr::null;
+
+pub mod app_out;
 pub use winrust_common::audio::{default_name, devices, set_default};
-use winrust_common::audio::default_device;
+use winrust_common::audio::{default_device, dev_id};
 use windows::{
     Win32::{
-        Media::Audio::{Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, ISimpleAudioVolume},
-        System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoInitializeEx},
+        Media::Audio::{DEVICE_STATE_ACTIVE, Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender},
+        System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
     },
     core::Interface,
 };
@@ -23,7 +25,7 @@ pub fn init() {
 pub enum Src {
     Out,
     Mic,
-    /// One app's sessions on the default playback device (pid 0: system sounds).
+    /// One app's sessions (pid 0: system sounds, on the default playback device).
     App(u32),
 }
 
@@ -33,12 +35,26 @@ fn endpoint(mic: bool) -> Option<IAudioEndpointVolume> {
 
 // ---- apps ----
 
-fn sessions() -> Vec<IAudioSessionControl2> {
+fn sessions(d: Option<IMMDevice>) -> Vec<IAudioSessionControl2> {
     unsafe {
-        let Some(m) = default_device(false).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()) else { return vec![] };
+        let Some(m) = d.and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()) else { return vec![] };
         let Ok(list) = m.GetSessionEnumerator() else { return vec![] };
         (0..list.GetCount().unwrap_or(0)).filter_map(|i| list.GetSession(i).ok()).filter_map(|s| s.cast::<IAudioSessionControl2>().ok()).collect()
     }
+}
+
+/// The sessions of the default playback device, then those of the others: an app can have a device of its own.
+fn all_sessions() -> Vec<IAudioSessionControl2> {
+    let default = default_device(false);
+    let used = default.as_ref().and_then(dev_id);
+    let mut v = sessions(default);
+    unsafe {
+        let Ok(all) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL).and_then(|e| e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)) else { return v };
+        for d in (0..all.GetCount().unwrap_or(0)).filter_map(|i| all.Item(i).ok()).filter(|d| dev_id(d) != used) {
+            v.extend(sessions(Some(d)));
+        }
+    }
+    v
 }
 
 /// "chrome.exe" -> "chrome": the name of a process from its image path.
@@ -58,10 +74,10 @@ fn proc_name(pid: u32) -> Option<String> {
     }
 }
 
-/// The apps with an audio session on the default playback device: (pid, name), one entry per process, by name.
+/// The apps with an audio session: (pid, name), one entry per process, by name.
 pub fn apps() -> Vec<(u32, String)> {
     let mut out: Vec<(u32, String)> = vec![];
-    for s in sessions() {
+    for s in all_sessions() {
         let pid = unsafe { s.GetProcessId() }.unwrap_or(0);
         let system = unsafe { s.IsSystemSoundsSession() }.0 == 0; // S_OK: it is the system sounds session
         let pid = if system { 0 } else { pid };
@@ -76,8 +92,8 @@ pub fn apps() -> Vec<(u32, String)> {
 }
 
 fn app_volumes(pid: u32) -> Vec<ISimpleAudioVolume> {
-    sessions()
-        .into_iter()
+    let v = if pid == 0 { sessions(default_device(false)) } else { all_sessions() };
+    v.into_iter()
         .filter(|s| {
             let sys = unsafe { s.IsSystemSoundsSession() }.0 == 0;
             if pid == 0 { sys } else { !sys && unsafe { s.GetProcessId() }.ok() == Some(pid) }
