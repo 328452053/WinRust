@@ -89,7 +89,10 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати"));
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         let share_entries = share::append_submenu(m, paths);
-        if shortcut { add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); } // Windows' own is in the long menu only (#1888)
+        if shortcut {
+            add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
+            add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
+        }
         reuse(MENU_RENAME, "\u{E8AC}");
         add(MENU_DELETE, "\u{E74D}", t!("Удалить", "Delete", ja: "削除", pt: "Excluir", zh: "删除", es: "Eliminar", de: "Löschen", fr: "Supprimer", tr: "Sil", tw: "刪除", uk: "Видалити"));
         menu::sep(m);
@@ -156,6 +159,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         (MENU_CMD, cmd_label()),
         (MENU_ZIP, t!("Сжать в ZIP", "Compress to ZIP", ja: "ZIP に圧縮", pt: "Compactar em ZIP", zh: "压缩为 ZIP", es: "Comprimir en ZIP", de: "In ZIP-Datei komprimieren", fr: "Compresser en ZIP", tr: "ZIP olarak sıkıştır", tw: "壓縮為 ZIP", uk: "Стиснути в ZIP")),
     ];
+    if can_make_shortcuts(paths, dir) { extra.insert(0, (MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
     if !desk() && matches!(paths, [p] if p.is_dir()) { extra.insert(0, (MENU_OPEN_TAB, open_tab_label())); }
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
@@ -237,6 +241,14 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let made = make_shortcuts(h, paths, dir);
             reload(h);
             if !desk() && !made.is_empty() { unsafe { select_paths(&made); } }
+        }
+        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => {
+            // WinRust's own SendTo-desktop action: the Shell's SendTo Desktop item is missing from the menu built off the
+            // shell's folder view, so create the shortcut on the user's Desktop directly (the desktop watcher refreshes it).
+            if let Some(desktop_dir) = sh::desktop_dirs().into_iter().next() {
+                let made = make_shortcuts(h, paths, &desktop_dir);
+                if desk() && !made.is_empty() { reload(h); }
+            }
         }
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties_many(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),

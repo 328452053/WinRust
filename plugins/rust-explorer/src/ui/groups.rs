@@ -143,6 +143,9 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
                 let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
                 draw_group_heading(dc, band, &title, folded, hot == b as isize);
             }
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(list, &mut cr);
+            draw_link_arrows(list, dc, cr, false);
             CDRF_DODEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,

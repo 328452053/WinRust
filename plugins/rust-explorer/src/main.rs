@@ -43,6 +43,7 @@ mod pins; mod labels; // labels: colour labels of folders, the "Favorites" of th
 mod explorer_pins; // Windows Explorer's pinned Quick access folders, imported on first run (#1109)
 mod recycle; // rust-explorer --bin: the Recycle Bin window (restore, delete, empty) without Explorer
 mod desk_icons; // high-DPI shell icons (SHIL_EXTRALARGE / SHIL_JUMBO) and drag ghost bitmaps
+mod desk_arrow; // the shell's shortcut arrow overlay drawn on the desktop's .lnk / .url icons
 mod desk_alpha; // unified 32-bit ARGB dirty-rect desktop compositor (live wallpapers + static)
 mod desk_thumbs; // desktop file thumbnails loaded in the background (#1109)
 mod desk_metrics; // icon / cell / label numbers for the desktop size presets (pure, tested without Windows)

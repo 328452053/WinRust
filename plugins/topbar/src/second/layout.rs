@@ -187,12 +187,27 @@ pub(super) fn pick(btns: &[Entry], own: Option<isize>, no_start: bool, no_pins: 
         // the primary bar's buttons, mirrored
         return (0..btns.len()).filter(|&i| keep(i)).collect();
     };
-    // Start (listed even before BTNS fills, as it always was), then pins with no window here (their primary entry launches,
-    // even when the app runs on another monitor), then this monitor's buttons. With the settings off this is the old pick
-    // exactly, `mon_id` failing (0) included: the primary bar's entries, Start again among them, then count as this bar's own.
-    let idle = |&i: &usize| i > 0 && !no_pins && btns[i].mon == 0 && btns[i].pin.is_some() && !btns.iter().any(|o| o.mon == m && o.pin == btns[i].pin);
-    let here = |&i: &usize| btns[i].mon == m && keep(i);
-    (!no_start).then_some(0).into_iter().chain((0..btns.len()).filter(idle)).chain((0..btns.len()).filter(here)).collect()
+    if m == 0 {
+        // mon_id failed: keep the old pick exactly (the primary entries counted as this bar's own too)
+        let idle = |&i: &usize| i > 0 && !no_pins && btns[i].mon == 0 && btns[i].pin.is_some() && !btns.iter().any(|o| o.mon == m && o.pin == btns[i].pin);
+        return (!no_start).then_some(0).into_iter().chain((0..btns.len()).filter(idle)).chain((0..btns.len()).filter(|&i| btns[i].mon == m && keep(i))).collect();
+    }
+    // Start (listed even before BTNS fills, as it always was), then the pinned slots in their primary order: a pin running
+    // on this monitor takes its own slot instead of the idle pin, followed by this monitor's unpinned buttons.
+    let mut out: Vec<usize> = (!no_start).then_some(0).into_iter().collect();
+    let mut used = vec![false; btns.len()];
+    for i in 1..btns.len() {
+        if btns[i].mon != 0 || btns[i].pin.is_none() { continue; }
+        let local = (0..btns.len()).find(|&j| btns[j].mon == m && btns[j].pin == btns[i].pin && keep(j));
+        if let Some(j) = local {
+            out.push(j);
+            used[j] = true;
+        } else if !no_pins {
+            out.push(i);
+        }
+    }
+    for i in 1..btns.len() { if btns[i].mon == m && !used[i] && keep(i) { out.push(i); } }
+    out
 }
 
 pub(super) fn entries() -> Vec<Entry> {

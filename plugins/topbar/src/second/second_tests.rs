@@ -71,22 +71,47 @@ fn per_monitor() -> Vec<Entry> {
     ]
 }
 
-/// The pick before the four settings: all of BTNS without OwnMonitor; Start, the idle pins, then the bar's own with it.
+/// The pick expected for a bar: without OwnMonitor all of BTNS; with it the pinned slots in their primary order
+/// (a running pin on this monitor takes its own pin's slot), then this monitor's unpinned buttons. `mon_id` failing (0)
+/// keeps the old pick exactly.
 fn before(b: &[Entry], own: Option<isize>) -> Vec<usize> {
     let Some(m) = own else { return (0..b.len()).collect() };
-    let idle = |i: &usize| *i > 0 && b[*i].mon == 0 && b[*i].pin.is_some() && !b.iter().any(|o| o.mon == m && o.pin == b[*i].pin);
-    std::iter::once(0).chain((0..b.len()).filter(idle)).chain((0..b.len()).filter(|i| b[*i].mon == m)).collect()
+    if m == 0 {
+        let idle = |i: &usize| *i > 0 && b[*i].mon == 0 && b[*i].pin.is_some() && !b.iter().any(|o| o.mon == m && o.pin == b[*i].pin);
+        return std::iter::once(0).chain((0..b.len()).filter(idle)).chain((0..b.len()).filter(|i| b[*i].mon == m)).collect();
+    }
+    let mut out = vec![0];
+    let mut used = vec![false; b.len()];
+    for i in 1..b.len() {
+        if b[i].mon != 0 || b[i].pin.is_none() {
+            continue;
+        }
+        if let Some(j) = (0..b.len()).find(|&j| b[j].mon == m && b[j].pin == b[i].pin) {
+            out.push(j);
+            used[j] = true;
+        } else {
+            out.push(i);
+        }
+    }
+    for i in 1..b.len() {
+        if b[i].mon == m && !used[i] {
+            out.push(i);
+        }
+    }
+    out
 }
 
 #[test]
-fn by_default_a_bar_shows_what_it_showed() {
+fn pinned_apps_keep_their_slot_on_each_bar() {
     for f in [mirrored(), per_monitor(), Vec::new(), vec![e(0, None, false)]] {
         for own in [None, Some(M), Some(O), Some(EMPTY), Some(0)] {
             assert_eq!(pick(&f, own, false, false), before(&f, own), "{own:?} n {}", f.len());
         }
     }
     assert_eq!(pick(&mirrored(), None, false, false), [0, 1, 2, 3, 4]);
-    assert_eq!(pick(&per_monitor(), Some(M), false, false), [0, 1, 3, 5, 6]);
+    assert_eq!(pick(&mirrored(), Some(M), false, false), [0, 1, 2, 4]);
+    // pin 1 runs on M: its running button takes pin 1's slot, before pin 2's idle slot
+    assert_eq!(pick(&per_monitor(), Some(M), false, false), [0, 1, 5, 3, 6]);
     assert_eq!(pick(&per_monitor(), Some(O), false, false), [0, 1, 2, 7]);
     assert_eq!(pick(&per_monitor(), Some(EMPTY), false, false), [0, 1, 2, 3]);
 }
@@ -100,7 +125,7 @@ fn without_pins_only_the_idle_ones_go() {
     // own monitor: the local running pin and app stay; the primary's pin entries go, pin 2's too though it runs on O
     assert_eq!(pick(&per_monitor(), Some(M), false, true), [0, 5, 6]);
     assert_eq!(pick(&per_monitor(), Some(M), true, true), [5, 6]);
-    assert_eq!(pick(&per_monitor(), Some(M), true, false), [1, 3, 5, 6]);
+    assert_eq!(pick(&per_monitor(), Some(M), true, false), [1, 5, 3, 6]);
     assert_eq!(pick(&per_monitor(), Some(O), false, true), [0, 7]);
     // a monitor without windows: Start alone, then nothing
     assert_eq!(pick(&per_monitor(), Some(EMPTY), false, true), [0]);
@@ -250,7 +275,7 @@ fn every_setting_with_and_without_own_monitor() {
                 assert_eq!(seen.len(), list.len(), "{at}");
                 assert_eq!(list.contains(&0), !no_start && (own.is_some() || !f.is_empty()), "{at}");
                 assert!(list.iter().skip(1).all(|&i| i != 0), "{at}");
-                // the old pick less what the settings take away, in the same order
+                // the expected pick less what the settings take away, in the same order
                 let idle = |i: usize| match own {
                     None => f[i].pin.is_some() && !f[i].running,
                     Some(_) => f[i].mon == 0,

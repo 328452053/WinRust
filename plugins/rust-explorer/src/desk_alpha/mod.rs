@@ -52,11 +52,12 @@ struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
     pub sys_idx: i32,
+    pub link: bool,
     pub x: i32,
     pub y: i32,
 }
@@ -172,8 +173,10 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
 mod font;
 mod input;
 mod label;
+mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
+pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
 use font::{font_family_candidates, wrap_label};
 #[cfg(test)]
@@ -222,8 +225,8 @@ mod tests {
     #[test]
     fn drag_ghost_bounds_cover_every_preview_icon() {
         let ghost = DragGhost { icons: vec![
-            DragGhostIcon { sys_idx: 1, x: 100, y: 100 },
-            DragGhostIcon { sys_idx: 2, x: 300, y: 50 },
+            DragGhostIcon { sys_idx: 1, link: false, x: 100, y: 100 },
+            DragGhostIcon { sys_idx: 2, link: false, x: 300, y: 50 },
         ] };
         let r = drag_ghost_bounds(&ghost, 48).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
@@ -296,7 +299,7 @@ mod tests {
     #[test]
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
-            idx, name: format!("Item {idx}"), sys_idx: 0, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
+            idx, name: format!("Item {idx}"), sys_idx: 0, link: false, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
             cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
@@ -480,7 +483,7 @@ mod tests {
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
-                    idx: 0, name: "App".into(), sys_idx: 0, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
+                    idx: 0, name: "App".into(), sys_idx: 0, link: false, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
                     tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
                 }]);
             });

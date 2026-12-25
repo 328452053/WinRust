@@ -91,6 +91,59 @@ pub(crate) fn card_bg(sel: bool, hot: bool, focus: bool) -> u32 {
     }
 }
 
+/// Overlays the shortcut arrow on visible .lnk/.url rows after the list view painted its items, in every file view
+/// (details, icons/thumbnails, date-grouped icons). `details` rows paint their icon at the fixed column offset, so their
+/// rect is built like the row painter's; the other views ask the control for the item's icon rect (it follows scrolling,
+/// the grouped view's top padding and the current Ctrl+wheel icon size).
+pub(crate) unsafe fn draw_link_arrows(list: HWND, dc: HDC, cr: RECT, details: bool) {
+    let n = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) as isize;
+    if n <= 0 { return; }
+    let top = (SendMessageW(list, LVM_GETTOPINDEX, 0, 0) as isize).max(0);
+    let per_page = (SendMessageW(list, LVM_FIRST + 36, 0, 0) as isize).max(16); // LVM_GETCOUNTERPERPAGE
+    let end = (top + per_page * 2 + 8).min(n);
+    let (iw, ih, spacing) = if details {
+        let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+        let (mut iw, mut ih) = (0, 0);
+        if himl != 0 { ImageList_GetIconSize(himl as _, &mut iw, &mut ih); }
+        (iw, ih, compact::cur())
+    } else {
+        (0, 0, compact::cur())
+    };
+    let mut i = top;
+    while i < end {
+        let link = ST.with(|c| c.try_borrow().ok().and_then(|st| {
+            let r = st.rows.get(i as usize)?;
+            (!r.hdr && !(this_pc(&st.dir) && !searching()) && crate::desk_arrow::is_shortcut_name(&r.name)).then_some(())
+        }).is_some());
+        if link {
+            if details {
+                let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+                if iw > 0 && ih > 0 && SendMessageW(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0
+                    && r.bottom > 0 && r.right > 0 && r.top < cr.bottom && r.left < cr.right
+                {
+                    // same placement as the row painter in CDDS_ITEMPREPAINT
+                    let (pt, pb) = (r.top + sc(spacing.card_top), r.bottom - sc(spacing.card_bottom));
+                    let (ix, iy) = (r.left + sc(16), (pt + pb - ih) / 2);
+                    let px = iw.min(ih);
+                    crate::desk_arrow::draw_overlay(dc, ix, iy + (ih - px), px);
+                }
+            } else {
+                let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
+                if SendMessageW(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0
+                    && r.bottom > 0 && r.right > 0 && r.top < cr.bottom && r.left < cr.right
+                {
+                    let (w, h) = (r.right - r.left, r.bottom - r.top);
+                    let px = w.min(h);
+                    // the grouped icon view puts transparent rows above its square picture: the arrow stays on the picture
+                    let y = if h > w + 2 { r.bottom - px } else { r.top };
+                    if px > 0 { crate::desk_arrow::draw_overlay(dc, r.left, y, px); }
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
 /// The details rows, painted by hand (NM_CUSTOMDRAW of the list): a rounded accent pill with a marker for the selection,
 /// a soft one under the pointer, the name bright and the rest dimmed. The thumbnail view keeps the list's own drawing.
 pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
@@ -107,6 +160,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let list = cd.nmcd.hdr.hwndFrom;
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(list, &mut cr);
+                draw_link_arrows(list, cd.nmcd.hdc, cr, false);
                 if let Some(mr) = marquee_rect_for(list) { draw_marquee(cd.nmcd.hdc, cr, mr); }
                 CDRF_DODEFAULT as isize
             }
@@ -154,6 +208,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 DeleteObject(f_big);
                 DeleteObject(f_txt);
             }
+            draw_link_arrows(list, dc, cr, true);
             if let Some(mr) = marquee_rect_for(list) {
                 draw_marquee(dc, rc(0, top, cr.right, cr.bottom), mr); // the drag box sits above the margins and the rows
             }

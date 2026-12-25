@@ -97,6 +97,14 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
+            // The opposite stale state: our hook still thinks Win is down, but Windows has both Win keys up (a Win
+            // release the hook missed or swallowed). Without this, every later letter would be read as Win+letter
+            // (i -> Settings, e -> file manager, arrows -> snap) until the user presses Win again.
+            if next_win != 0 && sys == 0 {
+                WIN_DOWN.store(0, Relaxed);
+                WIN_ALONE.store(false, Relaxed);
+                WIN_HELD.store(0, Relaxed);
+            }
         }
         if k.flags & LLKHF_INJECTED == 0 {
             WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first

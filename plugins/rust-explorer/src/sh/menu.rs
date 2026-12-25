@@ -195,8 +195,9 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
-            // the bin's own "properties" verb answers "not available" when invoked from here; ShellExecuteEx opens it (#1106)
-            if paths_owned.len() == 1 && crate::is_bin(&paths_owned[0]) && command_verb(&cm, id).as_deref() == Some("properties") {
+            // the shell's own "properties" verb answers "not available"/"properties unknown" when invoked from this host for
+            // the Recycle Bin and for desktop items; ShellExecuteEx (our properties()/properties_many(), Alt+Enter) opens it
+            if !paths_owned.is_empty() && command_verb(&cm, id).as_deref() == Some("properties") && (desktop || crate::is_bin(&paths_owned[0])) {
                 signal(Ok(MenuChoice::Custom(crate::MENU_PROPERTIES)));
                 return;
             }

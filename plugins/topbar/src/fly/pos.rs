@@ -270,7 +270,7 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
     NET_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Wifi)));
     QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
     BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
-    BT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Bt));
+    BT_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Bt | Kind::Quick)));
     deliver_reads(hw, k);
 }
 

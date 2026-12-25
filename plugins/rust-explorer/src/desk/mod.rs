@@ -15,6 +15,7 @@ struct DragItem {
     cell: (i32, i32),
     icon: (i32, i32),
     sys_idx: i32,
+    link: bool,
 }
 
 struct DragPreview {

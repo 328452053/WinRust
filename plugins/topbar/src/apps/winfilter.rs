@@ -39,7 +39,6 @@ pub(crate) fn is_helper_window(class: &str, title: &str) -> bool {
         "topbar"
             | "QTrayIconMessageWindow"
             | "Chrome_MessageWindow"
-            | "Chrome_WidgetWin_0"
             | "Default IME"
             | "MSCTFIME UI"
             | "CicMarshalWndClass"
@@ -183,7 +182,15 @@ mod tests {
         assert!(is_helper_window("", "QTrayIconMessageWindow"));
         assert!(is_helper_window("WxTrayIconMessageWindow", "WeChat"), "WeChat/Qt tray sink (#1405)");
         assert!(is_helper_window("Chrome_MessageWindow", ""));
-        assert!(is_helper_window("Chrome_WidgetWin_0", ""));
+        // Chrome_WidgetWin_0 is also WeChat 4's WeChatAppEx browser window (公众号/小程序). It often has no window
+        // title of its own (the tabs are drawn in the page); keep it, while the real message sinks are popup/tool
+        // windows without an app frame and are still dropped by visible_listable/hidden_app_score.
+        assert!(!is_helper_window("Chrome_WidgetWin_0", ""), "WeChatAppEx's untitled browser window");
+        assert!(!is_helper_window("Chrome_WidgetWin_0", "微信"), "WeChatAppEx's browser window while its title is 微信");
+        let wechat_article = visible("Chrome_WidgetWin_0", "", 0, APP_FRAME);
+        assert!(visible_listable(&wechat_article), "WeChat 4 公众号 tab window is listed even without a title");
+        let chrome_sink = visible("Chrome_WidgetWin_0", "", WS_EX_TOOLWINDOW, WS_POPUP);
+        assert!(!visible_listable(&chrome_sink), "Chromium's tool message sink stays out of the bar");
         assert!(is_helper_window("Default IME", ""));
         assert!(is_helper_window("MSCTFIME UI", ""));
         assert!(is_helper_window("Qt51514QWindowTool", ""));

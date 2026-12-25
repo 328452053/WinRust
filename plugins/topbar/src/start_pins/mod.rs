@@ -169,6 +169,7 @@ impl PinLayout {
         false
     }
 
+    #[allow(dead_code)]
     pub fn toggle(&mut self, path: &str) -> bool {
         if self.unpin(path) { false } else { self.pin(path) }
     }

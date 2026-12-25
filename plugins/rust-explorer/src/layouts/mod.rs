@@ -3,7 +3,7 @@
 mod store;
 
 pub use store::Store;
-use store::{bad, read, validate, CopyPoint};
+use store::{atomic, bad, read, validate, CopyPoint};
 #[cfg(test)]
 use store::unique;
 use super::*;
@@ -21,8 +21,14 @@ pub fn on_first_fill(list: HWND) {
     static SEEN: AtomicBool = AtomicBool::new(false);
     if SEEN.swap(true, Relaxed) { return; }
     let result = Store::local().and_then(|s| {
+        // An update or crash that lost the live file gets the last saved arrangement back instead of a fresh auto grid.
+        s.restore_backup()?;
         if let Some(raw) = read(&s.live)? {
-            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) { s.remember(text)?; }
+            if let Some(text) = std::str::from_utf8(&raw).ok().filter(|t| validate(t).is_ok()) {
+                s.remember(text)?;
+                // a layout edited by hand (or restored from an older backup) becomes the update-safe copy too
+                atomic(&s.backup(), &raw)?;
+            }
         }
         Ok(())
     });
@@ -324,6 +330,27 @@ mod tests {
             assert_eq!(menu.choices[1].data,B);
             assert_eq!(menu.choices[2].data,A);
             DestroyMenu(root);
+        });
+    }
+
+    #[test]
+    fn backup_restores_the_layout_when_the_live_file_is_lost_or_damaged() {
+        isolated(|s| {
+            s.persist(A).unwrap();
+            assert_eq!(fs::read_to_string(s.backup()).unwrap(), A);
+            fs::remove_file(&s.live).unwrap();
+            assert!(s.restore_backup().unwrap());
+            assert_eq!(fs::read_to_string(&s.live).unwrap(), A);
+            fs::write(&s.live, b"not a layout\n").unwrap();
+            assert!(s.restore_backup().unwrap());
+            assert_eq!(fs::read_to_string(&s.live).unwrap(), A);
+            s.persist(B).unwrap();
+            assert_eq!(fs::read_to_string(s.backup()).unwrap(), B);
+            // "arrange" is the user's own reset: neither file may bring the old layout back
+            s.arrange().unwrap();
+            assert!(!s.backup().exists());
+            assert!(!s.restore_backup().unwrap());
+            assert!(!s.live.exists());
         });
     }
 }
