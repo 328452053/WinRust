@@ -80,3 +80,20 @@ mod seen_tests {
         assert_eq!(seen, [1, 3, 4]);
     }
 }
+
+// Only permute this app's slots, leaving other programs alone.
+pub(crate) fn order_previews(wins: &[HWND]) {
+    build::SEEN.with_borrow_mut(|seen| {
+        let ids: Vec<_> = wins.iter().map(|w| *w as isize).collect();
+        let ordered: Vec<_> = ids.iter().filter(|w| seen.contains(w)).copied().collect();
+        for (slot, id) in seen.iter_mut().filter(|w| ids.contains(w)).zip(ordered) { *slot = id; }
+    });
+}
+
+#[test]
+fn port_preview_order_survives_refresh() {
+    build::SEEN.set(vec![1, 4, 2, 3]);
+    order_previews(&[3 as HWND, 1 as HWND, 2 as HWND]);
+    build::SEEN.with_borrow_mut(|s| build::note_seen(s, &[4, 1, 2, 3]));
+    assert_eq!(build::SEEN.take(), [3, 4, 1, 2]);
+}
