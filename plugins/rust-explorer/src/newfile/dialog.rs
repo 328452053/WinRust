@@ -194,6 +194,7 @@ unsafe extern "system" fn dlg_proc(hw: HWND, msg: u32, wp: usize, lp: isize) -> 
 
 /// The "New file type…" dialog: asks for an extension and an optional type name, registers it per user.
 pub(crate) unsafe fn add_type_dialog(h: HWND) {
+    if let Some(open) = DLG.with_borrow(|d| d.as_ref().map(|d| d.win)) { SetForegroundWindow(open); return; } // the desktop stays usable behind it
     let inst = GetModuleHandleW(ptr::null());
     let cls = w("RxNewFileType");
     RegisterClassW(&WNDCLASSW {
@@ -240,7 +241,7 @@ pub(crate) unsafe fn add_type_dialog(h: HWND) {
     SetForegroundWindow(win);
     SetFocus(ext);
     let mut msg: MSG = std::mem::zeroed();
-    while !DLG.with_borrow(|d| d.as_ref().is_some_and(|d| d.done)) {
+    while !DLG.with_borrow(|d| d.as_ref().is_none_or(|d| d.done)) {
         let got = GetMessageW(&mut msg, ptr::null_mut(), 0, 0);
         if got <= 0 {
             if got == 0 { PostQuitMessage(msg.wParam as i32); }
