@@ -8,6 +8,15 @@ Thank you for your interest in improving WinRust. Bug reports, focused fixes, th
 - Keep each pull request focused on one fix or one feature. Pull requests that combine unrelated changes are difficult to review and may be closed.
 - Please do not include unrelated formatting changes or generated build output.
 
+## Claiming an issue
+
+Before you start on an issue, leave a comment with `/claim` on it. A bot then assigns you and labels the issue `in progress`, so nobody else starts the same fix.
+
+- If the issue is already claimed by someone else, pick another issue or wait. Do not open a rival PR for the same issue.
+- Comment `/unclaim` if you stop working on it.
+- A claim with no activity for 2 days expires automatically and the issue becomes free again.
+- Before opening a pull request, check that no other open pull request already fixes the same issue. If one is already open, review it or add to it instead of opening a second one. The bot comments on a PR that links an issue already referenced by another open PR or claimed by someone else.
+
 ## Reporting a bug
 
 Include enough detail for someone else to reproduce the problem:
