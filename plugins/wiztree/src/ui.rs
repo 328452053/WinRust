@@ -258,8 +258,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     rescan(hwnd, APP.with_borrow(|a| a.drive));
                 } else if is(Action::DiskNextDrive) {
                     let (d, all) = (APP.with_borrow(|a| a.drive), fixed_drives());
-                    if let Some(n) = all.iter().position(|&c| c == d) {
-                        rescan(hwnd, all[(n + 1) % all.len()]);
+                    // a USB disk is not in the list: from there to the first one
+                    let n = all.iter().position(|&c| c == d).map_or(0, |n| (n + 1) % all.len());
+                    if let Some(&next) = all.get(n) {
+                        rescan(hwnd, next);
                     }
                 } else if msg == WM_SYSKEYDOWN {
                     return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
