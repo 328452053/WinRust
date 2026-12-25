@@ -1,6 +1,7 @@
 use super::*;
 
 use super::upload::{send};
+use windows::Win32::UI::Shell::FOLDERID_Pictures;
 
 /// PrtSc: the whole desktop (all monitors), saved and copied as the settings say. The system's own capture overlay
 /// (ms-screenclip:) does not come up without explorer as the shell. Returns the saved file's path ("": clipboard only).
@@ -85,9 +86,22 @@ fn ansi(data: &[u8]) -> String {
     String::from_utf16_lossy(&wide[..n.max(0) as usize])
 }
 
+/// The user's own folder `id`, wherever it was moved to; `name` in the profile when Windows does not say.
+pub(crate) fn user_folder(id: &windows::core::GUID, name: &str) -> PathBuf {
+    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath}};
+    let moved = unsafe {
+        SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().and_then(|p| {
+            let path = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as *const _));
+            path
+        })
+    };
+    moved.map_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(name), PathBuf::from)
+}
+
 /// The folder screenshots go to.
 pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
-    if c.folder.is_empty() { PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(r"Pictures\Screenshots") } else { PathBuf::from(&c.folder) }
+    if c.folder.is_empty() { user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots") } else { PathBuf::from(&c.folder) }
 }
 
 /// Saves a screen bitmap to the folder, puts it on the clipboard (which then owns it) and uploads it, each as the
