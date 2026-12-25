@@ -67,36 +67,30 @@ impl App {
         let sort = ui.sort_of(page);
         for (i, c) in cols.iter().enumerate() {
             let cell = R::new(xs[i], lay.header.t, xs[i + 1], lay.header.b);
-            let mut fill = None;
-            if let Some(m) = c.metric {
-                let agg = agg_value(d, m);
-                fill = Some(heat(&th, agg, 100.0));
-            }
-            if let Some(f) = fill {
-                g.fill(cell, f);
-            }
+            let fill = c.metric.map(|m| heat(&th, agg_value(d, m), 100.0));
             let hov = ui.hit == Hit::Header(i);
-            if hov || sort.0 == i {
-                g.fill(cell, if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover });
-                if let Some(f) = fill.filter(|_| sort.0 != i) {
-                    g.fill(cell, f.lerp(th.text, 0.06));
-                }
-            }
+            let back = match fill {
+                Some(f) if sort.0 != i => if hov { f.lerp(th.text, 0.06) } else { f },
+                _ if hov || sort.0 == i => if th.dark { th.heat1.lerp(th.bg, 0.45).lerp(fill.unwrap_or(th.bg), 0.5) } else { th.hover },
+                _ => th.bg,
+            };
+            g.fill(cell, back);
+            let dim = th.dim.readable_on(back, th.text);
             let inner = cell.inset(g.px(8.0));
             if let Some(m) = c.metric {
                 let val = agg_text(d, m);
                 if page == Page::Processes {
                     let top = R::new(inner.l, cell.t + g.px(8.0), inner.r, cell.t + g.px(32.0));
                     g.text_right(top, &val, Font::Big, th.text);
-                    g.text_right(R::new(inner.l, cell.t + g.px(32.0), inner.r, cell.b - g.px(4.0)), c.title, Font::Small, th.dim);
+                    g.text_right(R::new(inner.l, cell.t + g.px(32.0), inner.r, cell.b - g.px(4.0)), c.title, Font::Small, dim);
                 } else {
                     g.text_right(inner, c.title, Font::Semibold, th.text);
                 }
             } else if c.align == Align::Right {
-                g.text_right(R::new(inner.l, cell.t, inner.r, cell.b - if page == Page::Processes { g.px(4.0) } else { 0 }), c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
+                g.text_right(R::new(inner.l, cell.t, inner.r, cell.b - if page == Page::Processes { g.px(4.0) } else { 0 }), c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { dim } else { th.text });
             } else {
                 let lr = R::new(inner.l + if i == 0 { g.px(12.0) } else { 0 }, if page == Page::Processes { cell.b - g.px(28.0) } else { cell.t }, inner.r, cell.b - if page == Page::Processes { g.px(2.0) } else { 0 });
-                g.text(lr, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { th.dim } else { th.text });
+                g.text(lr, c.title, if page == Page::Processes { Font::Small } else { Font::Semibold }, if page == Page::Processes { dim } else { th.text });
             }
             if sort.0 == i {
                 let ch = if sort.1 { '\u{E70D}' } else { '\u{E70E}' }; // стрелка вниз/вверх
@@ -104,7 +98,7 @@ impl App {
                 if c.metric.is_some() {
                     g.glyph(ar, ch, th.text, true);
                 } else {
-                    g.glyph(R::new(cell.r - g.px(24.0), cell.t, cell.r - g.px(4.0), cell.t + g.px(14.0)), ch, th.dim, true);
+                    g.glyph(R::new(cell.r - g.px(24.0), cell.t, cell.r - g.px(4.0), cell.t + g.px(14.0)), ch, dim, true);
                 }
             }
             if i > 0 {
@@ -142,9 +136,10 @@ impl App {
                 let mut tc = th.text;
                 if let Some(Some((v, scale))) = row.heat.get(ci) {
                     let h = heat(&th, *v, *scale);
-                    g.fill(cell, if selected { h.lerp(th.text, 0.07) } else if hovered { h.lerp(th.text, 0.04) } else { h });
+                    let back = if selected { h.lerp(th.text, 0.07) } else if hovered { h.lerp(th.text, 0.04) } else { h };
+                    g.fill(cell, back);
                     if *v < 0.05 {
-                        tc = th.dim;
+                        tc = th.dim.readable_on(back, th.text);
                     }
                 }
                 let text = row.cells.get(ci).map(String::as_str).unwrap_or("");
@@ -170,7 +165,7 @@ impl App {
                         2 => th.warn,
                         _ => th.dim,
                     };
-                    g.text(inner, text, Font::Ui, col);
+                    g.text(inner, text, Font::Ui, col.readable_on(base, th.text));
                 } else if c.align == Align::Right {
                     g.text_right(inner, text, Font::Ui, tc);
                 } else {

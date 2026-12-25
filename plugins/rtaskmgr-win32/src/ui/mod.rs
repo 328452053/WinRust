@@ -3,6 +3,7 @@ use winapi::shared::windef::{HFONT, HGDIOBJ, RECT};
 use winapi::um::wingdi::*;
 
 mod canvas;
+mod contrast;
 pub use canvas::G;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
