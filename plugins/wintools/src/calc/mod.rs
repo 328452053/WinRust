@@ -16,8 +16,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::eval::{calc_with, clean, convert, eval, show};
-    use super::ui::with_hex_digit;
+    use super::{eval::{calc_with, clean, convert, eval, show}, ui::{negated, with_hex_digit}};
+
+    #[test]
+    fn the_sign_key_keeps_brackets_paired() {
+        assert_eq!(negated("5"), "-(5)");
+        assert_eq!(negated("-(5)"), "5");
+        assert_eq!(negated("-((1+2)*3)"), "(1+2)*3");
+        assert_eq!(negated("-(5)*(3+1)"), "-(-(5)*(3+1))");
+        assert_eq!(eval(&negated("-(5)*(3+1)")), Some(20.0));
+    }
 
     #[test]
     fn a_hex_digit_button_takes_the_digits_before_it() {

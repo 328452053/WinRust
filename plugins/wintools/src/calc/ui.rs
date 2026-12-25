@@ -151,13 +151,25 @@ pub(super) fn layout(h: HWND) {
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);
 }
 
+/// `s` with the other sign: "-(…)" around it, or taken off when that bracket closes at the very end.
+pub(super) fn negated(s: &str) -> String {
+    let whole = |r: &&str| {
+        let mut depth = 0;
+        r.chars().all(|c| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            depth >= 0
+        })
+    };
+    s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).filter(whole).map_or_else(|| format!("-({s})"), str::to_string)
+}
+
 pub(super) fn press(h: HWND, key: &str) {
     let s = text(item(FIELD));
     match key {
         "C" => put(""),
         "=" => equals(h),
         "⌫" => put(&s.chars().take(s.chars().count().saturating_sub(1)).collect::<String>()),
-        "±" => put(&s.strip_prefix("-(").and_then(|r| r.strip_suffix(')')).map_or_else(|| format!("-({s})"), str::to_string)),
+        "±" => put(&negated(&s)),
         "MC" => STORED.set(Num::default()),
         "MR" => put(&format!("{s}{}", STORED.get().show())),
         "M+" | "M−" => {
