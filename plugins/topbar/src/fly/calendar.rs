@@ -113,7 +113,7 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
         _ => format!("{} {month}", picked.2),
     };
     let Some(day) = day else {
-        return format!("{} · {date}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування"));
+        return format!("{} · {date}", t!("Напоминания", "Reminders", ja: "リマインダー", pt: "Lembretes", zh: "提醒", es: "Recordatorios", tw: "提醒", uk: "Нагадування", fr: "Rappels", de: "Erinnerungen", tr: "Anımsatıcılar"));
     };
     let kind = if day.off {
         t!("Выходной", "Day off", ja: "休日", pt: "Dia de folga", zh: "休息日", es: "Día libre", de: "Freier Tag", fr: "Jour chômé", tr: "Tatil günü", tw: "休假日", ko: "쉬는 날", uk: "Вихідний")

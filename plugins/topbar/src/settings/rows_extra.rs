@@ -17,7 +17,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
             primary = i as u32;
         }
         devs.push(dev);
-        mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", es: "Pantalla {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
+        mons.push((i as u32, tf!("Экран {} — {} × {}", "Display {} — {} × {}", ja: "ディスプレイ {} — {} × {}", pt: "Tela {} — {} × {}", zh: "显示器 {} — {} × {}", es: "Pantalla {} — {} × {}", tw: "顯示器 {} — {} × {}", uk: "Екран {} — {} × {}", fr: "Écran {} — {} × {}", de: "Bildschirm {} — {} × {}", tr: "Ekran {} — {} × {}", i + 1, r[2] - r[0], r[3] - r[1])));
     }
     let cur = crate::barmon::chosen().and_then(|c| devs.iter().position(|d| *d == c)).unwrap_or(primary as usize) as u32;
     let dev_row = devs.clone();
@@ -37,9 +37,9 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         tile_windows();
     })
     .hint(i18n::shortcuts::get(i18n::shortcuts::Action::BarTile).display()),
-    preferences::switch("BlockF1", t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1"), false),
-    Row::new(t!("Проводник, Блокнот, 7-Zip, WinRAR и HelpPane. Сочетания с F1 остаются доступны.", "Explorer, Notepad, 7-Zip, WinRAR and HelpPane. Modified F1 shortcuts stay available.", tw: "適用於檔案總管、記事本、7-Zip、WinRAR 和 HelpPane。仍可使用含 F1 的組合鍵。"), Kind::Note, |_| {}),
-    Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", es: "Atajos de teclado…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…"), Kind::Action, |_| {
+    preferences::switch("BlockF1", t!("Блокировать одиночную F1", "Block F1 pressed alone", tw: "封鎖單獨按下的 F1", fr: "Bloquer F1 seule", de: "F1 allein blockieren", tr: "Tek başına F1'i engelle"), false),
+    Row::new(t!("Проводник, Блокнот, 7-Zip, WinRAR и HelpPane. Сочетания с F1 остаются доступны.", "Explorer, Notepad, 7-Zip, WinRAR and HelpPane. Modified F1 shortcuts stay available.", tw: "適用於檔案總管、記事本、7-Zip、WinRAR 和 HelpPane。仍可使用含 F1 的組合鍵。", fr: "Explorateur, Bloc-notes, 7-Zip, WinRAR et HelpPane. Les raccourcis avec F1 et une autre touche restent disponibles.", de: "Explorer, Editor, 7-Zip, WinRAR und HelpPane. Tastenkürzel mit F1 und einer weiteren Taste bleiben verfügbar.", tr: "Gezgin, Not Defteri, 7-Zip, WinRAR ve HelpPane. F1'in başka tuşlarla kısayolları çalışmaya devam eder."), Kind::Note, |_| {}),
+    Row::new(t!("Горячие клавиши…", "Keyboard shortcuts…", ja: "キーボード ショートカット…", pt: "Atalhos de teclado…", zh: "快捷键设置…", es: "Atajos de teclado…", tw: "鍵盤快速鍵…", uk: "Сполучення клавіш…", fr: "Raccourcis clavier…", de: "Tastenkürzel…", tr: "Klavye kısayolları…"), Kind::Action, |_| {
         let _ = i18n::shortcuts::open_tool(None);
     })
     .hint("›"),
@@ -82,10 +82,10 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         v.push(toggle(t!("Alt+Tab: монитор, на котором указатель мыши", "Alt+Tab uses the mouse pointer's monitor", ja: "Alt+Tab はマウス ポインターのあるモニターを使う", pt: "Alt+Tab usa o monitor onde está o ponteiro do mouse", zh: "Alt+Tab 使用鼠标指针所在的显示器", cs: "Alt+Tab používá monitor s ukazatelem myši", es: "Alt+Tab usa el monitor donde está el puntero del ratón", de: "Alt+Tab nutzt den Monitor mit dem Mauszeiger", fr: "Alt+Tab utilise l’écran où se trouve le pointeur de la souris", tr: "Alt+Tab fare işaretçisinin bulunduğu ekranı kullanır", tw: "Alt+Tab 使用滑鼠指標所在的顯示器", ko: "Alt+Tab에 마우스 포인터가 있는 모니터 사용", uk: "Alt+Tab: монітор, на якому вказівник миші"), crate::opt(Opt::AltTabPointer) != 0, || flip(Opt::AltTabPointer)));
     }
     v.extend([
-    head(t!("Клики и мышь", "Clicks & mouse", zh: "点击与鼠标", tw: "按一下與滑鼠", es: "Clics y ratón", ja: "クリックとマウス", pt: "Cliques e mouse", uk: "Кліки та миша")),
+    head(t!("Клики и мышь", "Clicks & mouse", zh: "点击与鼠标", tw: "按一下與滑鼠", es: "Clics y ratón", ja: "クリックとマウス", pt: "Cliques e mouse", uk: "Кліки та миша", fr: "Clics et souris", de: "Klicks und Maus", tr: "Tıklama ve fare")),
     toggle(t!("Клик по кнопке с несколькими окнами показывает превью", "Clicking a button with several windows shows previews", ja: "複数ウィンドウのボタンをクリックするとプレビュー", pt: "Clicar num botão com várias janelas mostra miniaturas", zh: "点击多窗口按钮时显示预览", es: "Hacer clic en un botón con varias ventanas muestra vistas previas", de: "Ein Klick auf eine Schaltfläche mit mehreren Fenstern zeigt Vorschauen", fr: "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus", tr: "Birden çok penceresi olan düğmeye tıklayınca önizlemeleri göster", tw: "按一下包含多個視窗的按鈕時顯示預覽", ko: "여러 창이 있는 단추를 클릭하면 미리 보기 표시", uk: "Клацання по кнопці з кількома вікнами показує мініатюри"), crate::opt(Opt::MenuClick) == 0, || flip(Opt::MenuClick)).hint(if crate::opt(Opt::GroupClick) != 0 { t!("только в обычном режиме", "Default mode only", ja: "既定モードのみ", pt: "apenas no modo Padrão", zh: "仅默认模式生效", es: "solo en modo Por defecto", de: "nur im Standardmodus", fr: "mode Par défaut uniquement", tr: "yalnızca Varsayılan modda", tw: "僅預設模式生效", ko: "기본값 모드에서만", uk: "лише в типовому режимі") } else { "" }),
     choice(t!("Задержка перед превью и подсказками", "Delay before previews and tips", ja: "プレビューとヒントの表示待ち時間", pt: "Atraso antes das miniaturas e dicas", zh: "预览和提示的显示延迟", cs: "Prodleva před náhledy a popisky", es: "Retraso antes de las vistas previas y sugerencias", de: "Verzögerung vor Vorschauen und Tipps", fr: "Délai avant les aperçus et info-bulles", tr: "Önizleme ve ipuçlarından önceki gecikme", tw: "預覽和提示的顯示延遲", ko: "미리 보기 및 도움말 표시 지연 시간", uk: "Затримка перед мініатюрами й підказками"), &[short, normal, long], crate::opt(Opt::PreviewDelay), |v| crate::set_opt(Opt::PreviewDelay, v)),
-    preferences::switch("DragPreviews", t!("Перетаскивать миниатюры окон в группе", "Drag to reorder window previews", tw: "拖曳以重新排列視窗預覽"), false),
+    preferences::switch("DragPreviews", t!("Перетаскивать миниатюры окон в группе", "Drag to reorder window previews", tw: "拖曳以重新排列視窗預覽", fr: "Réorganiser les aperçus de fenêtres en les faisant glisser", de: "Fenstervorschauen durch Ziehen anordnen", tr: "Pencere önizlemelerini sürükleyerek sırala"), false),
     choice(t!("Клик по группе окон", "Grouped icon click", ja: "グループアイコンのクリック", pt: "Clique em ícone agrupado", zh: "点击分组图标", es: "Clic en icono agrupado", de: "Klick auf Gruppensymbol", fr: "Clic sur icône groupée", tr: "Gruplanmış simge tıklaması", tw: "按一下群組圖示", ko: "그룹 아이콘 클릭", uk: "Клацання по групі вікон"), &group_clicks, crate::opt(Opt::GroupClick), |v| crate::set_opt(Opt::GroupClick, v)),
     choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці", cs: "Kliknutí prostředním tlačítkem na tlačítko aplikace"), &[
         (0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно", cs: "Zavřít okno").to_string()),
@@ -97,41 +97,41 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         (0, t!("Правой кнопкой", "Right button", ja: "右ボタン", pt: "Botão direito", zh: "右键", es: "Botón derecho", fr: "Bouton droit", tr: "Sağ tuş", tw: "滑鼠右鍵", ko: "오른쪽 버튼", de: "Rechte Maustaste", uk: "Правою кнопкою").to_string()),
         (1, t!("Средней кнопкой", "Middle button", ja: "中ボタン", pt: "Botão do meio", zh: "中键", es: "Botón central", fr: "Bouton du milieu", tr: "Orta tuş", tw: "滑鼠中鍵", ko: "가운데 버튼", de: "Mittlere Maustaste", uk: "Середньою кнопкою").to_string()),
         (2, t!("Выключено", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Apagado", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "끄기", de: "Aus", uk: "Вимкнено").to_string()),
-    ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(t!("когда перетаскивание висит над панелью", "while something is dragged over the bar", ja: "バーの上に何かをドラッグしている間", pt: "enquanto algo é arrastado sobre a barra", zh: "当有东西拖到任务栏上时", es: "mientras se arrastra algo sobre la barra", de: "wenn etwas über die Leiste gezogen wird", tr: "bir şey çubuğun üzerine sürüklenirken", tw: "有項目拖曳至工作列上方時", ko: "항목이 작업 표시줄 위로 드래그되는 동안", uk: "коли щось перетягується над панеллю")),
+    ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(t!("когда перетаскивание висит над панелью", "while something is dragged over the bar", ja: "バーの上に何かをドラッグしている間", pt: "enquanto algo é arrastado sobre a barra", zh: "当有东西拖到任务栏上时", es: "mientras se arrastra algo sobre la barra", de: "wenn etwas über die Leiste gezogen wird", tr: "bir şey çubuğun üzerine sürüklenirken", tw: "有項目拖曳至工作列上方時", ko: "항목이 작업 표시줄 위로 드래그되는 동안", uk: "коли щось перетягується над панеллю", fr: "pendant qu’un élément glisse sur la barre", de: "während etwas über die Leiste gezogen wird", tr: "çubuğun üzerinde bir şey sürüklenirken")),
     toggle(t!("«Завершить процесс» в меню значка", "End process in the app menu", ja: "アプリのメニューに「プロセスを終了」", pt: "Finalizar processo no menu do app", zh: "应用菜单中显示“结束进程”", es: "Finalizar proceso en el menú de la app", fr: "Terminer le processus dans le menu de l’application", ko: "앱 메뉴에 '프로세스 종료' 표시", tw: "在應用程式功能表中顯示「結束處理程序」", uk: "«Завершити процес» у меню значка"), crate::opt(Opt::NoKill) == 0, || flip(Opt::NoKill)),
     head("Alt+Tab"),
     toggle(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片", es: "Tarjetas de Alt+Tab grandes", de: "Große Alt+Tab-Karten", fr: "Grandes vignettes Alt+Tab", tr: "Büyük Alt+Tab kartları", tw: "大型 Alt+Tab 卡片", ko: "Alt+Tab 미리 보기 크게 표시", uk: "Великі картки Alt+Tab"), crate::opt(Opt::BigAltTab) != 0, || flip(Opt::BigAltTab)),
     toggle(t!("Alt+Tab: выбор окна мышью при наведении", "Alt+Tab: hovering picks a window", ja: "Alt+Tab: ポインターを重ねて選択", pt: "Alt+Tab: passar o mouse seleciona", zh: "Alt+Tab：鼠标悬停即选中", es: "Alt+Tab: pasar el ratón elige una ventana", de: "Alt+Tab: Zeigen wählt ein Fenster aus", fr: "Alt+Tab : survolez pour sélectionner une fenêtre", tr: "Alt+Tab: üzerine gelince pencereyi seç", tw: "Alt+Tab：滑鼠停留在視窗上即可選取", ko: "Alt+Tab에서 마우스를 올려 창 선택", uk: "Alt+Tab: вибір вікна наведенням миші"), crate::opt(Opt::NoAltHover) == 0, || flip(Opt::NoAltHover)),
-    head(t!("Проводник · Переименование", "File manager · Rename", tw: "檔案管理員 · 重新命名")),
-    preferences::switch("SkipExtensionWarning", t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告"), false),
-    head(t!("Проводник · Размеры папок", "File manager · Folder sizes", tw: "檔案管理員 · 資料夾大小")),
-    choice(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式"),
-        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything").into())],
+    head(t!("Проводник · Переименование", "File manager · Rename", tw: "檔案管理員 · 重新命名", fr: "Explorateur · Renommer", de: "Dateimanager · Umbenennen", tr: "Dosya yöneticisi · Yeniden adlandır")),
+    preferences::switch("SkipExtensionWarning", t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告", fr: "Ne pas avertir au changement d’extension", de: "Warnung zur Dateierweiterung überspringen", tr: "Dosya uzantısı uyarısını atla"), false),
+    head(t!("Проводник · Размеры папок", "File manager · Folder sizes", tw: "檔案管理員 · 資料夾大小", fr: "Explorateur · Taille des dossiers", de: "Dateimanager · Ordnergrößen", tr: "Dosya yöneticisi · Klasör boyutları")),
+    choice(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式", fr: "Calcul de la taille des dossiers", de: "Berechnung der Ordnergrößen", tr: "Klasör boyutu hesaplama"),
+        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything", fr: "Sans Everything", de: "Ohne Everything", tr: "Everything olmadan").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything", fr: "Avec Everything", de: "Mit Everything", tr: "Everything ile").into())],
         u32::from(preferences::get("IndexSizes", 0) == 1), |v| preferences::put("IndexSizes", v)).preference("IndexSizes"),
-    Row::new(t!("Если индекс недоступен, действует обычный расчёт WinRust.", "If the index is unavailable, WinRust uses its normal calculation.", tw: "索引無法使用時，WinRust 會採用原本的計算方式。"), Kind::Note, |_| {}),
-    preferences::switch("MixedBySize", t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾"), false),
-    head(t!("Проводник · Даты папок", "File manager · Folder dates", tw: "檔案管理員 · 資料夾日期")),
-    choice(t!("Дата папки", "Folder date", tw: "資料夾日期"),
-        &[(0, t!("Выключено", "Off", tw: "關閉").into()),
-          (1, t!("Только отображение", "Display only", tw: "僅顯示").into()),
-          (2, t!("Изменение даты", "Write to disk", tw: "寫入磁碟").into())],
+    Row::new(t!("Если индекс недоступен, действует обычный расчёт WinRust.", "If the index is unavailable, WinRust uses its normal calculation.", tw: "索引無法使用時，WinRust 會採用原本的計算方式。", fr: "Si l’index n’est pas disponible, WinRust utilise son calcul normal.", de: "Ist der Index nicht verfügbar, berechnet WinRust wie gewohnt.", tr: "Dizin kullanılamıyorsa WinRust normal hesaplamasını kullanır."), Kind::Note, |_| {}),
+    preferences::switch("MixedBySize", t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾", fr: "Trier fichiers et dossiers ensemble par taille", de: "Dateien und Ordner gemeinsam nach Größe sortieren", tr: "Dosya ve klasörleri birlikte boyuta göre sırala"), false),
+    head(t!("Проводник · Даты папок", "File manager · Folder dates", tw: "檔案管理員 · 資料夾日期", fr: "Explorateur · Dates des dossiers", de: "Dateimanager · Ordnerdaten", tr: "Dosya yöneticisi · Klasör tarihleri")),
+    choice(t!("Дата папки", "Folder date", tw: "資料夾日期", fr: "Date des dossiers", de: "Ordnerdatum", tr: "Klasör tarihi"),
+        &[(0, t!("Выключено", "Off", tw: "關閉", fr: "Désactivé", de: "Aus", tr: "Kapalı").into()),
+          (1, t!("Только отображение", "Display only", tw: "僅顯示", fr: "Affichage seul", de: "Nur anzeigen", tr: "Yalnızca göster").into()),
+          (2, t!("Изменение даты", "Write to disk", tw: "寫入磁碟", fr: "Écrire sur le disque", de: "Auf den Datenträger schreiben", tr: "Diske yaz").into())],
         preferences::get("FolderDateMode", 0), |v| preferences::put("FolderDateMode", v)).preference("FolderDateMode"),
     Row::new(t!("По дате последнего файла в дереве. Только «Изменение даты» пишет на диск. Отключение не отменяет запись.",
         "Use the newest file in each subtree. Only Write to disk changes timestamps. Disabling cannot undo writes.",
-        tw: "使用子目錄中最新檔案的日期。僅「寫入磁碟」會修改時間戳記。停用不會還原變更。"), Kind::Note, |_| {}),
-    choice(t!("Источник дат папок", "Folder date source", tw: "資料夾日期來源"),
-        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything").into())],
+        tw: "使用子目錄中最新檔案的日期。僅「寫入磁碟」會修改時間戳記。停用不會還原變更。", fr: "Prend le fichier le plus récent de chaque arborescence. Seul « Écrire sur le disque » change les dates. Le désactiver n’annule pas ce qui est écrit.", de: "Nimmt die neueste Datei jedes Unterbaums. Nur „Auf den Datenträger schreiben“ ändert Zeitstempel. Ausschalten macht das nicht rückgängig.", tr: "Her alt ağaçtaki en yeni dosyayı kullanır. Zaman damgalarını yalnızca \"Diske yaz\" değiştirir. Kapatmak yazılanları geri almaz."), Kind::Note, |_| {}),
+    choice(t!("Источник дат папок", "Folder date source", tw: "資料夾日期來源", fr: "Source de la date des dossiers", de: "Quelle der Ordnerdaten", tr: "Klasör tarihinin kaynağı"),
+        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything", fr: "Sans Everything", de: "Ohne Everything", tr: "Everything olmadan").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything", fr: "Avec Everything", de: "Mit Everything", tr: "Everything ile").into())],
         u32::from(preferences::get("IndexDates", 0) == 1), |v| preferences::put("IndexDates", v)).preference("IndexDates"),
-    choice(t!("Обрабатывать, если подпапок меньше", "Process fewer than this many folders", tw: "子資料夾數量少於此值時才處理"), &[25, 50, 100, 200].map(|v| (v, v.to_string())),
+    choice(t!("Обрабатывать, если подпапок меньше", "Process fewer than this many folders", tw: "子資料夾數量少於此值時才處理", fr: "Traiter moins de dossiers que ce nombre", de: "Weniger als so viele Ordner verarbeiten", tr: "Bundan az sayıda klasör işle"), &[25, 50, 100, 200].map(|v| (v, v.to_string())),
         preferences::get("FolderLimit", 100), |v| preferences::put("FolderLimit", v)).preference("FolderLimit"),
-    choice(t!("Повторная проверка, с", "Recheck interval, s", tw: "重新檢查間隔（秒）"), &[10, 30, 60, 120].map(|v| (v, v.to_string())),
+    choice(t!("Повторная проверка, с", "Recheck interval, s", tw: "重新檢查間隔（秒）", fr: "Intervalle de vérification, s", de: "Prüfintervall, s", tr: "Yeniden denetleme aralığı, sn"), &[10, 30, 60, 120].map(|v| (v, v.to_string())),
         preferences::get("FolderCooldown", 30), |v| preferences::put("FolderCooldown", v)).preference("FolderCooldown"),
-    head(t!("Проводник · Вставка из буфера обмена", "File manager · Paste from clipboard", tw: "檔案管理員 · 從剪貼簿貼上")),
-    preferences::switch("PasteText", t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案"), false),
-    preferences::switch("PasteImage", t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG"), false),
-    preferences::switch("DetectFormat", t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式"), true),
-    preferences::switch("RenamePasted", t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名"), true),
-    head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення")),
+    head(t!("Проводник · Вставка из буфера обмена", "File manager · Paste from clipboard", tw: "檔案管理員 · 從剪貼簿貼上", fr: "Explorateur · Coller depuis le presse-papiers", de: "Dateimanager · Aus der Zwischenablage einfügen", tr: "Dosya yöneticisi · Panodan yapıştır")),
+    preferences::switch("PasteText", t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案", fr: "Coller le texte dans un fichier UTF-8", de: "Text als UTF-8-Datei einfügen", tr: "Metni UTF-8 dosyası olarak yapıştır"), false),
+    preferences::switch("PasteImage", t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG", fr: "Coller les images en PNG", de: "Bilder als PNG einfügen", tr: "Resimleri PNG olarak yapıştır"), false),
+    preferences::switch("DetectFormat", t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式", fr: "Détecter le format du texte collé", de: "Format des eingefügten Texts erkennen", tr: "Yapıştırılan metnin biçimini algıla"), true),
+    preferences::switch("RenamePasted", t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名", fr: "Renommer après le collage", de: "Nach dem Einfügen umbenennen", tr: "Yapıştırdıktan sonra yeniden adlandır"), true),
+    head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler")),
     toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", es: "Aparecen junto al reloj (sin el Explorador)", de: "Erscheinen an der Uhr (ohne Explorer)", fr: "Afficher près de l’horloge (sans l’Explorateur)", tr: "Saatin yanında bildirim aç (Explorer olmadan)", tw: "在時鐘旁彈出（無檔案總管時）", ko: "Explorer 없이 시계 옆에 알림 표시", uk: "Спливають біля годинника (без Провідника)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
     ]);
     if crate::opt(Opt::NoToasts) == 0 && crate::BAT.get().0 >= 0 {
@@ -146,14 +146,14 @@ fn delay_names() -> [(u32, String); 3] {
 }
 
 pub(super) unsafe fn island_rows() -> Vec<Row> {
-    let shapes = [(0u32, t!("Остров (парит)", "Island (floating)", ja: "アイランド (浮遊)", pt: "Ilha (flutuante)", zh: "岛（悬浮）", es: "Isla (flotante)", tw: "動態島（懸浮）", uk: "Острів (ширяє)").to_string()), (1, t!("Вырез (у края)", "Notch (on the edge)", ja: "ノッチ (端に接する)", pt: "Entalhe (na borda)", zh: "刘海（贴边）", es: "Muesca (en el borde)", tw: "瀏海（貼齊邊緣）", uk: "Виріз (біля краю)").to_string())];
-    let rests = [(0u32, t!("Тонкая черта", "A tiny line", tw: "細線", zh: "细线", es: "Una línea fina", uk: "Тонка риска").to_string()), (1, t!("Ничего", "Nothing", tw: "無", zh: "不显示", es: "Nada", uk: "Нічого").to_string()), (2, t!("Часы", "The clock", tw: "時鐘", zh: "时钟", es: "El reloj", uk: "Годинник").to_string())];
+    let shapes = [(0u32, t!("Остров (парит)", "Island (floating)", ja: "アイランド (浮遊)", pt: "Ilha (flutuante)", zh: "岛（悬浮）", es: "Isla (flotante)", tw: "動態島（懸浮）", uk: "Острів (ширяє)", fr: "Île (flottante)", de: "Insel (schwebend)", tr: "Ada (yüzen)").to_string()), (1, t!("Вырез (у края)", "Notch (on the edge)", ja: "ノッチ (端に接する)", pt: "Entalhe (na borda)", zh: "刘海（贴边）", es: "Muesca (en el borde)", tw: "瀏海（貼齊邊緣）", uk: "Виріз (біля краю)", fr: "Encoche (au bord)", de: "Notch (am Rand)", tr: "Çentik (kenarda)").to_string())];
+    let rests = [(0u32, t!("Тонкая черта", "A tiny line", tw: "細線", zh: "细线", es: "Una línea fina", uk: "Тонка риска", fr: "Un petit trait", de: "Eine kleine Linie", tr: "Küçük bir çizgi").to_string()), (1, t!("Ничего", "Nothing", tw: "無", zh: "不显示", es: "Nada", uk: "Нічого", fr: "Rien", de: "Nichts", tr: "Hiçbir şey").to_string()), (2, t!("Часы", "The clock", tw: "時鐘", zh: "时钟", es: "El reloj", uk: "Годинник", fr: "L’horloge", de: "Die Uhr", tr: "Saat").to_string())];
     let speeds = [(0u32, t!("Обычная", "Normal", ja: "標準", pt: "Normal", zh: "正常", cs: "Normální", es: "Normal", de: "Normal", fr: "Normale", tr: "Normal", tw: "正常", ko: "보통", uk: "Звичайна").to_string()), (1, t!("Быстрая", "Fast", ja: "速い", pt: "Rápida", zh: "快", cs: "Rychlá", es: "Rápida", de: "Schnell", fr: "Rapide", tr: "Hızlı", tw: "快", ko: "빠르게", uk: "Швидка").to_string()), (2, t!("Медленная", "Slow", ja: "遅い", pt: "Lenta", zh: "慢", cs: "Pomalá", es: "Lenta", de: "Langsam", fr: "Lente", tr: "Yavaş", tw: "慢", ko: "느리게", uk: "Повільна").to_string())];
     let delays = delay_names();
             let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
     vec![
-        head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", es: "Isla", tw: "動態島", uk: "Острів")),
-        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана"), crate::opt(Opt::Island) != 0, || {
+        head(t!("Остров", "Island", ja: "アイランド", pt: "Ilha", zh: "岛", es: "Isla", tw: "動態島", uk: "Острів", fr: "Île", de: "Insel", tr: "Ada")),
+        toggle(t!("Показывать вверху экрана", "Show at the top of the screen", ja: "画面上部に表示", pt: "Mostrar no topo da tela", zh: "在屏幕顶部显示", es: "Mostrar en la parte superior de la pantalla", tw: "顯示於螢幕頂端", uk: "Показувати вгорі екрана", fr: "Afficher en haut de l’écran", de: "Oben auf dem Bildschirm anzeigen", tr: "Ekranın üstünde göster"), crate::opt(Opt::Island) != 0, || {
                     // Only the legacy default ties the two switches together.
                     if crate::opt(Opt::IslandQuiet) == 0 {
                         crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 2 } else { 1 });
@@ -165,15 +165,15 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandAllScreens);
             island::update();
         }),
-        choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
+        choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма", fr: "Forme", de: "Form", tr: "Şekil"), &shapes, crate::opt(Opt::IslandNotch), |v| {
             crate::set_opt(Opt::IslandNotch, v);
             island::update();
         }),
-        choice(t!("В покое", "When idle", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
+        choice(t!("В покое", "When idle", tw: "閒置時", zh: "空闲时", es: "En reposo", uk: "У спокої", fr: "Au repos", de: "Im Leerlauf", tr: "Boştayken"), &rests, crate::opt(Opt::IslandRest), |v| {
             crate::set_opt(Opt::IslandRest, v);
             island::update();
         }),
-        head(t!("Уведомления и показатели", "Alerts & stats", zh: "提醒与状态", tw: "提醒與狀態", es: "Avisos y estadísticas", ja: "通知と統計", pt: "Alertas e estatísticas", uk: "Сповіщення й показники")),
+        head(t!("Уведомления и показатели", "Alerts & stats", zh: "提醒与状态", tw: "提醒與狀態", es: "Avisos y estadísticas", ja: "通知と統計", pt: "Alertas e estatísticas", uk: "Сповіщення й показники", fr: "Alertes et statistiques", de: "Hinweise und Statistiken", tr: "Uyarılar ve istatistikler")),
                 toggle(t!("Краткие уведомления о громкости, яркости, клавишах и музыке", "Show brief alerts for volume, brightness, lock keys and media", zh: "短暂显示音量、亮度、锁定键、音频输出、充电和新曲目", tw: "短暫顯示音量、亮度、鎖定鍵、音訊輸出、充電和新曲目", ja: "音量、明るさ、ロックキー、メディアの変化を通知", pt: "Mostrar avisos breves de volume, brilho, teclas de bloqueio e mídia", cs: "Krátce zobrazit změny hlasitosti, jasu, zámků kláves a médií", es: "Mostrar avisos de volumen, brillo, teclas de bloqueo y música", de: "Lautstärke, Helligkeit, Feststelltasten und Medien kurz einblenden", fr: "Afficher brièvement le volume, la luminosité, les touches de verrouillage et les médias", tr: "Ses, parlaklık, kilit tuşları ve medya için kısa uyarılar göster", ko: "음량, 밝기, 잠금 키 및 미디어 변경 알림 표시", uk: "Короткі сповіщення про гучність, яскравість, клавіші блокування та медіа"), island::hud_on(), || {
                     crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 1 } else { 2 });
             island::update();
@@ -186,14 +186,14 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
-        head(t!("Поведение", "Behavior", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка")),
+        head(t!("Поведение", "Behavior", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка", fr: "Comportement", de: "Verhalten", tr: "Davranış")),
         choice(t!("Скорость анимации", "Animation speed", ja: "アニメーションの速度", pt: "Velocidade da animação", zh: "动画速度", cs: "Rychlost animace", es: "Velocidad de la animación", de: "Animationsgeschwindigkeit", fr: "Vitesse d’animation", tr: "Animasyon hızı", tw: "動畫速度", ko: "애니메이션 속도", uk: "Швидкість анімації"), &speeds, crate::opt(Opt::IslandSpeed), |v| crate::set_opt(Opt::IslandSpeed, v)),
         choice(t!("Задержка перед раскрытием", "Delay before it opens", ja: "開くまでの待ち時間", pt: "Atraso antes de abrir", zh: "展开前的延迟", cs: "Prodleva před otevřením", es: "Retraso antes de abrirse", de: "Verzögerung vor dem Öffnen", fr: "Délai avant l’ouverture", tr: "Açılmadan önceki gecikme", tw: "展開前的延遲", ko: "열리기 전 지연 시간", uk: "Затримка перед розкриттям"), &delays, crate::opt(Opt::IslandDelay), |v| crate::set_opt(Opt::IslandDelay, v)),
         toggle(t!("Показывать и над полноэкранными приложениями", "Show over full-screen apps too", ja: "全画面アプリの上にも表示", pt: "Mostrar também sobre aplicativos em tela cheia", zh: "在全屏应用上也显示", cs: "Zobrazit i nad aplikacemi na celé obrazovce", es: "Mostrar también sobre aplicaciones a pantalla completa", de: "Auch über Vollbild-Apps anzeigen", fr: "Afficher aussi par-dessus les applications en plein écran", tr: "Tam ekran uygulamaların üzerinde de göster", tw: "在全螢幕應用程式上也顯示", ko: "전체 화면 앱 위에도 표시", uk: "Показувати й над повноекранними програмами"), crate::opt(Opt::IslandFullscreen) != 0, || {
             flip(Opt::IslandFullscreen);
             island::update();
         }),
-        Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it", tw: "將滑鼠游標停在螢幕頂端邊緣即可展開；按一下可維持展開十秒，按一下滑鼠右鍵可關閉", zh: "将指针移到屏幕顶部边缘即可展开，单击可保持展开 10 秒，右键单击即可关闭。", es: "Coloca el puntero en el borde superior de la pantalla para abrirlo; un clic lo mantiene abierto diez segundos, un clic derecho lo cierra", uk: "Затримайте вказівник біля верхнього краю екрана, щоб розкрити; клацання утримує панель на десять секунд, праве клацання закриває її"), Kind::Note, |_| {}),
+        Row::new(t!("Задержите указатель у верхнего края экрана, чтобы раскрыть; клик удерживает его на десять секунд, правый клик закрывает", "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it", tw: "將滑鼠游標停在螢幕頂端邊緣即可展開；按一下可維持展開十秒，按一下滑鼠右鍵可關閉", zh: "将指针移到屏幕顶部边缘即可展开，单击可保持展开 10 秒，右键单击即可关闭。", es: "Coloca el puntero en el borde superior de la pantalla para abrirlo; un clic lo mantiene abierto diez segundos, un clic derecho lo cierra", uk: "Затримайте вказівник біля верхнього краю екрана, щоб розкрити; клацання утримує панель на десять секунд, праве клацання закриває її", fr: "Laissez le pointeur sur le bord supérieur de l’écran pour l’ouvrir ; un clic la garde ouverte dix secondes, un clic droit la ferme", de: "Zum Öffnen den Zeiger am oberen Bildschirmrand ruhen lassen; ein Klick hält sie zehn Sekunden offen, ein Rechtsklick schließt sie", tr: "Açmak için işaretçiyi ekranın üst kenarında tutun; tıklamak on saniye açık tutar, sağ tık kapatır"), Kind::Note, |_| {}),
     ]
 }
 

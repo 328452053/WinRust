@@ -47,11 +47,11 @@ use vol_osd::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
 /// Tooltip text of a bar element ("" = none).
 pub(super) unsafe fn tip_text(h: i32) -> String {
     match h {
-        TOOLS => t!("Инструменты", "Tools", tw: "工具", uk: "Інструменти", es: "Herramientas").into(),
+        TOOLS => t!("Инструменты", "Tools", tw: "工具", uk: "Інструменти", es: "Herramientas", fr: "Outils", de: "Tools", tr: "Araçlar").into(),
         SEARCH => t!("Поиск", "Search", ja: "検索", pt: "Pesquisar", de: "Suchen", fr: "Rechercher", tr: "Ara", ko: "검색", tw: "搜尋", zh: "搜索", es: "Buscar", uk: "Пошук").into(),
         TRASH => t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(),
         TASKVIEW => t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", zh: "任务视图", uk: "Подання завдань").into(),
-        BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", tw: "通知", uk: "Сповіщення").into(),
+        BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", tw: "通知", uk: "Сповіщення", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler").into(),
         POW_R | POW_S | POW_H => crate::power_name(h).into(),
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура").into(),
         0 => t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", de: "Start", fr: "Démarrer", tr: "Başlat", ko: "시작", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск").into(),

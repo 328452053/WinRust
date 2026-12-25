@@ -128,11 +128,11 @@ pub(super) fn rows() -> Vec<Row> {
     let system = t!("Системный", "System default", tw: "系統預設", zh: "系统默认", ja: "システム既定", ko: "시스템 기본값", de: "Systemstandard", fr: "Système", es: "Predeterminado", pt: "Padrão", cs: "Výchozí", tr: "Sistem", uk: "Системний");
     let (a, b) = unsafe { clock_texts() };
     let hidden = crate::opt(Opt::NoClock) != 0;
-    let preview = if hidden { t!("Часы скрыты на панели", "Clock hidden on the taskbar", zh: "任务栏上的时钟已隐藏", tw: "工作列上的時鐘已隱藏", es: "Reloj oculto en la barra", ja: "タスクバーの時計は非表示です", pt: "Relógio oculto na barra", uk: "Годинник приховано на панелі").into() } else if b.is_empty() { a } else { format!("{a}\n{b}") };
+    let preview = if hidden { t!("Часы скрыты на панели", "Clock hidden on the taskbar", zh: "任务栏上的时钟已隐藏", tw: "工作列上的時鐘已隱藏", es: "Reloj oculto en la barra", ja: "タスクバーの時計は非表示です", pt: "Relógio oculto na barra", uk: "Годинник приховано на панелі", fr: "Horloge masquée sur la barre des tâches", de: "Uhr in der Taskleiste ausgeblendet", tr: "Saat görev çubuğunda gizli").into() } else if b.is_empty() { a } else { format!("{a}\n{b}") };
     let mut rows = vec![
         head(t!("Пример", "Preview", tw: "預覽", zh: "预览", ja: "プレビュー", ko: "미리 보기", de: "Vorschau", fr: "Aperçu", es: "Vista previa", pt: "Prévia", cs: "Náhled", tr: "Önizleme", uk: "Перегляд")),
         Row::new(preview, Kind::Note, |_| {}),
-        toggle(t!("Показывать часы на панели", "Show clock on the taskbar", zh: "在任务栏显示时钟", tw: "在工作列顯示時鐘", es: "Mostrar el reloj en la barra", ja: "タスクバーに時計を表示", pt: "Mostrar relógio na barra", uk: "Показувати годинник на панелі"), !hidden, || {
+        toggle(t!("Показывать часы на панели", "Show clock on the taskbar", zh: "在任务栏显示时钟", tw: "在工作列顯示時鐘", es: "Mostrar el reloj en la barra", ja: "タスクバーに時計を表示", pt: "Mostrar relógio na barra", uk: "Показувати годинник на панелі", fr: "Afficher l’horloge sur la barre des tâches", de: "Uhr in der Taskleiste anzeigen", tr: "Saati görev çubuğunda göster"), !hidden, || {
             flip(Opt::NoClock);
             unsafe { relook(true); }
         }),

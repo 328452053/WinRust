@@ -7,7 +7,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     let sides: Vec<_> = [Side::Bottom, Side::Top, Side::Left, Side::Right].into_iter().map(|s| (s, side_name(s).to_string())).collect();
     let sizes: Vec<_> = st::BAR_SIZES.iter().map(|&n| (n, size_name(n).to_string())).collect();
     let icons: Vec<_> = [50u8, 60, 70, 80, 90, 100].into_iter().map(|v| (v, pct(v))).collect();
-    let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", uk: "Авто").to_string())];
+    let mut app_icons = vec![(0u32, t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Automático", tw: "自動", uk: "Авто", fr: "Auto", de: "Auto", tr: "Otomatik").to_string())];
     app_icons.extend(crate::APP_ICON_SIZES.iter().map(|&v| (v, format!("{v} px"))));
     let mut nav_icons = app_icons.clone();
     nav_icons[0].1 = t!("Как у значков", "Use Icons", ja: "連動", pt: "Seguir ícones", zh: "跟随原设置", es: "Usar iconos", de: "Wie Symbole", fr: "Selon les icônes", tr: "Simgeler gibi", tw: "跟隨原設定", ko: "아이콘 기준", uk: "Як у значків").to_string();
@@ -25,7 +25,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     .map(|(v, n)| (v, n.to_string()))
     .collect();
     let mut rows = vec![
-        head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення")),
+        head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення", fr: "Position", de: "Position", tr: "Konum")),
         Row::new(String::new(), Kind::PosPicker, move |k| {
             if let Some(&(s, _)) = sides.get(k) {
                 st::set_side(s);
@@ -60,12 +60,12 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }));
     }
     rows.extend([
-        head(t!("Размер и отступы", "Size & spacing", zh: "大小与间距", tw: "大小與間距", es: "Tamaño y espaciado", ja: "サイズと間隔", pt: "Tamanho e espaçamento", uk: "Розмір і відступи")),
+        head(t!("Размер и отступы", "Size & spacing", zh: "大小与间距", tw: "大小與間距", es: "Tamaño y espaciado", ja: "サイズと間隔", pt: "Tamanho e espaçamento", uk: "Розмір і відступи", fr: "Taille et espacement", de: "Größe und Abstand", tr: "Boyut ve aralık")),
         choice(t!("Размер панели", "Bar size", ja: "バーのサイズ", pt: "Tamanho da barra", zh: "任务栏大小", es: "Tamaño de la barra", de: "Größe der Leiste", fr: "Taille de la barre", tr: "Çubuk boyutu", tw: "工作列大小", ko: "작업 표시줄 크기", uk: "Розмір панелі"), &sizes, st::bar_size(), |n| {
             st::set_bar_size(n);
             relook(true);
         }),
-        toggle(t!("Сжимать панель по значкам", "Shrink bar to fit icons", ja: "内容に合わせた幅", pt: "Ajustar largura aos ícones", zh: "宽度随图标收缩", es: "Ajustar barra a los iconos", tw: "寬度隨圖示收縮", uk: "Стискати панель за значками"), crate::opt(Opt::FitContent) != 0, || {
+        toggle(t!("Сжимать панель по значкам", "Shrink bar to fit icons", ja: "内容に合わせた幅", pt: "Ajustar largura aos ícones", zh: "宽度随图标收缩", es: "Ajustar barra a los iconos", tw: "寬度隨圖示收縮", uk: "Стискати панель за значками", fr: "Réduire la barre à la largeur des icônes", de: "Leiste an die Symbole anpassen", tr: "Çubuğu simgelere göre daralt"), crate::opt(Opt::FitContent) != 0, || {
             flip(Opt::FitContent);
             relook(true);
         }),
@@ -74,11 +74,11 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(true);
         }),
-        choice(t!("Размер текста панели", "Bar text size", ja: "バーの文字サイズ", pt: "Tamanho do texto da barra", zh: "任务栏文字大小", es: "Tamaño del texto de la barra", tw: "工作列文字大小", uk: "Розмір тексту панелі"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| {
+        choice(t!("Размер текста панели", "Bar text size", ja: "バーの文字サイズ", pt: "Tamanho do texto da barra", zh: "任务栏文字大小", es: "Tamaño del texto de la barra", tw: "工作列文字大小", uk: "Розмір тексту панелі", fr: "Taille du texte de la barre", de: "Textgröße der Leiste", tr: "Çubuk metin boyutu"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| {
             crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v });
             relook(false);
         }),
-        head(t!("Значки и индикаторы", "Icons & indicators", zh: "图标与指示器", tw: "圖示與指示器", es: "Iconos e indicadores", ja: "アイコンとインジケーター", pt: "Ícones e indicadores", uk: "Значки та індикатори")),
+        head(t!("Значки и индикаторы", "Icons & indicators", zh: "图标与指示器", tw: "圖示與指示器", es: "Iconos e indicadores", ja: "アイコンとインジケーター", pt: "Ícones e indicadores", uk: "Значки та індикатори", fr: "Icônes et repères", de: "Symbole und Markierungen", tr: "Simgeler ve göstergeler")),
         choice(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标", es: "Iconos", de: "Symbole", fr: "Icônes", tr: "Simgeler", tw: "圖示", ko: "아이콘", uk: "Значки"), &icons, st::icon_size(), |v| {
             st::set_icon_size(v);
             reload_icons();
@@ -98,7 +98,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             if !popup.is_null() { InvalidateRect(popup, null(), 0); }
             relook(false);
         }),
-        choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", tw: "應用程式圖示", uk: "Значки програм"), &app_icons, crate::opt(Opt::AppIconPx), |v| {
+        choice(t!("Значки программ", "App icons", ja: "アプリのアイコン", pt: "Ícones dos aplicativos", zh: "应用图标", es: "Iconos de las apps", tw: "應用程式圖示", uk: "Значки програм", fr: "Icônes des applications", de: "App-Symbole", tr: "Uygulama simgeleri"), &app_icons, crate::opt(Opt::AppIconPx), |v| {
             crate::set_opt(Opt::AppIconPx, v);
             reload_icons();
             refresh_buttons();
@@ -109,17 +109,17 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             flip(Opt::NoIconContrast);
             second::invalidate();
             relook(false);
-        }).hint(t!("Меняются только одноцветные значки", "Only single-colour icons are adjusted", ja: "単色のアイコンのみ調整します", pt: "Somente ícones de uma cor são ajustados", zh: "仅调整单色图标", es: "Solo se ajustan los iconos de un solo color", tw: "僅調整單色圖示", uk: "Змінюються лише одноколірні значки")),
-        choice(t!("Уведомления приложений", "App attention", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", es: "Avisos de aplicaciones", tw: "訊息提醒", uk: "Сповіщення програм"), &[
-            (0, t!("Постоянная подсветка", "Steady", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", es: "Fijo", tw: "持續亮起", uk: "Постійне підсвічування").to_string()),
-            (1, t!("Мигание", "Blink", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", es: "Parpadeo", tw: "閃爍提醒", uk: "Блимання").to_string()),
-            (2, t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.").to_string()),
+        }).hint(t!("Меняются только одноцветные значки", "Only single-colour icons are adjusted", ja: "単色のアイコンのみ調整します", pt: "Somente ícones de uma cor são ajustados", zh: "仅调整单色图标", es: "Solo se ajustan los iconos de un solo color", tw: "僅調整單色圖示", uk: "Змінюються лише одноколірні значки", fr: "Seules les icônes d’une seule couleur sont ajustées", de: "Nur einfarbige Symbole werden angepasst", tr: "Yalnızca tek renkli simgeler ayarlanır")),
+        choice(t!("Уведомления приложений", "App attention", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", es: "Avisos de aplicaciones", tw: "訊息提醒", uk: "Сповіщення програм", fr: "Alertes des applications", de: "Hinweise der Apps", tr: "Uygulama uyarıları"), &[
+            (0, t!("Постоянная подсветка", "Steady", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", es: "Fijo", tw: "持續亮起", uk: "Постійне підсвічування", fr: "Fixe", de: "Dauerhaft", tr: "Sabit").to_string()),
+            (1, t!("Мигание", "Blink", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", es: "Parpadeo", tw: "閃爍提醒", uk: "Блимання", fr: "Clignotant", de: "Blinkend", tr: "Yanıp sönen").to_string()),
+            (2, t!("Выкл.", "Off", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
-        choice(t!("Метка запущенной программы", "Running app mark", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", es: "Marca de aplicación en ejecución", tw: "執行中應用程式的標記", uk: "Позначка запущеної програми"), &[
-            (0, t!("Полоска", "Pill", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка").to_string()),
-            (1, t!("Точка", "Dot", ja: "ドット", pt: "Ponto", zh: "圆点", es: "Punto", tw: "圓點", uk: "Крапка").to_string()),
-            (2, t!("Широкая", "Wide", ja: "ワイド", pt: "Larga", zh: "长条", es: "Amplio", tw: "寬條", uk: "Широка").to_string()),
-            (3, t!("Нет", "None", ja: "なし", pt: "Nenhuma", zh: "无", es: "No hay", tw: "無", uk: "Немає").to_string()),
+        choice(t!("Метка запущенной программы", "Running app mark", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", es: "Marca de aplicación en ejecución", tw: "執行中應用程式的標記", uk: "Позначка запущеної програми", fr: "Repère des applications ouvertes", de: "Markierung geöffneter Apps", tr: "Açık uygulama işareti"), &[
+            (0, t!("Полоска", "Pill", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка", fr: "Pastille", de: "Pille", tr: "Hap").to_string()),
+            (1, t!("Точка", "Dot", ja: "ドット", pt: "Ponto", zh: "圆点", es: "Punto", tw: "圓點", uk: "Крапка", fr: "Point", de: "Punkt", tr: "Nokta").to_string()),
+            (2, t!("Широкая", "Wide", ja: "ワイド", pt: "Larga", zh: "长条", es: "Amplio", tw: "寬條", uk: "Широка", fr: "Large", de: "Weit", tr: "Geniş").to_string()),
+            (3, t!("Нет", "None", ja: "なし", pt: "Nenhuma", zh: "无", es: "No hay", tw: "無", uk: "Немає", fr: "Aucun", de: "Keine", tr: "Yok").to_string()),
         ], crate::opt(Opt::IndicatorStyle), |v| {
             crate::set_opt(Opt::IndicatorStyle, v);
             second::invalidate();
@@ -131,7 +131,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         }),
     ]);
     if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac)) || (!matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
-        rows.push(head(t!("Плавающий док", "Floating dock", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док")));
+        rows.push(head(t!("Плавающий док", "Floating dock", zh: "悬浮停靠栏", tw: "浮動 Dock", es: "Dock flotante", ja: "フローティングドック", pt: "Doca flutuante", uk: "Плавучий док", fr: "Dock flottant", de: "Schwebendes Dock", tr: "Yüzen dock")));
     }
     if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac) {
         rows.push(toggle(t!("Плавающая панель", "Floating bar", ja: "フローティングバー", pt: "Barra flutuante", zh: "悬浮任务栏", es: "Barra flotante", fr: "Barre flottante", tw: "浮動工作列", uk: "Плавальна панель"), st::floating(), || {
@@ -163,9 +163,9 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         relook(true);
     };
     let cpu = [
-        (0, t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", uk: "Вимк.").to_string()),
-        (1, t!("Проценты (%)", "Percent (%)", zh: "百分比 (%)", tw: "百分比 (%)", es: "Porcentaje (%)", ja: "パーセント (%)", pt: "Porcentagem (%)", uk: "Відсотки (%)").to_string()),
-        (2, t!("График", "Graph", ja: "グラフ", pt: "Gráfico", zh: "波形", es: "Gráfico", tw: "圖表", uk: "Графік").to_string()),
+        (0, t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", tw: "關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı").to_string()),
+        (1, t!("Проценты (%)", "Percent (%)", zh: "百分比 (%)", tw: "百分比 (%)", es: "Porcentaje (%)", ja: "パーセント (%)", pt: "Porcentagem (%)", uk: "Відсотки (%)", fr: "Pourcentage (%)", de: "Prozent (%)", tr: "Yüzde (%)").to_string()),
+        (2, t!("График", "Graph", ja: "グラフ", pt: "Gráfico", zh: "波形", es: "Gráfico", tw: "圖表", uk: "Графік", fr: "Graphique", de: "Diagramm", tr: "Grafik").to_string()),
     ];
     let align = [(false, t!("По центру, как в Windows 11", "Centered, like Windows 11", ja: "中央 (Windows 11 風)", pt: "No centro, como no Windows 11", zh: "居中，如同 Windows 11", es: "Al centro (Windows 11)", de: "Zentriert wie in Windows 11", fr: "Centré, comme dans Windows 11", tr: "Windows 11 gibi ortada", tw: "置中，如同 Windows 11", ko: "가운데 정렬 (Windows 11 방식)", uk: "По центру, як у Windows 11").to_string()), (true, t!("Слева, как в Windows 10", "On the left, like Windows 10", ja: "左 (Windows 10 風)", pt: "À esquerda, como no Windows 10", zh: "靠左，如同 Windows 10", es: "A la izquierda (Windows 10)", de: "Links wie in Windows 10", fr: "À gauche, comme dans Windows 10", tr: "Windows 10 gibi solda", tw: "靠左，如同 Windows 10", ko: "왼쪽 정렬 (Windows 10 방식)", uk: "Ліворуч, як у Windows 10").to_string())];
     let start = [(false, t!("Вместе с кнопками программ", "With the app buttons", ja: "アプリのボタンと一緒", pt: "Junto com os botões dos aplicativos", zh: "与应用按钮在一起", es: "Junto a los botones de las apps", de: "Zusammen mit den App-Schaltflächen", fr: "Avec les boutons des applications", tr: "Uygulama düğmeleriyle birlikte", tw: "與應用程式按鈕在一起", ko: "앱 버튼과 함께 배치", uk: "Разом із кнопками програм").to_string()), (true, t!("Отдельно, в самом углу", "On its own, in the corner", ja: "単独で隅に配置", pt: "Sozinho, no canto", zh: "单独放在角落", es: "Aparte, en la esquina", de: "Für sich, in der Ecke", fr: "À part, dans le coin", tr: "Köşede tek başına", tw: "獨立放在角落", ko: "모서리에 따로 배치", uk: "Окремо, у самому кутку").to_string())];
@@ -187,7 +187,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             second::invalidate();
             relook(true);
         }),
-        head(t!("Меню Пуск", "Start menu", zh: "开始菜单", tw: "開始功能表", es: "Menú Inicio", ja: "スタート メニュー", pt: "Menu Iniciar", uk: "Меню Пуск")),
+        head(t!("Меню Пуск", "Start menu", zh: "开始菜单", tw: "開始功能表", es: "Menú Inicio", ja: "スタート メニュー", pt: "Menu Iniciar", uk: "Меню Пуск", fr: "Menu Démarrer", de: "Startmenü", tr: "Başlat menüsü")),
         toggle(t!("Скрывать пустую строку поиска в Пуске", "Hide the empty search box in Start", ja: "スタートの空の検索欄を隠す", pt: "Ocultar a caixa de pesquisa vazia no Iniciar", zh: "隐藏开始菜单搜索框（输入时显示）", cs: "Skrýt prázdné hledání v nabídce Start", es: "Ocultar el cuadro de búsqueda vacío en Inicio", de: "Leeres Suchfeld im Startmenü ausblenden", fr: "Masquer le champ de recherche vide dans Démarrer", tr: "Başlat'ta boş arama kutusunu gizle", tw: "隱藏開始功能表的空白搜尋框", ko: "시작 메뉴의 빈 검색 상자 숨기기", uk: "Приховувати порожній рядок пошуку в Пуску"), crate::opt(Opt::NoStartSearch) != 0, tb(|| {
             flip(Opt::NoStartSearch);
             crate::fly::preview_start_settings();
@@ -197,16 +197,16 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             unsafe { crate::fly::pinned_page_option_changed() };
             crate::fly::preview_start_settings();
         })),
-        head(t!("Кнопки панели", "Taskbar buttons", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі")),
+        head(t!("Кнопки панели", "Taskbar buttons", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі", fr: "Boutons de la barre des tâches", de: "Schaltflächen der Taskleiste", tr: "Görev çubuğu düğmeleri")),
         toggle(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук"), crate::opt(Opt::NoSearch) == 0, tb(|| flip(Opt::NoSearch))),
     ];
     if crate::opt(Opt::NoSearch) == 0 {
         rows.push(toggle(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", es: "Campo de búsqueda ancho", de: "Breites Suchfeld", fr: "Champ de recherche large", tr: "Geniş arama alanı", tw: "寬搜尋方塊", ko: "넓은 검색창", uk: "Широке поле пошуку", cs: "Široké pole hledání"), crate::opt(Opt::SearchPill) != 0, tb(|| flip(Opt::SearchPill))));
     }
     let qhint = if crate::opt(Opt::NoNet) != 0 && crate::opt(Opt::NoSound) != 0 {
-        t!("Оба скрыты: «Быстрые параметры» в ПКМ-меню и по Win+A", "Both hidden: Quick settings stays in bar menu or Win+A", zh: "两者皆隐藏：快速设置仍在右键菜单或 Win+A", tw: "兩者皆隱藏：快速設定仍在右鍵選單或 Win+A", es: "Ambos ocultos: Configuración rápida sigue en el menú o Win+A", ja: "両方非表示: クイック設定は右クリックまたは Win+A", pt: "Ambos ocultos: Configurações rápidas seguem no menu ou Win+A", uk: "Обидва приховані: «Швидкі параметри» в меню ПКМ або Win+A")
+        t!("Оба скрыты: «Быстрые параметры» в ПКМ-меню и по Win+A", "Both hidden: Quick settings stays in bar menu or Win+A", zh: "两者皆隐藏：快速设置仍在右键菜单或 Win+A", tw: "兩者皆隱藏：快速設定仍在右鍵選單或 Win+A", es: "Ambos ocultos: Configuración rápida sigue en el menú o Win+A", ja: "両方非表示: クイック設定は右クリックまたは Win+A", pt: "Ambos ocultos: Configurações rápidas seguem no menu ou Win+A", uk: "Обидва приховані: «Швидкі параметри» в меню ПКМ або Win+A", fr: "Les deux masquées : les paramètres rapides restent dans le menu de la barre ou avec Win+A", de: "Beide ausgeblendet: Schnelleinstellungen bleiben im Leistenmenü oder über Win+A", tr: "İkisi de gizli: Hızlı ayarlar çubuk menüsünde veya Win+A ile kalır")
     } else {
-        t!("Другой значок тоже открывает «Быстрые параметры» (Win+A)", "The other icon still opens Quick settings (Win+A)", zh: "另一个图标仍可打开快速设置 (Win+A)", tw: "另一個圖示仍可開啟快速設定 (Win+A)", es: "El otro icono sigue abriendo Configuración rápida (Win+A)", ja: "もう一方のアイコンからもクイック設定を開けます", pt: "O outro ícone ainda abre Configurações rápidas (Win+A)", uk: "Інший значок теж відкриває «Швидкі параметри» (Win+A)")
+        t!("Другой значок тоже открывает «Быстрые параметры» (Win+A)", "The other icon still opens Quick settings (Win+A)", zh: "另一个图标仍可打开快速设置 (Win+A)", tw: "另一個圖示仍可開啟快速設定 (Win+A)", es: "El otro icono sigue abriendo Configuración rápida (Win+A)", ja: "もう一方のアイコンからもクイック設定を開けます", pt: "O outro ícone ainda abre Configurações rápidas (Win+A)", uk: "Інший значок теж відкриває «Швидкі параметри» (Win+A)", fr: "L’autre icône ouvre toujours les paramètres rapides (Win+A)", de: "Das andere Symbol öffnet weiterhin die Schnelleinstellungen (Win+A)", tr: "Diğer simge Hızlı ayarları açmaya devam eder (Win+A)")
     };
     rows.extend([
         toggle(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", uk: "Подання завдань"), crate::opt(Opt::NoTaskView) == 0, tb(|| flip(Opt::NoTaskView))),
@@ -215,32 +215,32 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             let orders = [[POW_R, POW_H, POW_S], [POW_R, POW_S, POW_H], [POW_H, POW_R, POW_S], [POW_H, POW_S, POW_R], [POW_S, POW_H, POW_R], [POW_S, POW_R, POW_H]];
             let cur_seq = orders[crate::opt(Opt::PowerOrder).min(5) as usize];
             let chips: Vec<String> = cur_seq.iter().map(|&k| crate::power_name(k).to_string()).collect();
-            Row::new(t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", es: "Orden de los botones de energía", uk: "Порядок кнопок живлення"), Kind::Choice(chips, None), move |slot| {
+            Row::new(t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", es: "Orden de los botones de energía", uk: "Порядок кнопок живлення", fr: "Ordre des boutons d’alimentation", de: "Reihenfolge der Ein/Aus-Schaltflächen", tr: "Güç düğmelerinin sırası"), Kind::Choice(chips, None), move |slot| {
                 let mut next = cur_seq; next.swap(slot.min(2), (slot.min(2) + 1) % 3);
                 if let Some(pos) = orders.iter().position(|o| *o == next) { crate::set_opt(Opt::PowerOrder, pos as u32); relook(true); }
-            }).hint(t!("Нажмите кнопку, чтобы сдвинуть", "Click to move right", zh: "点击向右移动", tw: "按一下向右移動", es: "Clic para mover a la derecha", ja: "クリックで右へ移動", pt: "Clique para mover à direita", uk: "Натисніть, щоб зсунути праворуч"))
+            }).hint(t!("Нажмите кнопку, чтобы сдвинуть", "Click to move right", zh: "点击向右移动", tw: "按一下向右移動", es: "Clic para mover a la derecha", ja: "クリックで右へ移動", pt: "Clique para mover à direita", uk: "Натисніть, щоб зсунути праворуч", fr: "Cliquez pour déplacer à droite", de: "Klicken, um nach rechts zu verschieben", tr: "Sağa taşımak için tıklayın"))
         },
         toggle(t!("Баннер магазина модов в Пуске", "Mod store banner in Start", ja: "スタートの MOD ストア バナー", pt: "Faixa da loja de mods no Iniciar", zh: "开始菜单里的模组商店横幅", es: "Banner de la tienda de mods en Inicio", de: "Mod-Store-Banner im Start", fr: "Bannière de la boutique de mods dans Démarrer", tr: "Başlat'ta mod mağazası afişi", tw: "「開始」功能表中的模組商店橫幅", ko: "시작 메뉴의 모드 스토어 배너", uk: "Банер крамниці модів у Пуску"), crate::opt(Opt::NoStore) == 0, tb(|| flip(Opt::NoStore))),
-        toggle(t!("Пуск плиткой, как в Windows 11", "Start as a grid, like Windows 11", ja: "スタートをグリッド表示 (Windows 11 風)", pt: "Iniciar em grade, como no Windows 11", zh: "开始菜单网格布局，如同 Windows 11", es: "Inicio en cuadrícula, como Windows 11", tw: "「開始」功能表以格狀顯示，如同 Windows 11", uk: "Пуск плиткою, як у Windows 11"), crate::opt(Opt::StartGrid) != 0, tb(|| flip(Opt::StartGrid))),
-        choice(t!("Недавние приложения в Пуске", "Recent apps in Start", zh: "开始菜单的最近应用", es: "Aplicaciones recientes en Inicio", tw: "開始功能表的最近應用程式", uk: "Нещодавні програми в Пуску"), &[
-            (crate::StartRecentLayout::Off, t!("Выкл", "Off", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк").into()),
-            (crate::StartRecentLayout::Horizontal, t!("Значки в ряд", "Horizontal icons", zh: "横排图标", es: "Iconos horizontales", tw: "橫排圖示", uk: "Значки в ряд").into()),
-            (crate::StartRecentLayout::Vertical, t!("Список", "Vertical list", zh: "竖排列表", es: "Lista vertical", tw: "直向清單", uk: "Список").into()),
+        toggle(t!("Пуск плиткой, как в Windows 11", "Start as a grid, like Windows 11", ja: "スタートをグリッド表示 (Windows 11 風)", pt: "Iniciar em grade, como no Windows 11", zh: "开始菜单网格布局，如同 Windows 11", es: "Inicio en cuadrícula, como Windows 11", tw: "「開始」功能表以格狀顯示，如同 Windows 11", uk: "Пуск плиткою, як у Windows 11", fr: "Démarrer en grille, comme Windows 11", de: "Start als Raster, wie Windows 11", tr: "Windows 11 gibi ızgara biçiminde Başlat"), crate::opt(Opt::StartGrid) != 0, tb(|| flip(Opt::StartGrid))),
+        choice(t!("Недавние приложения в Пуске", "Recent apps in Start", zh: "开始菜单的最近应用", es: "Aplicaciones recientes en Inicio", tw: "開始功能表的最近應用程式", uk: "Нещодавні програми в Пуску", fr: "Applications récentes dans Démarrer", de: "Zuletzt verwendete Apps im Start", tr: "Başlat'ta son kullanılan uygulamalar"), &[
+            (crate::StartRecentLayout::Off, t!("Выкл", "Off", zh: "关闭", es: "Desactivado", tw: "關閉", uk: "Вимк", fr: "Désactivé", de: "Aus", tr: "Kapalı").into()),
+            (crate::StartRecentLayout::Horizontal, t!("Значки в ряд", "Horizontal icons", zh: "横排图标", es: "Iconos horizontales", tw: "橫排圖示", uk: "Значки в ряд", fr: "Icônes en ligne", de: "Symbole nebeneinander", tr: "Yatay simgeler").into()),
+            (crate::StartRecentLayout::Vertical, t!("Список", "Vertical list", zh: "竖排列表", es: "Lista vertical", tw: "直向清單", uk: "Список", fr: "Liste verticale", de: "Senkrechte Liste", tr: "Dikey liste").into()),
         ], crate::start_recent_layout(), crate::fly::set_windows_recent_layout)
-            .hint(t!("Только приложения из этого меню. История очищается при выключении настройки или выходе панели.", "Only apps opened from this Start menu. Off or exiting the bar clears this session's history.", zh: "仅记录从此开始菜单打开的应用。关闭此设置或退出任务栏会清空本次记录。", es: "Solo las aplicaciones abiertas desde este menú Inicio. Al desactivarlo o salir de la barra se borra el historial de esta sesión.", tw: "僅記錄從此開始功能表開啟的應用程式。關閉此設定或結束工作列會清除這次的記錄。", uk: "Лише програми з цього меню «Пуск». Історія очищується після вимкнення параметра або виходу з панелі.")),
+            .hint(t!("Только приложения из этого меню. История очищается при выключении настройки или выходе панели.", "Only apps opened from this Start menu. Off or exiting the bar clears this session's history.", zh: "仅记录从此开始菜单打开的应用。关闭此设置或退出任务栏会清空本次记录。", es: "Solo las aplicaciones abiertas desde este menú Inicio. Al desactivarlo o salir de la barra se borra el historial de esta sesión.", tw: "僅記錄從此開始功能表開啟的應用程式。關閉此設定或結束工作列會清除這次的記錄。", uk: "Лише програми з цього меню «Пуск». Історія очищується після вимкнення параметра або виходу з панелі.", fr: "Seulement les applications ouvertes depuis ce menu Démarrer. Désactiver ou quitter la barre efface l’historique de la session.", de: "Nur Apps, die über dieses Startmenü geöffnet wurden. Ausschalten oder Beenden der Leiste löscht den Verlauf der Sitzung.", tr: "Yalnızca bu Başlat menüsünden açılan uygulamalar. Kapatmak veya çubuktan çıkmak bu oturumun geçmişini siler.")),
         // off: every shortcut of the Start menu folders, manuals and uninstallers too, as before
         toggle(t!("Список приложений как в Пуске Windows", "App list like Windows' Start", ja: "Windows のスタートと同じアプリ一覧", pt: "Lista de apps como no Iniciar do Windows", zh: "应用列表与 Windows 开始菜单一致", es: "Lista de aplicaciones como en el Inicio de Windows", de: "App-Liste wie im Windows-Start", fr: "Liste d’applications comme dans Démarrer de Windows", tr: "Windows Başlat'taki gibi uygulama listesi", tw: "應用程式清單與 Windows 開始功能表一致", ko: "Windows 시작 메뉴와 같은 앱 목록", uk: "Список програм як у меню «Пуск» Windows"), crate::opt(Opt::StartAll) == 0, tb(|| {
             flip(Opt::StartAll);
             crate::shared::spawn(crate::fly::load_apps); // the list follows at once
         })),
-        head(t!("Системный трей", "System tray", zh: "系统托盘", tw: "系統匣", es: "Bandeja del sistema", ja: "システム トレイ", pt: "Bandeja do sistema", uk: "Системний трей")),
-        toggle(t!("Число непрочитанных у Discord", "Discord's unread count", ja: "Discord の未読数", pt: "Contagem de não lidas do Discord", zh: "Discord 未读数", es: "Contador de no leídos de Discord", tw: "Discord 未讀數", uk: "Кількість непрочитаних у Discord"), crate::opt(Opt::NoDiscordCount) == 0, tb(|| flip(Opt::NoDiscordCount))),
+        head(t!("Системный трей", "System tray", zh: "系统托盘", tw: "系統匣", es: "Bandeja del sistema", ja: "システム トレイ", pt: "Bandeja do sistema", uk: "Системний трей", fr: "Zone de notification", de: "Infobereich", tr: "Sistem tepsisi")),
+        toggle(t!("Число непрочитанных у Discord", "Discord's unread count", ja: "Discord の未読数", pt: "Contagem de não lidas do Discord", zh: "Discord 未读数", es: "Contador de no leídos de Discord", tw: "Discord 未讀數", uk: "Кількість непрочитаних у Discord", fr: "Messages non lus de Discord", de: "Ungelesene Discord-Nachrichten", tr: "Discord'un okunmamış sayısı"), crate::opt(Opt::NoDiscordCount) == 0, tb(|| flip(Opt::NoDiscordCount))),
         toggle(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура"), crate::opt(Opt::Keyboard) != 0, tb(|| flip(Opt::Keyboard))),
         toggle(t!("Раскладка клавиатуры (РУС, ENG…)", "Keyboard layout label (ENG, DEU…)", ja: "キーボード レイアウトの表示 (ENG、DEU…)", pt: "Indicador do layout do teclado (POR, ENG…)", zh: "键盘布局标识（中、ENG…）", es: "Indicador de distribución del teclado (ESP, ENG…)", de: "Tastaturlayout-Anzeige (DEU, ENG…)", fr: "Indicateur de disposition du clavier (FRA, ENG…)", tr: "Klavye düzeni göstergesi (TUR, ENG…)", tw: "鍵盤配置標示 (中、ENG…)", ko: "키보드 레이아웃 표시 (한, ENG…)", uk: "Розкладка клавіатури (УКР, ENG…)"), crate::opt(Opt::NoLang) == 0, tb(|| flip(Opt::NoLang))),
         toggle(t!("Значок сети", "Network icon", ja: "ネットワーク アイコン", pt: "Ícone de rede", zh: "网络图标", es: "Icono de red", de: "Netzwerksymbol", fr: "Icône réseau", tr: "Ağ simgesi", tw: "網路圖示", ko: "네트워크 아이콘", uk: "Значок мережі"), crate::opt(Opt::NoNet) == 0, tb(|| flip(Opt::NoNet))).hint(qhint),
-        toggle(t!("Значок звука", "Sound icon", ja: "音量アイコン", pt: "Ícone de som", zh: "声音图标", es: "Icono de sonido", tw: "音效圖示", uk: "Значок звуку"), crate::opt(Opt::NoSound) == 0, tb(|| flip(Opt::NoSound))).hint(qhint),
+        toggle(t!("Значок звука", "Sound icon", ja: "音量アイコン", pt: "Ícone de som", zh: "声音图标", es: "Icono de sonido", tw: "音效圖示", uk: "Значок звуку", fr: "Icône du son", de: "Lautsprechersymbol", tr: "Ses simgesi"), crate::opt(Opt::NoSound) == 0, tb(|| flip(Opt::NoSound))).hint(qhint),
         // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
-        toggle(t!("Все значки трея на панели", "Every tray icon on the bar", ja: "すべてのトレイ アイコンをバーに表示", pt: "Todos os ícones da bandeja na barra", zh: "所有托盘图标都显示在任务栏上", es: "Todos los iconos de la bandeja en la barra", tw: "在工作列上顯示所有系統匣圖示", uk: "Усі значки трею на панелі"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
+        toggle(t!("Все значки трея на панели", "Every tray icon on the bar", ja: "すべてのトレイ アイコンをバーに表示", pt: "Todos os ícones da bandeja na barra", zh: "所有托盘图标都显示在任务栏上", es: "Todos los iconos de la bandeja en la barra", tw: "在工作列上顯示所有系統匣圖示", uk: "Усі значки трею на панелі", fr: "Toutes les icônes de notification sur la barre", de: "Alle Infobereichsymbole in der Leiste", tr: "Tüm sistem tepsisi simgeleri çubukta"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
         // this window stays one right click on the bar away
         toggle(t!("Шестерёнка", "Settings gear", ja: "設定の歯車", pt: "Engrenagem", zh: "设置齿轮", es: "Engranaje de configuración", de: "Zahnrad für Einstellungen", fr: "Engrenage des paramètres", tr: "Ayar dişlisi", tw: "設定齒輪圖示", ko: "설정 톱니바퀴", uk: "Шестірня"), crate::opt(Opt::NoGear) == 0, tb(|| flip(Opt::NoGear))).hint(t!("эти настройки есть и по ПКМ на панели", "also on right-click on the bar", ja: "バーの右クリックでも開けます", pt: "também no botão direito da barra", zh: "右键任务栏也可打开", es: "también con clic derecho en la barra", de: "auch per Rechtsklick auf die Leiste", fr: "également par clic droit sur la barre", tr: "çubuğun sağ tık menüsünde de var", tw: "在工作列上按右鍵也可開啟", ko: "작업 표시줄을 우클릭해도 열 수 있습니다", uk: "ці налаштування також є по ПКМ на панелі")),
         toggle(t!("Корзина на панели", "Recycle Bin button", ja: "ごみ箱ボタン", pt: "Botão da Lixeira", zh: "回收站按钮", es: "Botón de la Papelera", de: "Papierkorb-Schaltfläche", fr: "Bouton Corbeille", tr: "Geri Dönüşüm Kutusu düğmesi", tw: "資源回收筒按鈕", ko: "휴지통 버튼", uk: "Кошик на панелі"), crate::opt(Opt::RecycleBin) != 0, tb(|| flip(Opt::RecycleBin))),
@@ -257,12 +257,12 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
                 }
             }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_default()),
         choice(t!("Win+I открывает", "Win+I opens", ja: "Win+I で開くもの", pt: "Win+I abre", zh: "Win+I 打开", es: "Win+I abre", de: "Win+I öffnet", fr: "Win+I ouvre", tw: "按下 Win+I 時開啟", uk: "Win+I відкриває"),
-            &[(false, t!("Параметры WinRust", "WinRust Settings", tw: "WinRust 設定", uk: "Параметри WinRust", es: "Configuración de WinRust").to_string()), (true, t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tw: "Windows 設定", uk: "Параметри Windows").to_string())],
+            &[(false, t!("Параметры WinRust", "WinRust Settings", tw: "WinRust 設定", uk: "Параметри WinRust", es: "Configuración de WinRust", fr: "Paramètres de WinRust", de: "WinRust-Einstellungen", tr: "WinRust Ayarları").to_string()), (true, t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tw: "Windows 設定", uk: "Параметри Windows").to_string())],
             winrust_common::settings::native(), winrust_common::settings::set_native),
         choice(t!("Сочетание Win+D (рабочий стол)", "Show desktop shortcut (Win+D)", ja: "デスクトップの表示ショートカット (Win+D)", pt: "Atalho Mostrar área de trabalho (Win+D)", zh: "显示桌面快捷键 (Win+D)", cs: "Zkratka Zobrazit plochu (Win+D)", es: "Atajo Mostrar escritorio (Win+D)", de: "Tastenkürzel Desktop anzeigen (Win+D)", fr: "Raccourci Afficher le bureau (Win+D)", tr: "Masaüstünü göster kısayolu (Win+D)", tw: "顯示桌面快速鍵 (Win+D)", ko: "바탕 화면 보기 단축키 (Win+D)", uk: "Сполучення Win+D (робочий стіл)"),
             &[(false, t!("Все мониторы", "All monitors", ja: "すべてのモニター", pt: "Todos os monitores", zh: "所有显示器", cs: "Všechny monitory", es: "Todos los monitores", de: "Alle Monitore", fr: "Tous les écrans", tr: "Tüm monitörler", tw: "所有顯示器", ko: "모든 모니터", uk: "Усі монітори").to_string()), (true, t!("Только основной монитор", "Primary monitor only", ja: "メイン モニターのみ", pt: "Apenas o monitor principal", zh: "仅主显示器", cs: "Jen hlavní monitor", es: "Solo el monitor principal", de: "Nur Hauptmonitor", fr: "Écran principal uniquement", tr: "Yalnızca ana monitör", tw: "僅主要顯示器", ko: "주 모니터만", uk: "Лише основний монітор").to_string())],
             winrust_common::desktop::primary_only(), winrust_common::desktop::set_primary_only),
-        head(t!("Виджеты", "Widgets", ja: "ウィジェット", pt: "Widgets", zh: "小组件", es: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети")),
+        head(t!("Виджеты", "Widgets", ja: "ウィジェット", pt: "Widgets", zh: "小组件", es: "Widgets", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети", fr: "Widgets", de: "Widgets", tr: "Pencere öğeleri")),
         choice(t!("Загрузка процессора", "Processor load", ja: "CPU 使用率", pt: "Uso do processador", zh: "处理器占用", es: "Carga del procesador", de: "Prozessorauslastung", fr: "Charge du processeur", tr: "İşlemci yükü", tw: "處理器使用率", ko: "CPU 사용량", uk: "Завантаження процесора"), &cpu, crate::opt(Opt::CpuWidget), |v| {
             crate::set_opt(Opt::CpuWidget, v);
             crate::widgets::poll();
