@@ -1,5 +1,5 @@
-use super::*; use super::label::{ensure_label, mark_surface_dirty, request_render, surface_is_ready}; use super::render::{render_core};
-use std::{mem::size_of, ptr};
+use super::*; use super::label::{ensure_label, mark_surface_dirty, request_render}; use super::render::{render_core};
+use std::mem::size_of;
 use crate::{desk, put, ui};
 use crate::wm::WM_DESK_RENDER;
 use super::WM_MOUSELEAVE;
@@ -192,14 +192,13 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         }
         WM_ERASEBKGND => return 1,
         WM_PAINT => {
-            if LIVE_MODE.get() { ValidateRect(h, ptr::null()); render_core(h, None, None); }
+            // Always render with a fresh snapshot (dirty_opt = None -> need_full): a partial rcPaint used stale `items`
+            // positions, and live mode validated before an early-return render that drew nothing, so icons vanished.
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let hdc = BeginPaint(h, &mut ps);
+            if LIVE_MODE.get() { EndPaint(h, &ps); render_core(h, None, None); }
             else {
-                let mut ps: PAINTSTRUCT = std::mem::zeroed();
-                let hdc = BeginPaint(h, &mut ps);
-                if !hdc.is_null() {
-                    let ready = surface_is_ready();
-                    render_core(h, (ready && !rect_empty(ps.rcPaint)).then_some(ps.rcPaint), Some(hdc));
-                }
+                if !hdc.is_null() { render_core(h, None, Some(hdc)); }
                 EndPaint(h, &ps);
             }
             return 0;

@@ -127,6 +127,7 @@ pub(super) fn mark_surface_dirty() {
     SURFACE.with(|s| if let Ok(mut s) = s.try_borrow_mut() { s.ready = false; });
 }
 
+#[allow(dead_code)]
 pub(super) fn surface_is_ready() -> bool {
     !SURFACE_DIRTY.get() && SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready))
 }
@@ -156,7 +157,12 @@ pub unsafe fn invalidate_wallpaper(list: HWND) { mark_surface_dirty(); request_r
 pub unsafe fn request_render(list: HWND) {
     if list.is_null() || !ATTACHED.get() || SUPPRESS_POST.get() { return; }
     let post = STATE.with_borrow_mut(|s| if s.pending { false } else { s.pending = true; true });
-    if post { PostMessageW(list, WM_DESK_RENDER, 0, 0); }
+    if post && PostMessageW(list, WM_DESK_RENDER, 0, 0) == 0 {
+        // Message queue full or window gone: never leave `pending` stuck true (that swallowed every later render until a
+        // hover happened to paint the tile directly). Clear the flag and render synchronously if we can.
+        STATE.with_borrow_mut(|s| s.pending = false);
+        render_core(list, None, None);
+    }
 }
 
 pub(super) fn drag_ghost_bounds(g: &DragGhost, px: i32) -> Option<RECT> {

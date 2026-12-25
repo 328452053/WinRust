@@ -112,6 +112,13 @@ unsafe fn draw_faded(g: *mut GpGraphics, gp: *mut GpBitmap, x: i32, y: i32, px: 
 }
 
 pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>) {
+    // Whatever path exits below, the posted WM_DESK_RENDER is handled here (or superseded by this synchronous render):
+    // never leave `s.pending` latched. It is also cleared in WM_DESK_RENDER before calling us.
+    struct ClearPendingOnExit;
+    impl Drop for ClearPendingOnExit {
+        fn drop(&mut self) { STATE.with_borrow_mut(|s| s.pending = false); }
+    }
+    let _clear_pending = ClearPendingOnExit;
     if list.is_null() || IsWindowVisible(list) == 0 { return; }
     if RENDERING.replace(true) { RERENDER.set(true); return; }
     {
@@ -119,7 +126,9 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     let live = LIVE_MODE.get();
     let (cw, ch) = surface_extent(list, live);
     if cw <= 0 || ch <= 0 { return; }
-    let need_full = dirty_opt.is_none() || SURFACE_DIRTY.get() || !SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready && s.w == cw && s.h == ch)) || STATE.with_borrow(|s| s.cw != cw || s.ch != ch);
+    let lv_count = put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize;
+    let items_stale = STATE.with_borrow(|s| s.items.len() != lv_count);
+    let need_full = dirty_opt.is_none() || SURFACE_DIRTY.get() || items_stale || !SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready && s.w == cw && s.h == ch)) || STATE.with_borrow(|s| s.cw != cw || s.ch != ch);
     if need_full { refresh_layout(list, cw, ch); }
 
     let edit_hwnd = if live { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) as HWND } else { ptr::null_mut() };
