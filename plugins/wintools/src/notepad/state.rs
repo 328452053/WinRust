@@ -69,7 +69,7 @@ pub(super) fn modified(e: HWND) -> bool {
 }
 
 pub(super) fn name(d: &Doc) -> String {
-    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título").into(), |n| n.to_string_lossy().into_owned())
+    d.path.as_ref().and_then(|p| p.file_name()).map_or_else(|| t!("Без имени", "Untitled", tw: "未命名", uk: "Без імені", es: "Sin título", fr: "Sans titre", de: "Unbenannt", tr: "Adsız").into(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(super) fn titles() {
@@ -81,7 +81,7 @@ pub(super) fn titles() {
         }
     }
     let d = doc();
-    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas"));
+    let title = format!("{}{} — {}", if modified(d.edit as HWND) { "*" } else { "" }, name(&d), t!("Блокнот", "Notepad", tw: "記事本", uk: "Блокнот", es: "Bloc de notas", fr: "Bloc-notes", de: "Editor", tr: "Not Defteri"));
     set_text(main_h(), &title);
     status_redraw();
 }
@@ -175,7 +175,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
         Enc::Ansi => "ANSI",
     };
     let eol = if d.lf { "Unix (LF)" } else { "Windows (CRLF)" };
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", tw: "第 {} 行，第 {} 欄", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", tw: "{n} 個字元", uk: "Символів: {n}", es: "{n} caracteres"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", tw: "第 {} 行，第 {} 欄", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", de: "Z {}, S {}", tr: "St {}, Stn {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", tw: "{n} 個字元", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
 }
 
 pub(super) fn status_redraw() {
