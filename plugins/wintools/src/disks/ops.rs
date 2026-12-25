@@ -109,9 +109,15 @@ pub(super) fn still_there(h: HWND, v: &Volume) -> bool {
     same
 }
 
-pub(super) fn typed_letter(h: HWND, what: &str, letter: char) -> bool {
-    let ask = tf!("{what} Введите {letter}, чтобы подтвердить", "{what} Type {letter} to confirm", tw: "{what} 請輸入 {letter} 以確認", uk: "{what} Введіть {letter}, щоб підтвердити", es: "{what} Escriba {letter} para confirmar");
-    prompt(h, &ask, "").is_some_and(|s| s.trim().eq_ignore_ascii_case(&letter.to_string()))
+pub(super) fn typed_letter(h: HWND, letter: char) -> bool {
+    // the title bar has room for this only; what will happen was in the question before
+    let ask = tf!("Введите {letter}, чтобы подтвердить", "Type {letter} to confirm", tw: "請輸入 {letter} 以確認", uk: "Введіть {letter}, щоб підтвердити", es: "Escriba {letter} para confirmar");
+    let Some(typed) = prompt(h, &ask, "") else { return false };
+    let same = typed.trim().eq_ignore_ascii_case(&letter.to_string());
+    if !same {
+        info(h, t!("Введена другая буква. Ничего не изменено.", "That was not the letter. Nothing was done.", tw: "輸入的代號不符。未進行任何修改。", uk: "Введено іншу літеру. Нічого не змінено.", es: "Esa no era la letra. No se hizo ningún cambio."));
+    }
+    same
 }
 
 /// One Storage command; only numbers and a checked letter ever go into it.
@@ -148,7 +154,7 @@ pub(super) fn format_volume(h: HWND) {
 pub(super) fn delete(h: HWND) {
     let Some((v, c)) = target(h) else { return };
     let what = tf!("Удалить раздел {c}: «{}» и все файлы на нём? Это не отменить.", "Delete partition {c}: '{}' and every file on it? This cannot be undone.", tw: "要刪除磁碟分割 {c}:「{}」及其上的所有檔案嗎？此操作無法復原。", uk: "Видалити розділ {c}: «{}» і всі файли на ньому? Цю дію не можна скасувати.", es: "¿Eliminar la partición {c}: «{}» y todos sus archivos? Esto no se puede deshacer.", v.label);
-    if confirm(h, &what) && typed_letter(h, &what, c) && still_there(h, &v) {
+    if confirm(h, &what) && typed_letter(h, c) && still_there(h, &v) {
         storage(h, format!("Remove-Partition -DriveLetter {c} -Confirm:$false"));
     }
 }
@@ -164,7 +170,7 @@ pub(super) fn resize(h: HWND) {
     let Some(s) = prompt(h, &tf!("Новый размер {c}: в гигабайтах", "New size of {c}: in gigabytes", tw: "{c}: 的新大小 (GB)", uk: "Новий розмір {c}: у гігабайтах", es: "Nuevo tamaño de {c}: en gigabytes"), "") else { return };
     let Some(bytes) = gigabytes(&s) else { return info(h, t!("Это не размер", "That is not a size", tw: "這不是有效的大小", uk: "Це не розмір", es: "Ese no es un tamaño")) };
     let what = tf!("Изменить размер {c}: на {s} ГБ?", "Resize {c}: to {s} GB?", tw: "要將 {c}: 調整大小為 {s} GB 嗎？", uk: "Змінити розмір {c}: на {s} ГБ?", es: "¿Cambiar {c}: a {s} GB?");
-    if confirm(h, &what) && typed_letter(h, &what, c) && still_there(h, &v) {
+    if confirm(h, &what) && typed_letter(h, c) && still_there(h, &v) {
         storage(h, format!("Resize-Partition -DriveLetter {c} -Size {bytes}"));
     }
 }
