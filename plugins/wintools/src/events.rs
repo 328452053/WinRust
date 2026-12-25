@@ -1,13 +1,16 @@
 //! The newest events of any channel, filtered by level and text; the message of the selected one below.
 //! A channel can be exported to .evtx, and cleared once its copy is saved.
 use crate::gui::*;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
     System::{EventLog::*, Time::*},
 };
 use winrust_common::{t, tf};
+
+mod message;
+use message::{Publishers, message, said};
 
 const COUNT: usize = 1000; // shortcut: newest 1000 per log, add paging when someone needs older ones
 const LOGS: [&str; 4] = ["System", "Application", "Security", "Setup"]; // first in the list, then every other channel
@@ -26,6 +29,7 @@ struct Evt {
     h: EVT_HANDLE,
     provider: String,
     xml: String,
+    said: OnceCell<String>, // the publisher's text, asked for once
 }
 
 impl Drop for Evt {
@@ -69,14 +73,16 @@ fn query() -> &'static str {
     levels()[send(ctl_h(3), CB_GETCURSEL, 0, 0).max(0) as usize].1
 }
 
-/// Fills the list with the loaded events that contain the search text in their source, id or data.
+/// Fills the list with the loaded events that contain the search text in their source, id, data or message.
 fn show() {
     let needle = text(ctl_h(4)).to_lowercase();
     clear(ctl_h(1));
     set_text(ctl_h(2), "");
     send(ctl_h(1), WM_SETREDRAW, 0, 0);
     let rows: Vec<usize> = EVENTS.with_borrow(|v| {
-        v.iter().enumerate().filter(|(_, e)| needle.is_empty() || e.xml.to_lowercase().contains(&needle)).map(|(i, _)| i).collect()
+        let mut publishers = Publishers::default();
+        let mut has = |e: &Evt| needle.is_empty() || e.xml.to_lowercase().contains(&needle) || said(e, &mut publishers).to_lowercase().contains(&needle);
+        v.iter().enumerate().filter(|(_, e)| has(e)).map(|(i, _)| i).collect()
     });
     for &i in &rows {
         let Some(cells) = EVENTS.with_borrow(|v| {
@@ -181,24 +187,6 @@ fn render_xml(h: EVT_HANDLE) -> String {
     }
 }
 
-/// The publisher's text for the event; the raw XML when the publisher has none.
-fn message(e: &Evt) -> String {
-    unsafe {
-        let meta = EvtOpenPublisherMetadata(0, w(&e.provider).as_ptr(), null(), 0, 0);
-        if meta != 0 {
-            let mut used = 0;
-            EvtFormatMessage(meta, e.h, 0, 0, null(), EvtFormatMessageEvent, 0, null_mut(), &mut used);
-            let mut b = vec![0u16; used as usize + 1];
-            let ok = used > 0 && EvtFormatMessage(meta, e.h, 0, 0, null(), EvtFormatMessageEvent, b.len() as u32, b.as_mut_ptr(), &mut used) != 0;
-            EvtClose(meta);
-            if ok {
-                return format!("{}\n\n{}", from_w(&b), e.xml);
-            }
-        }
-    }
-    e.xml.clone()
-}
-
 fn load(h: HWND) {
     let log = channel();
     let log = log.as_str();
@@ -217,7 +205,7 @@ fn load(h: HWND) {
         for &eh in &batch[..n as usize] {
             let xml = render_xml(eh);
             let provider = field(&xml, "Provider", Some("Name")).unwrap_or("").to_string();
-            events.push(Evt { h: eh, provider, xml });
+            events.push(Evt { h: eh, provider, xml, said: OnceCell::new() });
         }
     }
     unsafe { EvtClose(q) };
