@@ -98,12 +98,17 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
+        let on_bar = APP.with_borrow(|a| (a.pending > 0 || a.prompt.is_some() || a.msg.is_some()) && PtInRect(&bar(rc.right, rc.bottom, a.dpi).0, POINT { x, y }) != 0);
         // a finished Wi-Fi message goes with the next click; a prompt, a running connection or a pairing keeps its own
         APP.with_borrow_mut(|a| {
             if a.prompt.is_none() && a.connecting.is_none() && !bt::pin_shown() && a.msg.take().is_some() {
                 KillTimer(hwnd, MSG_TIMER);
             }
         });
+        if on_bar {
+            InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
+            return 0;
+        }
         match click(x, y, rc.right, rc.bottom) {
             Some(Act::Do(Op::Radio)) => {
                 wifi::set_radio(!RADIO.get().is_some_and(|r| r.0));
