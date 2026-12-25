@@ -94,6 +94,12 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     toggle(t!("Alt+Tab: выбор окна мышью при наведении", "Alt+Tab: hovering picks a window", ja: "Alt+Tab: ポインターを重ねて選択", pt: "Alt+Tab: passar o mouse seleciona", zh: "Alt+Tab：鼠标悬停即选中", es: "Alt+Tab: pasar el ratón elige una ventana", de: "Alt+Tab: Zeigen wählt ein Fenster aus", fr: "Alt+Tab : survolez pour sélectionner une fenêtre", tr: "Alt+Tab: üzerine gelince pencereyi seç", tw: "Alt+Tab：滑鼠停留在視窗上即可選取", ko: "Alt+Tab에서 마우스를 올려 창 선택", uk: "Alt+Tab: вибір вікна наведенням миші"), crate::opt(Opt::NoAltHover) == 0, || flip(Opt::NoAltHover)),
     head(t!("Проводник · Переименование", "File manager · Rename", tw: "檔案管理員 · 重新命名")),
     preferences::switch("SkipExtensionWarning", t!("Менять расширение без предупреждения", "Skip the file extension warning", tw: "略過變更副檔名的警告"), false),
+    head(t!("Проводник · Размеры папок", "File manager · Folder sizes", tw: "檔案管理員 · 資料夾大小")),
+    choice(t!("Расчёт размеров папок", "Folder size calculation", tw: "資料夾大小計算方式"),
+        &[(0, t!("Без Everything", "Without Everything", tw: "不使用 Everything").into()), (1, t!("С Everything", "With Everything", tw: "使用 Everything").into())],
+        u32::from(preferences::get("IndexSizes", 0) == 1), |v| preferences::put("IndexSizes", v)).preference("IndexSizes"),
+    Row::new(t!("Если индекс недоступен, действует обычный расчёт WinRust.", "If the index is unavailable, WinRust uses its normal calculation.", tw: "索引無法使用時，WinRust 會採用原本的計算方式。"), Kind::Note, |_| {}),
+    preferences::switch("MixedBySize", t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾"), false),
     head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення")),
     toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", es: "Aparecen junto al reloj (sin el Explorador)", de: "Erscheinen an der Uhr (ohne Explorer)", fr: "Afficher près de l’horloge (sans l’Explorateur)", tr: "Saatin yanında bildirim aç (Explorer olmadan)", tw: "在時鐘旁彈出（無檔案總管時）", ko: "Explorer 없이 시계 옆에 알림 표시", uk: "Спливають біля годинника (без Провідника)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
     ]);

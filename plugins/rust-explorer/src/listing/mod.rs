@@ -62,7 +62,7 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
-    let mixed = !desk() && mixed_marker().exists();
+    let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
     sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r)));
     match col {
