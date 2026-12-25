@@ -7,6 +7,24 @@ pub(super) fn touchpad_search_tap(mods: u32) -> bool {
     mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
 }
 
+/// Ctrl+Esc and nothing else held (Ctrl+Shift+Esc is the Task Manager), unless the user gave it to an action of their own.
+pub(super) fn ctrl_esc_start(table: &sc::Table, mods: u32, vk: u32) -> bool {
+    mods == sc::MOD_CONTROL && vk == VK_ESCAPE as u32 && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
+}
+
+#[test]
+fn ctrl_esc_opens_start_and_its_neighbours_stay_windows_own() {
+    const ESC: u32 = VK_ESCAPE as u32;
+    let mut table = sc::ALL.map(|a| a.default());
+    assert!(ctrl_esc_start(&table, sc::MOD_CONTROL, ESC));
+    for mods in [0, sc::MOD_CONTROL | sc::MOD_SHIFT, sc::MOD_CONTROL | sc::MOD_ALT, sc::MOD_CONTROL | sc::MOD_WIN] {
+        assert!(!ctrl_esc_start(&table, mods, ESC));
+    }
+    assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, VK_TAB as u32));
+    table[Action::BarClip as usize] = sc::Shortcut::new(sc::MOD_CONTROL, ESC);
+    assert!(!ctrl_esc_start(&table, sc::MOD_CONTROL, ESC));
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ShellHook { Files, Desktop, Settings, Terminal }
 
