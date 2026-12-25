@@ -1,4 +1,5 @@
-use crate::layout::{APP, App, OTHER, Tree, build, color, other, page, rgb, squarify};
+use crate::layout::{APP, App, OTHER, Tree, color, other, page, rgb, squarify};
+use crate::scan::{ScanReq, ScanResult, post_or_drop};
 use crate::wide;
 use std::ptr::null;
 use windows_sys::Win32::{
@@ -34,6 +35,14 @@ pub(crate) fn footer_text(status: &str, hover: Option<String>, hint: impl FnOnce
     }
 }
 
+pub(crate) fn is_key_repeat(lp: LPARAM) -> bool {
+    (lp & (1 << 30)) != 0
+}
+
+fn post_done(req: ScanReq, r: ScanResult) {
+    post_or_drop(r, |ptr| unsafe { PostMessageW(req.hwnd as HWND, WM_DONE, req.id, ptr as isize) != 0 });
+}
+
 pub(crate) fn rescan(hwnd: HWND, drive: char) {
     let n = APP.with_borrow_mut(|a| {
         a.history.clear();
@@ -44,11 +53,7 @@ pub(crate) fn rescan(hwnd: HWND, drive: char) {
         a.scan
     });
     unsafe { InvalidateRect(hwnd, null(), 0) };
-    let h = hwnd as isize;
-    std::thread::spawn(move || {
-        let r: Result<(Tree, Vec<ScanIssue>), String> = scan_detailed(drive).map(|o| (build(o.recs), o.issues));
-        unsafe { PostMessageW(h as HWND, WM_DONE, n, Box::into_raw(Box::new(r)) as isize) };
-    });
+    crate::scan::start(ScanReq { id: n, hwnd: hwnd as isize, drive }, post_done);
 }
 
 /// A dark caption on the dark styles (#301).
@@ -251,17 +256,23 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 let (vk, mods) = (wp as u32, current_mods());
                 let is = |a: Action| get(a).matches(mods, vk);
                 if vk == VK_ESCAPE as u32 && mods == 0 {
-                    DestroyWindow(hwnd);
+                    if !is_key_repeat(lp) {
+                        DestroyWindow(hwnd);
+                    }
                 } else if is(Action::DiskUp) {
                     up(hwnd);
                 } else if is(Action::DiskRefresh) {
-                    rescan(hwnd, APP.with_borrow(|a| a.drive));
+                    if !is_key_repeat(lp) {
+                        rescan(hwnd, APP.with_borrow(|a| a.drive));
+                    }
                 } else if is(Action::DiskNextDrive) {
-                    let (d, all) = (APP.with_borrow(|a| a.drive), fixed_drives());
-                    // a USB disk is not in the list: from there to the first one
-                    let n = all.iter().position(|&c| c == d).map_or(0, |n| (n + 1) % all.len());
-                    if let Some(&next) = all.get(n) {
-                        rescan(hwnd, next);
+                    if !is_key_repeat(lp) {
+                        let (d, all) = (APP.with_borrow(|a| a.drive), fixed_drives());
+                        // a USB disk is not in the list: from there to the first one
+                        let n = all.iter().position(|&c| c == d).map_or(0, |n| (n + 1) % all.len());
+                        if let Some(&next) = all.get(n) {
+                            rescan(hwnd, next);
+                        }
                     }
                 } else if msg == WM_SYSKEYDOWN {
                     return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
@@ -274,5 +285,113 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::{ScanQueue, ScanReq, post_or_drop, run_loop};
+    use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+
+    #[test]
+    fn key_repeat_detects_previous_key_state_bit() {
+        assert!(!is_key_repeat(0));
+        assert!(!is_key_repeat(1));
+        assert!(!is_key_repeat(0x003F_0001));
+        assert!(!is_key_repeat((1 << 29) | 1));
+        assert!(is_key_repeat(1 << 30));
+        assert!(is_key_repeat((1 << 30) | 0x003F_0001));
+        assert!(is_key_repeat((1 << 30) | (1 << 29) | 1));
+        assert!(is_key_repeat(-1));
+    }
+
+    #[test]
+    fn scan_queue_single_flight_coalesces_bursts() {
+        let mut q = ScanQueue::new();
+        let r1 = ScanReq { id: 1, hwnd: 10, drive: 'C' };
+        let r2 = ScanReq { id: 2, hwnd: 10, drive: 'D' };
+        let r3 = ScanReq { id: 3, hwnd: 10, drive: 'E' };
+        let r4 = ScanReq { id: 4, hwnd: 10, drive: 'C' };
+
+        assert!(!q.is_active());
+        assert!(q.enqueue(r1));
+        assert!(q.is_active());
+
+        // Rapid burst while r1 is active coalesces to only the newest request.
+        assert!(!q.enqueue(r2));
+        assert!(!q.enqueue(r3));
+        assert!(!q.enqueue(r4));
+        assert!(q.is_active());
+
+        // Finishing r1 pops r4 and keeps the worker active.
+        assert_eq!(q.finish(), Some(r4));
+        assert!(q.is_active());
+
+        // Finishing r4 with no pending work clears active.
+        assert_eq!(q.finish(), None);
+        assert!(!q.is_active());
+
+        // A new request after idle starts a new worker again.
+        let r5 = ScanReq { id: 5, hwnd: 10, drive: 'F' };
+        assert!(q.enqueue(r5));
+        assert!(q.is_active());
+        assert_eq!(q.take_pending(), None);
+        assert!(q.is_active());
+        assert_eq!(q.finish(), None);
+        assert!(!q.is_active());
+    }
+
+    #[test]
+    fn scan_loop_drops_stale_result_and_runs_only_latest_pending() {
+        let queue = Mutex::new(ScanQueue::new());
+        let r1 = ScanReq { id: 1, hwnd: 99, drive: 'C' };
+        let r2 = ScanReq { id: 2, hwnd: 99, drive: 'D' };
+        let r3 = ScanReq { id: 3, hwnd: 99, drive: 'E' };
+        assert!(queue.lock().unwrap().enqueue(r1));
+
+        let mut scanned = Vec::new();
+        let mut delivered = Vec::new();
+        run_loop(
+            &queue,
+            r1,
+            |req| {
+                scanned.push((req.id, req.drive));
+                if req.id == 1 {
+                    assert!(!queue.lock().unwrap().enqueue(r2));
+                    assert!(!queue.lock().unwrap().enqueue(r3));
+                }
+                req.id * 10
+            },
+            |req, val| delivered.push((req.id, req.drive, val)),
+        );
+
+        assert_eq!(scanned, vec![(1, 'C'), (3, 'E')]);
+        assert_eq!(delivered, vec![(3, 'E', 30)]);
+        assert!(!queue.lock().unwrap().is_active());
+    }
+
+    #[test]
+    fn post_or_drop_reclaims_box_on_failed_post() {
+        struct Flag(Arc<AtomicBool>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let dropped_fail = Arc::new(AtomicBool::new(false));
+        assert!(!post_or_drop(Flag(Arc::clone(&dropped_fail)), |_| false));
+        assert!(dropped_fail.load(Ordering::SeqCst));
+
+        let dropped_ok = Arc::new(AtomicBool::new(false));
+        let mut sent = std::ptr::null_mut();
+        assert!(post_or_drop(Flag(Arc::clone(&dropped_ok)), |ptr| {
+            sent = ptr;
+            true
+        }));
+        assert!(!dropped_ok.load(Ordering::SeqCst));
+        drop(unsafe { Box::from_raw(sent) });
+        assert!(dropped_ok.load(Ordering::SeqCst));
     }
 }
