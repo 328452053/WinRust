@@ -19,7 +19,7 @@ mod paths;
 mod session;
 
 pub use job::leave_job;
-pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program, windows_dir};
+pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, system32_dir, system_program, syswow64_dir, windows_dir};
 pub use session::has_session_user_token;
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, quoted_arg, script_line, shortcut_line};
@@ -314,8 +314,10 @@ mod tests {
         assert_eq!(f("reg"), r"C:\Windows\System32\reg.exe");
         assert_eq!(f("sc.exe"), r"C:\Windows\System32\sc.exe");
         assert_eq!(f("taskkill"), r"C:\Windows\System32\taskkill.exe");
-        // the shell is in the Windows folder, PowerShell 5.1 and 7 in their own ones
+        // the shell and regedit sit in the Windows folder, PowerShell 5.1 and 7 in their own ones
         assert_eq!(f("explorer.exe"), r"C:\Windows\explorer.exe");
+        assert_eq!(f("regedit"), r"C:\Windows\regedit.exe");
+        assert_eq!(f("regedit.exe"), r"C:\Windows\regedit.exe");
         assert_eq!(f("powershell"), r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
         assert_eq!(f("pwsh"), r"C:\Program Files\PowerShell\7\pwsh.exe");
         // a folder is only asked for when the name needs it
@@ -328,6 +330,7 @@ mod tests {
         // the real folders come from Windows: the tools are found where it says
         assert!(std::path::Path::new(&system_program("reg")).is_file(), "{}", system_program("reg"));
         assert!(std::path::Path::new(&system_program("explorer.exe")).is_file());
+        assert!(std::path::Path::new(&system_program("regedit.exe")).is_file(), "{}", system_program("regedit.exe"));
         assert!(std::path::Path::new(&super::windows_dir()).is_dir(), "{}", super::windows_dir());
         assert!(std::path::Path::new(&super::program_files_dir()).is_dir(), "{}", super::program_files_dir());
         assert!(std::path::Path::new(&super::program_data_dir()).is_dir(), "{}", super::program_data_dir());

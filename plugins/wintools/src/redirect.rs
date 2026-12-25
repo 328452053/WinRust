@@ -2,10 +2,10 @@
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
-    Storage::FileSystem::SearchPathW,
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
+use winrust_common::{assoc::WT_REPLACES, launch};
 
 #[derive(PartialEq, Debug)]
 pub enum To {
@@ -15,21 +15,139 @@ pub enum To {
     Exit,
 }
 
-/// The Windows program `tool` stands for, if any. cmd hands a name on as it was typed: "regedit /s x.reg" comes without
-/// a folder and ".exe".
+/// Canonical redirected Windows executable name for `tool`, if it is one of [`WT_REPLACES`].
+fn allowed_exe(tool: &str) -> Option<&'static str> {
+    let name = tool.rsplit(['\\', '/']).next()?;
+    WT_REPLACES.into_iter().find(|&exe| {
+        name.eq_ignore_ascii_case(exe) || exe.strip_suffix(".exe").is_some_and(|stem| name.eq_ignore_ascii_case(stem))
+    })
+}
+
+/// The Windows program `tool` stands for, if it is one of the redirected tools ([`WT_REPLACES`]).
+/// cmd hands a name on as it was typed: "regedit /s x.reg" comes without a folder and ".exe".
 pub fn program(tool: &str) -> Option<String> {
-    let name = tool.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
-    match name.as_str() {
-        "notepad" | "calc" | "regedit" | "mmc" | "wmplayer" => Some(format!("{tool}.exe")),
-        _ => name.ends_with(".exe").then(|| tool.to_string()),
+    let exe = allowed_exe(tool)?;
+    let name = tool.rsplit(['\\', '/']).next()?;
+    Some(if name.eq_ignore_ascii_case(exe) { tool.to_string() } else { format!("{tool}.exe") })
+}
+
+struct TrustedDirs {
+    windows: String,
+    system32: String,
+    syswow64: Option<String>,
+    program_files: String,
+    program_files_x86: Option<String>,
+}
+
+impl TrustedDirs {
+    fn system() -> Self {
+        Self {
+            windows: launch::windows_dir(),
+            system32: launch::system32_dir(),
+            syswow64: launch::syswow64_dir(),
+            program_files: launch::program_files_dir(),
+            program_files_x86: launch::program_files_x86_dir(),
+        }
     }
 }
 
-/// `program` with its folder: CreateProcess looks a bare name up in the current folder only.
-fn full_path(program: &str) -> String {
-    let mut path = [0u16; 1024];
-    let n = if program.contains(['\\', '/']) { 0 } else { unsafe { SearchPathW(null(), w(program).as_ptr(), w(".exe").as_ptr(), path.len() as u32, path.as_mut_ptr(), null_mut()) } };
-    if (1..path.len()).contains(&(n as usize)) { from_w(&path) } else { program.to_string() }
+/// Trusted Windows paths for a redirected executable, in resolution order for bare names.
+fn trusted_candidates(exe: &str, dirs: &TrustedDirs) -> Vec<String> {
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<String>, dir: &str, name: &str| {
+        let dir = dir.trim_end_matches(['\\', '/']);
+        if !dir.is_empty() {
+            out.push(format!(r"{dir}\{name}"));
+        }
+    };
+    match exe {
+        "notepad.exe" => {
+            push(&mut out, &dirs.system32, "notepad.exe");
+            push(&mut out, &dirs.windows, "notepad.exe");
+            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "notepad.exe"); }
+        }
+        "calc.exe" => {
+            push(&mut out, &dirs.system32, "calc.exe");
+            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "calc.exe"); }
+        }
+        "regedit.exe" => {
+            push(&mut out, &dirs.windows, "regedit.exe");
+            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "regedit.exe"); }
+            push(&mut out, &dirs.system32, "regedit.exe");
+        }
+        "mmc.exe" => {
+            push(&mut out, &dirs.system32, "mmc.exe");
+            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "mmc.exe"); }
+        }
+        "wmplayer.exe" => {
+            let pf = dirs.program_files.trim_end_matches(['\\', '/']);
+            if !pf.is_empty() {
+                out.push(format!(r"{pf}\Windows Media Player\wmplayer.exe"));
+            }
+            if let Some(pf86) = dirs.program_files_x86.as_deref().map(|d| d.trim_end_matches(['\\', '/'])).filter(|d| !d.is_empty()) {
+                out.push(format!(r"{pf86}\Windows Media Player\wmplayer.exe"));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+fn normalize_win_path(path: &str) -> Option<String> {
+    let p = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if p.starts_with(r"\\") || p.starts_with("//") {
+        return None;
+    }
+    let mut out = String::with_capacity(p.len());
+    let mut prev_sep = false;
+    for ch in p.chars() {
+        let ch = if ch == '/' { '\\' } else { ch };
+        if ch == '\\' {
+            if !prev_sep { out.push('\\'); }
+            prev_sep = true;
+        } else {
+            out.push(ch);
+            prev_sep = false;
+        }
+    }
+    Some(out)
+}
+
+fn full_path_with(program: &str, dirs: &TrustedDirs, is_file: impl Fn(&str) -> bool) -> Option<String> {
+    let exe = allowed_exe(program)?;
+    let candidates = trusted_candidates(exe, dirs);
+    if !program.contains(['\\', '/', ':']) {
+        return candidates.iter().find(|p| is_file(p)).cloned().or_else(|| candidates.into_iter().next());
+    }
+    let mut normalized = normalize_win_path(program)?;
+    let name = normalized.rsplit('\\').next()?;
+    if !name.eq_ignore_ascii_case(exe) {
+        normalized.push_str(".exe");
+    }
+    if let Some(found) = candidates.iter().find(|c| normalized.eq_ignore_ascii_case(c)) {
+        return Some(found.clone());
+    }
+    // 32-bit processes may invoke 64-bit System32 tools via <Windows>\Sysnative\<exe>; map to System32.
+    if matches!(exe, "notepad.exe" | "calc.exe" | "mmc.exe") {
+        let win = dirs.windows.trim_end_matches(['\\', '/']);
+        let sys32 = dirs.system32.trim_end_matches(['\\', '/']);
+        if !win.is_empty() && !sys32.is_empty() && normalized.eq_ignore_ascii_case(&format!(r"{win}\Sysnative\{exe}")) {
+            return Some(format!(r"{sys32}\{exe}"));
+        }
+    }
+    None
+}
+
+/// Trusted Windows path for a redirected tool: never searches CWD or `%PATH%`, and rejects untrusted folders.
+fn full_path(program: &str) -> Option<String> {
+    let exe = allowed_exe(program)?;
+    if !program.contains(['\\', '/', ':']) && exe != "wmplayer.exe" {
+        let primary = launch::system_program(exe);
+        if std::path::Path::new(&primary).is_file() {
+            return Some(primary);
+        }
+    }
+    full_path_with(program, &TrustedDirs::system(), |p| std::path::Path::new(p).is_file())
 }
 
 pub fn route(program: &str, args: &[String]) -> To {
@@ -103,6 +221,9 @@ fn run_and_wait(verb: &str, exe: &str, args: &str, show: i32) -> Result<u32, u32
 
 /// Starts the real program with the same command line. A process created for debugging skips IFEO.
 pub fn pass_through(program: &str) {
+    let Some(resolved) = full_path(program) else {
+        std::process::exit(ERROR_ACCESS_DENIED as i32);
+    };
     let line = unsafe {
         let p = GetCommandLineW();
         let n = (0..).take_while(|&i| *p.add(i) != 0).count();
@@ -114,7 +235,7 @@ pub fn pass_through(program: &str) {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(w(&full_path(program)).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
+        if CreateProcessW(w(&resolved).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
             DebugSetProcessKillOnExit(0);
             DebugActiveProcessStop(pi.dwProcessId);
             CloseHandle(pi.hThread);
@@ -149,14 +270,140 @@ mod tests {
         assert_eq!(run_and_wait("open", &missing.display().to_string(), "", SW_HIDE), Err(ERROR_FILE_NOT_FOUND));
     }
 
+    fn fake_dirs() -> TrustedDirs {
+        TrustedDirs {
+            windows: r"C:\Windows".into(),
+            system32: r"C:\Windows\System32".into(),
+            syswow64: Some(r"C:\Windows\SysWOW64".into()),
+            program_files: r"C:\Program Files".into(),
+            program_files_x86: Some(r"C:\Program Files (x86)".into()),
+        }
+    }
+
     #[test]
     fn a_name_typed_without_its_ending_is_the_program() {
         assert_eq!(program("regedit").as_deref(), Some("regedit.exe"));
         assert_eq!(program(r"C:\Windows\Regedit").as_deref(), Some(r"C:\Windows\Regedit.exe"));
         assert_eq!(program("MMC.EXE").as_deref(), Some("MMC.EXE"));
+        assert_eq!(program("notepad").as_deref(), Some("notepad.exe"));
+        assert_eq!(program("NOTEPAD.EXE").as_deref(), Some("NOTEPAD.EXE"));
+        assert_eq!(program("calc").as_deref(), Some("calc.exe"));
+        assert_eq!(program("Calc.Exe").as_deref(), Some("Calc.Exe"));
+        assert_eq!(program("wmplayer").as_deref(), Some("wmplayer.exe"));
+        assert_eq!(program(r"C:\Program Files\Windows Media Player\wmplayer.exe").as_deref(), Some(r"C:\Program Files\Windows Media Player\wmplayer.exe"));
         assert_eq!(program("events"), None);
-        assert!(full_path("cmd.exe").to_lowercase().ends_with(r"\system32\cmd.exe"));
-        assert_eq!(full_path(r"C:\x\cmd.exe"), r"C:\x\cmd.exe");
+    }
+
+    #[test]
+    fn arbitrary_executables_are_rejected_by_program_and_full_path() {
+        for bad in [
+            r"C:\Users\me\evil.exe",
+            "evil.exe",
+            "cmd.exe",
+            "powershell.exe",
+            r"C:\Windows\System32\cmd.exe",
+            r"C:\x\cmd.exe",
+            "C:regedit.exe",
+            "notepad.exe ",
+            "notepad.exe.",
+            "notepad.exe:stream",
+            "",
+        ] {
+            assert_eq!(program(bad), None, "{bad} must not be treated as a redirected program");
+            assert_eq!(full_path(bad), None, "{bad} must not resolve to a pass-through target");
+        }
+    }
+
+    #[test]
+    fn full_path_resolves_only_trusted_windows_locations() {
+        let dirs = fake_dirs();
+        let all_exist = |_: &str| true;
+        assert_eq!(full_path_with("notepad", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\notepad.exe"));
+        assert_eq!(full_path_with("calc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\calc.exe"));
+        assert_eq!(full_path_with("regedit", &dirs, all_exist).as_deref(), Some(r"C:\Windows\regedit.exe"));
+        assert_eq!(full_path_with("MMC.EXE", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\mmc.exe"));
+        assert_eq!(full_path_with("wmplayer", &dirs, all_exist).as_deref(), Some(r"C:\Program Files\Windows Media Player\wmplayer.exe"));
+        // Falls back to Program Files (x86) when 64-bit Windows Media Player is absent
+        assert_eq!(
+            full_path_with("wmplayer.exe", &dirs, |p| p.contains("(x86)")).as_deref(),
+            Some(r"C:\Program Files (x86)\Windows Media Player\wmplayer.exe")
+        );
+
+        // Trusted explicit paths (including SysWOW64, Sysnative, forward slashes, \\?\, missing .exe)
+        assert_eq!(full_path_with(r"C:\Windows\Regedit", &dirs, all_exist).as_deref(), Some(r"C:\Windows\regedit.exe"));
+        assert_eq!(full_path_with(r"C:\Windows\SysWOW64\regedit.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\SysWOW64\regedit.exe"));
+        assert_eq!(full_path_with(r"C:\Windows\notepad.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\notepad.exe"));
+        assert_eq!(full_path_with(r"C:/Windows/System32/mmc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\mmc.exe"));
+        assert_eq!(full_path_with(r"\\?\C:\Windows\System32\calc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\calc.exe"));
+        assert_eq!(full_path_with(r"C:\Windows\Sysnative\mmc.exe", &dirs, all_exist).as_deref(), Some(r"C:\Windows\System32\mmc.exe"));
+        assert_eq!(
+            full_path_with(r"C:\Program Files (x86)\Windows Media Player\wmplayer.exe", &dirs, all_exist).as_deref(),
+            Some(r"C:\Program Files (x86)\Windows Media Player\wmplayer.exe")
+        );
+
+        // Untrusted directories with an allowlisted basename must be refused
+        for untrusted in [
+            r"C:\Users\attacker\regedit.exe",
+            r"C:\Users\attacker\mmc.exe",
+            r"C:\Users\attacker\notepad",
+            r"C:\Windows\Temp\regedit.exe",
+            r"C:\Windows\..\Users\attacker\regedit.exe",
+            r"C:\Program Files\Evil\wmplayer.exe",
+            r".\regedit.exe",
+            r"..\mmc.exe",
+            r"\\attacker\share\regedit.exe",
+            r"\\?\UNC\attacker\share\regedit.exe",
+        ] {
+            assert_eq!(full_path_with(untrusted, &dirs, all_exist), None, "{untrusted} must be rejected");
+        }
+    }
+
+    #[test]
+    fn bare_names_ignore_planted_binaries_in_cwd() {
+        struct RestoreDir(std::path::PathBuf, std::path::PathBuf);
+        impl Drop for RestoreDir {
+            fn drop(&mut self) {
+                let _ = std::env::set_current_dir(&self.0);
+                let _ = std::fs::remove_dir_all(&self.1);
+            }
+        }
+        let orig = std::env::current_dir().unwrap();
+        let tmp = std::env::temp_dir().join(format!("wintools-cwd-plant-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let _guard = RestoreDir(orig, tmp.clone());
+        for exe in WT_REPLACES {
+            std::fs::write(tmp.join(exe), b"planted").unwrap();
+        }
+        std::env::set_current_dir(&tmp).unwrap();
+
+        let tmp_lower = tmp.display().to_string().to_lowercase();
+        let win_lower = launch::windows_dir().to_lowercase();
+        let pf_lower = launch::program_files_dir().to_lowercase();
+        for (input, expected_prefix) in [
+            ("notepad", &win_lower),
+            ("notepad.exe", &win_lower),
+            ("calc", &win_lower),
+            ("calc.exe", &win_lower),
+            ("regedit", &win_lower),
+            ("regedit.exe", &win_lower),
+            ("mmc", &win_lower),
+            ("mmc.exe", &win_lower),
+            ("wmplayer", &pf_lower),
+            ("wmplayer.exe", &pf_lower),
+        ] {
+            let resolved = full_path(input).unwrap_or_else(|| panic!("{input} should resolve"));
+            let resolved_lower = resolved.to_lowercase();
+            assert!(!resolved_lower.starts_with(&tmp_lower), "{input} resolved to planted CWD file: {resolved}");
+            assert!(
+                resolved_lower.starts_with(expected_prefix)
+                    || launch::program_files_x86_dir().is_some_and(|p| resolved_lower.starts_with(&p.to_lowercase())),
+                "{input} resolved outside trusted Windows directory: {resolved}"
+            );
+        }
+        assert!(std::path::Path::new(&full_path("regedit").unwrap()).is_file());
+        assert!(std::path::Path::new(&full_path("notepad").unwrap()).is_file());
+        assert!(std::path::Path::new(&full_path("calc").unwrap()).is_file());
+        assert!(std::path::Path::new(&full_path("mmc").unwrap()).is_file());
     }
 
     #[test]
@@ -165,6 +412,8 @@ mod tests {
         let sys = r"C:\Windows\System32\";
         assert_eq!(r(&format!("{sys}NOTEPAD.EXE"), &["C:\\my", "file.txt"]), To::Tool("notepad", Some("C:\\my file.txt".into())));
         assert_eq!(r("notepad.exe", &["/p", "a.txt"]), To::Windows);
+        assert_eq!(r("calc.exe", &[]), To::Tool("calc", None));
+        assert_eq!(r(&format!("{sys}CALC.EXE"), &[]), To::Tool("calc", None));
         assert_eq!(r("regedit.exe", &[]), To::Tool("regedit", None));
         assert_eq!(r("regedit.exe", &["/s", "x.reg"]), To::Windows);
         assert_eq!(r("mmc.exe", &[&format!("{sys}devmgmt.msc")]), To::Tool("devices", None));
