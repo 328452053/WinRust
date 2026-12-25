@@ -28,7 +28,7 @@ pub fn run(path: Option<PathBuf>) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     g::start();
-    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor"), 900, 580, proc, MAIN, 0);
+    let h = window("wintools-player", t!("Плеер", "Player", tw: "媒體播放器", uk: "Плеєр", es: "Reproductor", fr: "Lecteur", de: "Player", tr: "Oynatıcı"), 900, 580, proc, MAIN, 0);
     if let Some(p) = path {
         open_all(h, vec![p]);
     }
