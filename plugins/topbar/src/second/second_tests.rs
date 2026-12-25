@@ -344,3 +344,24 @@ fn the_clock_is_measured_again_only_when_its_key_changes() {
     assert_eq!(width(&mut cache, key(1.75, 23, "Segoe UI", "10:00")), 73);
     assert_eq!(measured.get(), 5);
 }
+
+#[test]
+fn widgets_sit_left_of_the_tray_and_are_no_button() {
+    const W: i32 = 1920;
+    for (tray, clock) in [(true, true), (true, false), (false, true), (false, false)] {
+        let at = format!("tray {tray} clock {clock}");
+        let plain = Side::new(tray, clock, 2, 96, 28);
+        let side = plain.with_widgets(150);
+        assert_eq!(side.width(), plain.width() + 150, "{at}: the buttons leave them room");
+        let (left, right) = (side.widgets_x(W), W - plain.width());
+        assert_eq!(right - left, 150, "{at}");
+        assert_eq!(side.hit(W, left - 1), None, "{at}: the buttons' side");
+        for x in [left, right - 1] {
+            assert_eq!(side.hit(W, x), Some(NONE), "{at}: a widget");
+        }
+        for x in right..W {
+            assert_eq!(side.hit(W, x), plain.hit(W, x), "{at}: the tray and the clock stay in place at {x}");
+        }
+    }
+    assert_eq!(Side::new(false, false, 0, 96, 28).with_widgets(-5).width(), 0);
+}

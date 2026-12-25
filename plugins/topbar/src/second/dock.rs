@@ -18,6 +18,7 @@ pub(crate) struct Hides {
     pub(crate) start: bool,
     pub(crate) tray: bool,
     pub(crate) clock: bool,
+    pub(crate) widgets: bool,
 }
 
 /// What a dock keeps between two frames: its hover fades, its last click, and the window last seen under it.
@@ -68,6 +69,7 @@ unsafe fn with_cells<R>(mon: isize, f: impl FnOnce(&[usize]) -> R) -> R {
         start: crate::opt(crate::Opt::SecondNoStart) != 0,
         tray: crate::opt(crate::Opt::SecondNoTray) != 0,
         clock: crate::opt(crate::Opt::SecondNoClock) != 0,
+        widgets: crate::opt(crate::Opt::SecondNoWidgets) != 0,
     };
     let mine: Vec<Btn> = BTNS.with_borrow(|b| list.iter().filter_map(|&i| b.get(i).cloned()).collect());
     let n = PRIMARY_N.replace(mine.len());

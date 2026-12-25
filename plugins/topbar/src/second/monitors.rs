@@ -248,6 +248,13 @@ pub(crate) unsafe fn invalidate() {
     }
 }
 
+/// A widget's text changed: the bars and docks that show them are painted again.
+pub(crate) unsafe fn invalidate_widgets() {
+    if crate::opt(crate::Opt::SecondNoWidgets) == 0 {
+        invalidate();
+    }
+}
+
 /// Removes the bars and gives their strips back.
 pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {

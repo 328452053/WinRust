@@ -134,6 +134,10 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
 
+    if side.widgets_w > 0 {
+        crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot);
+    }
+
     present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd));
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);

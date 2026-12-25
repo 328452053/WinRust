@@ -14,8 +14,8 @@ pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left:
     (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
 }
 
-/// The right group of a bar: the tray (the chevron, then `icons` cells `cell` px wide) and the clock (`clock_w` px), either
-/// of them hidden by its setting (topbar-second-no-tray.txt, topbar-second-no-clock.txt). Plain numbers in this bar's
+/// The right group of a bar: the widgets (`widgets_w` px), the tray (the chevron, then `icons` cells `cell` px wide) and the
+/// clock (`clock_w` px), each hidden by its setting (topbar-second-no-widgets.txt, -no-tray.txt, -no-clock.txt). Plain numbers in this bar's
 /// pixels, so the slots, the hit test, the paint and the tray's icon rectangles all place it the same way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Side {
@@ -24,16 +24,21 @@ pub(super) struct Side {
     pub(super) icons: usize, // the tray icons shown: 0 with the tray hidden
     pub(super) clock_w: i32, // 0 with the clock hidden: the tray then meets the bar's right edge
     pub(super) cell: i32,
+    pub(super) widgets_w: i32, // 0 without widgets
 }
 
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1) }
+        Side { tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
     }
 
-    /// The room the row of buttons leaves free on the right: the clock, the chevron and the icons shown, 0 with both hidden.
+    pub(super) fn with_widgets(self, widgets_w: i32) -> Side {
+        Side { widgets_w: widgets_w.max(0), ..self }
+    }
+
+    /// The room the row of buttons leaves free on the right: the clock, the chevron, the icons shown and the widgets, 0 with all hidden.
     pub(super) fn width(&self) -> i32 {
-        self.clock_w + if self.tray { (self.icons as i32 + 1) * self.cell } else { 0 }
+        self.widgets_w + self.clock_w + if self.tray { (self.icons as i32 + 1) * self.cell } else { 0 }
     }
 
     /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
@@ -41,14 +46,19 @@ impl Side {
         width - self.clock_w - (self.icons as i32 + 1 - k as i32) * self.cell
     }
 
-    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, NONE right of the last cell when no clock follows,
+    /// Left edge of the widgets, the leftmost of the group.
+    pub(super) fn widgets_x(&self, width: i32) -> i32 {
+        width - self.width()
+    }
+
+    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, NONE on the widgets and right of the last cell when no clock follows,
     /// None left of the group (all of the bar when nothing is shown there): the buttons' side.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
         if self.clock && x >= width - self.clock_w {
             return Some(CLOCK);
         }
         if !self.tray || x < self.tray_x(width, 0) {
-            return None;
+            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then_some(NONE); // a widget is no button
         }
         Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
             0 => CHEV,
@@ -115,7 +125,8 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let shown = if tray { icons(hwnd) } else { Vec::new() };
     let clock = crate::opt(crate::Opt::SecondNoClock) == 0;
     let width = if clock { clock_w() } else { 0 };
-    (Side::new(tray, clock, shown.len(), width, sc(TRAY_W)), shown)
+    let widgets = if crate::opt(crate::Opt::SecondNoWidgets) == 0 { crate::widgets::width() } else { 0 };
+    (Side::new(tray, clock, shown.len(), width, sc(TRAY_W)).with_widgets(widgets), shown)
 }
 
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.

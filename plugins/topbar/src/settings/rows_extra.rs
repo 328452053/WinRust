@@ -70,6 +70,10 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
                 flip(Opt::SecondNoClock);
                 second::invalidate();
             }),
+            toggle(t!("Виджеты на других мониторах", "Widgets on other monitors", ja: "他のモニターのウィジェット", pt: "Widgets nos outros monitores", zh: "其他显示器上的小组件", cs: "Widgety na ostatních monitorech", es: "Widgets en los demás monitores", de: "Widgets auf den anderen Monitoren", fr: "Widgets sur les autres écrans", tr: "Diğer ekranlarda araçlar", tw: "其他顯示器上的小工具", ko: "다른 모니터의 위젯", uk: "Віджети на інших моніторах"), crate::opt(Opt::SecondNoWidgets) == 0, || {
+                flip(Opt::SecondNoWidgets);
+                second::invalidate();
+            }),
         ]);
     }
     v.push(toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())));
