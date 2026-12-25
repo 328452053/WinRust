@@ -16,9 +16,10 @@ pub(super) unsafe fn place(hwnd: HWND) {
     apply_opacity(hwnd);
     let [mx, my, mr, mb] = barmon::rect();
     let (cx, cy) = (mr - mx, mb - my);
-    // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved
+    // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved (one that
+    // is unplugged or has another size now does not: its old size would go to the windows of the nearest monitor)
     let old = BAR_SCREEN.get();
-    if old[2] > old[0] && old != [mx, my, mr, mb] {
+    if old[2] > old[0] && old != [mx, my, mr, mb] && barmon::all().iter().any(|m| m.1 == old) {
         set_work_area(RECT { left: old[0], top: old[1], right: old[2], bottom: old[3] });
     }
     let mut ab: APPBARDATA = zeroed();
