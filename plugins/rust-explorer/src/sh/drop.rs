@@ -50,7 +50,8 @@ impl DropT {
         // an item that is being dragged is no target for itself
         let row = row.filter(|d| !self.dragged.borrow().iter().any(|p| p == d.path()));
         self.light(if row.is_some() { i } else { -1 });
-        if crate::in_zip() { return None; } // nothing can be dropped into an archive
+        // nothing can be dropped into an archive, nor beside search hits: they are in many folders
+        if crate::in_zip() || (row.is_none() && crate::ui::searching()) { return None; }
         row.or_else(|| {
             let dir = crate::cur_dir();
             (!crate::this_pc(&dir)).then_some(DropAt::Folder(dir))
