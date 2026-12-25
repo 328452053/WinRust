@@ -80,6 +80,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                             a.show_all = true;
                         }
                         a.scroll = 0;
+                        a.query.clear(); // what was typed before would filter the page that was asked for
                         a.armed_reset = false; // it was armed for the page shown before
                     });
                     InvalidateRect(hwnd, null(), 0);
