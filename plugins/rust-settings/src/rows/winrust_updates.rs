@@ -58,6 +58,7 @@ pub(crate) fn maybe_auto_check_winrust() {
 }
 
 pub(crate) fn check_winrust_unelevated() {
+    let known = current_wr_state().latest;
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -68,7 +69,7 @@ pub(crate) fn check_winrust_unelevated() {
             is_error: false,
             prog_label: None,
             prog_pct: 0,
-            latest: g.as_ref().and_then(|c| c.latest.clone()),
+            latest: known.clone(),
             note: t!("Проверка обновлений…", "Checking for updates…", ja: "更新を確認中…", pt: "Verificando atualizações…", zh: "正在检查更新…", es: "Buscando actualizaciones…", de: "Nach Updates wird gesucht…", fr: "Recherche de mises à jour…", tr: "Güncellemeler denetleniyor…", tw: "正在檢查更新…", ko: "업데이트 확인 중…", uk: "Перевірка оновлень…").into(),
         });
     }
@@ -98,7 +99,7 @@ pub(crate) fn check_winrust_unelevated() {
                 is_error: true,
                 prog_label: None,
                 prog_pct: 0,
-                latest: None,
+                latest: known, // offline for a moment: the update found before is still there
                 note: e,
             },
         };
