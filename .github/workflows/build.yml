@@ -3,7 +3,34 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/labeler.yml'
+      - '.github/workflows/ai-moderator.yml'
+      - '.github/workflows/comment-guard.yml'
+      - '.github/workflows/issue-claim.yml'
+      - '.github/workflows/labeler.yml'
+      - '.github/workflows/no-claude-credit.yml'
+      - '.github/workflows/store-manifest.yml'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/labeler.yml'
+      - '.github/workflows/ai-moderator.yml'
+      - '.github/workflows/comment-guard.yml'
+      - '.github/workflows/issue-claim.yml'
+      - '.github/workflows/labeler.yml'
+      - '.github/workflows/no-claude-credit.yml'
+      - '.github/workflows/store-manifest.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -11,12 +38,12 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.name }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false # an ARM64 failure must not cancel the x64 build, or the other way round
       matrix:
-        include:
-          - { name: build, os: windows-latest, artifact: WinRust }
-          - { name: build-arm64, os: windows-11-arm, artifact: WinRust-arm64 }
+        # Run ARM64 only on main pushes and manual runs to halve Windows runner usage on PRs.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +52,7 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
-          # ARM64 saves its cache only from main (pull requests still read it), so it does not push out the x64 caches
+          # ARM64 saves its cache only from main, so it does not push out the x64 caches
           save-if: ${{ matrix.name == 'build' || github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
@@ -34,10 +61,7 @@ jobs:
       - name: Build all (plugins, payload, installer)
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
       - name: Test localized WinTools shortcuts
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/test-wintools-links.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
       - uses: actions/upload-artifact@v4

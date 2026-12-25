@@ -6,12 +6,17 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
+concurrency:
+  group: no-claude-credit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read
 
 jobs:
   no-claude-credit:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - env:
