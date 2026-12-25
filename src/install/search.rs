@@ -115,13 +115,13 @@ pub(crate) fn install() -> Result<(), String> {
         } else {
             run(dst.to_str().unwrap(), &["--autostart"])?; // fallback: Run key
         }
+        // Before the launcher starts: it looks for the SearchHost block only then. Started first, a first install left it
+        // without its guard, and Windows' search ran on until the next sign-in.
+        let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
         // with the desktop user's normal token (launch::program): started from here it would inherit admin rights, and
-        // every file opened from search would run elevated too.
+        // every file opened from search would run elevated too. Also after a failed block: an update keeps its launcher.
         let _ = winrust_common::launch::program(&dst.to_string_lossy());
-        if !keep {
-            block_windows_search(&j)?;
-        }
-        Ok(())
+        blocked
     })
 }
 
