@@ -39,6 +39,8 @@ const CARD_GAP: i32 = 12;
 pub(crate) fn current_view() -> TopbarView { VIEW.get() }
 pub(crate) fn is_home() -> bool { VIEW.get() == TopbarView::Home }
 pub(crate) fn open_bar_menu() { VIEW.set(TopbarView::BarMenu); }
+pub(crate) fn go_cards() { VIEW.set(TopbarView::Home); }
+/// One level up: the bar menu's editor is opened from "Theme & editors".
 pub(crate) fn close_view() { VIEW.set(if VIEW.get() == TopbarView::BarMenu { TopbarView::More } else { TopbarView::Home }); }
 
 fn island_pill() -> (bool, &'static str) {

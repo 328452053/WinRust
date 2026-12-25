@@ -140,7 +140,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
                     security::close_view();
-                    topbar_opts::close_view();
+                    topbar_opts::go_cards();
                     go_home(hwnd);
                 }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),
