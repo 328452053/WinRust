@@ -61,6 +61,22 @@ fn a_tree_is_copied_and_packed_with_both_names() {
 }
 
 #[test]
+fn delete_walk_counts_each_file_by_its_own_size() {
+    let d = dir("delsize");
+    create_dir_all(d.0.join("sub")).unwrap();
+    put(&d.0.join("a.txt"), "hello");
+    put(&d.0.join("sub/b.bin"), &"x".repeat(1000));
+    let mut found = vec![];
+    walk_in(&d.0, PathBuf::new(), &mut found, None, true).unwrap();
+    let files: Vec<_> = found.iter().filter(|e| e.2.is_some()).collect();
+    assert_eq!(files.len(), 2);
+    for (p, _, size) in &files {
+        assert_eq!(*size, Some(symlink_metadata(p).unwrap().len()), "{}", p.display());
+    }
+    assert_eq!(found.iter().filter(|e| e.2.is_none()).count(), 2, "the root and its subfolder");
+}
+
+#[test]
 fn a_broken_name_is_never_taken_for_its_neighbour() {
     let d = dir("half");
     let bad = d.0.join(OsString::from_wide(&[b'a' as u16, 0xD83D]));
