@@ -93,12 +93,25 @@ pub(crate) fn sidebar_tools(inst: &[bool; TOOLS.len()], show_all: bool) -> Vec<T
     TOOLS.iter().copied().filter(|&t| show_all || inst[tool_idx(t)]).collect()
 }
 
-pub(crate) fn accepts_search_char(a: &App) -> bool {
-    a.search_focused && a.recording.is_none()
+/// While a shortcut is recorded, no key types anything.
+pub(crate) fn should_translate_key(a: &App) -> bool {
+    a.recording.is_none()
 }
 
-pub(crate) fn should_translate_key(a: &App, is_sys: bool) -> bool {
-    if is_sys { a.recording.is_none() } else { accepts_search_char(a) }
+/// A character typed in the window goes to the search: Backspace, Ctrl+Backspace (a word) or text. The first letter starts
+/// a search. true: the search changed.
+pub(crate) fn type_char(a: &mut App, c: char) -> bool {
+    if a.recording.is_some() || (!a.search_focused && (c.is_control() || c.is_whitespace())) {
+        return false;
+    }
+    match c {
+        '\x08' => _ = a.query.pop(),
+        '\x7F' => a.query.truncate(a.query.trim_end().rfind(' ').map_or(0, |i| i + 1)),
+        c if c.is_control() => return false,
+        c => if a.query.chars().count() < 48 { a.query.push(c); },
+    }
+    a.scroll = 0;
+    true
 }
 
 pub(crate) fn step_search_anim(current: f32, focused: bool, step: f32) -> (f32, bool) {
@@ -338,19 +351,21 @@ mod tests {
     }
 
     #[test]
-    fn search_char_requires_focus_and_not_recording() {
+    fn typing_goes_to_the_search_but_not_while_recording() {
         let mut a = App::default();
-        assert!(!accepts_search_char(&a));
-        assert!(!should_translate_key(&a, false));
-        assert!(should_translate_key(&a, true));
+        assert!(should_translate_key(&a));
+        assert!(!type_char(&mut a, ' ') && !type_char(&mut a, '\x08') && !type_char(&mut a, '\x16'), "nothing to start a search with");
+        assert!(type_char(&mut a, 'c'), "the first letter starts it");
         a.search_focused = true;
-        assert!(accepts_search_char(&a));
-        assert!(should_translate_key(&a, false));
-        assert!(should_translate_key(&a, true));
+        "lose  tab ".chars().for_each(|c| assert!(type_char(&mut a, c)));
+        assert!(!type_char(&mut a, '\r'));
+        assert!(type_char(&mut a, '\x7F') && a.query == "close  ", "{:?}", a.query);
+        assert!(type_char(&mut a, '\x08') && a.query == "close ");
+        assert!(type_char(&mut a, '\x7F') && a.query.is_empty());
+        (0..60).for_each(|_| _ = type_char(&mut a, 'あ'));
+        assert_eq!(a.query.chars().count(), 48, "characters, not bytes");
         a.recording = Some(Action::DiskUp);
-        assert!(!accepts_search_char(&a));
-        assert!(!should_translate_key(&a, false));
-        assert!(!should_translate_key(&a, true));
+        assert!(!should_translate_key(&a) && !type_char(&mut a, 'x'));
     }
 
     #[test]
