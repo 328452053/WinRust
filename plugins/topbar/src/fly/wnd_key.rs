@@ -20,6 +20,28 @@ fn type_char(t: &mut String, c: u32, clip: Option<String>, max: usize) {
     }
 }
 
+/// The whole character a WM_CHAR completes: an emoji comes as two messages, one half of it in each.
+fn typed_char(unit: u16) -> Option<u32> {
+    thread_local!(static FIRST: Cell<Option<u16>> = const { Cell::new(None) });
+    let first = FIRST.take();
+    match unit {
+        0xD800..=0xDBFF => {
+            FIRST.set(Some(unit));
+            None
+        }
+        0xDC00..=0xDFFF => char::decode_utf16([first?, unit]).next()?.ok().map(u32::from),
+        _ => Some(unit.into()),
+    }
+}
+
+#[test]
+fn an_emoji_is_typed_in_two_halves() {
+    assert_eq!(typed_char(b'a'.into()), Some('a' as u32));
+    assert_eq!((typed_char(0xD83D), typed_char(0xDE00)), (None, Some(0x1F600)));
+    assert_eq!(typed_char(0xDE00), None); // a second half alone
+    assert_eq!((typed_char(0xD83D), typed_char(b'b'.into())), (None, Some('b' as u32)));
+}
+
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
@@ -101,7 +123,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_CHAR => {
-            let c = wp as u32;
+            let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
                 return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
             } else if k == Kind::Cal && !CAL_MINI.get() {
