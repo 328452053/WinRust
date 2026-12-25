@@ -117,6 +117,9 @@ fn ask(owner: HWND, title: &str, initial: &str, lines: bool) -> Option<String> {
                 DispatchMessageW(&m);
             }
         }
+        if PROMPT.get() == 0 {
+            PostQuitMessage(0); // the main window was closed from the taskbar meanwhile: its own loop has to end too
+        }
         let r = (PROMPT.get() == 1).then(|| text(edit));
         EnableWindow(owner, 1);
         DestroyWindow(h);
