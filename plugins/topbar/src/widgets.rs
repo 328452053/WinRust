@@ -29,7 +29,7 @@ fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
 }
 
 /// Busy percent of the graphics card as Task Manager counts it: the processes of one engine add up, the busiest engine wins.
-fn gpu_load() -> u32 {
+fn gpu_sample() -> u32 {
     use windows_sys::Win32::System::Performance::*;
     static QUERY: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
     let &Some((query, counter)) = QUERY.get_or_init(|| unsafe {
@@ -61,6 +61,24 @@ fn gpu_load() -> u32 {
     }
 }
 
+/// The GPU percent as the bar shows it: `gpu_sample` runs on a worker, this hands back the last answer. PDH costs
+/// about a millisecond and grows with the number of GPU processes, so the bar's thread must not pay it every second.
+fn gpu_load() -> u32 {
+    static LAST: Mutex<Option<u32>> = Mutex::new(None);
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    cached_sample(&LAST, &BUSY, gpu_sample)
+}
+
+/// Hand back `last`'s cached value while a worker runs `sample` to refresh it; `busy` keeps the refreshes from
+/// overlapping. The same shape as the network widget's `net_octets`: a slow system read stays off the caller's thread.
+fn cached_sample(last: &'static Mutex<Option<u32>>, busy: &'static std::sync::atomic::AtomicBool, sample: impl Fn() -> u32 + Send + 'static) -> u32 {
+    crate::shared::spawn_one(busy, move || {
+        let v = sample();
+        *last.lock().unwrap() = Some(v);
+    });
+    last.lock().unwrap().unwrap_or(0)
+}
+
 /// Instances are "pid_1_luid_A_B_phys_0_eng_3_engtype_3D": one engine is everything after the process id.
 fn busiest_engine(items: impl Iterator<Item = (String, f64)>) -> u32 {
     let mut sum = std::collections::HashMap::new();
@@ -77,6 +95,22 @@ mod gpu_tests {
     fn processes_of_one_engine_add_up() {
         let v = [("pid_1_luid_A_eng_0_engtype_3D", 20.0), ("pid_2_luid_A_eng_0_engtype_3D", 30.0), ("pid_1_luid_A_eng_1_engtype_Copy", 40.0)];
         assert_eq!(super::busiest_engine(v.iter().map(|&(n, x)| (n.to_string(), x))), 50);
+    }
+
+    #[test]
+    fn a_slow_read_is_handed_back_from_the_cache_while_a_worker_fills_it() {
+        static LAST: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+        static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        *LAST.lock().unwrap() = Some(7); // as if an earlier sample had landed
+        let start = std::time::Instant::now();
+        let v = super::cached_sample(&LAST, &BUSY, || { std::thread::sleep(std::time::Duration::from_millis(60)); 9 });
+        assert_eq!(v, 7, "the cached answer, not the slow sample");
+        assert!(start.elapsed() < std::time::Duration::from_millis(60), "the read did not wait for the slow sampler");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while *LAST.lock().unwrap() != Some(9) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*LAST.lock().unwrap(), Some(9), "the worker landed the slow sample in the background");
     }
 }
 
