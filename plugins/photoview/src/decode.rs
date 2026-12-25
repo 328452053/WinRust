@@ -43,7 +43,9 @@ pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
             .GetMetadataQueryReader()
             .and_then(|q| {
                 let mut v = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::default();
-                q.GetMetadataByName(w!("/app1/ifd/{ushort=274}"), &mut v)?;
+                // a JPEG keeps it in its Exif block, a TIFF (a scan, a fax) in the picture's own directory
+                let tiff = dec.GetContainerFormat()? == GUID_ContainerFormatTiff;
+                q.GetMetadataByName(if tiff { w!("/ifd/{ushort=274}") } else { w!("/app1/ifd/{ushort=274}") }, &mut v)?;
                 u16::try_from(&v)
             })
             .unwrap_or(1);
