@@ -104,6 +104,8 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
     }
 }
 
+pub(super) fn rename_label() -> &'static str { t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати") }
+
 /// The switch in the folder menu and in the desktop's View menu (#1425).
 pub(super) fn full_menu_label() -> &'static str {
     t!("Полное меню Windows по правому щелчку", "Show the full Windows menu on right-click", ja: "右クリックで Windows の完全なメニューを表示", pt: "Mostrar o menu completo do Windows ao clicar com o botão direito", zh: "右键单击时显示完整的 Windows 菜单", es: "Mostrar el menú completo de Windows al hacer clic derecho", de: "Beim Rechtsklick das vollständige Windows-Menü anzeigen", fr: "Afficher le menu Windows complet au clic droit", tr: "Sağ tıklamada tam Windows menüsünü göster", tw: "按一下滑鼠右鍵時顯示完整的 Windows 功能表", ko: "마우스 오른쪽 단추를 클릭하면 전체 Windows 메뉴 표시", uk: "Повне меню Windows за правим клацанням")
@@ -166,8 +168,8 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if paths.iter().all(|p| p.is_file() && jobs::is_archive(p)) {
         extra.insert(0, (MENU_EXTRACT, t!("Извлечь сюда", "Extract here", ja: "ここに展開", pt: "Extrair aqui", zh: "解压到此处", es: "Extraer aquí", de: "Hier entpacken", fr: "Extraire ici", tr: "Buraya çıkar", tw: "解壓縮至此處", uk: "Розпакувати сюди")));
     }
-    // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same edit box as F2
-    if paths.len() == 1 { extra.push((MENU_RENAME, t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати"))); }
+    // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
+    if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола"))); } }
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
@@ -238,14 +240,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_PS_ADMIN)) => open_admin(h, here, true),
         Ok(sh::MenuChoice::Custom(MENU_CODE)) => open_code(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
-        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => unsafe {
-            let (list, ..) = selected();
-            let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
-            if i >= 0 {
-                SetFocus(list);
-                put(list, LVM_EDITLABELW, i as usize, 0);
-            }
-        },
+        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
             let dest = jobs::free_name(own, &format!("{base}.zip"), false);

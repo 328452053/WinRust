@@ -7,6 +7,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `actions/` | open, new, rename, paste, properties and ZIP handling (`mod.rs`, submodules). |
 | `appchooser/` | the "Choose an app" window of "Open with…" (#667): search field, handlers + Start menu programs, "Browse…" last. |
 | `ask_delete.rs` | the question before files go to the Recycle Bin, switched by Windows' own setting (#1931). |
+| `batch_rename/` | Rename (F2, toolbar, menus): the name box on one item, a window for several (`mod.rs`, `dialog.rs`; pure: `plan.rs` new names and conflicts, `steps.rs` order and swaps). |
 | `checksum.rs` | "SHA-256 checksum" of one file: progress, result and the comparison with the checksum on the clipboard, in one task dialog on its own thread. |
 | `clipcue.rs` | the cue on files waiting on the clipboard (#681): cut = dimmed icon, copy = outline. |
 | `desk/` | desktop icon layout, drag-and-drop and Wallpaper Engine host. |

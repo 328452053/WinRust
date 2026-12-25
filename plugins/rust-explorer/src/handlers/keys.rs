@@ -100,9 +100,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
-                if let Some(i) = rename_row(list) { put(list, LVM_EDITLABELW, i, 0); }
-            }
+            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
                 delete_in_background(h, &paths);
             }

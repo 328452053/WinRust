@@ -52,6 +52,12 @@ pub(super) fn rename_position(h: HWND, old: &str, new: &str) {
     if let Err(e) = Store::local().and_then(|s| s.rename_position(old, new)) { report(h, e); }
 }
 
+/// The icons of a batch rename keep their cells: one new layout for all of them.
+pub(super) fn rename_positions(h: HWND, names: &[(String, String)]) {
+    if names.is_empty() { return; }
+    if let Err(e) = Store::local().and_then(|s| s.rename_positions(names)) { report(h, e); }
+}
+
 pub(super) fn add_positions(list: HWND, entries: &[(String, (i32, i32))], stale: Option<&str>) {
     if let Err(e) = Store::local().and_then(|s| s.add_positions(entries, stale)) { report(unsafe { GetParent(list) }, e); }
 }
@@ -168,6 +174,17 @@ mod tests {
             fs::rename(&from, from.with_file_name("moved.txt")).unwrap();
             fs::write(&to, b"replacement").unwrap();
             assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate != id));
+        });
+    }
+
+    #[test]
+    fn icons_renamed_together_keep_their_cells_even_when_they_swap_names() {
+        isolated(|s| {
+            s.rename_positions(&[("a".into(), "b".into())]).unwrap(); // no saved layout: nothing to do
+            s.persist("#cell\t100\t100\n0\t0\ta\n0\t100\tb\n0\t200\tgone\n0\t300\tother\n0\t400\tc\n").unwrap();
+            let names = [("a", "b"), ("b", "a"), ("c", "gone"), ("new", "newer")].map(|(old, new)| (old.to_string(), new.to_string()));
+            s.rename_positions(&names).unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some("#cell\t100\t100\n0\t0\tb\n0\t100\ta\n0\t300\tother\n0\t400\tgone\n"));
         });
     }
 

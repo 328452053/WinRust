@@ -2,7 +2,7 @@ use crate::*;
 use crate::exact as fs;
 use super::{UndoAction, run::UndoOutcome};
 
-pub(super) fn already_exists_text(path: &Path) -> String {
+pub(crate) fn already_exists_text(path: &Path) -> String {
     tf!("Уже существует: {}", "Already exists: {}", ja: "既に存在します: {}", pt: "Já existe: {}", zh: "已存在：{}", es: "Ya existe: {}", de: "Bereits vorhanden: {}", fr: "Existe déjà : {}", tr: "Zaten var: {}", tw: "已存在：{}", ko: "이미 있습니다: {}", uk: "Уже існує: {}", path.display())
 }
 
@@ -144,6 +144,28 @@ pub(super) fn move_forward(h: HWND, pairs: &[(PathBuf, PathBuf)]) -> UndoOutcome
     }
 }
 
+/// Several renamed at once go back (`undo`) or forward again; one that cannot stays for the next try.
+pub(super) fn rename_many(h: HWND, pairs: &[(PathBuf, PathBuf)], undo: bool) -> UndoOutcome {
+    let way: Vec<(PathBuf, PathBuf)> = pairs.iter().map(|(orig, now)| if undo { (now.clone(), orig.clone()) } else { (orig.clone(), now.clone()) }).collect();
+    let (at, error) = batch_rename::run(h, &way, false);
+    let (completed, remaining) = sort_renamed(pairs, at, undo);
+    let action = |v: Vec<_>| (!v.is_empty()).then_some(UndoAction::Renames(v));
+    UndoOutcome { remaining: action(remaining), completed: action(completed), error }
+}
+
+type Pairs = Vec<(PathBuf, PathBuf)>;
+
+/// (done, still to do) by where each file is after `rename_many`; both keep the name the file really has.
+fn sort_renamed(pairs: &[(PathBuf, PathBuf)], at: Vec<PathBuf>, undo: bool) -> (Pairs, Pairs) {
+    let (mut done, mut left) = (vec![], vec![]);
+    for ((orig, now), at) in pairs.iter().zip(at) {
+        let home = at == *orig;
+        let pair = (orig.clone(), if home { now.clone() } else { at });
+        if home == undo { done.push(pair) } else { left.push(pair) }
+    }
+    (done, left)
+}
+
 fn copy_forward_one(h: HWND, src: &Path, dst: &Path) -> Step {
     if fs::symlink_metadata(src).is_err() { return Step::Failed(not_found_text(src)); }
     if fs::symlink_metadata(dst).is_ok() { return Step::Failed(already_exists_text(dst)); }
@@ -181,3 +203,14 @@ pub(super) fn copy_forward(h: HWND, pairs: &[(PathBuf, PathBuf)]) -> UndoOutcome
     }
 }
 
+#[cfg(test)]
+#[test]
+fn undone_and_redone_renames_are_sorted_by_where_the_files_are() {
+    let p = |v: &[(&str, &str)]| -> Pairs { v.iter().map(|(a, b)| (a.into(), b.into())).collect() };
+    let batch = p(&[("a", "1"), ("b", "2"), ("c", "3")]);
+    let at = |v: [&str; 3]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+    // undo: a is back, b was locked, c is stuck under a temporary name
+    assert_eq!(sort_renamed(&batch, at(["a", "2", "~c"]), true), (p(&[("a", "1")]), p(&[("b", "2"), ("c", "~c")])));
+    // redo: b was locked and keeps its place in the redo list
+    assert_eq!(sort_renamed(&batch, at(["1", "b", "3"]), false), (p(&[("a", "1"), ("c", "3")]), p(&[("b", "2")])));
+}

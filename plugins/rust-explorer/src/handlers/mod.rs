@@ -152,13 +152,11 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
-                let (list, dir, paths) = selected();
+                let (_, dir, paths) = selected();
                 match wp {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
-                    13 if !this_pc(&dir) && !in_zip() => {
-                        if let Some(i) = rename_row(list) { SetFocus(list); put(list, LVM_EDITLABELW, i, 0); }
-                    }
+                    13 if !this_pc(&dir) && !in_zip() => batch_rename::start(h),
                     14 if !paths.is_empty() && !in_zip() => { delete_in_background(h, &paths); }
                     _ => {}
                 }
