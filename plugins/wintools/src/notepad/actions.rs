@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
         Controls::Dialogs::*,
-        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
+        Shell::{DefSubclassProc, DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
     },
 };
 use winrust_common::{t, tf};
@@ -89,6 +89,16 @@ pub(super) fn zoom(step: i32) {
         send(d.edit as HWND, EM_SETZOOM, ZOOM.get() as usize, 100);
     }
     status_redraw();
+}
+
+/// Ctrl + wheel is our own zoom, not the edit control's: the status line and Ctrl + "+" would not know about that one.
+pub(super) unsafe extern "system" fn wheel_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+    const CONTROL: usize = 8; // MK_CONTROL
+    if msg == WM_MOUSEWHEEL && wp & CONTROL != 0 {
+        zoom(if (wp >> 16) as i16 > 0 { 10 } else { -10 });
+        return 0;
+    }
+    unsafe { DefSubclassProc(h, msg, wp, lp) }
 }
 
 fn sync_restore_menu() {

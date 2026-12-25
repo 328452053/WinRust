@@ -4,7 +4,7 @@ use super::session::{clear_session, enabled as session_enabled, persist_session,
 use super::state::*;
 use crate::{gui::*, richedit::*};
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::{Graphics::Gdi::InvalidateRect, UI::Shell::SetWindowSubclass};
 use winrust_common::{t, tf};
 
 pub(super) fn switch(i: usize) {
@@ -30,6 +30,7 @@ pub(super) fn new_tab() {
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
     send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
     apply_font(e); // sets the colour too, after the font
+    unsafe { SetWindowSubclass(e, Some(super::actions::wheel_proc), 1, 0) };
     pub(super) static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     set_kind(tab, KIND_TAB);
