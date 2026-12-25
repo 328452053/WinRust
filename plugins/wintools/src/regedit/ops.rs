@@ -109,7 +109,8 @@ pub(super) fn edit_value(h: HWND) {
     }
     let Some(s) = (if ty == 7 { prompt_lines(h, &title, &shown) } else { prompt(h, &title, &shown) }) else { return };
     // OK without a change writes nothing: the stored bytes can differ from what `parse` makes (no final terminator, an odd byte)
-    if s == shown {
+    // (the edit box stops at a NUL inside a string: what it showed is the text before it)
+    if s == shown.split('\0').next().unwrap_or_default() || s == shown {
         return;
     }
     if ty == 7 && multi::has_empty(&s) {
