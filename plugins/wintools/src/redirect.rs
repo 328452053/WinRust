@@ -2,6 +2,7 @@
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
+    Storage::FileSystem::SearchPathW,
     System::{Diagnostics::Debug::DebugActiveProcessStop, Diagnostics::Debug::DebugSetProcessKillOnExit, Environment::GetCommandLineW, Threading::*},
     UI::Shell::*,
 };
@@ -12,6 +13,23 @@ pub enum To {
     Windows,
     /// A COM/OLE server start of a program we only stand in for: nothing to show, end at once.
     Exit,
+}
+
+/// The Windows program `tool` stands for, if any. cmd hands a name on as it was typed: "regedit /s x.reg" comes without
+/// a folder and ".exe".
+pub fn program(tool: &str) -> Option<String> {
+    let name = tool.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    match name.as_str() {
+        "notepad" | "calc" | "regedit" | "mmc" | "wmplayer" => Some(format!("{tool}.exe")),
+        _ => name.ends_with(".exe").then(|| tool.to_string()),
+    }
+}
+
+/// `program` with its folder: CreateProcess looks a bare name up in the current folder only.
+fn full_path(program: &str) -> String {
+    let mut path = [0u16; 1024];
+    let n = if program.contains(['\\', '/']) { 0 } else { unsafe { SearchPathW(null(), w(program).as_ptr(), w(".exe").as_ptr(), path.len() as u32, path.as_mut_ptr(), null_mut()) } };
+    if (1..path.len()).contains(&(n as usize)) { from_w(&path) } else { program.to_string() }
 }
 
 pub fn route(program: &str, args: &[String]) -> To {
@@ -95,7 +113,7 @@ pub fn pass_through(program: &str) {
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        if CreateProcessW(w(program).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
+        if CreateProcessW(w(&full_path(program)).as_ptr(), cmd.as_mut_ptr(), null(), null(), 0, DEBUG_ONLY_THIS_PROCESS, null(), null(), &si, &mut pi) != 0 {
             DebugSetProcessKillOnExit(0);
             DebugActiveProcessStop(pi.dwProcessId);
             CloseHandle(pi.hThread);
@@ -128,6 +146,16 @@ mod tests {
         assert_eq!(run_and_wait("open", &cmd, "/c exit 7", SW_HIDE), Ok(7));
         let missing = std::env::temp_dir().join(format!("wintools-missing-{}.exe", std::process::id()));
         assert_eq!(run_and_wait("open", &missing.display().to_string(), "", SW_HIDE), Err(ERROR_FILE_NOT_FOUND));
+    }
+
+    #[test]
+    fn a_name_typed_without_its_ending_is_the_program() {
+        assert_eq!(program("regedit").as_deref(), Some("regedit.exe"));
+        assert_eq!(program(r"C:\Windows\Regedit").as_deref(), Some(r"C:\Windows\Regedit.exe"));
+        assert_eq!(program("MMC.EXE").as_deref(), Some("MMC.EXE"));
+        assert_eq!(program("events"), None);
+        assert!(full_path("cmd.exe").to_lowercase().ends_with(r"\system32\cmd.exe"));
+        assert_eq!(full_path(r"C:\x\cmd.exe"), r"C:\x\cmd.exe");
     }
 
     #[test]
