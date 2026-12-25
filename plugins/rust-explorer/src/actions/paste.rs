@@ -131,6 +131,10 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) {
     if clipboard != 0 && CUT_PENDING.get() == clipboard && (jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty())) { return; }
     // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
+        if !sh::has_files() && crate::clipboard_file::available() {
+            crate::clipboard_file::paste_data(h, dir);
+            return;
+        }
         match sh::paste_items(h, dir) {
             sh::Outcome::Done => record_unsupported(), // shell items / virtual files: no paths to undo
             sh::Outcome::Cancelled => {}
@@ -272,4 +276,3 @@ mod tests {
         assert!(!clear_cut(true, 0, 0));
     }
 }
-

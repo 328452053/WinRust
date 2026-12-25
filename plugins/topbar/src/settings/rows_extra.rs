@@ -100,6 +100,11 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         u32::from(preferences::get("IndexSizes", 0) == 1), |v| preferences::put("IndexSizes", v)).preference("IndexSizes"),
     Row::new(t!("Если индекс недоступен, действует обычный расчёт WinRust.", "If the index is unavailable, WinRust uses its normal calculation.", tw: "索引無法使用時，WinRust 會採用原本的計算方式。"), Kind::Note, |_| {}),
     preferences::switch("MixedBySize", t!("Сортировать файлы и папки вместе по размеру", "Sort files and folders together by size", tw: "依大小混合排序檔案與資料夾"), false),
+    head(t!("Проводник · Вставка из буфера обмена", "File manager · Paste from clipboard", tw: "檔案管理員 · 從剪貼簿貼上")),
+    preferences::switch("PasteText", t!("Вставлять текст как файл UTF-8", "Paste text as a UTF-8 file", tw: "將文字貼上為 UTF-8 檔案"), false),
+    preferences::switch("PasteImage", t!("Вставлять изображения как PNG", "Paste images as PNG", tw: "將圖片貼上為 PNG"), false),
+    preferences::switch("DetectFormat", t!("Определять формат вставленного текста", "Detect pasted text format", tw: "偵測貼上文字的格式"), true),
+    preferences::switch("RenamePasted", t!("Переименовывать файл сразу после вставки", "Rename after pasting", tw: "貼上後重新命名"), true),
     head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення")),
     toggle(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", es: "Aparecen junto al reloj (sin el Explorador)", de: "Erscheinen an der Uhr (ohne Explorer)", fr: "Afficher près de l’horloge (sans l’Explorateur)", tr: "Saatin yanında bildirim aç (Explorer olmadan)", tw: "在時鐘旁彈出（無檔案總管時）", ko: "Explorer 없이 시계 옆에 알림 표시", uk: "Спливають біля годинника (без Провідника)"), crate::opt(Opt::NoToasts) == 0, || flip(Opt::NoToasts)),
     ]);

@@ -147,7 +147,9 @@ pub(super) fn preferred_drop_effect(o: &IDataObject) -> Option<u32> {
 /// What is on the system clipboard as files: (paths, cut?). None = no files there.
 /// Something Paste can take: files, shell items such as a phone's (#160), or virtual files such as RDP's (#617).
 /// Without any of them it is greyed out (#438).
-pub fn can_paste() -> bool {
+pub fn can_paste() -> bool { has_files() || crate::clipboard_file::available() }
+
+pub fn has_files() -> bool {
     unsafe {
         IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok()
             || has_clipboard_format(w!("Shell IDList Array"))
@@ -262,4 +264,3 @@ pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bo
         parent.GetUIObjectOf(h, &kids, None)
     }
 }
-
