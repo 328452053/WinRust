@@ -18,7 +18,7 @@ impl Drop for Pmv2 {
 }
 
 /// The pointer (as `inner_edge` gives it: after the rest, and before), its monitor and that monitor's work area, in physical
-/// pixels.
+/// pixels. None while the window is resized: a border pulled to the screen's edge must stay there, not snap the window.
 unsafe fn here(w: HWND) -> Option<([POINT; 2], RECT, RECT)> {
     let _pm = Pmv2::enter();
     let mut pt: POINT = zeroed();
@@ -34,9 +34,11 @@ unsafe fn here(w: HWND) -> Option<([POINT; 2], RECT, RECT)> {
     let (mut dpi, mut dy) = (96, 0);
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut dy);
     let mut now: RECT = zeroed();
-    let moved = GetWindowRect(w, &mut now) != 0 && !resized(FROM.get(), t(now));
+    if GetWindowRect(w, &mut now) == 0 || resized(FROM.get(), t(now)) {
+        return None;
+    }
     let to = |rested| inner_edge(pt, mi.rcMonitor, INNER_BAND * dpi as i32 / 96, rested, |q| !MonitorFromPoint(q, MONITOR_DEFAULTTONULL).is_null());
-    Some(([to(moved), to(false)], mi.rcMonitor, mi.rcWork))
+    Some(([to(true), to(false)], mi.rcMonitor, mi.rcWork))
 }
 
 /// Where window `w` goes with the pointer where it is now, in physical pixels (None: no snap): once the pointer has rested
