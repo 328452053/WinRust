@@ -5,13 +5,13 @@ use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::HDC};
 const WM_USER: u32 = 0x400;
 pub const EM_EXGETSEL: u32 = WM_USER + 52;
 pub const EM_EXLIMITTEXT: u32 = WM_USER + 53;
-pub const EM_EXLINEFROMCHAR: u32 = WM_USER + 54;
 pub const EM_EXSETSEL: u32 = WM_USER + 55;
 pub const EM_FORMATRANGE: u32 = WM_USER + 57;
 pub const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 pub const EM_SETCHARFORMAT: u32 = WM_USER + 68;
 pub const EM_SETEVENTMASK: u32 = WM_USER + 69;
 pub const EM_SETUNDOLIMIT: u32 = WM_USER + 82;
+pub const EM_GETTEXTRANGE: u32 = WM_USER + 75;
 pub const EM_REDO: u32 = WM_USER + 84;
 pub const EM_SETTEXTMODE: u32 = WM_USER + 89;
 pub const EM_GETTEXTLENGTHEX: u32 = WM_USER + 95;
@@ -35,6 +35,12 @@ pub const GTL_NUMCHARS: u32 = 8;
 pub struct CHARRANGE {
     pub cpMin: i32,
     pub cpMax: i32,
+}
+
+#[repr(C)]
+pub struct TEXTRANGEW {
+    pub chrg: CHARRANGE,
+    pub lpstrText: *mut u16,
 }
 
 #[repr(C)]

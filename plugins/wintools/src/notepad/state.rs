@@ -137,14 +137,33 @@ pub(super) fn drop_menu(i: usize) {
     }
 }
 
+/// (line, column) of the character `end`, from 0. Counted by the line ends of the text: the edit's own lines are those on
+/// screen, and it wraps the long ones.
+fn place_of(e: HWND, end: i32) -> (usize, usize) {
+    const PART: i32 = 1 << 16;
+    let mut b = vec![0u16; PART as usize + 1];
+    let mut place = (0, 0);
+    for at in (0..end).step_by(PART as usize) {
+        let mut part = TEXTRANGEW { chrg: CHARRANGE { cpMin: at, cpMax: end.min(at + PART) }, lpstrText: b.as_mut_ptr() };
+        let n = send(e, EM_GETTEXTRANGE, 0, &mut part as *mut _ as isize).clamp(0, PART as isize) as usize;
+        place = walk(place, &b[..n]);
+    }
+    place
+}
+
+/// The (line, column) reached from `place` over the text `part`; the edit ends its lines with a single CR.
+pub(super) fn walk(place: (usize, usize), part: &[u16]) -> (usize, usize) {
+    let ends = part.iter().filter(|c| **c == 13).count();
+    (place.0 + ends, part.iter().rposition(|c| *c == 13).map_or(place.1 + part.len(), |i| part.len() - i - 1))
+}
+
 /// (line and column, length, zoom, line ends, encoding) of the current tab.
 pub(super) fn status_parts() -> Option<[String; 5]> {
     let d = DOCS.with_borrow(|v| v.get(CUR.get()).cloned())?;
     let e = d.edit as HWND;
     let mut sel: CHARRANGE = unsafe { std::mem::zeroed() };
     send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
-    let line = send(e, EM_EXLINEFROMCHAR, 0, sel.cpMax as isize);
-    let col = sel.cpMax as isize - send(e, EM_LINEINDEX, line as usize, 0);
+    let (line, col) = place_of(e, sel.cpMax);
     let mut q: GETTEXTLENGTHEX = unsafe { std::mem::zeroed() };
     (q.flags, q.codepage) = (GTL_NUMCHARS | GTL_PRECISE, 1200);
     let n = send(e, EM_GETTEXTLENGTHEX, &q as *const _ as usize, 0);

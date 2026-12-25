@@ -67,9 +67,18 @@ pub fn run(path: Option<PathBuf>) {
 mod tests {
     use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, replace_all};
     use super::conflict::{Change, diff};
-    use super::state::Doc;
+    use super::state::{Doc, walk};
     use std::path::PathBuf;
     use super::tabs::{norm_key, same_key};
+
+    #[test]
+    fn the_status_line_counts_line_ends() {
+        let u = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(walk((0, 0), &u("one long line")), (0, 13)); // however it is wrapped
+        assert_eq!(walk((0, 0), &u("a\rbc\r")), (2, 0));
+        assert_eq!(walk(walk((0, 0), &u("a\rbc")), &u("de\rf")), (2, 1)); // read in parts
+        assert_eq!(walk(walk((0, 0), &u("a\rbc")), &u("de")), (1, 4));
+    }
 
     #[test]
     fn every_encoding_survives_a_round_trip() {
