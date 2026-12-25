@@ -38,7 +38,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 if once_more(label) {
                     match live::remove(std::path::Path::new(&path)) {
                         Ok(()) => {
-                            APP.with_borrow_mut(|a| a.pages = pages());
+                            let p = pages(); // outside the borrow, as in refresh_page
+                            APP.with_borrow_mut(|a| a.pages = p);
                             say(t!("Видео удалено", "Video removed", ja: "動画を削除しました", pt: "Vídeo removido", zh: "视频已删除", es: "Vídeo eliminado", de: "Video entfernt", fr: "Vidéo supprimée", tr: "Video kaldırıldı", tw: "影片已移除", ko: "동영상이 제거되었습니다", uk: "Відео видалено").into());
                         }
                         Err(e) => say(e),
@@ -114,7 +115,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         if let Some(file) = sys::pick_file(hwnd, &live::filter()) {
                             match live::add(std::path::Path::new(&file)) {
                                 Ok(()) => {
-                                    APP.with_borrow_mut(|a| a.pages = pages()); // the list has a new row
+                                    let p = pages(); // the list has a new row
+                                    APP.with_borrow_mut(|a| a.pages = p);
                                     refresh_page(hwnd);
                                 }
                                 Err(e) => say(e),
