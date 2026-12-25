@@ -186,6 +186,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
         WM_KEYDOWN if wp as u16 == VK_RETURN && lp & (1 << 30) != 0 => return 0, // still held from the menu that opened this window: not an answer
         WM_KEYDOWN if matches!(wp as u16, VK_RETURN | VK_ESCAPE | VK_TAB) => { SendMessageW(GetParent(h), WM_KEYSTEP, wp, h as isize); return 0; }
         WM_CHAR if wp == 9 || wp == 13 || wp == 27 => return 0, // no beep; the parent handles the key
+        WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }
         _ => {}
     }
     DefSubclassProc(h, m, wp, lp)

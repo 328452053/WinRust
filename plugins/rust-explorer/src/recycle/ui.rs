@@ -125,6 +125,7 @@ unsafe extern "system" fn edit_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id:
         }
     }
     if m == WM_CHAR && (wp == 0x1B || wp == 0x0D) { return 0; } // no beep
+    if m == WM_CHAR && wp == winrust_common::edits::CTRL_BACKSPACE { winrust_common::edits::delete_word(h); return 0; }
     DefSubclassProc(h, m, wp, lp)
 }
 

@@ -185,6 +185,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
     match m {
         WM_KEYDOWN if matches!(wp as u16, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_ESCAPE) => { SendMessageW(GetParent(h), WM_KEYSTEP, wp, 0); return 0; }
         WM_CHAR if wp == 13 || wp == 27 => return 0, // no beep
+        WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }
         WM_MOUSEWHEEL => { SendMessageW(GetParent(h), m, wp, lp); return 0; }
         _ => {}
     }

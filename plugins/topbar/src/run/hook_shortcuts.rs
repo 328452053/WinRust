@@ -191,7 +191,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
     }
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
-    if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
+    if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed), opt(Opt::NoEmoji) != 0) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);

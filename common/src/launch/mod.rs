@@ -19,7 +19,7 @@ mod paths;
 mod session;
 
 pub use job::leave_job;
-pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program};
+pub use paths::{file_command_lines, is_program, program_data_dir, program_files_dir, system_program, windows_dir};
 pub use session::has_session_user_token;
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, quoted_arg, script_line, shortcut_line};
@@ -328,6 +328,7 @@ mod tests {
         // the real folders come from Windows: the tools are found where it says
         assert!(std::path::Path::new(&system_program("reg")).is_file(), "{}", system_program("reg"));
         assert!(std::path::Path::new(&system_program("explorer.exe")).is_file());
+        assert!(std::path::Path::new(&super::windows_dir()).is_dir(), "{}", super::windows_dir());
         assert!(std::path::Path::new(&super::program_files_dir()).is_dir(), "{}", super::program_files_dir());
         assert!(std::path::Path::new(&super::program_data_dir()).is_dir(), "{}", super::program_data_dir());
     }

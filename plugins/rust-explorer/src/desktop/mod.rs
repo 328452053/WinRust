@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod background;
+pub(super) use background::*;
+
 mod app_menu;
 mod menu;
 pub(super) use menu::bg_menu;
@@ -86,17 +89,6 @@ pub(super) fn watch_desktop(hw: isize) {
             }
         });
     }
-}
-
-/// A picture Windows can show as the wallpaper.
-pub(super) fn is_wallpaper_image(p: &Path) -> bool {
-    p.is_file() && p.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "jpg" | "jpeg" | "png" | "bmp" | "gif" | "tif" | "tiff" | "jfif" | "heic" | "webp"))
-}
-
-pub(super) fn set_wallpaper(h: HWND, p: &Path) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w(&p.to_string_lossy()).as_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) } != 0;
-    if ok { winrust_common::live_wallpaper::off(); winrust_common::wallpaper::end_slideshow(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
 }
 
 /// "Hide desktop icons" is a marker file, so it survives restarts.

@@ -36,6 +36,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\WinRust\<name>-crash.log` |
 | `vulkan.rs` | `crashed()`: a Vulkan driver crashed one of our programs before, so rust-glass draws without Vulkan (#1727); notes such a crash in `%LOCALAPPDATA%\WinRust\vulkan-crash.txt` |
 | `mods.rs` | `.txt` mods (see `mods/README.md`) |
+| `edits.rs` | Ctrl+Backspace for a plain `EDIT` field, which would type a small box instead |
 | `brightness.rs` | brightness of the built-in panel |
 | `mem.rs`, `eco.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode, Core Audio (feature `audio`), UTF-16 rules |
 | `dwrite/` | shared DirectWrite + Direct2D text rendering and measurement onto GDI DCs (`mod.rs`, `engine.rs`, `render.rs`, feature `dwrite`), with GDI fallback; `draw_runs` for many texts in one pass |

@@ -67,6 +67,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (52, "topbar-shot-upload.txt", false),
     (58, "topbar-no-sound.txt", true),
     (59, "topbar-no-clock.txt", true),
+    (78, "topbar-no-emoji.txt", true),
 ];
 
 fn appdata_dir() -> Option<PathBuf> {

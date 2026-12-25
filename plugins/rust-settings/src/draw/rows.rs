@@ -215,7 +215,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let sv = SaveDC(mem);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
                     let (path, mtime) = preview.get_or_insert_with(|| {
-                        live::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load)).unwrap_or_else(winrust_common::wallpaper::stamp)
+                        backdrop::shown(playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load))
                     });
                     preview_picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), (path.as_deref(), *mtime));
                     RestoreDC(mem, sv);

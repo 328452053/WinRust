@@ -127,27 +127,14 @@ pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
 }
 
 pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
-            if !APP.with_borrow(accepts_search_char) {
-                return 0;
-            }
-            let ch = char::from_u32(wp as u32);
-            match ch {
-                Some('\x08') => {
-                    APP.with_borrow_mut(|a| { a.query.pop(); a.scroll = 0; });
-                    reset_caret_blink(hwnd);
-                    InvalidateRect(hwnd, null(), 0);
+            let changed = char::from_u32(wp as u32).is_some_and(|c| APP.with_borrow_mut(|a| type_char(a, c)));
+            if changed {
+                if !APP.with_borrow(|a| a.search_focused) {
+                    APP.with_borrow_mut(|a| a.armed_reset = false); // as with a click on the field
+                    set_search_focus(hwnd, true);
                 }
-                Some('\x7F') => {
-                    APP.with_borrow_mut(|a| { a.query.clear(); a.scroll = 0; });
-                    reset_caret_blink(hwnd);
-                    InvalidateRect(hwnd, null(), 0);
-                }
-                Some(c) if !c.is_control() => {
-                    APP.with_borrow_mut(|a| { if a.query.len() < 48 { a.query.push(c); } a.scroll = 0; });
-                    reset_caret_blink(hwnd);
-                    InvalidateRect(hwnd, null(), 0);
-                }
-                _ => {}
+                reset_caret_blink(hwnd);
+                InvalidateRect(hwnd, null(), 0);
             }
             0
 }

@@ -135,7 +135,7 @@ fn main() {
     }
     if winrust_common::launch::args().nth(1).as_deref() == Some("--autostart") {
         let exe = std::env::current_exe().unwrap();
-        let ok = std::process::Command::new("reg")
+        let ok = std::process::Command::new(winrust_common::launch::system_program("reg"))
             .args(winrust_common::reg::user_args(&["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/t", "REG_SZ", "/d", &format!("\"{}\"", exe.display()), "/f"]))
             .status()
             .map(|s| s.success())
@@ -158,7 +158,7 @@ fn main() {
         let hi = GetModuleHandleW(null());
         let cls = wide("rs_launcher");
         RegisterClassW(&WNDCLASSW {
-            style: CS_DROPSHADOW,
+            style: CS_DROPSHADOW | CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             cbClsExtra: 0,
             cbWndExtra: 0,

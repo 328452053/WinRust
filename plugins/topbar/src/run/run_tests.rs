@@ -135,31 +135,34 @@ fn emoji_and_win_q_fallbacks_respect_remaps_and_disables() {
     let semi = VK_OEM_1 as u32;
 
     // Defaults trigger when Explorer is down, defer to Explorer when up
-    assert!(matches_emoji_hook(&t, MOD_WIN, dot, false));
-    assert!(matches_emoji_hook(&t, MOD_WIN, semi, false));
-    assert!(!matches_emoji_hook(&t, MOD_WIN, dot, true));
-    assert!(!matches_emoji_hook(&t, MOD_WIN, semi, true));
+    assert!(matches_emoji_hook(&t, MOD_WIN, dot, false, false));
+    assert!(matches_emoji_hook(&t, MOD_WIN, semi, false, false));
+    assert!(!matches_emoji_hook(&t, MOD_WIN, dot, true, false));
+    assert!(!matches_emoji_hook(&t, MOD_WIN, semi, true, false));
+    assert!(!matches_emoji_hook(&t, MOD_WIN, dot, false, true));
+    assert!(!matches_emoji_hook(&t, MOD_WIN, semi, false, true));
     assert!(matches_win_q_fallback(&t, MOD_WIN, 0x51));
 
     // Remapping BarEmoji takes over even while Explorer runs, and stops Win+; fallback
     let mut custom = t;
     let alt_emoji = Shortcut::new(MOD_CONTROL | MOD_SHIFT, b'E' as u32);
     custom[Action::BarEmoji as usize] = alt_emoji;
-    assert!(matches_emoji_hook(&custom, MOD_CONTROL | MOD_SHIFT, b'E' as u32, true));
-    assert!(!matches_emoji_hook(&custom, MOD_WIN, dot, false));
-    assert!(!matches_emoji_hook(&custom, MOD_WIN, semi, false));
+    assert!(matches_emoji_hook(&custom, MOD_CONTROL | MOD_SHIFT, b'E' as u32, true, false));
+    assert!(!matches_emoji_hook(&custom, MOD_CONTROL | MOD_SHIFT, b'E' as u32, true, true));
+    assert!(!matches_emoji_hook(&custom, MOD_WIN, dot, false, false));
+    assert!(!matches_emoji_hook(&custom, MOD_WIN, semi, false, false));
 
     // Disabling BarEmoji disables both Win+. and Win+;
     let mut off = t;
     off[Action::BarEmoji as usize] = NONE;
-    assert!(!matches_emoji_hook(&off, MOD_WIN, dot, false));
-    assert!(!matches_emoji_hook(&off, MOD_WIN, semi, false));
+    assert!(!matches_emoji_hook(&off, MOD_WIN, dot, false, false));
+    assert!(!matches_emoji_hook(&off, MOD_WIN, semi, false, false));
 
     // Binding another global action to Win+; suppresses the Win+; fallback
     let mut semi_taken = t;
     semi_taken[Action::BarClip as usize] = Shortcut::new(MOD_WIN, semi);
-    assert!(matches_emoji_hook(&semi_taken, MOD_WIN, dot, false));
-    assert!(!matches_emoji_hook(&semi_taken, MOD_WIN, semi, false));
+    assert!(matches_emoji_hook(&semi_taken, MOD_WIN, dot, false, false));
+    assert!(!matches_emoji_hook(&semi_taken, MOD_WIN, semi, false, false));
 
     // Disabling SearchWinS or binding another global action to Win+Q suppresses the fallback
     let mut search_off = t;

@@ -104,10 +104,10 @@ fn engine_selected(exe: &Path) -> Vec<String> {
     v
 }
 
-/// The wallpapers Wallpaper Engine shows on the display the rows act on (all of them for "All").
-pub(super) fn engine_shown(exe: &Path) -> Vec<String> {
+/// The wallpapers Wallpaper Engine shows on the `screen`th display (all of them for 0).
+pub(super) fn engine_shown(exe: &Path, screen: usize) -> Vec<String> {
     let all = engine_selected(exe);
-    match SCREEN.get() {
+    match screen {
         0 => all,
         n => all.into_iter().nth(n - 1).into_iter().collect(),
     }

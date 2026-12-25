@@ -91,11 +91,9 @@ fn quote(s: &str) -> String {
     out + "\""
 }
 
-/// parse_json reads only maps, and it runs what it reads as an expression: an engine without functions, capped, is enough.
+/// Strict RFC 8259 JSON parser (no Rhai expression evaluation).
 fn parse(text: &str) -> Option<Dynamic> {
-    let mut e = Engine::new_raw();
-    e.set_max_operations(2_000_000);
-    e.parse_json(format!("{{\"v\": {text}}}"), true).ok()?.remove("v")
+    super::json::parse(text).ok()
 }
 
 #[cfg(test)]
@@ -145,12 +143,13 @@ mod tests {
             command "list" { load("list", [])[0] }
             command "broken list" { load("broken", ["default"])[0] }
             command "code" { load("code", ["default"])[0] }
+            command "expr" { load("expr", ["default"])[0] }
             command "loop" { load("loop", ["default"])[0] }
         "#);
         // as written by earlier versions: a list looked almost like JSON already
-        write(s.ctx.file("data", "txt"), "date = 2026-12-24\nhalf = 1.5\none = 1\nlist = [\"a\", \"b\"]\nbroken = [\"a\ncode = [load(\"code\", [])]\nloop = [loop {}]\n");
+        write(s.ctx.file("data", "txt"), "date = 2026-12-24\nhalf = 1.5\none = 1\nlist = [\"a\", \"b\"]\nbroken = [\"a\ncode = [load(\"code\", [])]\nexpr = [1 + 1]\nloop = [loop {}]\n");
         write(s.ctx.settings_file(), "one = 1\n");
-        assert_eq!(results(&s), "date: true\nnumber: 2.5\ntext: true\nlist: a\nbroken list: default\ncode: default\nloop: default\n");
+        assert_eq!(results(&s), "date: true\nnumber: 2.5\ntext: true\nlist: a\nbroken list: default\ncode: default\nexpr: default\nloop: default\n");
     }
 
     #[test]

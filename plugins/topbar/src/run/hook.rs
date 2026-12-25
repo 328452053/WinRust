@@ -148,6 +148,28 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 crate::hist::forward_key(k.vkCode as u16);
                 return 1;
             }
+            if down0
+                && crate::emoji::is_open()
+                && GetAsyncKeyState(VK_LWIN as i32) >= 0
+                && GetAsyncKeyState(VK_RWIN as i32) >= 0
+                && WIN_DOWN.load(Relaxed) == 0
+            {
+                let lalt = GetAsyncKeyState(VK_LMENU as i32) < 0;
+                let ralt = GetAsyncKeyState(VK_RMENU as i32) < 0;
+                let ctrl = GetAsyncKeyState(VK_CONTROL as i32) < 0;
+                let altgr = ctrl && ralt && !lalt;
+                let alt_only = (lalt || ralt || k.flags & LLKHF_ALTDOWN != 0) && !altgr;
+                let eff_ctrl = ctrl && !altgr;
+                if !alt_only && crate::emoji::wants_key(k.vkCode as u16, eff_ctrl) {
+                    let shift = GetAsyncKeyState(VK_SHIFT as i32) < 0;
+                    if crate::emoji::forward_key(k.vkCode as u16, k.scanCode as u16, eff_ctrl, shift, altgr) {
+                        SWALLOWED_KEYS.with_borrow_mut(|keys| {
+                            if !keys.contains(&k.vkCode) { keys.push(k.vkCode); }
+                        });
+                        return 1;
+                    }
+                }
+            }
             if handle_shortcuts(k, down0) {
                 return 1;
             }

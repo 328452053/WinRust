@@ -3,7 +3,6 @@
 
 use super::*;
 use std::{io::{ErrorKind, Write}, path::{Path, PathBuf}};
-use winrust_common::wallpaper;
 
 mod address;
 mod download;
@@ -63,12 +62,9 @@ fn keep_and_set(dir: &Path, stem: &str, ext: &str, data: &[u8], set: impl FnOnce
     Err(refused())
 }
 
-/// Keeps `data` in Pictures\Wallpapers and makes it the wallpaper.
+/// Keeps `data` in Pictures\Wallpapers and makes it the wallpaper of the display chosen on the page.
 fn apply(stem: &str, ext: &str, data: &[u8]) -> Result<PathBuf, String> {
-    let file = keep_and_set(&folder()?, stem, ext, data, wallpaper::set)?;
-    winrust_common::live_wallpaper::off();
-    winrust_common::wallpaper::end_slideshow();
-    Ok(file)
+    keep_and_set(&folder()?, stem, ext, data, |file| backdrop::set(file).is_ok())
 }
 
 /// An 8 x 8 BMP of one color (24 bits; a row of 8 needs no padding). The desktop stretches it over every monitor.
@@ -97,7 +93,7 @@ fn color_of(file: &Path) -> Option<String> {
 
 /// The value of the "Solid color" row, read at every paint; empty while the wallpaper is a picture.
 pub(super) fn color_text() -> String {
-    wallpaper::stamp().0.and_then(|f| color_of(&f)).unwrap_or_default()
+    backdrop::still().0.and_then(|f| color_of(&f)).unwrap_or_default()
 }
 
 /// A click on the "Solid color" row.
@@ -114,11 +110,15 @@ pub(super) fn pick_color(hwnd: HWND) {
 fn set_color(c: u32) -> Result<(), String> {
     const KEY: &str = r"Control Panel\Colors";
     let [r, g, b, _] = c.to_le_bytes();
+    let picture = || apply(&format!("solid-{r:02X}{g:02X}{b:02X}"), "bmp", &solid_bmp([r, g, b])).map(drop);
+    if backdrop::chosen().is_some() {
+        return picture(); // the desktop color is the one of every display
+    }
     let paint = |c: u32| unsafe { SetSysColors(1, &COLOR_DESKTOP, &c) } != 0;
     let (old, saved) = (unsafe { GetSysColor(COLOR_DESKTOP) }, sys::string(HKEY_CURRENT_USER, KEY, "Background").unwrap_or_default());
     // the color first: the desktop repaints when the wallpaper changes
     let done = if sys::set_hkcu_string(KEY, "Background", &format!("{r} {g} {b}")) && paint(c) {
-        apply(&format!("solid-{r:02X}{g:02X}{b:02X}"), "bmp", &solid_bmp([r, g, b])).map(drop)
+        picture()
     } else {
         Err(refused())
     };

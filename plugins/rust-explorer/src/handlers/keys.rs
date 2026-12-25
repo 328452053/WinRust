@@ -65,6 +65,25 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
     None
 }
 
+/// Alt+P (the preview pane of Windows' Explorer) and Alt+Shift+P (its details pane): here one pane is both. A shortcut the
+/// user has put on the key goes first.
+fn details_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> bool {
+    use winrust_common::shortcuts::{ALL, MOD_ALT, MOD_SHIFT, Tool};
+    vk == 0x50 && (mods == MOD_ALT || mods == MOD_ALT | MOD_SHIFT)
+        && !ALL.iter().any(|&a| a.tool() == Tool::Explorer && table[a as usize].matches(mods, vk))
+}
+
+/// The tab a key opens, as in Explorer and the browsers: Shift with the "Next tab" key goes back, Ctrl+1 to Ctrl+8 go to that
+/// tab and Ctrl+9 to the last one.
+fn tab_key(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, active: usize, len: usize) -> Option<usize> {
+    use winrust_common::shortcuts::{Action, MOD_CONTROL, MOD_SHIFT};
+    if mods == MOD_CONTROL && (0x31..=0x39).contains(&vk) {
+        return Some(if vk == 0x39 { len.checked_sub(1)? } else { vk as usize - 0x31 }).filter(|&i| i < len);
+    }
+    let back = mods & MOD_SHIFT != 0 && table[Action::ExplorerNextTab as usize].matches(mods & !MOD_SHIFT, vk);
+    (back && len > 0).then(|| (active + len - 1) % len)
+}
+
 /// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
 pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     use winrust_common::shortcuts::{self as sc, Action};
@@ -133,6 +152,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         }
         return true;
     }
+    let (active, tabs) = ST.with_borrow(|st| (st.active, st.tabs.len()));
+    if let Some(i) = tab_key(&sc::snapshot(), vk, mods, active, tabs).filter(|_| !desk()) {
+        if i != active { tab_select(h, i); }
+        return true;
+    }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
         // permanent delete: ask first (like Explorer), then background, multi-threaded, so a huge folder never freezes the UI
         let title = t!("Удаление файлов", "Delete File", ja: "ファイルの削除", pt: "Excluir arquivo", zh: "删除文件", es: "Eliminar archivo", de: "Datei löschen", fr: "Supprimer le fichier", tr: "Dosyayı sil", tw: "刪除檔案", ko: "파일 삭제", uk: "Видалення файлу");
@@ -154,6 +178,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if mods == 0 && vk == 0x5D && !desk() {
         unsafe { keyboard_menu(h, list) };
+        return true;
+    }
+    if !desk() && details_key(&sc::snapshot(), vk, mods) {
+        details::toggle(h);
         return true;
     }
     if mods == (sc::MOD_CONTROL | sc::MOD_SHIFT) {
@@ -203,6 +231,17 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn alt_p_is_the_details_pane_unless_the_user_took_it() {
+        use super::details_key;
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_ALT, MOD_CONTROL, MOD_SHIFT};
+        let mut t = defaults();
+        assert!(details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+        assert!(!details_key(&t, 0x50, 0) && !details_key(&t, 0x50, MOD_CONTROL) && !details_key(&t, 0x4F, MOD_ALT));
+        t[Action::ExplorerProperties as usize] = Shortcut::new(MOD_ALT, 0x50);
+        assert!(!details_key(&t, 0x50, MOD_ALT) && details_key(&t, 0x50, MOD_ALT | MOD_SHIFT));
+    }
+
+    #[test]
     fn ctrl_n_opens_tab_and_ctrl_shift_n_creates_folder_by_default() {
         use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
         let t = defaults();
@@ -229,6 +268,23 @@ mod tests {
         // F3 -> Search, Alt+D -> Address bar
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x72, 0, false, false), Some(Action::ExplorerSearch));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, winrust_common::shortcuts::MOD_ALT, false, false), Some(Action::ExplorerAddress));
+    }
+
+    #[test]
+    fn shift_goes_to_the_previous_tab_and_digits_to_a_tab() {
+        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT, NONE};
+        let mut t = defaults();
+        let back = MOD_CONTROL | MOD_SHIFT;
+        assert_eq!(super::tab_key(&t, 0x09, back, 2, 3), Some(1));
+        assert_eq!(super::tab_key(&t, 0x09, back, 0, 3), Some(2)); // around the end
+        assert_eq!(super::tab_key(&t, 0x09, MOD_CONTROL, 0, 3), None); // "Next tab" has its own action
+        let digit = |vk| super::tab_key(&t, vk, MOD_CONTROL, 0, 3);
+        assert_eq!([0x31, 0x33, 0x34, 0x39].map(digit), [Some(0), Some(2), None, Some(2)]);
+        // the way back follows a "Next tab" key the user has changed
+        t[Action::ExplorerNextTab as usize] = Shortcut::new(MOD_CONTROL, 0x22);
+        assert_eq!((super::tab_key(&t, 0x22, back, 1, 3), super::tab_key(&t, 0x09, back, 1, 3)), (Some(0), None));
+        t[Action::ExplorerNextTab as usize] = NONE;
+        assert_eq!(super::tab_key(&t, 0x09, back, 1, 3), None);
     }
 
     #[test]

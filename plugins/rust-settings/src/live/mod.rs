@@ -146,25 +146,35 @@ pub fn thumbnail(path: &Path, size: i32) -> Option<HBITMAP> {
 }
 
 
+/// The key of the `n`th display; None = all of them (0).
+pub fn key(n: usize) -> Option<String> {
+    displays().into_iter().nth(n.checked_sub(1)?).map(|d| d.key)
+}
+
 /// The key of the display the rows act on; None = all of them.
 fn screen() -> Option<String> {
-    displays().into_iter().nth(SCREEN.get().checked_sub(1)?).map(|d| d.key)
+    key(SCREEN.get())
 }
 
 pub fn chosen(live: &Live, path: &str) -> bool {
     if let Some(exe) = engine() {
-        return engine_shown(&exe).iter().any(|s| same(path, s));
+        return engine_shown(&exe, SCREEN.get()).iter().any(|s| same(path, s));
     }
     screen().map_or(live.video == path, |m| live.video_for(&m) == Some(path))
 }
 
-/// The still picture standing for the video that plays, for the preview box. None = no video.
-pub fn shown(live: &Live) -> Option<(Option<PathBuf>, Option<std::time::SystemTime>)> {
+/// The display the rows act on: the `n`th one, 0 = all of them.
+pub fn picked() -> usize {
+    SCREEN.get()
+}
+
+/// The still picture standing for the video that plays on the `n`th display (0 = any), for the preview box. None = no video.
+pub fn shown(live: &Live, n: usize) -> Option<(Option<PathBuf>, Option<std::time::SystemTime>)> {
     if let Some(exe) = engine() {
-        let file = engine_shown(&exe).into_iter().find(|f| !f.is_empty())?;
+        let file = engine_shown(&exe, n).into_iter().find(|f| !f.is_empty())?;
         return Some((engine_preview(&file), None));
     }
-    let path = match screen() {
+    let path = match key(n) {
         Some(m) => live.video_for(&m)?,
         None => Some(live.video.as_str()).filter(|v| !v.is_empty()).or_else(|| live.per.iter().map(|(_, v)| v.as_str()).find(|v| !v.is_empty()))?,
     };

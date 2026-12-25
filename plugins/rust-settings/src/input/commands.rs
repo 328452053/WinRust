@@ -119,10 +119,10 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             }
         }
         Cmd::Wallpaper => {
-                        if sys::pick_wallpaper(hwnd).is_ok() {
-                            winrust_common::live_wallpaper::off();
-                            winrust_common::wallpaper::end_slideshow();
-                            say(t!("Обои изменены", "Wallpaper changed", zh: "壁纸已更换", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into());
+                        match backdrop::choose(hwnd) {
+                            Ok(true) => say(t!("Обои изменены", "Wallpaper changed", zh: "壁纸已更换", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into()),
+                            Ok(false) => {}
+                            Err(e) => say(e),
                         }
                     }
                     Cmd::WallpaperSite(url) => wall::link::open_site(url),

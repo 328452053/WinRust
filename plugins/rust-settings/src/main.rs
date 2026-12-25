@@ -24,6 +24,7 @@ extern crate winrust_common;
 mod handlers;
 use handlers::*;
 mod audio;
+mod backdrop;
 mod bright;
 mod bt;
 mod chrome;

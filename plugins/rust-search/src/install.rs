@@ -3,7 +3,7 @@ use crate::*;
 pub(crate) const TASK: &str = "rs-search";
 
 pub(crate) fn ps(script: &str) -> Result<String, String> {
-    let o = std::process::Command::new("powershell")
+    let o = std::process::Command::new(winrust_common::launch::system_program("powershell"))
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
         .map_err(|e| winrust_common::tf!("не удалось запустить PowerShell: {e}", "cannot run powershell: {e}", zh: "无法启动 PowerShell：{e}", ja: "PowerShell を起動できません：{e}", pt: "Falha ao iniciar o PowerShell: {e}", cs: "Nelze spustit PowerShell: {e}", de: "PowerShell konnte nicht gestartet werden: {e}", fr: "Impossible de lancer PowerShell : {e}", tr: "PowerShell başlatılamadı: {e}", ko: "PowerShell을 실행할 수 없습니다: {e}", tw: "無法執行 PowerShell：{e}", uk: "не вдалося запустити powershell: {e}", es: "no se puede ejecutar powershell: {e}"))?;
@@ -14,14 +14,38 @@ pub(crate) fn ps(script: &str) -> Result<String, String> {
     }
 }
 
+/// Escapes a value for a PowerShell single-quoted literal (`'...'`), including Unicode single-quote
+/// characters that PowerShell also parses as string delimiters.
+fn ps_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        out.push(c);
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub(crate) fn whoami_script(whoami: &str) -> String {
+    format!("& '{}' /user /fo csv /nh", ps_escape(whoami))
+}
+
 pub(crate) fn install_dir() -> std::path::PathBuf {
-    std::path::Path::new(&env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("rs-search")
+    PathBuf::from(winrust_common::launch::program_files_dir()).join("rs-search")
+}
+
+pub(crate) fn system_cache_dir() -> std::path::PathBuf {
+    PathBuf::from(winrust_common::launch::windows_dir()).join(r"System32\config\systemprofile\AppData\Local\rs-search")
 }
 
 /// Registers and starts one boot task per drive. A drive whose task was disabled (Task Scheduler, `Disable-ScheduledTask`)
 /// stays disabled and is not started: reinstalling or updating must not bring back a drive the user turned off.
 pub(crate) fn task_script(drives: &[char], exe: &str, sid: &str) -> String {
+    assert!(drives.iter().all(char::is_ascii_alphabetic), "invalid drive letters: {drives:?}");
+    assert!(winrust_common::reg::valid_sid(sid), "invalid SID: {sid}");
     let list = drives.iter().map(|d| format!("'{d}'")).collect::<Vec<_>>().join(",");
+    let exe = ps_escape(exe);
     format!(
         "$off = @(Get-ScheduledTask -TaskName '{TASK}-*' -ErrorAction SilentlyContinue | Where-Object State -eq 'Disabled' | ForEach-Object TaskName); \
          Unregister-ScheduledTask -TaskName {TASK} -Confirm:$false -ErrorAction SilentlyContinue; \
@@ -43,7 +67,7 @@ pub(crate) fn install() -> Result<(), String> {
     let (sid, who) = match env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)) {
         Some(sid) => (sid, String::new()),
         None => {
-            let who = ps("whoami /user /fo csv /nh")?;
+            let who = ps(&whoami_script(&winrust_common::launch::system_program("whoami")))?;
             (who.trim().rsplit('"').nth(1).unwrap_or("").to_string(), who) // "DOM\user","S-1-5-..."
         }
     };
@@ -75,8 +99,69 @@ pub(crate) fn uninstall() -> Result<(), String> {
     ps(&format!("Get-ScheduledTask -TaskName '{TASK}*' -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-ScheduledTask -InputObject $_; Unregister-ScheduledTask -InputObject $_ -Confirm:$false }}; Start-Sleep 1"))?;
     let _ = std::fs::remove_dir_all(install_dir());
     // the service's saved indexes live in SYSTEM's profile
-    let _ = std::fs::remove_dir_all(PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\config\systemprofile\AppData\Local\rs-search"));
+    let _ = std::fs::remove_dir_all(system_cache_dir());
     println!("{}", winrust_common::t!("удалено", "uninstalled", zh: "已卸载", ja: "アンインストールしました", pt: "Desinstalado", cs: "Odinstalováno", de: "Deinstalliert", fr: "Désinstallation terminée", tr: "Kaldırıldı", ko: "제거됨", tw: "已解除安裝", uk: "видалено", es: "desinstalado"));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_script_escapes_single_quotes_in_exe() {
+        let s = task_script(&['C'], r"C:\Program Files\O'Brien’s\rs.exe", "S-1-5-21-1-2-3-1001");
+        assert!(s.contains(r"-Execute 'C:\Program Files\O''Brien’’s\rs.exe'"), "{s}");
+    }
+
+    #[test]
+    fn whoami_script_quotes_full_path_and_escapes_quotes() {
+        assert_eq!(whoami_script(r"C:\Windows\System32\whoami.exe"), r"& 'C:\Windows\System32\whoami.exe' /user /fo csv /nh");
+        assert_eq!(whoami_script(r"C:\Win's\System32\whoami.exe"), r"& 'C:\Win''s\System32\whoami.exe' /user /fo csv /nh");
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid drive letters")]
+    fn task_script_rejects_non_letter_drive() {
+        let _ = task_script(&['C', '\''], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1-2-3-1001");
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid SID")]
+    fn task_script_rejects_invalid_sid() {
+        let _ = task_script(&['C'], r"C:\Program Files\rs-search\rs.exe", "S-1-5-21-1\"; calc");
+    }
+
+    #[test]
+    fn install_paths_ignore_bogus_environment() {
+        let root = std::env::temp_dir().join(format!("rs-install-paths-{}", std::process::id()));
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "install::tests::install_paths_ignore_bogus_environment_child"])
+            .env("RS_TEST_BOGUS_PF", root.join("ProgramFiles"))
+            .env("RS_TEST_BOGUS_WIN", root.join("Windows"))
+            .status()
+            .unwrap();
+        assert!(status.success(), "child test failed");
+    }
+
+    #[test]
+    #[ignore = "run by install_paths_ignore_bogus_environment with bogus environment variables"]
+    fn install_paths_ignore_bogus_environment_child() {
+        let bogus_pf = PathBuf::from(std::env::var_os("RS_TEST_BOGUS_PF").expect("bogus ProgramFiles"));
+        let bogus_win = PathBuf::from(std::env::var_os("RS_TEST_BOGUS_WIN").expect("bogus Windows"));
+        unsafe {
+            std::env::set_var("ProgramFiles", &bogus_pf);
+            std::env::set_var("SystemRoot", &bogus_win);
+            std::env::set_var("windir", &bogus_win);
+            std::env::remove_var("RS_TEST_BOGUS_PF");
+            std::env::remove_var("RS_TEST_BOGUS_WIN");
+        }
+        assert_eq!(std::env::var_os("ProgramFiles").as_deref(), Some(bogus_pf.as_os_str()));
+        assert_eq!(std::env::var_os("SystemRoot").as_deref(), Some(bogus_win.as_os_str()));
+        assert_eq!(install_dir(), PathBuf::from(winrust_common::launch::program_files_dir()).join("rs-search"));
+        assert!(!install_dir().starts_with(&bogus_pf));
+        assert_eq!(system_cache_dir(), PathBuf::from(winrust_common::launch::windows_dir()).join(r"System32\config\systemprofile\AppData\Local\rs-search"));
+        assert!(!system_cache_dir().starts_with(&bogus_win));
+    }
 }
 

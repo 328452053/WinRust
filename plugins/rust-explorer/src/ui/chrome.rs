@@ -62,7 +62,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k {
                 hide_tip(h);
-                if key_rect(&l, k).is_some() && !tip_text(k).is_empty() { SetTimer(h, TIP_TIMER, TIP_DELAY, None); }
+                if key_rect(&l, k).is_some() && !tip_of(k).is_empty() { SetTimer(h, TIP_TIMER, TIP_DELAY, None); }
                 InvalidateRect(h, ptr::null(), 0);
             }
         }

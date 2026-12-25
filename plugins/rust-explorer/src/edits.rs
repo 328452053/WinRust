@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
 
 /// F4 / Ctrl+L / Alt+D: the address box, its text selected.
 pub(super) fn address_focus() {
@@ -41,31 +42,13 @@ pub(super) fn drag_log(s: &str) {
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{s}"); }
 }
 
-/// Ctrl+Backspace in an edit box (it arrives as WM_CHAR 0x7F): deletes back to the start of the previous word.
-pub(super) unsafe fn delete_word(h: HWND) {
-    unsafe {
-        let (mut a, mut b) = (0u32, 0u32);
-        SendMessageW(h, EM_GETSEL, &mut a as *mut u32 as usize, &mut b as *mut u32 as isize);
-        if a == b {
-            let n = GetWindowTextLengthW(h) as usize;
-            let mut buf = vec![0u16; n + 1];
-            GetWindowTextW(h, buf.as_mut_ptr(), n as i32 + 1);
-            let mut i = a as usize;
-            while i > 0 && buf[i - 1] == b' ' as u16 { i -= 1; }
-            while i > 0 && buf[i - 1] != b' ' as u16 { i -= 1; }
-            SendMessageW(h, EM_SETSEL, i, a as isize);
-        }
-        SendMessageW(h, EM_REPLACESEL, 1, w("").as_ptr() as isize);
-    }
-}
-
 /// Rename box subclass: Ctrl+Backspace plus layered-desktop refresh while typing.
 pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_WINDOWPOSCHANGING {
             ui::clamp_rename_pos(lp);
         }
-        if m == WM_CHAR && wp == 0x7F {
+        if m == WM_CHAR && wp == CTRL_BACKSPACE {
             delete_word(h);
             if desk() { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
             return 0;
@@ -94,7 +77,7 @@ pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: 
             if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
             return 0; // WM_CHAR swallowed so there is no beep
         }
-        if m == WM_CHAR && wp == 0x7F { delete_word(h); return 0; }
+        if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
         CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
     }
 }
