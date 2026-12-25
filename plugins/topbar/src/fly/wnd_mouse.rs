@@ -186,7 +186,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Cal {
                 wheel_notes(hw, POINT { x, y }, (wp >> 16) as i16 as i32);
             } else if k == Kind::Start {
-                let up = (wp >> 16) as i16 > 0;
+                let steps = crate::bar_input::wheel_notches(i32::MIN, wp); // a touchpad sends many small parts of a notch
+                if steps == 0 {
+                    return 0;
+                }
+                let (up, by) = (steps > 0, WHEEL_STEP * steps.abs());
                 if crate::mac() {
                     let st = if grid() { GRID_COLS } else { 2 };
                     SCROLL.set(if up { SCROLL.get().saturating_sub(st) } else { (SCROLL.get() + st).min(scroll_max()) });
@@ -194,7 +198,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
                     let max_y = win7_max_scroll();
                     let cur = SCROLL_Y.get();
-                    SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
+                    SCROLL_Y.set(if up { (cur - by).max(0) } else { (cur + by).min(max_y) });
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);
                 } else if OPEN_PIN_GROUP.get().is_some() {
@@ -204,7 +208,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else {
                     let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
                     let cur = SCROLL_Y.get();
-                    SCROLL_Y.set(if up { (cur - WHEEL_STEP).max(0) } else { (cur + WHEEL_STEP).min(max_y) });
+                    SCROLL_Y.set(if up { (cur - by).max(0) } else { (cur + by).min(max_y) });
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);
                 }
