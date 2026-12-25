@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod close;
 mod stale;
 mod updates;
 
