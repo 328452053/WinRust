@@ -122,7 +122,8 @@ impl Shortcut {
     /// "Win+Shift+S" -> Some; "none" -> Some(NONE). A bare key is refused when `global`.
     pub fn parse(s: &str, global: bool) -> Option<Shortcut> {
         let s = s.trim();
-        if matches!(s.to_ascii_lowercase().as_str(), "none" | "off" | "-") {
+        // "-" is off for a global action (the old launcher file); elsewhere it is the key itself, as `format` writes it
+        if matches!(s.to_ascii_lowercase().as_str(), "none" | "off") || (global && s == "-") {
             return Some(NONE);
         }
         let (mut mods, mut vk) = (0, None);
@@ -195,6 +196,8 @@ mod tests {
         assert_eq!(Shortcut::parse("none", true), Some(NONE));
         assert_eq!(Shortcut::parse("Q", true), None, "a bare letter cannot be global");
         assert_eq!(Shortcut::parse("Q", false), Some(sc(0, 0x51)));
+        assert_eq!(Shortcut::parse("-", true), Some(NONE));
+        assert_eq!(Shortcut::parse(&sc(0, 0xBD).format(), false), Some(sc(0, 0xBD)), "a bare minus is a key");
         assert_eq!(Shortcut::parse("Ctrl+Shift", false), None);
         assert_eq!(Shortcut::parse("A+B", false), None);
         assert_eq!(sc(C, 0xE2).format(), "Ctrl+0xE2");
