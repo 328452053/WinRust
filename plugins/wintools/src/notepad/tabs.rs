@@ -1,4 +1,4 @@
-use super::codec::{Enc, MAX, bad_bytes_preview, decode, encode, mostly_lf, nul_preview, write_atomic};
+use super::codec::{Enc, MAX, bad_bytes_preview, decode, encode, mostly_lf, nul_preview, read_before_save, write_atomic};
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
 use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
@@ -108,7 +108,14 @@ pub(super) fn save(ask: bool) -> bool {
         d.disk = None;
     } else if let Some(p) = d.path.clone() {
         // the file may have changed on disk since it was opened or saved here
-        if let Ok(on_disk) = std::fs::read(&p) {
+        let on_disk = match read_before_save(&p) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                info(main, &tf!("Не удалось проверить файл {}: {}. Повторите сохранение или выберите «Сохранить как».", "Could not check the disk version of {}: {}. Retry saving or use Save As.", zh: "无法检查磁盘上的文件 {}：{}。请重试保存或使用另存为。", tw: "無法檢查磁碟上的檔案 {}：{}。請重試儲存或使用另存新檔。", uk: "Не вдалося перевірити файл {}: {}. Повторіть збереження або виберіть «Зберегти як».", es: "No se pudo comprobar la versión en disco de {}: {}. Vuelve a guardar o usa Guardar como.", p.display(), e));
+                return false;
+            }
+        };
+        if let Some(on_disk) = on_disk {
             if d.disk.as_deref() != Some(on_disk.as_slice()) {
                 match external_choice(main, &name(&d)) {
                     Choice::Cancel => return false,

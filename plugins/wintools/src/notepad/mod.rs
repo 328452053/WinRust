@@ -135,6 +135,56 @@ mod tests {
     }
 
     #[test]
+    fn save_does_not_replace_a_file_when_the_disk_snapshot_cannot_be_read() {
+        use std::{fs, io, os::windows::fs::OpenOptionsExt};
+        use super::codec::{read_before_save, write_atomic};
+        let dir = std::env::temp_dir().join(format!("wr-notepad-save-snapshot-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        // The same disk-read guard and atomic writer as save(false), with a Cancel
+        // response to the conflict dialog instead of opening an interactive window.
+        let save = |path: &std::path::Path| -> io::Result<bool> {
+            if read_before_save(path)?.is_some_and(|disk| disk != b"base") {
+                return Ok(false);
+            }
+            write_atomic(path, b"my edit")?;
+            Ok(true)
+        };
+        let unchanged = dir.join("unchanged.txt");
+        fs::write(&unchanged, b"base").unwrap();
+        let unchanged_result = (save(&unchanged), fs::read(&unchanged).unwrap());
+        let changed = dir.join("changed.txt");
+        fs::write(&changed, b"external revision").unwrap();
+        let changed_result = (save(&changed), fs::read(&changed).unwrap());
+        let missing = dir.join("missing.txt");
+        let missing_result = (save(&missing), fs::read(&missing).unwrap());
+        let mut locked_results = Vec::new();
+        for share in [6, 0] {
+            let path = dir.join(format!("locked-{share}.txt"));
+            fs::write(&path, b"external revision").unwrap();
+            let handle = fs::OpenOptions::new().write(true).share_mode(share).open(&path).unwrap();
+            let read_error = fs::read(&path).unwrap_err().raw_os_error();
+            let result = save(&path);
+            drop(handle);
+            let after = fs::read(&path).unwrap();
+            let retry = save(&path);
+            locked_results.push((share, read_error, result, after, retry));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(unchanged_result.0.unwrap());
+        assert_eq!(unchanged_result.1, b"my edit");
+        assert!(!changed_result.0.unwrap());
+        assert_eq!(changed_result.1, b"external revision");
+        assert!(missing_result.0.unwrap());
+        assert_eq!(missing_result.1, b"my edit");
+        for (share, read_error, result, after, retry) in locked_results {
+            assert_eq!(read_error, Some(32));
+            assert_eq!(result.err().and_then(|e| e.raw_os_error()), Some(32), "share mode {share}");
+            assert_eq!(after, b"external revision", "share mode {share}");
+            assert!(!retry.unwrap()); // once readable, the same external change reaches the conflict check
+        }
+    }
+
+    #[test]
     fn diff_marks_lines_from_each_side() {
         let show = |a: &str, b: &str| -> Vec<String> {
             diff(a, b)

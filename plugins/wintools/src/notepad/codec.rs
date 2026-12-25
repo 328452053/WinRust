@@ -135,6 +135,14 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     (out, count)
 }
 
+/// Read the existing disk snapshot before the save conflict check.
+pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(p) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None), // a genuinely new or deleted file
+        Err(e) => Err(e), // unreadable is not missing: never overwrite without comparing
+    }
+}
 /// Writes beside the target and swaps it in: a failed write leaves the old file whole. An existing file keeps its
 /// permissions, encryption and streams (ReplaceFileW), a symlink stays a link.
 pub fn write_atomic(p: &Path, b: &[u8]) -> std::io::Result<()> {
