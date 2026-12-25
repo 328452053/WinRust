@@ -32,8 +32,38 @@ pub(crate) fn open_path(p: String) {
     std::thread::spawn(move || launch_row(p));
 }
 
+/// RAII guard for a COM STA apartment on a worker thread: balances `CoInitializeEx` with
+/// `CoUninitialize` on drop whenever initialization succeeded (`S_OK` or `S_FALSE`, i.e. `hr >= 0`),
+/// and skips uninitialization on failure (such as `RPC_E_CHANGED_MODE`).
+pub(crate) struct ComStaGuard {
+    uninit: bool,
+    _not_send: std::marker::PhantomData<*const ()>,
+}
+
+impl ComStaGuard {
+    pub(crate) fn should_uninit(hr: i32) -> bool {
+        hr >= 0
+    }
+
+    pub(crate) unsafe fn enter() -> Self {
+        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        Self {
+            uninit: Self::should_uninit(CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32)),
+            _not_send: std::marker::PhantomData,
+        }
+    }
+}
+
+impl Drop for ComStaGuard {
+    fn drop(&mut self) {
+        if self.uninit {
+            unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
+
 pub(crate) fn launch_row(mut p: String) -> bool {
-    use windows_sys::Win32::{System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx}, UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW}};
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
     if let Some(id) = winrust_common::apps::id_of(&p) {
         if winrust_common::apps::activate(id) { return true; }
         p = winrust_common::apps::program_path(id).unwrap_or(p);
@@ -44,7 +74,7 @@ pub(crate) fn launch_row(mut p: String) -> bool {
         {
             return true;
         }
-        CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32);
+        let _com = ComStaGuard::enter();
         let file = wide(&p);
         let mut ei: SHELLEXECUTEINFOW = zeroed();
         ei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -126,3 +156,67 @@ pub(crate) fn not_found(file: &str) {
 }
 
 // What the moderator signed: file → SHA-256 of the checked copy (filled by store_catalog, read when installing).
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn com_sta_guard_uninit_decision_matches_hresult() {
+        const S_OK: i32 = 0;
+        const S_FALSE: i32 = 1;
+        const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
+        const E_OUTOFMEMORY: i32 = 0x8007_000Eu32 as i32;
+        const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+
+        assert!(ComStaGuard::should_uninit(S_OK));
+        assert!(ComStaGuard::should_uninit(S_FALSE));
+        assert!(!ComStaGuard::should_uninit(RPC_E_CHANGED_MODE));
+        assert!(!ComStaGuard::should_uninit(E_OUTOFMEMORY));
+        assert!(!ComStaGuard::should_uninit(E_INVALIDARG));
+    }
+
+    #[test]
+    fn com_sta_guard_balances_sta_and_respects_changed_mode_on_worker_thread() {
+        use windows_sys::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+        };
+        const S_OK: i32 = 0;
+        const RPC_E_CHANGED_MODE: i32 = 0x8001_0106u32 as i32;
+
+        std::thread::spawn(|| unsafe {
+            let first = ComStaGuard::enter();
+            assert!(first.uninit, "fresh worker thread should enter STA with S_OK");
+
+            let nested = ComStaGuard::enter();
+            assert!(nested.uninit, "nested STA init returns S_FALSE and must also balance");
+
+            drop(nested);
+            assert_eq!(
+                CoInitializeEx(null(), COINIT_MULTITHREADED as u32),
+                RPC_E_CHANGED_MODE,
+                "dropping nested guard must keep outer STA active"
+            );
+
+            drop(first);
+            assert_eq!(
+                CoInitializeEx(null(), COINIT_MULTITHREADED as u32),
+                S_OK,
+                "dropping final STA guard must uninitialize the apartment"
+            );
+
+            let failed = ComStaGuard::enter();
+            assert!(!failed.uninit, "entering STA on an MTA thread returns RPC_E_CHANGED_MODE");
+            drop(failed);
+            assert_eq!(
+                CoInitializeEx(null(), COINIT_APARTMENTTHREADED as u32),
+                RPC_E_CHANGED_MODE,
+                "failed STA guard must not uninitialize the existing MTA"
+            );
+
+            CoUninitialize();
+        })
+        .join()
+        .unwrap();
+    }
+}
