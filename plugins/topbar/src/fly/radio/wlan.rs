@@ -55,15 +55,20 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
         }
         out.sort_by_key(|n| (!n.connected, -n.q));
         let (mut size, mut data) = (0u32, null_mut());
-        let conn = (WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0).then(|| {
+        let conn = if WlanQueryInterface(h, g, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
             let at = &*(data as *const WLAN_CONNECTION_ATTRIBUTES);
-            let a = &at.wlanAssociationAttributes;
-            let raw = a.dot11Ssid.ucSSID[..a.dot11Ssid.uSSIDLength as usize].to_vec();
-            let ssid = ssid_label(&raw);
-            let c = Conn { ssid, raw, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType) };
+            // still authenticating is not connected: a wrong password gets that far
+            let c = (at.isState == wlan_interface_state_connected).then(|| {
+                let a = &at.wlanAssociationAttributes;
+                let raw = a.dot11Ssid.ucSSID[..a.dot11Ssid.uSSIDLength as usize].to_vec();
+                let ssid = ssid_label(&raw);
+                Conn { ssid, raw, auth: at.wlanSecurityAttributes.dot11AuthAlgorithm, q: a.wlanSignalQuality as i32, rx: a.ulRxRate / 1000, tx: a.ulTxRate / 1000, phy: phy_name(a.dot11PhyType) }
+            });
             WlanFreeMemory(data);
             c
-        });
+        } else {
+            None
+        };
         // the network we are on can be missing from the scan list (hidden / not rescanned yet): show it anyway
         if let Some(c) = conn {
             match out.iter().position(|n| n.ssid == c.ssid) {
