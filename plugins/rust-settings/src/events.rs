@@ -121,14 +121,23 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
     }
 }
 
+/// The mouse went to another window in the middle of a drag (Alt+Tab, a message): the drag ends, and a display goes back.
+pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
+    let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
+    if held {
+        unsafe { InvalidateRect(hwnd, null(), 0) };
+    }
+    0
+}
+
 /// Lets go of a slider, the scroll thumb or a display of the arrangement picture.
 pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
     unsafe {
-        ReleaseCapture();
         let dropped = APP.with_borrow_mut(|a| {
             (a.drag, a.thumb) = (None, None);
             a.arr.take().map(|d| (d, a.layout.clone()))
         });
+        ReleaseCapture(); // sends WM_CAPTURECHANGED at once: what is dropped is taken before it
         if let Some((d, mons)) = dropped {
             let m = mons[d.idx];
             if d.moved {
