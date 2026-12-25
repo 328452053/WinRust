@@ -1,4 +1,4 @@
-use super::codec::{Enc, MAX, decode, encode, nul_preview, write_atomic};
+use super::codec::{Enc, MAX, decode, encode, mostly_lf, nul_preview, write_atomic};
 use super::conflict::{Choice, compare_view, external_choice, read_only_view, reload};
 use super::session::{clear_session, enabled as session_enabled, persist_session, schedule_save};
 use super::state::*;
@@ -259,7 +259,7 @@ pub(super) fn open(p: PathBuf) {
         new_tab();
     }
     let e = edit();
-    let lf = s.contains('\n') && !s.contains("\r\n");
+    let lf = mostly_lf(&s);
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);

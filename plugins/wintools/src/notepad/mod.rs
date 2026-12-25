@@ -62,7 +62,7 @@ pub fn run(path: Option<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::codec::{Enc, decode, encode, nul_preview, replace_all};
+    use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, replace_all};
     use super::conflict::{Change, diff};
     use super::state::Doc;
     use std::path::PathBuf;
@@ -75,6 +75,13 @@ mod tests {
             assert_eq!(decode(&b), Some(("a\r\nб".to_string(), e)));
         }
         assert_eq!(decode(&[0x4d, 0x5a, 0, 0]), None);
+    }
+
+    #[test]
+    fn a_file_keeps_the_line_end_most_of_its_lines_have() {
+        for (s, lf) in [("a\nb\r\nc\nd\n", true), ("a\r\nb\nc\r\n", false), ("a\nb", true), ("a\r\nb", false), ("a\nb\r\n", false), ("a", false)] {
+            assert_eq!(mostly_lf(s), lf, "{s:?}");
+        }
     }
 
     #[test]

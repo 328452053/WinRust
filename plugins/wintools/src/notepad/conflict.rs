@@ -1,4 +1,4 @@
-use super::codec::decode;
+use super::codec::{decode, mostly_lf};
 use super::state::{CUR, DOCS, Doc, main_h, name, titles};
 use crate::{draw::{self, Font}, gui::*, richedit::*, theme};
 use std::cell::{Cell, RefCell};
@@ -112,7 +112,7 @@ pub(super) fn reload(d: &mut Doc, bytes: Vec<u8>) -> bool {
         return false;
     };
     let e = d.edit as HWND;
-    let lf = s.contains('\n') && !s.contains("\r\n");
+    let lf = mostly_lf(&s);
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);

@@ -13,6 +13,12 @@ pub enum Enc {
     Ansi,
 }
 
+/// The line end a file is saved with: the one most of its lines have, so one pasted CRLF does not rewrite a whole LF file.
+pub(super) fn mostly_lf(s: &str) -> bool {
+    let crlf = s.matches("\r\n").count();
+    s.matches('\n').count() > 2 * crlf
+}
+
 pub(super) fn ansi_to_string(b: &[u8]) -> String {
     if b.is_empty() {
         return String::new();
