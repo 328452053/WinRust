@@ -168,12 +168,17 @@ pub(super) fn press(h: HWND, key: &str) {
         }
         k if FUNCS.contains(&k) || k == "exp" => put(&format!("{s}{k}(")),
         "A" | "B" | "C " | "D" | "E" | "F" => {
-            // a hex digit starts a 0x literal when none is open
-            let open = s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit()));
-            put(&format!("{s}{}{}", if open { "" } else { "0x" }, key.trim().to_lowercase()));
+            put(&with_hex_digit(&s, &key.trim().to_lowercase()));
         }
         k => put(&format!("{s}{k}")),
     }
+}
+
+/// `s` with a hex digit typed after it: it continues the open 0x literal, or makes one of the digits before it (1, F = 0x1f).
+pub(super) fn with_hex_digit(s: &str, digit: &str) -> String {
+    if s.rfind("0x").is_some_and(|i| s[i + 2..].chars().all(|c| c.is_ascii_hexdigit())) { return format!("{s}{digit}"); }
+    let head = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    format!("{head}0x{}{digit}", &s[head.len()..])
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

@@ -17,6 +17,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::eval::{calc_with, clean, convert, eval, show};
+    use super::ui::with_hex_digit;
+
+    #[test]
+    fn a_hex_digit_button_takes_the_digits_before_it() {
+        for (s, want) in [("", "0xf"), ("1", "0x1f"), ("0x1", "0x1f"), ("0xf+10", "0xf+0x10f"), ("0xf+", "0xf+0xf")] {
+            assert_eq!(with_hex_digit(s, "f"), want);
+        }
+    }
 
     #[test]
     fn whole_numbers_keep_every_digit_up_to_the_exact_limit() {
