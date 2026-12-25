@@ -73,13 +73,15 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), 11);
+        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 1);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), 12);
+        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() + 2);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         // Text sits in the actions group, between Save and Copy
         let pos = |a: SelAction| sb_no_undo.items.iter().position(|(x, _)| *x == a).unwrap();
+        assert!(pos(SelAction::Tool(Tool::Blur)) < pos(SelAction::Tool(Tool::Redact)));
+        assert!(pos(SelAction::Tool(Tool::Redact)) < pos(SelAction::Scroll));
         assert!(pos(SelAction::Save) < pos(SelAction::Text) && pos(SelAction::Text) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };

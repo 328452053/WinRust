@@ -2,11 +2,12 @@
 use super::{SelAction, Tool, sel_item_meta};
 use std::sync::{LazyLock, Mutex};
 
-const BUTTONS: &[(&str, SelAction)] = &[
+pub(super) const BUTTONS: &[(&str, SelAction)] = &[
     ("pen", SelAction::Tool(Tool::Pen)),
     ("box", SelAction::Tool(Tool::Rect)),
     ("arrow", SelAction::Tool(Tool::Arrow)),
     ("blur", SelAction::Tool(Tool::Blur)),
+    ("redact", SelAction::Tool(Tool::Redact)),
     ("scroll", SelAction::Scroll),
     ("pin", SelAction::Pin),
     ("edit", SelAction::Edit),

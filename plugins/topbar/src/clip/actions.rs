@@ -20,16 +20,21 @@ unsafe fn render_selection_bitmap() -> Option<(HBITMAP, String, Rect, i32, i32)>
         for st in &s.strokes {
             draw_stroke(dst, src, st, r.left, r.top, s.scale);
         }
+        let covered = redact::masks(dst, s, r.left, r.top);
         SelectObject(src, o1);
         SelectObject(dst, o2);
         DeleteDC(src);
         DeleteDC(dst);
         ReleaseDC(null_mut(), scr);
+        if !covered {
+            DeleteObject(piece);
+            return None;
+        }
         Some((piece, s.app.clone(), r, s.vx, s.vy))
     })
 }
 
-/// The selected part of the untouched capture (no pen or blur marks), as top-down BGRA rows for the OCR engine.
+/// The selection with redactions only, as top-down BGRA rows for the OCR engine.
 unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let r = s.sel?;
     let (w, h) = (r.w(), r.h());
@@ -41,6 +46,7 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     let piece = CreateCompatibleBitmap(scr, w, h);
     let (o1, o2) = (SelectObject(src, s.orig), SelectObject(dst, piece));
     BitBlt(dst, 0, 0, w, h, src, r.left, r.top, SRCCOPY);
+    let covered = redact::masks(dst, s, r.left, r.top);
     SelectObject(dst, o2); // GetDIBits wants the bitmap out of every DC
     let mut bi: BITMAPINFO = zeroed();
     bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..zeroed() };
@@ -51,7 +57,7 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
     DeleteDC(src);
     DeleteDC(dst);
     ReleaseDC(null_mut(), scr);
-    (lines == h).then_some((px, w, h))
+    (covered && lines == h).then_some((px, w, h))
 }
 
 pub(super) enum CompleteKind {

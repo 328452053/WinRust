@@ -29,6 +29,7 @@ pub(super) unsafe fn nudge(hw: HWND, key: u16, ctrl: bool, shift: bool) {
                 match item {
                     Stroke::Pen(pts) => pts.iter_mut().for_each(offset),
                     Stroke::Rect(a,b) | Stroke::Arrow(a,b) | Stroke::Blur(a,b) => { offset(a); offset(b); }
+                    Stroke::Redact(a, b, _) => { offset(a); offset(b); }
                 }
             }
         }

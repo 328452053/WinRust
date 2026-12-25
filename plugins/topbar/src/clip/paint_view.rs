@@ -39,6 +39,9 @@ pub(super) unsafe fn paint(hw: HWND) {
                 if let Some(st) = &s.active_stroke {
                     draw_stroke(hdc, mem, st, 0, 0, s.scale);
                 }
+                if !s.video {
+                    redact::masks(hdc, s, 0, 0);
+                }
                 SelectClipRgn(hdc, null_mut());
                 DeleteObject(clip_rgn);
             }

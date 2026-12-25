@@ -187,6 +187,8 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
         return;
     }
 
+    // Redactions are composited last, after any source-sampling blur.
+    if matches!(stroke, Stroke::Redact(..)) { return; }
     let mut g: *mut GpGraphics = null_mut();
     if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         return;
@@ -217,7 +219,7 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
                 GdipDrawLine(g, pen, bx, by, w1.0, w1.1);
                 GdipDrawLine(g, pen, bx, by, w2.0, w2.1);
             }
-            Stroke::Blur(_, _) => {}
+            Stroke::Blur(_, _) | Stroke::Redact(..) => {}
         }
         GdipDeletePen(pen);
     }

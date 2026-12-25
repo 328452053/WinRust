@@ -13,6 +13,7 @@ pub(crate) enum Tool {
     Rect,
     Arrow,
     Blur,
+    Redact,
 }
 
 /// Action on the top capture pill bar (Photo | Video, Region | Window | Full, Close).
@@ -129,6 +130,7 @@ pub(crate) enum Stroke {
     Rect((i32, i32), (i32, i32)),
     Arrow((i32, i32), (i32, i32)),
     Blur((i32, i32), (i32, i32)),
+    Redact((i32, i32), (i32, i32), std::hash::RandomState),
 }
 
 impl Stroke {
@@ -138,6 +140,7 @@ impl Stroke {
             Tool::Rect => Self::Rect(p, p),
             Tool::Arrow => Self::Arrow(p, p),
             Tool::Blur => Self::Blur(p, p),
+            Tool::Redact => Self::Redact(p, p, std::hash::RandomState::new()),
         }
     }
 
@@ -145,6 +148,7 @@ impl Stroke {
         match self {
             Self::Pen(v) => v.push(p),
             Self::Rect(_, b) | Self::Arrow(_, b) | Self::Blur(_, b) => *b = p,
+            Self::Redact(_, b, _) => *b = p,
         }
     }
 }
