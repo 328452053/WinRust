@@ -232,9 +232,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_LBUTTONDBLCLK => {
                 cancel_hq(hwnd);
+                let (cw, ch) = client();
                 APP.with_borrow_mut(|a| {
                     a.immediate_hq = a.zoom.is_some();
-                    (a.zoom, a.off) = (a.zoom.is_none().then_some(1.0), (0.0, 0.0));
+                    if a.zoom.is_none() {
+                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64), 1.0, cw, ch);
+                    } else {
+                        (a.zoom, a.off) = (None, (0.0, 0.0));
+                    }
                 });
                 InvalidateRect(hwnd, null(), 0);
                 title(hwnd);

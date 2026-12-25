@@ -116,6 +116,16 @@ pub(crate) fn start_decode(hwnd: HWND) {
     });
 }
 
+/// Shows the picture at `z2`, with what is under `p` staying there.
+pub(crate) fn zoom_at(a: &mut App, p: (f64, f64), z2: f64, cw: f64, ch: f64) {
+    let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) else { return };
+    let (w, h) = (i.w as f64, i.h as f64);
+    // beside the picture its nearest edge counts
+    let (u, v) = (((p.0 - x) / z).clamp(0.0, w), ((p.1 - y) / z).clamp(0.0, h));
+    a.off = (p.0 - u * z2 - (cw - w * z2) / 2.0, p.1 - v * z2 - (ch - h * z2) / 2.0);
+    a.zoom = Some(z2);
+}
+
 pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
     let moved = APP.with_borrow_mut(|a| {
         let n = to(a.idx, a.files.len());
@@ -400,6 +410,15 @@ mod tests {
         assert_eq!(zoomed(0.5, 0.5, 0.4), 0.4);
         assert_eq!(zoomed(1.0, 0.5, 3.0), 1.0);
         assert_eq!(zoomed(8.0, 10.0, 0.4), 32.0);
+    }
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_pointer() {
+        let img = crate::decode::Img { w: 4000, h: 2000, bgra: vec![] };
+        let mut a = crate::App { img: Some(std::sync::Arc::new(img)), ..Default::default() };
+        // fitted in 1000 x 800 the picture is 1000 x 500 from y = 150: (750, 400) shows its point (3000, 1000)
+        crate::zoom_at(&mut a, (750.0, 400.0), 1.0, 1000.0, 800.0);
+        assert_eq!(crate::view(&a, 1000.0, 800.0), Some((1.0, 750.0 - 3000.0, 400.0 - 1000.0)));
     }
 
     #[test]
