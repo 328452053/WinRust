@@ -24,6 +24,8 @@ fn stops(a: &App, cw: i32) -> Vec<usize> {
         (0..overview::parts(cw, a.dpi, 0).len()).collect()
     } else if a.page == SECURITY_PAGE && security::is_home() {
         (0..security::card_count()).collect()
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        (0..topbar_opts::card_count()).collect()
     } else {
         a.pages.get(a.page).map_or(vec![], |p| p.rows.iter().enumerate().filter(|(_, r)| acts(r)).map(|(i, _)| i).collect())
     }
@@ -46,6 +48,8 @@ fn place(a: &App, cw: i32, i: usize, scroll: i32) -> Option<RECT> {
         overview::parts(cw, a.dpi, scroll).get(i).map(|x| x.1)
     } else if a.page == SECURITY_PAGE && security::is_home() {
         Some(security::card_rect(i, cw, a.dpi, scroll))
+    } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+        Some(topbar_opts::card_rect(i, cw, a.dpi, scroll))
     } else {
         let (left, right) = col(cw, a.dpi);
         let top = p(ROWS_TOP + ROW_H * i as i32) - scroll;

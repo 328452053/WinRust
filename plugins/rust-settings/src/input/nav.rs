@@ -17,7 +17,9 @@ pub(crate) unsafe fn refresh_page(hwnd: HWND) {
                 if let Some(p) = a.pages.get_mut(page) {
                     p.rows = rows;
                 }
-                a.hover = a.hover.filter(|&i| a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
+                // the overview and the pages of cards light up a card, not a row
+                let cards = a.home || a.page == SECURITY_PAGE && security::is_home() || a.page == TOPBAR_PAGE && topbar_opts::is_home();
+                a.hover = a.hover.filter(|&i| cards || a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
             }
         });
         clamp_scroll(hwnd, 0);
