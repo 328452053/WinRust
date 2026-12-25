@@ -159,6 +159,7 @@ mod ops;
 mod paint;
 mod rows;
 mod status;
+mod title_fit;
 mod wmi;
 
 pub(super) use cards::{all_good, card_at, card_count, card_rect, click_card, home_max_scroll, stale};
