@@ -43,7 +43,7 @@ fn info_icon(path: &PathBuf, is_dir: bool) -> i32 {
 struct SelectedRows {
     first: Option<(String, bool, u64, u64, i32)>,
     count: usize,
-    file_bytes: u64,
+    bytes: u64, // a folder counts once its size is known, as in the status line
 }
 
 impl SelectedRows {
@@ -53,7 +53,7 @@ impl SelectedRows {
             self.first = Some((row.name.clone(), row.dir, row.size, row.shown_time(), row.icon));
         }
         self.count += 1;
-        if !drive_view && !row.dir { self.file_bytes += row.size; }
+        if !drive_view && row.size != SIZE_UNKNOWN { self.bytes += row.size; }
     }
 }
 
@@ -86,7 +86,7 @@ pub(super) fn snapshot() -> Info {
     if let Some((name, is_dir, size, time, icon)) = &sel.first {
         if sel.count > 1 {
             let mut fields = vec![];
-            if sel.file_bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.file_bytes) }); }
+            if sel.bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.bytes) }); }
             let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
             return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
         }
@@ -183,12 +183,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn selection_skips_headers_keeps_first_item_and_totals_only_files() {
+    fn selection_skips_headers_keeps_first_item_and_totals_known_sizes() {
         let mut sel = SelectedRows::default();
         let mut row = Row { display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
         sel.include(&row, false);
         assert!(sel.first.is_none());
         row.hdr = false;
+        sel.include(&row, false);
+        row.size = 100; // the background walk has found it
         sel.include(&row, false);
         row.dir = false;
         row.name = "file".into();
@@ -196,8 +198,8 @@ mod tests {
             row.size = size;
             sel.include(&row, false);
         }
-        assert_eq!(sel.count, 3);
-        assert_eq!(sel.file_bytes, 24);
+        assert_eq!(sel.count, 4);
+        assert_eq!(sel.bytes, 124);
         assert_eq!(sel.first, Some(("folder".into(), true, SIZE_UNKNOWN, 12, 7)));
     }
 }
