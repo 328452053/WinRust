@@ -268,7 +268,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool) }
 
@@ -279,8 +278,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
     if vk == VK_ESCAPE as u32 && mods == 0 {
         return Some(KeyAction::Close);
     }
-    if is(Action::PhotoNext) { return Some(KeyAction::Next); }
-    if is(Action::PhotoPrev) { return Some(KeyAction::Prev); }
+    if is(Action::PhotoNext) { return Some(KeyAction::Next); } if is(Action::PhotoPrev) { return Some(KeyAction::Prev); }
     if is(Action::PhotoFirst) { return Some(KeyAction::First); }
     if is(Action::PhotoLast) { return Some(KeyAction::Last); }
     if is(Action::PhotoDelete) { return Some(KeyAction::Delete); }
