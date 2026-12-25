@@ -9,8 +9,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let (lw, lh, alpha, phase, hot, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.timer_end));
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
-    let sx = crate::barmon::left() + (crate::barmon::width() - w) / 2;
-    let sy = top_y();
+    let gap = top_y() - crate::barmon::top();
 
     let screen = GetDC(null_mut());
     let dc = CreateCompatibleDC(screen);
@@ -214,12 +213,15 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     }
 
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-    let (dst, size, src) = (POINT { x: sx, y: sy }, SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
-    UpdateLayeredWindow(hwnd, screen, &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
-    if !ST.with_borrow(|s| s.shown) {
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        ST.with_borrow_mut(|s| s.shown = true);
-    }
+    let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
+    screens::each(hwnd, |surface, area| {
+        let dst = screens::origin(area, w, gap);
+        UpdateLayeredWindow(surface, screen, &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
+        if IsWindowVisible(surface) == 0 {
+            SetWindowPos(surface, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    });
+    ST.with_borrow_mut(|s| s.shown = true);
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);

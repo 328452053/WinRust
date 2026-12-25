@@ -39,6 +39,7 @@ pub(crate) unsafe fn update() {
         s.dirty = true;
         s.hwnd
     });
+    screens::sync(h);
     SetTimer(h, TIMER, FRAME_MS, None); // step() fades it in or out and slows the timer when it rests
 }
 

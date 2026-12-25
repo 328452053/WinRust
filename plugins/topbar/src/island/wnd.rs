@@ -9,25 +9,35 @@ use super::*;
 pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
-    let edge = edge_y();
+    let offset = edge_y() - crate::barmon::top();
     let (shown, tall) = ST.with_borrow(|s| (s.shown, s.h >= 16.0));
-    let mut r: RECT = zeroed();
-    if shown {
-        GetWindowRect(hwnd, &mut r);
-    }
-    if shown && (open || tall) {
-        let m = if open { sc(8) } else { 0 };
-        return (p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m).then(|| (p.x - r.left, p.y - r.top));
-    }
-    let cx = crate::barmon::left() + crate::barmon::width() / 2;
-    ((p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2)).then_some((-1, -1))
+    let mut result = None;
+    screens::each(hwnd, |surface, area| {
+        let edge = area[1] + offset;
+        if shown && (open || tall) {
+            let mut r: RECT = zeroed();
+            GetWindowRect(surface, &mut r);
+            let m = if open { sc(8) } else { 0 };
+            if p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m {
+                result = Some((p.x - r.left, p.y - r.top));
+            }
+        } else {
+            let cx = area[0] + (area[2] - area[0]) / 2;
+            if (p.x - cx).abs() <= sc(28) && p.y >= edge && p.y < edge + sc(3).max(2) {
+                result = Some((-1, -1));
+            }
+        }
+    });
+    result
 }
 
 /// Clicks go through the island (on) or reach it (off).
 pub(super) unsafe fn set_through(h: HWND, on: bool) {
     if ST.with_borrow_mut(|s| std::mem::replace(&mut s.through, on)) != on {
-        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-        SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
+        screens::each(h, |h, _| {
+            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+            SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
+        });
     }
 }
 
@@ -198,6 +208,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             0
         }
         WM_LBUTTONDOWN => {
+            let host = HWND_ISL.load(Relaxed) as HWND;
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16 & 0xFFFF) as i16 as i32);
             match button_at(x, y) {
                 Some((_, Btn::Prev)) => crate::quick::media(0),
@@ -216,8 +227,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         s.hud = None;
                         s.out_until = now() + 500; // the next step would show it again before the copy
                     });
-                    ShowWindow(h, SW_HIDE);
-                    SetTimer(h, SNIP_TIMER, 120, None);
+                    screens::hide(host);
+                    SetTimer(host, SNIP_TIMER, 120, None);
                 }
                 Some((_, Btn::Timer)) => ST.with_borrow_mut(|s| {
                     let t = now();
@@ -231,15 +242,16 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     });
                     let mut r: RECT = zeroed();
                     GetWindowRect(h, &mut r);
-                    crate::fly::toggle_month((r.left + r.right) / 2, top_y() + sc(month_gap()));
+                    crate::fly::toggle_month((r.left + r.right) / 2, r.top + sc(month_gap()));
                 }
                 None => ST.with_borrow_mut(|s| s.pinned = !s.pinned),
             }
             ST.with_borrow_mut(|s| (s.dirty, s.moved) = (true, now())); // a click is the pointer at work, like a move
-            SetTimer(h, TIMER, FRAME_MS, None);
+            SetTimer(host, TIMER, FRAME_MS, None);
             0
         }
         WM_RBUTTONUP => {
+            let host = HWND_ISL.load(Relaxed) as HWND;
             ST.with_borrow_mut(|s| {
                 if s.hot == Some(Btn::Timer) && s.timer_end != 0 {
                     s.timer_end = 0; // on the running timer: stop it
@@ -249,7 +261,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 s.dirty = true;
             });
-            SetTimer(h, TIMER, FRAME_MS, None);
+            SetTimer(host, TIMER, FRAME_MS, None);
             0
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
@@ -269,6 +281,8 @@ pub(crate) unsafe fn wake() {
 /// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
 pub(super) unsafe fn retop(h: HWND) {
     if ST.with_borrow(|s| s.shown) {
-        SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        screens::each(h, |h, _| {
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        });
     }
 }

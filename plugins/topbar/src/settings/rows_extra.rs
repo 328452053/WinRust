@@ -135,6 +135,10 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::Island);
             island::update();
         }),
+        toggle(t!("Показывать на всех мониторах", "Show on all monitors", zh: "在所有显示器上显示", tw: "在所有螢幕上顯示", ja: "すべてのモニターに表示", pt: "Mostrar em todos os monitores", cs: "Zobrazit na všech monitorech", es: "Mostrar en todos los monitores", de: "Auf allen Monitoren anzeigen", fr: "Afficher sur tous les écrans", tr: "Tüm monitörlerde göster", ko: "모든 모니터에 표시", uk: "Показувати на всіх моніторах"), crate::opt(Opt::IslandAllScreens) != 0, || {
+            flip(Opt::IslandAllScreens);
+            island::update();
+        }),
         choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", es: "Forma", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
             crate::set_opt(Opt::IslandNotch, v);
             island::update();

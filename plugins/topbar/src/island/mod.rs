@@ -17,6 +17,7 @@ mod draw;
 mod feed;
 mod gfx;
 mod layout;
+mod screens;
 mod tick;
 mod wnd;
 

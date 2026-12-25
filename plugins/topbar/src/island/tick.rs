@@ -155,7 +155,7 @@ pub(super) unsafe fn step(fs: bool) -> bool {
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
         if ST.with_borrow(|s| s.shown) {
-            ShowWindow(hwnd, SW_HIDE);
+            screens::hide(hwnd);
             ST.with_borrow_mut(|s| s.shown = false);
         }
         return moving;
