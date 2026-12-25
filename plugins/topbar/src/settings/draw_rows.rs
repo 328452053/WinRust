@@ -67,35 +67,20 @@ pub(super) unsafe fn paint_rows(
             fill(dc, inner, p.accent, sc(10));
             let b = RECT { left: inner.left + sc(1), top: inner.top + sc(1), right: inner.right - sc(1), bottom: inner.bottom - sc(1) };
             fill(dc, b, mix(card, p.bg, 0.4), sc(9));
-            let fl = FIELD.with(|f| f.borrow().clone());
-            let (txt, caret, all) = fl.as_ref().map(|f| (f.text.clone(), f.caret, f.all)).unwrap_or((r.label.clone(), r.label.len(), false));
             let mut hint_w = 0;
             if !r.hint.is_empty() {
                 SelectObject(dc, f_small);
                 hint_w = text_size(dc, f_small, &r.hint).0.min((inner.right - inner.left) / 2) + sc(16);
-                let err = fl.as_ref().is_some_and(|f| !f.error.is_empty());
+                let err = FIELD.with_borrow(|fl| fl.as_ref().is_some_and(|f| !f.error.is_empty()));
                 text(dc, &r.hint, RECT { left: inner.right - hint_w, right: inner.right - sc(10), ..inner }, if err { i18n::style::BAD } else { p.dim }, DT_RIGHT);
             }
             let tr = RECT { left: inner.left + sc(10), top: inner.top, right: (inner.right - hint_w - sc(4)).max(inner.left + sc(20)), bottom: inner.bottom };
             SelectObject(dc, f_body);
-            let tw = text_size(dc, f_body, &txt).0;
-            if all && !txt.is_empty() {
-                let hl = RECT { left: tr.left - sc(2), top: tr.top + sc(6), right: (tr.left + tw + sc(2)).min(tr.right), bottom: tr.bottom - sc(6) };
-                fill(dc, hl, p.accent, sc(6));
-                text(dc, &txt, tr, on_accent(), DT_LEFT);
-            } else {
-                // long text (a pasted code) scrolls so its end, where the caret is, stays in view
-                let x = tr.left - (tw - (tr.right - tr.left)).max(0);
-                let saved2 = SaveDC(dc);
-                IntersectClipRect(dc, tr.left, tr.top, tr.right, tr.bottom);
-                text(dc, &txt, RECT { left: x, right: tr.right, ..tr }, p.text, DT_LEFT);
-                let cx = x + text_size(dc, f_body, &txt[..caret.min(txt.len())]).0;
-                if cx >= tr.left && cx <= tr.right - sc(2) {
-                    fill(dc, RECT { left: cx, top: tr.top + sc(9), right: cx + sc(2), bottom: tr.bottom - sc(9) }, p.text, 0);
+            FIELD.with_borrow_mut(|fl| {
+                if let Some(f) = fl {
+                    f.line.draw(dc, tr);
                 }
-                RestoreDC(dc, saved2);
-            }
-            SelectObject(dc, f_body);
+            });
             continue;
         }
         // Reverse hit testing gives the choice chips priority over their enclosing row.

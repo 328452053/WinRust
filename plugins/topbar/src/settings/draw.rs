@@ -70,7 +70,7 @@ pub(super) unsafe fn paint(h: HWND) {
     }
 
     // the settings search, at the foot of the section list: what is typed finds a setting in every section at once
-    let q = Q.with_borrow(|q| q.clone());
+    let q = Q.with_borrow(|q| q.text.clone());
     let sb = RECT { left: sc(10), top: ch - sc(46), right: sc(SIDE_W - 10), bottom: ch - sc(10) };
     fill(dc, sb, if SEARCH_F.get() { mix(side, p.text, 0.10) } else if over(&sb, hov) { mix(side, p.text, 0.06) } else { mix(side, p.text, 0.045) }, sc(18));
     SelectObject(dc, f_glyph);
@@ -79,12 +79,10 @@ pub(super) unsafe fn paint(h: HWND) {
     let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
     if q.is_empty() {
         text(dc, t!("Найти настройку", "Find a setting", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색", uk: "Знайти налаштування"), tx, p.dim, DT_LEFT);
+    } else if SEARCH_F.get() {
+        Q.with_borrow_mut(|q| q.draw(dc, tx));
     } else {
         text(dc, &q, tx, p.text, DT_LEFT);
-        if SEARCH_F.get() {
-            let qw = text_size(dc, f_body, &q).0.min(tx.right - tx.left - sc(8));
-            fill(dc, RECT { left: tx.left + qw + sc(1), top: tx.top + sc(7), right: tx.left + qw + sc(2), bottom: tx.bottom - sc(7) }, p.accent, 0);
-        }
     }
     hits.push((sb, Hit::Search));
 

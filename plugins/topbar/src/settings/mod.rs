@@ -106,6 +106,7 @@ mod dialogs;
 mod draw;
 mod draw_rows;
 mod field;
+mod line;
 mod nav;
 mod preferences;
 mod reset;
@@ -122,6 +123,7 @@ mod tests;
 use dialogs::*;
 use draw::paint; // ours, not the bar's of the same name
 use field::*;
+use line::Line;
 use nav::*;
 use nav::{activate, frame, hit}; // ours, not the bar's of the same name
 use reset::*;
@@ -150,7 +152,7 @@ use cache::*;
 /// section whose label or hint carries it — each one an action that opens the row in its own section, in view and
 /// with the focus ring on.
 unsafe fn current_rows() -> Vec<Row> {
-    let q = Q.with_borrow(|q| q.clone());
+    let q = Q.with_borrow(|q| q.text.clone());
     if q.trim().is_empty() {
         return rows(SEC.get());
     }
@@ -162,7 +164,7 @@ unsafe fn current_rows() -> Vec<Row> {
                 let name = secs[s].1;
                 v.push(Row::new(r.label, Kind::Action, move |_| {
                     let h = WIN.get();
-                    Q.with_borrow_mut(|q| q.clear()); // the list is the row's own section's rows again
+                    Q.take(); // the list is the row's own section's rows again
                     SEARCH_F.set(false);
                     goto(h, s); // a change of section clears the focus and the scroll
                     IN_SIDE.set(false);
@@ -193,7 +195,7 @@ thread_local! {
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
     static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
-    static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
+    static Q: RefCell<Line> = RefCell::default(); // what is typed to find a setting
     static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
     static SLIDE: Cell<u32> = const { Cell::new(0) }; // the section names' slide: ms since it began
     static ANIM: Cell<bool> = const { Cell::new(false) }; // the last paint drew a sliding name

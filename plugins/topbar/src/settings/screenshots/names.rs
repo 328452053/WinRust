@@ -48,9 +48,12 @@ pub(super) unsafe fn rows(rows: &mut Vec<Row>, name: &str) {
             let _ = save(&current, style);
         }));
     }
-    if let Some(field) = FIELD.with_borrow(|f| f.clone()).filter(|f| f.mode == FieldMode::ShotPrefix) {
-        prefix = field.text;
-        let hint = if field.error.is_empty() { t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", zh: "Enter 保存，Esc 取消", tw: "Enter 儲存，Esc 取消", ja: "Enter で保存、Esc でキャンセル", pt: "Enter: salvar, Esc: cancelar", cs: "Enter: uložit, Esc: zrušit", es: "Enter: guardar, Esc: cancelar", de: "Enter: speichern, Esc: abbrechen", fr: "Entrée : enregistrer, Échap : annuler", tr: "Enter: kaydet, Esc: iptal", ko: "Enter: 저장, Esc: 취소", uk: "Enter: зберегти, Esc: скасувати").to_string() } else { field.error };
+    let editing = FIELD.with_borrow(|f| {
+        f.as_ref().filter(|f| f.mode == FieldMode::ShotPrefix).map(|f| (f.line.text.clone(), f.error.clone()))
+    });
+    if let Some((text, error)) = editing {
+        prefix = text;
+        let hint = if error.is_empty() { t!("Enter: сохранить, Esc: отмена", "Enter: save, Esc: cancel", zh: "Enter 保存，Esc 取消", tw: "Enter 儲存，Esc 取消", ja: "Enter で保存、Esc でキャンセル", pt: "Enter: salvar, Esc: cancelar", cs: "Enter: uložit, Esc: zrušit", es: "Enter: guardar, Esc: cancelar", de: "Enter: speichern, Esc: abbrechen", fr: "Entrée : enregistrer, Échap : annuler", tr: "Enter: kaydet, Esc: iptal", ko: "Enter: 저장, Esc: 취소", uk: "Enter: зберегти, Esc: скасувати").to_string() } else { error };
         rows.push(Row::new(prefix.clone(), Kind::Field, |_| {}).hint(hint));
     } else {
         let edit = prefix.clone();
@@ -63,6 +66,22 @@ pub(super) unsafe fn rows(rows: &mut Vec<Row>, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_follows_the_open_prefix_editor() {
+        open_field(FieldMode::ShotPrefix, "旧".into());
+        FIELD.with_borrow_mut(|f| {
+            let line = &mut f.as_mut().unwrap().line;
+            for unit in "新% ".encode_utf16() {
+                line.character(unit, 60);
+            }
+        });
+        let mut page = Vec::new();
+        unsafe { rows(&mut page, "旧%window"); }
+        FIELD.take();
+        assert!(page.iter().any(|r| matches!(r.kind, Kind::Field) && r.label == "新% "));
+        assert!(page.last().unwrap().label.starts_with("新% WinRust."));
+    }
 
     #[test]
     fn editing_a_prefix_keeps_placeholders_and_treats_percent_as_text() {
