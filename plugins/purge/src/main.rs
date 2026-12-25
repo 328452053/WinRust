@@ -9,7 +9,8 @@
 use std::{env, fs, io::Write, path::PathBuf, process::Command};
 use winrust_common::{t, tf, tweaks::TELEMETRY_TASKS};
 
-/// Apps to remove: a package name starts with one of these (a name of 5+ letters without a dot also matches anywhere).
+/// Apps to remove: a package name starts with one of these, or, for a name without a dot, its last dot-separated part does
+/// ("5319275A.Facebook"). A publisher alone is not enough: "Facebook.Muse" is another app (#2568).
 const JUNK: &[&str] = &[
     "Clipchamp.Clipchamp", "Microsoft.BingNews", "Microsoft.BingWeather", "Microsoft.BingSearch", "Microsoft.Copilot",
     "Microsoft.Windows.Ai.Copilot.Provider", "Microsoft.549981C3F5F10", // Cortana
@@ -20,7 +21,7 @@ const JUNK: &[&str] = &[
     "Microsoft.ZuneVideo", "MicrosoftCorporationII.MicrosoftFamily", "MicrosoftCorporationII.QuickAssist", "MicrosoftTeams", "MSTeams",
     "Microsoft.OutlookForWindows", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience", // Widgets
     "Microsoft.SkypeApp", "Microsoft.MixedReality.Portal", "Microsoft.Microsoft3DViewer", "Microsoft.Print3D", "Microsoft.Wallet",
-    "SpotifyAB.SpotifyMusic", "Disney.", "Netflix", "TikTok", "Facebook", "Instagram", "LinkedIn", "Twitter", "AmazonVideo", "king.com.", "Duolingo",
+    "SpotifyAB.SpotifyMusic", "Disney.", "Netflix", "TikTok", "Facebook", "Instagram", "LinkedIn", "Twitter", "AmazonVideo.", "king.com.", "Duolingo",
 ];
 
 /// Never removed, whatever JUNK says: removing these breaks Settings, Start, the Store, sign-in or other apps.
@@ -41,7 +42,11 @@ fn starts(name: &str, list: &[&str]) -> bool {
 fn is_junk(name: &str) -> bool {
     let keep = starts(name, PROTECTED) && !starts(name, &["Microsoft.Windows.Ai.Copilot.Provider", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience"]);
     let n = name.to_lowercase();
-    !keep && JUNK.iter().any(|p| n.starts_with(&p.to_lowercase()) || (p.len() >= 5 && !p.contains('.') && n.contains(&p.to_lowercase())))
+    let app = n.rsplit('.').next().unwrap_or(&n);
+    !keep && JUNK.iter().any(|p| {
+        let p = p.to_lowercase();
+        if p.contains('.') { n.starts_with(&p) } else { app.starts_with(&p) }
+    })
 }
 
 enum Item {
@@ -218,10 +223,10 @@ mod tests {
 
     #[test]
     fn junk_goes_and_the_system_stays() {
-        for n in ["Microsoft.BingNews", "Clipchamp.Clipchamp", "Microsoft.ZuneMusic", "MicrosoftTeams", "king.com.CandyCrushSaga", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience", "5319275A.Facebook"] {
+        for n in ["Microsoft.BingNews", "Clipchamp.Clipchamp", "Microsoft.ZuneMusic", "MicrosoftTeams", "king.com.CandyCrushSaga", "Microsoft.Windows.DevHome", "MicrosoftWindows.Client.WebExperience", "5319275A.Facebook", "Facebook.Facebook", "Facebook.InstagramBeta", "4DF9E0F8.Netflix", "BytedancePte.Ltd.TikTok", "7EE7776C.LinkedInforWindows", "AmazonVideo.PrimeVideo"] {
             assert!(is_junk(n), "{n}");
         }
-        for n in ["Microsoft.WindowsStore", "windows.immersivecontrolpanel", "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "Microsoft.WindowsCalculator", "Microsoft.XboxIdentityProvider", "MicrosoftWindows.Client.CBS", "Microsoft.VCLibs.140.00", "Microsoft.Windows.Photos"] {
+        for n in ["Microsoft.WindowsStore", "windows.immersivecontrolpanel", "Microsoft.Windows.ShellExperienceHost", "Microsoft.Windows.StartMenuExperienceHost", "Microsoft.WindowsCalculator", "Microsoft.XboxIdentityProvider", "MicrosoftWindows.Client.CBS", "Microsoft.VCLibs.140.00", "Microsoft.Windows.Photos", "Facebook.Muse", "Contoso.NetflixRemote.Pro"] {
             assert!(!is_junk(n), "{n}");
         }
     }
