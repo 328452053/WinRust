@@ -207,6 +207,9 @@ unsafe fn show_notice_bar(tw: HWND, cx: i32) -> bool {
     if !shot::notice_on() {
         return false;
     }
+    if TIP_VOL_OSD.replace(false) {
+        liquid::forget(tw); // the volume pill was up: the notice would be drawn as one, and clicks would go through it
+    }
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
     let geo = notice_geo(dc);
