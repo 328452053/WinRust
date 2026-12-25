@@ -29,6 +29,7 @@ pub(super) const EXTRA0: usize = 200; // SCI or PROG
 thread_local! {
     pub(super) static MODE: Cell<Mode> = const { Cell::new(Mode::Standard) };
     pub(super) static STORED: Cell<Num> = Cell::default();
+    static RESULT_SHOWN: RefCell<Option<String>> = const { RefCell::new(None) }; // what "=" left in the field, until it changes
     pub(super) static MAIN_H: Cell<isize> = const { Cell::new(0) };
     pub(super) static LINES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // results, as the history list shows them
 }
@@ -58,6 +59,7 @@ pub(super) fn equals(h: HWND) {
                 LINES.with_borrow_mut(|l| l.insert(0, r.clone()));
             }
             put(&r);
+            RESULT_SHOWN.set(Some(r));
         }
         None => info(h, t!("Не получается посчитать", "Cannot calculate that", tw: "無法計算此算式", uk: "Не вдається обчислити", es: "No se puede calcular eso")),
     }
@@ -238,6 +240,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 FIELD if code == EN_CHANGE => {
                     // typed or pasted letters vanish, the caret stays where it was
                     let s = text(item(FIELD));
+                    if let Some(new) = RESULT_SHOWN.take().and_then(|r| super::after_result(&r, &s)) {
+                        put(&new);
+                        return 0;
+                    }
                     let good = clean(&s, MODE.get() == Mode::Programmer);
                     if good != s {
                         let mut end = 0u32;
