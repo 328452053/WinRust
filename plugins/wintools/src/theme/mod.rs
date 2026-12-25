@@ -52,6 +52,11 @@ fn brush() -> HBRUSH {
 }
 
 /// The darker band behind notepad's tabs; the title bar takes it too.
+/// Whether a tab this wide has its closing cross: a narrow one would be little else, so there only the current one has it.
+pub fn tab_cross(width: i32, active: bool) -> bool {
+    active || width >= px(70)
+}
+
 pub fn strip() -> u32 {
     let p = pal();
     crate::anim::mix(p.bg, 0, if style::style().light() { 0.06 } else { 0.3 })

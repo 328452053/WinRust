@@ -1,4 +1,4 @@
-use super::{MENU, fill, label, strip, ui_font};
+use super::{MENU, fill, label, strip, tab_cross, ui_font};
 use crate::{draw, gui::*};
 use windows_sys::Win32::{
     Graphics::Gdi::*,
@@ -70,8 +70,9 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
                 draw::round(c.hdc, &RECT { bottom: c.rc.bottom - px(4), ..c.rc }, radius, mix(s, p.bg, level * 0.8), None);
             }
             let ink = if active { p.text } else { mix(p.dim, p.text, level) };
-            label(c.hdc, &caption, RECT { left: c.rc.left + px(12), right: c.rc.right - px(30), ..c.rc }, ink, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
-            if active || level > 0.0 {
+            let cross = tab_cross(c.rc.right - c.rc.left, active);
+            label(c.hdc, &caption, RECT { left: c.rc.left + px(12), right: c.rc.right - px(if cross { 30 } else { 4 }), ..c.rc }, ink, DT_LEFT | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if cross && (active || level > 0.0) {
                 draw::glyph(c.hdc, "\u{E8BB}", RECT { left: c.rc.right - px(30), right: c.rc.right - px(8), ..c.rc }, p.dim, 7);
             }
         }

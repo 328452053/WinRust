@@ -213,8 +213,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         GetCursorPos(&mut at);
                         ScreenToClient(lp as HWND, &mut at);
                     }
+                    let width = client(lp as HWND).0;
+                    let cross = crate::theme::tab_cross(width, i == CUR.get()); // before it becomes the current one
                     switch(i);
-                    if at.x > client(lp as HWND).0 - px(30) {
+                    if cross && at.x > width - px(30) {
                         close_tab();
                     }
                 }
