@@ -130,7 +130,14 @@ pub(crate) fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
 pub(crate) fn view(a: &App, cw: f64, ch: f64) -> Option<(f64, f64, f64)> {
     let i = a.img.as_ref()?;
     let z = a.zoom.unwrap_or_else(|| (cw / i.w as f64).min(ch / i.h as f64).min(1.0));
-    Some((z, (cw - i.w as f64 * z) / 2.0 + a.off.0, (ch - i.h as f64 * z) / 2.0 + a.off.1))
+    let (w, h) = (i.w as f64 * z, i.h as f64 * z);
+    Some((z, (cw - w) / 2.0 + kept(a.off.0, w, cw), (ch - h) / 2.0 + kept(a.off.1, h, ch)))
+}
+
+/// How far from the centre the picture may be on one axis: up to its own edge, and not at all where it fits.
+pub(crate) fn kept(off: f64, size: f64, area: f64) -> f64 {
+    let most = ((size - area) / 2.0).max(0.0);
+    off.clamp(-most, most)
 }
 
 /// File, place in the folder, size and the zoom it is shown at.
@@ -377,6 +384,15 @@ mod tests {
             DeleteObject(bmp as _);
             DeleteDC(mem);
         }
+    }
+
+    #[test]
+    fn a_picture_is_moved_up_to_its_edges_only() {
+        use crate::kept;
+        assert_eq!(kept(50.0, 1000.0, 800.0), 50.0);
+        assert_eq!(kept(5000.0, 1000.0, 800.0), 100.0);
+        assert_eq!(kept(-5000.0, 1000.0, 800.0), -100.0);
+        assert_eq!(kept(50.0, 600.0, 800.0), 0.0, "it fits: it stays in the middle");
     }
 
     #[test]

@@ -209,10 +209,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_MOUSEMOVE => {
                 let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
+                let (cw, ch) = client();
                 let moved = APP.with_borrow_mut(|a| {
                     let Some((px, py)) = a.drag else { return false };
                     a.immediate_hq = false;
-                    a.off = (a.off.0 + (x - px) as f64, a.off.1 + (y - py) as f64);
+                    if let (Some(i), Some((z, vx, vy))) = (&a.img, view(a, cw, ch)) {
+                        let (w, h) = (i.w as f64 * z, i.h as f64 * z);
+                        a.off = (crate::kept(vx - (cw - w) / 2.0 + (x - px) as f64, w, cw), crate::kept(vy - (ch - h) / 2.0 + (y - py) as f64, h, ch));
+                    }
                     a.drag = Some((x, y));
                     true
                 });
