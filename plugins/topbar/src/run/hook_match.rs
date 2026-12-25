@@ -56,7 +56,10 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
-pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explorer_up: bool) -> bool {
+pub(super) fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explorer_up: bool, disabled: bool) -> bool {
+    if disabled {
+        return false;
+    }
     use i18n::shortcuts::{self as sc, Action};
     let configured = table[Action::BarEmoji as usize];
     let is_default = configured == Action::BarEmoji.default();

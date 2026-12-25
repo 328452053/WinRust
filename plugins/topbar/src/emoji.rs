@@ -15,11 +15,13 @@ mod emoji_tw;
 use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
 mod input;
+mod keys;
 mod state;
 mod symbols;
 use state::*;
 use symbols::SYMBOLS;
-pub use state::show;
+pub use keys::{forward_key, is_open, wants_key};
+pub use state::{close_picker as close, show};
 
 fn labels_tw(sym_mode: bool) -> &'static [(&'static str, &'static str, &'static str)] {
     if sym_mode { SYMBOLS_TW } else { EMOJIS_TW }

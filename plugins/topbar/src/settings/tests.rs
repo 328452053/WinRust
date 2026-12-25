@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (5, "IslandRest"), (6, "RecNoSound")]
+    let missed: Vec<&str> = [(2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
