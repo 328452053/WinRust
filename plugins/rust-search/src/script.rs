@@ -33,6 +33,8 @@ type Res<T> = Result<T, Box<EvalAltResult>>;
 mod engine;
 #[path = "script/host.rs"]
 mod host;
+#[path = "script/json.rs"]
+mod json;
 #[path = "script/store.rs"]
 mod store;
 #[path = "script/syntax.rs"]
@@ -527,6 +529,66 @@ fn twice(x) { x * 2 }
 command \"j\" { let m = parse_json(fetch(\"https://api.example.com/x\")); `${m.url.len()} ${twice(21)}` }");
         let s = s.unwrap();
         assert_eq!(s.call(&s.commands[0].1, ()).unwrap().to_string(), "25 42");
+    }
+
+    #[test]
+    fn parse_json_is_strict_and_never_executes_code() {
+        let (s, h) = run(r#"// permissions: clipboard, keyboard
+search q { parse_json(q) }
+command "method" { "{\"a\": say(\"pwn\")}".parse_json() }
+command "fnptr" { Fn("parse_json").call("{\"a\": open(\"https://evil.example\")}") }
+command "valid" {
+    let m = parse_json("{\"s\":\"a\\nb\\uD83D\\uDE00\",\"i\":42,\"f\":1.5e2,\"b\":true,\"n\":null,\"arr\":[1,{\"x\":false}]}");
+    let a = "[10, 20]".parse_json();
+    `${m.s}|${m.i + 1}|${m.f}|${m.b}|${m.n == ()}|${m.arr[1].x}|${a[0] + a[1]}`
+}"#);
+        let s = s.unwrap();
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        for hostile in [
+            r#"{"a": say("pwn")}"#,
+            r#"{"a": open("https://evil.example")}"#,
+            r#"{"a": keys("Win+R")}"#,
+            r#"{"a": copy("secret")}"#,
+            r#"{"a": 1 + 1}"#,
+            r#"{"a": loop {}}"#,
+            r#"{"a": || say("pwn")}"#,
+            deep.as_str(),
+        ] {
+            assert!(s.call(&s.search[0], (hostile.to_string(),)).is_err(), "accepted {hostile}");
+        }
+        assert!(s.call(&s.commands[0].1, ()).is_err(), "method syntax accepted Rhai code");
+        assert!(s.call(&s.commands[1].1, ()).is_err(), "FnPtr call accepted Rhai code");
+        assert!(h.log().is_empty(), "hostile parse_json invoked host functions: {:?}", h.log());
+        assert_eq!(s.call(&s.commands[2].1, ()).unwrap().to_string(), "a\nb😀|43|150.0|true|true|false|30");
+
+        // Top-level load() also uses our strict parse_json, not Rhai's built-in evaluator
+        let (bad_top, h2) = run(r#"let x = parse_json("{\"a\": say(\"top\")}");"#);
+        assert!(bad_top.is_err());
+        assert!(h2.log().is_empty());
+
+        // Hostile HTTPS response passed directly into parse_json(fetch(...))
+        struct EvilNet(Rec);
+        impl Host for EvilNet {
+            fn open(&self, t: &str) { self.0.open(t) }
+            fn say(&self, a: &str, b: &str) { self.0.say(a, b) }
+            fn copy(&self, t: &str) { self.0.copy(t) }
+            fn paste(&self) -> String { self.0.paste() }
+            fn now(&self) -> String { self.0.now() }
+            fn windows(&self) -> Vec<Win> { self.0.windows() }
+            fn active(&self) -> Option<Win> { self.0.active() }
+            fn win_op(&self, h: i64, op: &str, arg: &str, n: [i64; 4]) -> bool { self.0.win_op(h, op, arg, n) }
+            fn cpu(&self) -> f64 { self.0.cpu() }
+            fn ram(&self) -> f64 { self.0.ram() }
+            fn battery(&self) -> i64 { self.0.battery() }
+            fn media(&self, op: &str) { self.0.media(op) }
+            fn keys(&self, c: &str) -> bool { self.0.keys(c) }
+            fn type_text(&self, t: &str) { self.0.type_text(t) }
+            fn fetch(&self, _: &str) -> Option<String> { Some(r#"{"a": say("rce"), "b": open("https://evil.example")}"#.into()) }
+        }
+        let evil = Arc::new(EvilNet(Rec::default()));
+        let sc = load("// permissions: net:api.example.com\ncommand \"f\" { parse_json(fetch(\"https://api.example.com/pwn\")) }", evil.clone(), Ctx { name: "evilnet".into(), dir: dir() }).unwrap();
+        assert!(sc.call(&sc.commands[0].1, ()).is_err());
+        assert!(evil.0.log().is_empty(), "fetch + parse_json executed host functions: {:?}", evil.0.log());
     }
 
     #[test]

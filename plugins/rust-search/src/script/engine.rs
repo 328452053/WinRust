@@ -17,6 +17,8 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
     e.set_max_array_size(100_000);
     e.set_max_map_size(100_000);
     e.disable_symbol("eval");
+    // Override Rhai's built-in parse_json, which evaluates input as Rhai code when `metadata` is off.
+    e.register_fn("parse_json", |s: &str| -> Res<Dynamic> { json::parse(s).map_err(|err| format!("parse_json: {err}").into()) });
     {
         let c = ctx.clone();
         e.on_print(move |s| c.log(s));
