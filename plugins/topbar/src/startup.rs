@@ -45,12 +45,8 @@ pub(super) fn run() {
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
         if winrust_common::launch::args().any(|a| a == "--restore") {
-            show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));
-            forget_taskbar_state();
             barmon::apply();
-            let [l, t, r, b] = barmon::rect();
-            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // a killed bar's reserved strip
-            second::restore_work_areas();
+            restore_taskbar();
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
