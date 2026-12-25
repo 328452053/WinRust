@@ -47,6 +47,7 @@ thread_local! {
     static SET: Cell<HDEVINFO> = const { Cell::new(0 as HDEVINFO) };
     static CTL: Cell<[isize; 2]> = const { Cell::new([0; 2]) }; // tree, info
     static HIDDEN: Cell<bool> = const { Cell::new(false) };
+    static CLASSES: RefCell<Vec<(HTREEITEM, String)>> = const { RefCell::new(Vec::new()) }; // the top rows of the tree
 }
 
 fn ctl_h(i: usize) -> HWND {
@@ -86,6 +87,10 @@ fn load() {
         devs.push(Dev { data: d, name, class: property(set, &d, SPDRP_CLASS), maker: property(set, &d, SPDRP_MFG), hwid: property(set, &d, SPDRP_HARDWAREID), problem, absent });
     }
     let tree = ctl_h(0);
+    // the classes that are open and the device that is selected stay so in the new list
+    let open: Vec<String> = CLASSES.take().into_iter().filter(|c| send(tree, TVM_GETITEMSTATE, c.0 as usize, TVIS_EXPANDED as isize) as u32 & TVIS_EXPANDED != 0).map(|c| c.1).collect();
+    let was = selected_dev().map(|d| d.data.DevInst);
+    let mut again = 0;
     send(tree, TVM_DELETEITEM, 0, TVI_ROOT);
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (i, d) in devs.iter().enumerate() {
@@ -97,22 +102,29 @@ fn load() {
     for (class, mut ids) in groups {
         ids.sort_by_key(|&i| devs[i].name.to_lowercase());
         let top = node(tree, 0, &class, -1, true);
-        let mut broken = false;
+        let mut unfold = open.contains(&class);
+        CLASSES.with_borrow_mut(|c| c.push((top, class)));
         for i in ids {
             let d = &devs[i];
-            broken |= d.problem != 0;
+            unfold |= d.problem != 0;
             let label = match (d.absent, d.problem) {
                 (true, _) => format!("{} ({})", d.name, t!("отсутствует", "not connected", tw: "未連線", uk: "відсутнє", es: "no conectado")),
                 (false, 0) => d.name.clone(),
                 _ => format!("⚠ {}", d.name),
             };
-            node(tree, top, &label, i as isize, false);
+            let item = node(tree, top, &label, i as isize, false);
+            if was == Some(d.data.DevInst) {
+                again = item;
+            }
         }
-        if broken {
+        if unfold {
             expand(tree, top);
         }
     }
     set_text(ctl_h(1), "");
+    if again != 0 {
+        send(tree, TVM_SELECTITEM, TVGN_CARET as usize, again); // shows its details too
+    }
 }
 
 fn selected_dev() -> Option<Dev> {
