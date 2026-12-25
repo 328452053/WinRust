@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod load; // the cards' icons and previews, one at a time
+
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -113,8 +115,8 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    let ids = thumbs::register(sw, &wins, &rects);
-    SW_CARDS.set((rects, ids));
+    SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
+    load::start(sw);
 }
 
 /// Request a normal close without activating the target. The app may cancel, so wait for its window to go away.
@@ -201,6 +203,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     }, || { ShowWindow(sw, SW_HIDE); });
     SW_HOVER.set(None);
     SW_CLOSE_PRESS.set(None);
+    load::stop();
     SW_CARDS.with_borrow_mut(|(r, ids)| {
         thumbs::unregister(sw, ids);
         r.clear();
@@ -231,6 +234,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     match msg {
         WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
+        load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         WM_MOUSEMOVE => {
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
