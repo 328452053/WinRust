@@ -56,7 +56,9 @@ impl App {
             }
             Act::Prio(c) => report(t!("Приоритет", "Priority", ja: "優先度", pt: "Prioridade", zh: "优先级", es: "Prioridad", de: "Priorität", fr: "Priorité", tr: "Öncelik", tw: "優先順序", uk: "Пріоритет"), pids.iter().filter(|&&p| sys::set_priority(p, c)).count()),
             Act::Suspend(on) => {
-                let ok: Vec<u32> = pids.iter().copied().filter(|&p| sys::suspend(p, on)).collect();
+                // Windows counts: a program suspended twice needs two resumes, so an already suspended one is left as it is
+                let had = self.data.borrow().suspended.clone();
+                let ok: Vec<u32> = pids.iter().copied().filter(|p| (on && had.contains(p)) || sys::suspend(*p, on)).collect();
                 {
                     let mut d = self.data.borrow_mut();
                     for p in &ok {
