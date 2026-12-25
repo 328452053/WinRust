@@ -137,11 +137,13 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
                             // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
-                            // restores its own real window (#1787, #1405, #1607)
+                            // restores its own real window (#1787, #1405, #1607). Exception (#1948): when the hidden window
+                            // is that tray app's real main window it is shown directly, because launching only forwards to
+                            // the hidden instance and shows nothing.
                             let hidden = hidden_window_of(&target);
                             let tray = app_has_tray_icon(&target, 0);
-                            if hidden_pin_action(hidden.is_some(), tray) == PinAction::ShowHidden {
-                                if let Some(w) = hidden {
+                            if hidden_pin_action(hidden.is_some(), tray, hidden.is_some_and(|(_, tray_main)| tray_main)) == PinAction::ShowHidden {
+                                if let Some((w, _)) = hidden {
                                     let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
                                     ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
                                     bring(w);
