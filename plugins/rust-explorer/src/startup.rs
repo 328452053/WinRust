@@ -20,10 +20,16 @@ pub(super) fn forward_file_window() -> bool {
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
 /// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
 pub(super) fn start_target() -> (PathBuf, Option<String>) {
-    parse_start_target(winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED))
+    parse_start_target(start_args())
 }
 
-pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
+fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+
+/// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
+pub(super) fn start_path() -> PathBuf { parse_start_path(start_args()).0 }
+
+/// The path, and whether it is to be selected in its folder.
+fn parse_start_path(args: impl Iterator<Item = String>) -> (PathBuf, bool) {
     let mut explicit_select = false;
     let mut rest: Vec<String> = Vec::new();
     for raw in args.filter(|arg| arg != "--new-window") {
@@ -73,13 +79,12 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
             rest.push(clean.to_string());
         }
     }
-    if rest.is_empty() {
-        return (PathBuf::from("C:\\"), None);
-    }
     let p = normalize_launch_path(&rest.join(" "));
-    if p.as_os_str().is_empty() {
-        return (PathBuf::from("C:\\"), None);
-    }
+    if p.as_os_str().is_empty() { ("C:\\".into(), false) } else { (p, explicit_select) }
+}
+
+pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf, Option<String>) {
+    let (p, explicit_select) = parse_start_path(args);
     if explicit_select {
         if let (Some(d), Some(name)) = (p.parent(), p.file_name()) {
             return (d.to_path_buf(), Some(name.to_string_lossy().into_owned()));

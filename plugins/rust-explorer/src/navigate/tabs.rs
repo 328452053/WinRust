@@ -22,6 +22,7 @@ pub(super) fn tab_scroll() -> Option<TabScroll> {
 }
 
 pub(super) fn save_tab_view() -> Option<TabScroll> {
+    if listing::loading() { return None; } // its rows are not there yet: what was saved before stays
     let scroll = tab_scroll();
     // A phone's display names are not stable item identities; search results can span folders.
     let paths = (!desk() && !ui::searching() && cur_dir().is_absolute() && !in_zip()).then(|| selected().2);
@@ -72,15 +73,6 @@ pub(super) fn restore_tab_view(i: usize) {
     if let (Some(list), Some(scroll)) = (active_list(), scroll) {
         restore_tab_scroll(list, scroll);
     }
-}
-
-pub(super) fn load_tab(h: HWND, i: usize) -> bool {
-    wm::NETWORK_NAV.bump();
-    let dir = ST.with_borrow(|st| st.tabs[i].dir.clone());
-    load(h, dir.clone());
-    if cur_dir() != dir { return false; }
-    restore_tab_view(i);
-    true
 }
 
 /// Opens a new tab on the current folder.
@@ -161,8 +153,7 @@ pub(crate) fn tab_give(h: HWND, i: usize) {
         (st.tab, i == active)
     });
     if was_active {
-        let a = ST.with_borrow(|st| st.active);
-        closed::load_tab_or_parent(h, a);
+        closed::show_active(h);
     } else {
         tab_text(tab, 0, "", false);
     }
@@ -192,8 +183,7 @@ pub(crate) fn tab_detach(h: HWND, i: usize) {
         (st.tab, i == before)
     });
     if was_active {
-        let a = ST.with_borrow(|st| st.active);
-        closed::load_tab_or_parent(h, a);
+        closed::show_active(h);
     } else {
         tab_text(tab, 0, "", false);
     }
@@ -228,7 +218,7 @@ pub(crate) fn tab_close_at(h: HWND, i: usize) {
         (st.tab, Some(i == before))
     });
     match was_active {
-        Some(true) => { let a = ST.with_borrow(|st| st.active); closed::load_tab_or_parent(h, a); }
+        Some(true) => closed::show_active(h),
         Some(false) => tab_text(tab, 0, "", false),
         None => {}
     }

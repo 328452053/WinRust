@@ -41,7 +41,7 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     static LOCAL_BUSY: AtomicBool = AtomicBool::new(false);
     static NETWORK_BUSY: AtomicBool = AtomicBool::new(false);
     // a running copy / move / delete already owns the disks and reloads the list when it posts WM_JOB
-    if RENAMING.load(Relaxed) || jobs::busy() { return; }
+    if RENAMING.load(Relaxed) || jobs::busy() || super::loading() { return; }
     let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
     if IsIconic(h) == 0 && ui::refresh_capacity() && showing_drives() {
         InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays

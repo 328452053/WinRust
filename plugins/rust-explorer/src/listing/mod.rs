@@ -25,7 +25,7 @@ pub(super) use group::{
 pub(super) use group::{bucket_of_day, BCTX, BucketCtx};
 pub(super) use icon_groups::{icon_group_label, sync_group_state};
 pub(super) use load::{load, relist};
-pub(super) use reader::{Answer, answered, go, go_tab, go_then, on_worker, reload, reload_then, reopen};
+pub(super) use reader::{Answer, answered, go, go_tab, front, go_then, loading, on_worker, start, reload, reload_then, reopen};
 pub(super) use refresh::refresh_if_changed;
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,

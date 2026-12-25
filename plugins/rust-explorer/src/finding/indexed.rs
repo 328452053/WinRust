@@ -1,9 +1,10 @@
 //! rust-explorer: searches answered by the rust-search service (plugins/rust-search), which knows every file name on its drives.
 //! All of this runs on workers: the service can be busy and a disk asleep.
 
-use super::local::{flip_layout, has_wildcards, matcher};
+use super::local::matcher;
 use super::scope::in_recycle_bin;
 use super::*;
+use std::collections::HashSet;
 use winrust_common::search;
 
 /// Hits on whole drives. `more`: what to say about those that were left out.
@@ -38,33 +39,32 @@ pub(super) fn query_pipes(drives: &[char], q: &str) -> Option<Hits> {
 /// The longest piece of `q` without wildcards: every name that matches `q` has it.
 fn literal(q: &str) -> &str { q.split(['*', '?']).max_by_key(|p| p.len()).unwrap_or("") }
 
-/// `walk_local_search` without the walk: None = the index cannot tell, the folder has to be walked.
-pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: impl Fn() -> bool, mut on_batch: impl FnMut(Vec<Row>)) -> Option<(Vec<Row>, bool, bool)> {
+/// What the index knows below `dir`, long before a walk gets there: hands over at most `max_hits` rows and returns their paths in
+/// lowercase. The walk is still needed: a file with several names (a hard link) is in the index under one of them.
+pub(super) fn search_folder(dir: &Path, q: &str, max_hits: usize, cancelled: impl Fn() -> bool, mut on_batch: impl FnMut(Vec<Row>)) -> HashSet<String> {
+    let mut given = HashSet::new();
+    let q = q.to_lowercase();
+    for some in matches_in(dir, &q).unwrap_or_default().chunks(64) {
+        if cancelled() || given.len() == max_hits { break; }
+        // what is gone or may not be read is no hit: the service sees more than the user
+        let rows: Vec<Row> = some.iter().filter_map(|p| hit(p)).take(max_hits - given.len()).collect();
+        given.extend(rows.iter().map(|r| r.name.to_lowercase()));
+        if !rows.is_empty() { on_batch(rows); }
+    }
+    given
+}
+
+/// Paths below `dir` whose name matches `q`, the nearest first, as a walk finds them. None: the index cannot tell.
+fn matches_in(dir: &Path, q: &str) -> Option<Vec<String>> {
     drive_of(dir)?;
     let shown = dir.to_str()?;
     // the index has every file under its real path only: not below a link, a short name or a drive made by subst
     if !same_path(fs::canonicalize(dir).ok()?.to_str()?.strip_prefix(r"\\?\")?, shown) { return None; }
-    let typed = q.to_lowercase();
-    let flipped = (!has_wildcards(&typed)).then(|| flip_layout(&typed)).filter(|f| *f != typed);
-    for (q, other) in [(Some(typed), false), (flipped, true)] {
-        let Some(q) = q else { continue };
-        let mut paths = search::names_in(shown, literal(&q))?;
-        let mut matches = matcher(&q);
-        paths.retain(|p| !in_recycle_bin(p) && p.rsplit('\\').next().is_some_and(&mut matches));
-        if paths.is_empty() { continue; }
-        paths.sort_by_cached_key(|p| (p.matches('\\').count(), p.to_lowercase())); // the nearest first, as a walk finds them
-        let (mut found, mut all) = (0, Vec::new());
-        for some in paths.chunks(64) {
-            if cancelled() { return Some((vec![], false, false)); }
-            // what is gone or may not be read is no hit: the service sees more than the user
-            let rows: Vec<Row> = some.iter().filter_map(|p| hit(p)).take(max_hits - found).collect();
-            found += rows.len();
-            if other { all.extend(rows); } else if !rows.is_empty() { on_batch(rows); }
-            if found == max_hits { return Some((all, true, other)); }
-        }
-        if found > 0 { return Some((all, false, other)); }
-    }
-    Some((vec![], false, false))
+    let mut paths = search::names_in(shown, literal(q))?;
+    let mut matches = matcher(q);
+    paths.retain(|p| !in_recycle_bin(p) && p.rsplit('\\').next().is_some_and(&mut matches));
+    paths.sort_by_cached_key(|p| (p.matches('\\').count(), p.to_lowercase()));
+    Some(paths)
 }
 
 fn hit(path: &str) -> Option<Row> {

@@ -75,8 +75,8 @@ pub(super) fn add(hwnd: isize, dir: &Path, resident: bool, desktop_pidl: bool) -
     Ok(())
 }
 
-/// Registers the window (call once, after the folder is shown, on the UI thread).
-pub fn register(hwnd: isize) {
+/// Registers the window with the folder it shows, on the UI thread.
+fn register(hwnd: isize) {
     let dir = DIR.lock().unwrap().clone();
     // Keep the canonical ID for other shell callers, and the desktop-parsed ID for Chromium.
     for desktop_pidl in [false, true] {
@@ -98,8 +98,9 @@ pub fn register_resident(dirs: &[PathBuf]) {
 }
 
 /// The window now shows `dir`: the shell matches later requests against it.
-pub fn navigated(dir: &Path) {
+pub fn navigated(hwnd: isize, dir: &Path) {
     *DIR.lock().unwrap() = dir.to_string_lossy().into_owned();
+    if !crate::desk() && hwnd != 0 && REG.with_borrow(|rs| rs.is_empty()) { return register(hwnd); } // its first folder
     REG.with_borrow(|rs| {
         for r in rs.iter().filter(|r| r.live) {
             if let Some(location) = pidl_variant(dir, r.desktop_pidl) {

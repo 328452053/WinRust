@@ -141,6 +141,9 @@ unnecessary_sort_by = "allow"
 [lints]
 workspace = true
 
+[profile.release.package.rust-explorer]
+opt-level = 3 # its own ZIP engine: packing 6 % and unpacking 11 % faster, the exe grows by 0.9 MB
+
 [profile.release.package.topbar]
 opt-level = 3 # the macOS style writes its glass and its fills into pixels itself: speed over size
 

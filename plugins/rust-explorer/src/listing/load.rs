@@ -68,6 +68,17 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
 
 /// Shows `rows` of another folder, sorted by `sort`: the second half of `load`, for rows read on a worker.
 pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool)) {
+    folders::visited(&dir);
+    show(h, dir, seen, rows, sort, false);
+}
+
+/// An empty list in place of `dir`, whose rows are still being read; the disk is not asked for anything.
+pub(super) fn show_loading(h: HWND, dir: PathBuf) {
+    let sort = folders::for_dir(&dir).0;
+    show(h, dir, None, vec![], sort, true);
+}
+
+fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Row>, sort: (usize, bool), quiet: bool) {
     SORT_COL.store(sort.0, Relaxed);
     SORT_ASC.store(sort.1, Relaxed);
     remember_scroll();
@@ -76,11 +87,11 @@ pub(super) fn show_folder(h: HWND, dir: PathBuf, seen: Option<std::time::SystemT
     ui::place_edit(ST.with_borrow(|st| st.tab));
     let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
     apply_folder_view(size, thumbs);
-    folders::visited(&dir);
-    load_rows(h, dir, seen, rows, false);
+    load_rows(h, dir, seen, rows, quiet);
 }
 
 pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool) {
+    super::reader::loaded();
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
@@ -120,7 +131,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         }
     }
     unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
-    if !network_refresh { shellwin::navigated(&dir); } // shell parsing can contact the server
+    if !network_refresh { shellwin::navigated(h as isize, &dir); } // shell parsing can contact the server
     if !desk() { list_view(list, this_pc(&dir)); unsafe { ui::measure_columns(main_list, same) }; ui::place_edit(tab); }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_dirty(); // the pane highlights where we are

@@ -121,11 +121,12 @@ pub(super) fn snapshot() -> Info {
     let zip_or_portable = in_zip() || sh::is_portable(&dir);
     let mut fields = vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }];
     fields.push(Field { cap: location_label(), val: location_of(&dir) });
-    if !zip_or_portable && !dir.to_string_lossy().starts_with(r"\\") {
+    let there = !listing::loading(); // a slow disk is not asked while it reads the folder
+    if there && !zip_or_portable && !dir.to_string_lossy().starts_with(r"\\") {
         let date = fs::metadata(&dir).map(|m| date_text(m.last_write_time())).unwrap_or_default();
         if !date.is_empty() { fields.push(Field { cap: modified_label(), val: date }); }
     }
-    Info { path: dir.clone(), name, fields, icon: info_icon(&dir, true), can_props: !zip_or_portable, pic: false, stamp: (0, 0) }
+    Info { path: dir.clone(), name, fields, icon: if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) }, can_props: !zip_or_portable, pic: false, stamp: (0, 0) }
 }
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.

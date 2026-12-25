@@ -1,10 +1,8 @@
 //! rust-explorer: reading folders away from the UI thread. A folder of 20,000 files takes 0.1 to 0.8 s, and a disk that has
 //! to spin up takes seconds: the window must not freeze for it.
-// shortcut: the start folder and the tab shown after one is closed are still read on the UI thread, move them here when a
-// big folder there is felt
 
 use super::{folder_path, locked, refresh};
-use super::load::{load_read, show_folder};
+use super::load::{load_read, show_folder, show_loading};
 use super::rows::rows_sorted_res;
 use crate::*;
 use std::cell::Cell;
@@ -17,8 +15,9 @@ const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Recent(finding::Recent), Found(finding::Found) }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
-/// which is shown once they are there.
-enum To { Here { trail: bool }, Reopen(Closed), Tab(usize) }
+/// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
+/// own rows are not on screen yet.
+enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>), Front }
 
 /// A folder that was read; `sort`: the order the rows are in.
 struct Read { dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Result<Vec<Row>, Option<i32>> }
@@ -34,7 +33,13 @@ thread_local! {
     static OPENED: RefCell<Option<Then>> = const { RefCell::new(None) }; // what follows once the folder with this request is shown
     static RELOADED: RefCell<Vec<Then>> = const { RefCell::new(Vec::new()) }; // the same for the reloads still being read
     static RELOADS: Cell<u32> = const { Cell::new(0) };
+    static LOADING: Cell<Option<u32>> = const { Cell::new(None) }; // the request whose folder the empty list is waiting for
 }
+
+/// The list is empty because its folder is still being read.
+pub(crate) fn loading() -> bool { LOADING.get().is_some() }
+/// The list shows a folder's rows now.
+pub(super) fn loaded() { LOADING.set(None); }
 
 /// Reads `dir` in its own order; on a worker.
 fn read(dir: PathBuf) -> Read {
@@ -91,6 +96,42 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
     let _ = open(h, To::Tab(i), dir, Box::new(then));
 }
 
+/// Shows the folder the window was started with. Even telling a file from a folder asks the disk, so all of it is done on a
+/// worker: the window is up at once.
+pub(crate) fn start(h: HWND) {
+    let request = wm::NETWORK_NAV.bump();
+    let work = move || {
+        let (dir, pick) = window_target();
+        let dir = folder_path::normalize(dir);
+        let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None) } } else { read(dir) };
+        Opened { request, to: To::Start(pick), read }
+    };
+    match on_worker(h, work, Answer::Opened) {
+        Ok(Some(o)) => opened(h, o),
+        Ok(None) => { show_loading(h, folder_path::normalize(start_path())); LOADING.set(Some(request)); }
+        Err(()) => load(h, window_target().0),
+    }
+}
+
+/// Shows `dir` in the tab in front, whose own folder went; then runs `then`. If it takes long, the list is empty until its rows
+/// are there. A folder that is gone gives its nearest parent, at worst This PC.
+pub(crate) fn front(h: HWND, dir: PathBuf, then: Box<dyn FnOnce()>) {
+    let dir = folder_path::normalize(dir);
+    if !ui_only(&dir) {
+        match open(h, To::Front, dir.clone(), then) {
+            Ok(true) => {}
+            Ok(false) => { show_loading(h, dir); LOADING.set(Some(wm::NETWORK_NAV.current())); }
+            Err(()) => load(h, dir), // no thread to be had
+        }
+        return;
+    }
+    wm::NETWORK_NAV.bump();
+    load(h, dir.clone());
+    if cur_dir() == dir { then(); } else if !this_pc(&dir) { front(h, above(&dir), then); }
+}
+
+fn above(dir: &Path) -> PathBuf { up_target(dir).unwrap_or_else(|| THIS_PC.into()) }
+
 /// Brings a closed tab back once its folder is read, in the same way.
 pub(crate) fn reopen(h: HWND, closed: Closed) {
     let dir = folder_path::normalize(closed.tab.dir.clone());
@@ -98,12 +139,12 @@ pub(crate) fn reopen(h: HWND, closed: Closed) {
     let _ = open(h, To::Reopen(closed), dir, Box::new(|| ()));
 }
 
-/// Reads `dir` on a worker for `opened`, now or as WM_ROWS. Err: no worker.
-fn open(h: HWND, to: To, dir: PathBuf, then: Box<dyn FnOnce()>) -> Result<(), ()> {
+/// Reads `dir` on a worker for `opened`: now (true) or as WM_ROWS. Err: no worker.
+fn open(h: HWND, to: To, dir: PathBuf, then: Box<dyn FnOnce()>) -> Result<bool, ()> {
     let request = wm::NETWORK_NAV.bump();
     OPENED.set(Some((request, then)));
-    if let Some(o) = on_worker(h, move || Opened { request, to, read: read(dir) }, Answer::Opened)? { opened(h, o); }
-    Ok(())
+    if let Some(o) = on_worker(h, move || Opened { request, to, read: read(dir) }, Answer::Opened)? { opened(h, o); return Ok(true); }
+    Ok(false)
 }
 
 /// Reads the folder on screen again. One that takes long stays on screen as it was until its new rows are there.
@@ -145,7 +186,7 @@ pub(crate) fn answered(h: HWND, a: Answer) {
 }
 
 fn opened(h: HWND, o: Opened) {
-    let live = wm::NETWORK_NAV.is_live(o.request);
+    let live = wm::NETWORK_NAV.is_live(o.request) || LOADING.get() == Some(o.request); // an empty list takes its rows in any case
     let Read { dir, seen, sort, rows } = o.read;
     match (o.to, rows) {
         (To::Reopen(closed), Ok(rows)) if live => navigate::tab_put_back(closed, || show_folder(h, dir, seen, rows, sort)),
@@ -158,6 +199,19 @@ fn opened(h: HWND, o: Opened) {
             navigate::tab_show(i, || { show_folder(h, dir, seen, rows, sort); true });
         }
         (To::Tab(_) | To::Reopen(_), Err(_)) => return,
+        (To::Front, Ok(rows)) => show_folder(h, dir, seen, rows, sort),
+        (To::Start(pick), Ok(rows)) => {
+            show_folder(h, dir, seen, rows, sort);
+            // the list can still be 0x0 here, so scrolling to the row now is lost: select it once the window is shown and sized
+            if let Some(name) = pick { let _ = wm::SELECT.post(h as isize, name); }
+        }
+        (To::Start(_), Err(_)) if ui_only(&dir) => return front(h, dir, Box::new(|| ())),
+        (To::Start(_) | To::Front, Err(err)) => {
+            let then = OPENED.with_borrow_mut(|t| t.take_if(|t| t.0 == o.request)).map_or_else(|| Box::new(|| ()) as _, |t| t.1);
+            front(h, above(&dir), then);
+            if locked::is_locked(err) { locked::ask(h, dir, wm::NETWORK_NAV.current()); }
+            return;
+        }
         (To::Here { trail }, Ok(rows)) => {
             let was = NAV.swap(trail, Relaxed);
             show_folder(h, dir.clone(), seen, rows, sort);
@@ -195,4 +249,28 @@ fn an_answer_reaches_the_waiting_window_or_is_posted_late_never_both_or_none() {
     let (tx, rx) = sync_channel::<i32>(0);
     drop(tx);
     assert!(soon(rx, Duration::from_millis(1)).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn an_empty_list_takes_its_own_late_folder_only_and_a_gone_one_leads_up() {
+    let root = env::temp_dir().join(format!("rx-front-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let h = ptr::null_mut();
+    let answer = |request, dir: &Path, rows| Opened { request, to: To::Front, read: Read { dir: dir.into(), seen: None, sort: (0, true), rows } };
+    ST.with_borrow_mut(|st| { st.tabs = vec![Tab::new(root.clone())]; st.active = 0; });
+    let asked = wm::NETWORK_NAV.bump();
+    show_loading(h, root.clone());
+    LOADING.set(Some(asked));
+    assert!(loading() && cur_dir() == root);
+    wm::NETWORK_NAV.bump(); // the user already asked for another folder, which is not there yet either
+    opened(h, answer(asked.wrapping_sub(1), Path::new(r"C:\"), Ok(vec![])));
+    assert!(loading() && cur_dir() == root, "an answer to something else");
+    opened(h, answer(asked, &root, Ok(vec![])));
+    assert!(!loading() && cur_dir() == root);
+    assert_eq!(above(&root.join("gone")), root);
+    assert_eq!(above(Path::new(r"\\server")), PathBuf::from(THIS_PC));
+    assert_eq!(above(Path::new(r"C:\")), PathBuf::from(THIS_PC));
+    ST.with_borrow_mut(|st| { st.tabs.clear(); st.dir = PathBuf::new(); });
+    fs::remove_dir_all(&root).unwrap();
 }

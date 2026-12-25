@@ -1,5 +1,5 @@
 //! Ctrl+Shift+T: the folder tabs closed in this window come back, the last one closed first. In memory only.
-use super::tabs::{load_tab, restore_tab_view, save_tab_view};
+use super::tabs::{restore_tab_view, save_tab_view};
 use super::*;
 
 /// How many closed tabs a window remembers.
@@ -10,14 +10,10 @@ pub(crate) struct Closed { pub(crate) at: usize, pub(crate) tab: Tab }
 
 thread_local! { static CLOSED: RefCell<Vec<Closed>> = const { RefCell::new(Vec::new()) }; }
 
-/// Shows tab `i` after the one on screen went; a folder that is gone gives its nearest parent, at worst This PC.
-pub(super) fn load_tab_or_parent(h: HWND, i: usize) {
-    if load_tab(h, i) { return; }
-    let dir = ST.with_borrow(|st| st.tabs[i].dir.clone());
-    for up in dir.ancestors().skip(1).chain([Path::new(THIS_PC)]) {
-        load(h, up.to_path_buf());
-        if cur_dir() == up { return; }
-    }
+/// Shows the tab in front after the one on screen went; a folder that is gone gives its nearest parent, at worst This PC.
+pub(super) fn show_active(h: HWND) {
+    let dir = ST.with_borrow(|st| st.tabs[st.active].dir.clone());
+    listing::front(h, dir.clone(), Box::new(move || if cur_dir() == dir { restore_tab_view(ST.with_borrow(|st| st.active)); }));
 }
 
 /// Opens `dir` in a new tab and shows it, then runs `then`.

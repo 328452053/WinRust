@@ -127,19 +127,15 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         // live wallpaper: the list is see-through (colour key), so over empty desktop OLE finds the wallpaper window under it,
         // and walks up from there to the desktop window: it must accept the drop too
         if desk() { let _ = sh::register_drop(h as _, h as isize); }
-        let (start, pick) = if desk() { (sh::desktop_dirs().into_iter().next().unwrap_or_default(), None) } else { window_target() };
-        load(h, start);
-        // the list is still 0x0 here, so scrolling to the row now is lost: select it once the window is shown and sized
-        if let Some(name) = pick { let _ = wm::SELECT.post(h as isize, name); }
         if desk() {
+            load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
             let mut dirs: Vec<PathBuf> = [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos].iter().filter_map(|id| sh::known_dir(id)).collect();
             dirs.extend(pins::load(&[]));
             shellwin::register_resident(&dirs);
             classic::start(h);
         } else {
-            shellwin::navigated(&cur_dir());
-            shellwin::register(h as isize);
+            listing::start(h);
         }
         0
 }

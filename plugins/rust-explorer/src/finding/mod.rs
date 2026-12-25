@@ -122,10 +122,15 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
     let hw = h as isize;
     std::thread::spawn(move || {
         let send = |step: SearchStep| { let _ = wm::SEARCH.post(hw, step); };
+        const MOST: usize = 2000;
         let gone = || !wm::LISTING.is_live(era);
         let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false });
-        let (fallback, cut, flipped) = indexed::search_folder(&root, &q, 2000, gone, found)
-            .unwrap_or_else(|| walk_local_search(&root, &q, 2000, None, gone, found));
+        let given = indexed::search_folder(&root, &q, MOST, gone, found);
+        let new = |mut rows: Vec<Row>| {
+            rows.retain(|r| !given.contains(&r.name.to_lowercase()));
+            if !rows.is_empty() { found(rows); }
+        };
+        let (fallback, cut, flipped) = if given.len() == MOST { (vec![], true, false) } else { walk_local_search(&root, &q, MOST, None, gone, new) };
         if wm::LISTING.is_live(era) {
             send(SearchStep { era, q, where_, rows: fallback, done: true, cut, flipped });
         }
@@ -159,8 +164,8 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
 }
 
 /// Fills the list with search hits scoped to the current folder, current drive, or every drive.
-/// Everything is found on workers: whole drives by the `rust-search` service, a folder by the service too or, where it cannot
-/// tell (network drives, no service), by a walk that streams its hits in.
+/// Everything is found on workers: whole drives by the `rust-search` service, a folder by a walk that streams
+/// its hits in, after those the service already knows.
 /// Never call with ST borrowed.
 pub(super) fn search(h: HWND, q: &str) {
     let request = wm::NETWORK_NAV.bump();
