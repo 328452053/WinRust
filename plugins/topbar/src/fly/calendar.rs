@@ -125,17 +125,33 @@ pub(super) fn rem_add(w: i32) -> RECT { r(w - 66, CAL_H + 38, w - 16, CAL_H + 68
 
 pub(super) fn rem_del(w: i32, i: i32) -> RECT { r(w - 44, CAL_H + 74 + 30 * i, w - 18, CAL_H + 100 + 30 * i) }
 
+/// The repeat button at the right of the title: its glyph alone, or how the reminder being typed repeats.
+pub(super) fn rem_every(w: i32) -> RECT { r(if every_label(REM_EVERY.get()).is_empty() { w - 44 } else { w - 122 }, CAL_H + 6, w - 16, CAL_H + 34) }
+
+pub(super) fn every_label(e: crate::rem::Every) -> &'static str {
+    use crate::rem::Every;
+    match e {
+        Every::Once => "",
+        Every::Day => t!("Ежедневно", "Daily", ja: "毎日", pt: "Diário", zh: "每天", es: "Diario", de: "Täglich", fr: "Chaque jour", tr: "Her gün", tw: "每天", ko: "매일", uk: "Щодня"),
+        Every::Week => t!("Еженедельно", "Weekly", ja: "毎週", pt: "Semanal", zh: "每周", es: "Semanal", de: "Wöchentlich", fr: "Chaque semaine", tr: "Her hafta", tw: "每週", ko: "매주", uk: "Щотижня"),
+        Every::Month(_) => t!("Ежемесячно", "Monthly", ja: "毎月", pt: "Mensal", zh: "每月", es: "Mensual", de: "Monatlich", fr: "Chaque mois", tr: "Her ay", tw: "每月", ko: "매월", uk: "Щомісяця"),
+    }
+}
+
 /// Adds what is typed as a reminder for the picked day (Enter / the Add button).
 pub(super) fn rem_commit() {
     let text = REM_TEXT.take();
     let now = crate::rem::now();
-    match crate::rem::parse(&text, pick_day(), now) {
+    match crate::rem::parse(&text, pick_day(), now).map(|r| crate::rem::repeating(r, REM_EVERY.get(), now)) {
         // a time already gone would fire at once and vanish: refuse it and say so
         Some(r) if r.at <= now => {
             REM_TEXT.set(text);
             REM_PAST.set(true);
         }
-        Some(r) => crate::rem::add(r),
+        Some(r) => {
+            REM_EVERY.set(crate::rem::Every::Once);
+            crate::rem::add(r);
+        }
         None => {
             REM_PAST.set(crate::rem::bad_time(&text));
             REM_TEXT.set(text);
@@ -176,6 +192,7 @@ pub(super) struct CalendarPage {
     picked: (i32, i32, i32),
     mini: bool,
     scale: i32,
+    every: crate::rem::Every,
     pub(super) marks: u32,
     pub(super) days: Vec<crate::days::Day>, // the shown month's marked days (topbar-days.txt)
     pub(super) picked_day: Option<crate::days::Day>,
@@ -252,6 +269,7 @@ pub(super) fn refresh_calendar() -> bool {
     };
     let next = CalendarPage {
         month, today: (n.0, n.1, n.2), picked, mini, scale: sc(96),
+        every: REM_EVERY.get(),
         marks: crate::rem::marked_days(month),
         days: crate::days::of_month(month),
         picked_day: crate::days::on(picked),
