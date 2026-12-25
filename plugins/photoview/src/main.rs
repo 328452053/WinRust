@@ -69,13 +69,21 @@ pub(crate) fn is_pic(p: &Path) -> bool {
 pub(crate) fn open(hwnd: HWND, path: &Path) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let Some(dir) = path.parent() else { return };
+    let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
+    let Some(dir) = (if folder { Some(path.as_path()) } else { path.parent() }) else { return };
     let mut files = album::sorted(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)));
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
-        files.insert(0, path.to_path_buf());
+        if !folder {
+            files.insert(0, path.to_path_buf());
+        }
         0
     });
-    APP.with_borrow_mut(|a| (a.files, a.idx) = (files, idx));
+    APP.with_borrow_mut(|a| {
+        (a.files, a.idx) = (files, idx);
+        if a.files.is_empty() {
+            a.img = None; // a folder without pictures: not the one shown before
+        }
+    });
     load(hwnd);
 }
 
