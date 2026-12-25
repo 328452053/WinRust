@@ -40,7 +40,8 @@ pub fn route(program: &str, args: &[String]) -> To {
         "calc.exe" => To::Tool("calc", None),
         // silent imports and exports (/s, /e, file.reg) must keep working
         "regedit.exe" if args.iter().all(|a| a.eq_ignore_ascii_case("-m") || a.eq_ignore_ascii_case("/m")) => To::Tool("regedit", None),
-        "mmc.exe" if !args.iter().any(|a| a.to_lowercase().starts_with("/computer")) => {
+        // another computer, or eventvwr's switches for a saved log (/l: opens an .evtx file), a channel or a query: ours has none of these
+        "mmc.exe" if !args.iter().any(|a| ["/computer", "/l:", "/c:", "/f:", "/q:", "/v:"].iter().any(|s| a.to_lowercase().starts_with(s))) => {
             match args.iter().map(|a| name(a)).find(|a| a.ends_with(".msc")).as_deref() {
                 Some("eventvwr.msc") => To::Tool("events", None),
                 Some("devmgmt.msc") => To::Tool("devices", None),
@@ -169,6 +170,8 @@ mod tests {
         assert_eq!(r("mmc.exe", &[&format!("{sys}devmgmt.msc")]), To::Tool("devices", None));
         assert_eq!(r("mmc.exe", &["services.msc"]), To::Windows);
         assert_eq!(r("mmc.exe", &["eventvwr.msc", "/computer=srv"]), To::Windows);
+        assert_eq!(r("mmc.exe", &["eventvwr.msc", r"/l:C:\saved.evtx"]), To::Windows);
+        assert_eq!(r("mmc.exe", &["eventvwr.msc", "/s"]), To::Tool("events", None));
         let media = format!(r"{}\Cargo.toml", env!("CARGO_MANIFEST_DIR"));
         assert_eq!(r("wmplayer.exe", &["/prefetch:6", "/Open", &media]), To::Tool("player", Some(media)));
         assert_eq!(r("wmplayer.exe", &["/Play", "-Embedding"]), To::Exit);
