@@ -34,7 +34,7 @@ pub(super) unsafe fn repaint(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, cr: 
     let (w, h) = (cr.right, cr.bottom);
     let (x, end, inset) = SLOT.get();
     let (left, right) = super::scope::paint_span((w, h), [d.left, d.top, d.right, d.bottom], (strip_left(x), end));
-    if (left, right) == (0, w) { return false; }
+    if (left, right) == (0, w) || crate::dim::amount(hwnd) > 0 { return false; } // only the full repaint darkens a dimmed bar
 
     let strip = RECT { left, right, ..cr };
     let glass = style().glass();
