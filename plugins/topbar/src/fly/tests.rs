@@ -356,6 +356,17 @@ mod tile_tests {
     }
 
     #[test]
+    fn switch_user_is_offered_only_with_other_accounts() {
+        assert_eq!(crate::start_power(true, true), [0, 6, 5, 1, 4, 2, 3]);
+        assert_eq!(crate::start_power(false, false), [0, 5, 1, 2, 3]);
+        for p in 0..=5u8 {
+            assert_ne!(super::power_face(p), super::power_face(6));
+            assert_ne!(crate::power_question(p), crate::power_question(6));
+            assert_ne!(crate::power_verb(p), crate::power_verb(6));
+        }
+    }
+
+    #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
         let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };

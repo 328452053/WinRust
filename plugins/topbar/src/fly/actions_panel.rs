@@ -188,6 +188,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 5 => {
                     let _ = winrust_common::power::Action::SignOut.run();
                 }
+                6 => crate::switch_user(),
                 _ => {
                     let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
                     let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
