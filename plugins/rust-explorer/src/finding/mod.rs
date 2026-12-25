@@ -174,7 +174,8 @@ pub(super) fn search(h: HWND, q: &str) {
             if indexed {
                 prepare_search_list(h, q, rows, "", &more, false);
             } else {
-                start_local_search(h, dir, q.to_string(), folder_where());
+                let where_ = if this_pc(&dir) { String::new() } else { folder_where() }; // This PC: every drive, as with an index
+                start_local_search(h, dir, q.to_string(), where_);
             }
         }
         SearchScope::Drive => match drive_of(&dir) {
