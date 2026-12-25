@@ -21,6 +21,8 @@ use windows_sys::{
     core::GUID,
 };
 
+mod worksheet;
+
 const MAX_TEXT: usize = 32 << 20;
 
 /// Lowercased text of the file. Some("") = a binary with no text; None = it could not be read this time.
@@ -127,16 +129,21 @@ fn le(d: &[u8], at: usize, n: usize) -> Option<usize> {
 
 /// The parts of a document that hold its text, out of the zip's central directory.
 fn ooxml(zip: &[u8]) -> Option<String> {
+    ooxml_with_budget(zip, MAX_TEXT)
+}
+
+fn ooxml_with_budget(zip: &[u8], mut budget: usize) -> Option<String> {
     let end = zip.windows(4).rposition(|w| w == b"PK\x05\x06")?;
     let (count, mut at) = (le(zip, end.checked_add(10)?, 2)?, le(zip, end.checked_add(16)?, 4)?);
     let mut out = String::new();
-    let mut budget = MAX_TEXT; // for all parts together: any number of entries can point at one big stream
+    let mut parts = Vec::new();
     for _ in 0..count {
         if zip.get(at..at.checked_add(4)?)? != b"PK\x01\x02" {
             return None;
         }
         let method = le(zip, at.checked_add(10)?, 2)?;
         let size = le(zip, at.checked_add(20)?, 4)?;
+        let unpacked = le(zip, at.checked_add(24)?, 4)?;
         let name_len = le(zip, at.checked_add(28)?, 2)?;
         let skip = le(zip, at.checked_add(30)?, 2)?.checked_add(le(zip, at.checked_add(32)?, 2)?)?;
         let local = le(zip, at.checked_add(42)?, 4)?;
@@ -144,8 +151,17 @@ fn ooxml(zip: &[u8]) -> Option<String> {
         let name_end = name_start.checked_add(name_len)?;
         let name = std::str::from_utf8(zip.get(name_start..name_end)?).unwrap_or("");
         at = name_end.checked_add(skip)?;
-        let wanted = name == "word/document.xml" || name == "xl/sharedStrings.xml" || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"));
-        if !wanted {
+        let sheet = name.strip_prefix("xl/worksheets/").is_some_and(|n| n.ends_with(".xml") && !n.contains('/'));
+        let wanted = sheet || name == "word/document.xml" || name == "xl/sharedStrings.xml" || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"));
+        if wanted {
+            parts.push((sheet, method, size, unpacked, local));
+        }
+    }
+    // Preserve shared strings even when large worksheets cannot fit in the extraction budget.
+    // Each part still shares the same bounded budget, including duplicate streams.
+    parts.sort_by_key(|part| part.0);
+    for (sheet, method, size, unpacked, local) in parts {
+        if sheet && unpacked > budget {
             continue;
         }
         if zip.get(local..local.checked_add(4)?)? != b"PK\x03\x04" {
@@ -163,7 +179,12 @@ fn ooxml(zip: &[u8]) -> Option<String> {
         };
         let Some(left) = budget.checked_sub(xml.len()) else { break };
         budget = left;
-        strip_tags(&String::from_utf8_lossy(&xml), &mut out);
+        let xml = String::from_utf8_lossy(&xml);
+        if sheet {
+            worksheet::inline_text(&xml, &mut out)?;
+        } else {
+            strip_tags(&xml, &mut out);
+        }
     }
     Some(out)
 }
@@ -317,6 +338,22 @@ mod tests {
         assert_eq!(ooxml(&doc[..doc.len() - 30]), None);
     }
 
+    #[test]
+    fn oversized_worksheet_does_not_hide_shared_strings_or_expand_budget() {
+        use std::io::Cursor;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let shared = b"<sst><si><t>known</t></si></sst>";
+        let sheet = b"<worksheet><sheetData><row><c t='inlineStr'><is><t>later</t></is></c></row></sheetData></worksheet>";
+        let mut book = ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, part) in [("xl/worksheets/sheet1.xml", &sheet[..]), ("xl/sharedStrings.xml", &shared[..])] {
+            book.start_file(name, SimpleFileOptions::default()).unwrap();
+            book.write_all(part).unwrap();
+        }
+        let zip = book.finish().unwrap().into_inner();
+        assert_eq!(ooxml_with_budget(&zip, shared.len() + sheet.len() - 1).as_deref(), Some("known\n"));
+        assert_eq!(ooxml_with_budget(&zip, shared.len() + sheet.len()).as_deref(), Some("known\nlater\n"));
+        assert_eq!(ooxml_with_budget(&zip, shared.len() - 1), None);
+    }
     #[test]
     fn ooxml_validates_headers_and_compression_methods() {
         let zip_method = |name: &str, body: &[u8], method: u16| {

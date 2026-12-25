@@ -214,7 +214,7 @@ fn slot(t: &[u8], len: usize) -> (usize, u8) {
 
 const BLOOM_MAX: usize = 4 << 10;
 // A new number when `extract` finds text in files it used to take for empty: the old cache would go on hiding them.
-const MAGIC: &[u8; 8] = b"RSTXT002";
+const MAGIC: &[u8; 8] = b"RSTXT003";
 // shortcut: entries of deleted files stay; the whole cache starts over past this size.
 const CACHE_MAX: u64 = 512 << 20;
 
@@ -397,13 +397,51 @@ mod tests {
     }
 
     #[test]
-    fn a_cache_that_took_utf16_be_files_for_empty_starts_over() {
+    fn inline_xlsx_cells_are_searchable_without_indexing_formulas() {
+        use std::io::{Cursor, Write};
+        use zip::{ZipWriter, write::SimpleFileOptions};
+        let mut book = ZipWriter::new(Cursor::new(Vec::new()));
+        let shared = r#"<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>SharedValue</t></si></sst>"#;
+        let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row>
+          <c r="A1" t="inlineStr"><is><t>WinRustQ729</t></is></c>
+          <c r="B1" t="inlineStr"><is><r><t>Rich</t></r><r><t>&#x4E2D;&#x6587;&amp;Text</t></r><rPh sb="0" eb="1"><t>phonetic</t></rPh></is></c>
+          <c r="C1" t="s"><v>12345</v></c><c r="D1"><f>FORMULAONLY()</f><v>987654</v></c>
+          <c r="E1" t="inlineStr"><is><t xml:space="preserve">end </t></is></c>
+        </row></sheetData></worksheet>"#;
+        let prefixed = r#"<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData><x:row><x:c r="A1" t="inlineStr"><x:is><x:t>OtherSheet</x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>"#;
+        for (name, part) in [("xl/sharedStrings.xml", shared), ("xl/worksheets/sheet1.xml", sheet), ("xl/worksheets/sheet2.xml", prefixed)] {
+            book.start_file(name, SimpleFileOptions::default()).unwrap();
+            book.write_all(part.as_bytes()).unwrap();
+        }
+        let dir = std::env::temp_dir().join(format!("winrust-inline-xlsx-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("inline.xlsx");
+        fs::write(&path, book.finish().unwrap().into_inner()).unwrap();
+        let name = path.to_str().unwrap();
+        let files = newest_first(&[name], &|| true);
+        let cache = Mutex::new(Cache::default());
+        let mut results = Vec::new();
+        for _ in 0..2 {
+            for (phrase, expected) in [("winrustq729", true), ("rich\u{4e2d}\u{6587}&text", true), ("sharedvalue", true), ("othersheet", true), ("end ", true), ("winrustq729rich", false), ("12345", false), ("formulaonly", false), ("987654", false), ("phonetic", false)] {
+                results.push((phrase, expected, !grep(&files, phrase, &cache, || true, |_| ()).is_empty()));
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        for (phrase, expected, got) in results {
+            assert_eq!(got, expected, "{phrase}");
+        }
+    }
+
+    #[test]
+    fn caches_from_before_new_text_extraction_start_over() {
         let mut c = Cache::default();
         c.files.insert(r"C:\be.txt".into(), ((1, 2), vec![]));
         let mut saved = c.to_bytes();
         assert_eq!(Cache::from_bytes(&saved).files.len(), 1);
-        saved[..8].copy_from_slice(b"RSTXT001");
-        assert!(Cache::from_bytes(&saved).files.is_empty());
+        for old in [b"RSTXT001", b"RSTXT002"] {
+            saved[..8].copy_from_slice(old);
+            assert!(Cache::from_bytes(&saved).files.is_empty());
+        }
     }
 
     #[test]
