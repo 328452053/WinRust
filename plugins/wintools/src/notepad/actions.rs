@@ -1,4 +1,4 @@
-use super::codec::replace_all;
+use super::codec::{place_after, replace_all};
 use super::print::print;
 use super::session::{enabled as session_enabled, on_session_sync, persist_session, schedule_save, toggle_restore_session};
 use super::state::*;
@@ -57,9 +57,17 @@ pub(super) fn replace() {
         return info(main_h(), t!("Не найдено", "Not found", tw: "找不到", uk: "Не знайдено", es: "No encontrado", fr: "Introuvable", de: "Nicht gefunden", tr: "Bulunamadı"));
     }
     if confirm(main_h(), &tf!("Заменить совпадений: {n}?", "Replace {n} matches?", tw: "要取代 {n} 個符合項目嗎？", uk: "Замінити збігів: {n}?", es: "¿Reemplazar las {n} coincidencias?", fr: "Remplacer {n} occurrences ?", de: "{n} Treffer ersetzen?", tr: "{n} eşleşme değiştirilsin mi?")) {
+        let (mut sel, mut view): (CHARRANGE, POINT) = unsafe { std::mem::zeroed() };
+        send(e, EM_EXGETSEL, 0, &mut sel as *mut _ as isize);
+        send(e, EM_GETSCROLLPOS, 0, &mut view as *mut _ as isize);
         // one replacement of everything, so one Ctrl+Z takes it all back
         send(e, EM_SETSEL, 0, -1);
         send(e, EM_REPLACESEL, 1, w(&new).as_ptr() as isize);
+        // it leaves the caret after the last letter of the file: back to the place the user was at
+        let at = place_after(&old, sel.cpMin as usize, &FIND.with_borrow(|f| f.0.clone()), &with);
+        send(e, EM_SETSEL, at, at as isize);
+        send(e, EM_SETSCROLLPOS, 0, &view as *const _ as isize);
+        send(e, EM_SCROLLCARET, 0, 0);
         titles();
     }
 }

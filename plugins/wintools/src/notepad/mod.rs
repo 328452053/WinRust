@@ -70,7 +70,7 @@ pub fn run(path: Option<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
-    use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, replace_all};
+    use super::codec::{Enc, decode, encode, mostly_lf, nul_preview, place_after, replace_all};
     use super::conflict::{Change, diff};
     use super::state::{Doc, walk};
     use std::path::PathBuf;
@@ -216,6 +216,15 @@ mod tests {
         assert_eq!(replace_all("aaabaaaab", "aab", "X"), ("aXaaX".to_string(), 2));
         assert_eq!(replace_all("🙂Kİki!", "ki", "x"), ("🙂xx!".to_string(), 2));
         assert_eq!(replace_all("aBaBa", "aba", ""), ("Ba".to_string(), 1));
+    }
+
+    #[test]
+    fn the_caret_keeps_its_place_after_a_replacement() {
+        let text = "one two\none two\none";
+        assert_eq!(place_after(text, 9, "one", "three"), 11); // after the "o" of the second line's "one"
+        assert_eq!(place_after(text, 0, "one", ""), 0);
+        assert_eq!(place_after(text, 19, "one", ""), 10);
+        assert_eq!(place_after("🙂 a b", 4, "a", "xyz"), 6); // the picture is two units
     }
 
     #[test]

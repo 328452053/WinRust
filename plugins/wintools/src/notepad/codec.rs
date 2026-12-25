@@ -135,6 +135,16 @@ pub fn replace_all(text: &str, needle: &str, with: &str) -> (String, usize) {
     (out, count)
 }
 
+/// Where the UTF-16 position `at` of `text` lands after `replace_all`: the matches before it moved it.
+pub fn place_after(text: &str, at: usize, needle: &str, with: &str) -> usize {
+    let mut units = 0;
+    let before = text.char_indices().find(|&(_, c)| {
+        units += c.len_utf16();
+        units > at
+    });
+    replace_all(&text[..before.map_or(text.len(), |b| b.0)], needle, with).0.encode_utf16().count()
+}
+
 /// Read the existing disk snapshot before the save conflict check.
 pub(super) fn read_before_save(p: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::read(p) {
