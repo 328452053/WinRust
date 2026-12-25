@@ -139,7 +139,10 @@ fn save(t: &Table) -> Result<(), String> {
     }
     let text = format_table(t);
     if text.is_empty() {
-        let _ = std::fs::remove_file(&f);
+        // a file another program holds open cannot go: saying "reset" then would bring the old keys back (#2613)
+        if let Err(e) = std::fs::remove_file(&f) {
+            if e.kind() != std::io::ErrorKind::NotFound { return Err(format!("{}: {e}", f.display())); }
+        }
     } else {
         write_atomic(&f, &text)?;
     }
