@@ -12,7 +12,7 @@ use winrust_common::{t, tf};
 
 pub(super) fn denied(h: HWND) {
     let e = std::io::Error::last_os_error();
-    info(h, &format!("{e}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bak.")));
+    info(h, &format!("{e}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.")));
 }
 
 pub(super) fn rename(h: HWND) {
@@ -111,7 +111,7 @@ pub(super) fn still_there(h: HWND, v: &Volume) -> bool {
 
 pub(super) fn typed_letter(h: HWND, letter: char) -> bool {
     // the title bar has room for this only; what will happen was in the question before
-    let ask = tf!("Введите {letter}, чтобы подтвердить", "Type {letter} to confirm", tw: "請輸入 {letter} 以確認", uk: "Введіть {letter}, щоб підтвердити", es: "Escriba {letter} para confirmar", fr: "Tapez {letter} pour confirmer", de: "Zum Bestätigen {letter} eingeben", tr: "Onaylamak için {letter} yaz");
+    let ask = tf!("Введите {letter}, чтобы подтвердить", "Type {letter} to confirm", tw: "請輸入 {letter} 以確認", uk: "Введіть {letter}, щоб підтвердити", es: "Escriba {letter} para confirmar", fr: "Tapez {letter} pour confirmer", de: "Zum Bestätigen {letter} eingeben", tr: "Onaylamak için {letter} yazın");
     let Some(typed) = prompt(h, &ask, "") else { return false };
     let same = typed.trim().eq_ignore_ascii_case(&letter.to_string());
     if !same {
@@ -132,7 +132,7 @@ pub(super) fn storage(h: HWND, command: String) {
         .output();
     match out {
         Ok(o) if o.status.success() => {}
-        Ok(o) => info(h, &format!("{}\n\n{}", String::from_utf8_lossy(&o.stdout).trim(), t!("Возможно, нужны права администратора: меню «Действие».", "Administrator rights may be needed: see the Action menu.", tw: "可能需要系統管理員權限：請見「動作」選單。", uk: "Можливо, потрібні права адміністратора: див. меню «Дія».", es: "Pueden necesitarse derechos de administrador: consulte el menú Acción.", fr: "Les droits d’administrateur sont peut-être nécessaires : voir le menu Action.", de: "Möglicherweise sind Administratorrechte erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekebilir: Eylem menüsüne bak."))),
+        Ok(o) => info(h, &format!("{}\n\n{}", String::from_utf8_lossy(&o.stdout).trim(), t!("Возможно, нужны права администратора: меню «Действие».", "Administrator rights may be needed: see the Action menu.", tw: "可能需要系統管理員權限：請見「動作」選單。", uk: "Можливо, потрібні права адміністратора: див. меню «Дія».", es: "Pueden necesitarse derechos de administrador: consulte el menú Acción.", fr: "Les droits d’administrateur sont peut-être nécessaires : voir le menu Action.", de: "Möglicherweise sind Administratorrechte erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekebilir: Eylem menüsüne bakın."))),
         Err(e) => info(h, &e.to_string()),
     }
     load();

@@ -236,7 +236,7 @@ pub(super) unsafe fn barmenu_rows() -> Vec<Row> {
                 let mut entries = crate::barmenu::order();
                 entries.push(crate::barmenu::Entry::Item(i));
                 crate::barmenu::save(&entries);
-            }).hint(t!("Нажмите, чтобы вернуть", "Click to put it back", ja: "クリックで戻す", pt: "Clique para devolver", zh: "点击以放回", es: "Haz clic para devolverlo", de: "Klicken, um es zurückzuholen", fr: "Cliquez pour le remettre", tr: "Geri almak için tıkla", tw: "按一下即可放回", ko: "클릭하여 되돌리기", uk: "Натисніть, щоб повернути")));
+            }).hint(t!("Нажмите, чтобы вернуть", "Click to put it back", ja: "クリックで戻す", pt: "Clique para devolver", zh: "点击以放回", es: "Haz clic para devolverlo", de: "Klicken, um es zurückzuholen", fr: "Cliquez pour le remettre", tr: "Geri almak için tıklayın", tw: "按一下即可放回", ko: "클릭하여 되돌리기", uk: "Натисніть, щоб повернути")));
         }
     }
     v.push(Row::new(t!("Порядок как в Windows 10", "The order as in Windows 10", ja: "Windows 10 と同じ順序", pt: "A ordem como no Windows 10", zh: "与 Windows 10 相同的顺序", es: "El orden como en Windows 10", de: "Die Reihenfolge wie in Windows 10", fr: "L'ordre comme dans Windows 10", tr: "Windows 10'daki gibi sıra", tw: "與 Windows 10 相同的順序", ko: "Windows 10과 같은 순서", uk: "Порядок як у Windows 10"), Kind::Action, |_| {

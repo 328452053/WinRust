@@ -86,7 +86,7 @@ pub(crate) fn purge_view(s: &St) -> Option<PView> {
             title: (title.clone(), if *ok { c_text() } else { DANGER }),
             path: path.clone(),
             lines: lines.iter().enumerate().map(|(i, l)| (l.clone(), if i == 0 { c_text() } else { c_dim() }, false)).collect(),
-            note: backup.as_ref().map_or(String::new(), |b| winrust_common::tf!("Копия (двойной щелчок — восстановить): {}", "Backup (double-click to restore): {}", ja: "バックアップ（ダブルクリックで復元）: {}", pt: "Backup (clique duplo para restaurar): {}", zh: "备份（双击可还原）：{}", es: "Copia de seguridad (doble clic para restaurar): {}", de: "Sicherung (Doppelklick zum Wiederherstellen): {}", fr: "Sauvegarde (double-cliquez pour restaurer) : {}", tr: "Yedek (geri yüklemek için çift tıkla): {}", tw: "備份（按兩下即可還原）：{}", uk: "Копія (подвійне клацання — відновити): {}", b)),
+            note: backup.as_ref().map_or(String::new(), |b| winrust_common::tf!("Копия (двойной щелчок — восстановить): {}", "Backup (double-click to restore): {}", ja: "バックアップ（ダブルクリックで復元）: {}", pt: "Backup (clique duplo para restaurar): {}", zh: "备份（双击可还原）：{}", es: "Copia de seguridad (doble clic para restaurar): {}", de: "Sicherung (Doppelklick zum Wiederherstellen): {}", fr: "Sauvegarde (double-cliquez pour restaurer) : {}", tr: "Yedek (geri yüklemek için çift tıklayın): {}", tw: "備份（按兩下即可還原）：{}", uk: "Копія (подвійне клацання — відновити): {}", b)),
             buttons: if backup.is_some() {
                 btn(&[
                     (winrust_common::t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", uk: "Закрити"), false),

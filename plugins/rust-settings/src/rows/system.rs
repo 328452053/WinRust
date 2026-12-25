@@ -82,7 +82,7 @@ pub(crate) fn wu_rows() -> Vec<Row> {
         let picked = s.picked.len();
         let label = t!("Установить выбранные", "Install selected", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", es: "Instalar seleccionadas", tw: "安裝所選項目", uk: "Установити вибрані", fr: "Installer la sélection", de: "Ausgewählte installieren", tr: "Seçilenleri yükle");
         rows.push(if picked == 0 {
-            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", es: "selecciona las actualizaciones que quieras", tw: "勾選您要安裝的更新", uk: "виберіть потрібні оновлення", fr: "sélectionnez les mises à jour voulues", de: "wählen Sie die gewünschten Updates aus", tr: "istediğin güncellemeleri seç").into())
+            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", es: "selecciona las actualizaciones que quieras", tw: "勾選您要安裝的更新", uk: "виберіть потрібні оновлення", fr: "sélectionnez les mises à jour voulues", de: "wählen Sie die gewünschten Updates aus", tr: "istediğiniz güncellemeleri seçin").into())
         } else {
             Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", es: "seleccionadas: {}", tw: "已選取：{}", uk: "вибрано: {}", fr: "sélection : {}", de: "ausgewählt: {}", tr: "seçilen: {}", picked), Cmd::InstallPicked)
         });
