@@ -8,7 +8,6 @@ pub(super) const WM_DLG_LEAVE: u32 = 0x02A3;
 pub(super) const EN_CHANGE: usize = 0x0300;
 const ID_EXT: usize = 101;
 const ID_NAME: usize = 102;
-pub(super) const ERROR_RED: u32 = 0x00C4_2B1C;
 
 struct Dlg {
     win: HWND,
@@ -76,7 +75,7 @@ unsafe fn dlg_paint(hw: HWND) {
     ui::fill(dc, l.name_pill, ui::pill(), ui::sc(8));
     let err = DLG.with_borrow(|d| d.as_ref().map(|d| d.error.clone()).unwrap_or_default());
     if !err.is_empty() {
-        ui::text(dc, &err, RECT { left: pad, top: ui::sc(142), right: rc.right - pad, bottom: ui::sc(162) }, ERROR_RED, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        ui::text(dc, &err, RECT { left: pad, top: ui::sc(142), right: rc.right - pad, bottom: ui::sc(162) }, ui::error_red(), DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
     SelectObject(dc, f_btn);
     let hot = DLG.with_borrow(|d| d.as_ref().map(|d| d.hot).unwrap_or(0));

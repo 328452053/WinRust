@@ -131,8 +131,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
         let more = tf!("…и ещё {}", "…and {} more", ja: "…他 {} 件", pt: "…e mais {}", zh: "…还有 {} 个", es: "…y {} más", de: "…und {} weitere", fr: "…et {} de plus", tr: "…ve {} tane daha", tw: "…還有 {} 個", ko: "…외 {}개", uk: "…і ще {}", pairs.len() - shown);
         ui::text(dc, &more, RECT { top, bottom: top + row, ..l.preview }, p.dim, DT_LEFT);
     }
-    // red that reads on a light and on a dark window
-    if let Some(e) = &d.plan.problem { ui::text(dc, &problem_text(e), l.problem, mix(rgb(224, 48, 48), p.text, 0.25), DT_LEFT); }
+    if let Some(e) = &d.plan.problem { ui::text(dc, &problem_text(e), l.problem, ui::error_red(), DT_LEFT); }
     SelectObject(dc, d.fonts[1] as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
     ui::text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати"), l.cancel, p.text, DT_CENTER);

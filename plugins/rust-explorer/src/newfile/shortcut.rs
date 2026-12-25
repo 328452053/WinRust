@@ -1,6 +1,6 @@
 //! rust-explorer: "New" > "Shortcut…" (#1888): asks what the shortcut opens, its arguments and its name.
 use crate::*;
-use super::{dialog::{EN_CHANGE, ERROR_RED, WM_DLG_KEY, WM_DLG_LEAVE, button, cancel_label, dlg_edit_proc}, registry::expand_env};
+use super::{dialog::{EN_CHANGE, WM_DLG_KEY, WM_DLG_LEAVE, button, cancel_label, dlg_edit_proc}, registry::expand_env};
 use std::cell::RefCell;
 use windows_sys::Win32::{Graphics::Gdi::*, UI::{Input::KeyboardAndMouse::{EnableWindow, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_TAB}, Shell::SetWindowSubclass}};
 
@@ -99,7 +99,7 @@ unsafe fn paint(win: HWND) {
         ui::fill(dc, *pill, ui::pill(), ui::sc(8));
     }
     let (error, hot) = DLG.with_borrow(|d| d.as_ref().map_or((String::new(), 0), |d| (d.error.clone(), d.hot)));
-    if !error.is_empty() { ui::text(dc, &error, line(l.pills[2].bottom + ui::sc(6)), ERROR_RED, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); }
+    if !error.is_empty() { ui::text(dc, &error, line(l.pills[2].bottom + ui::sc(6)), ui::error_red(), DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS); }
     SelectObject(dc, f_btn);
     button(dc, l.browse, t!("Обзор…", "Browse…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", de: "Durchsuchen…", fr: "Parcourir…", tr: "Gözat…", tw: "瀏覽…", ko: "찾아보기…", uk: "Огляд…"), false, hot == BROWSE);
     button(dc, l.cancel, cancel_label(), false, hot == CANCEL);
