@@ -171,7 +171,7 @@ unsafe fn arrow(key: usize, shift: bool) {
     use crate::winkeys::{Arrow, State, Step, is_portrait, neighbour, slot_for_monitor, slot_rect, state_of, step_for};
     let Some(key) = [Arrow::Left, Arrow::Right, Arrow::Up, Arrow::Down].get(key).copied() else { return };
     let w = GetForegroundWindow();
-    if w.is_null() || IsIconic(w) != 0 || !app_windows().contains(&w) {
+    if w.is_null() || IsIconic(w) != 0 || IsHungAppWindow(w) != 0 || !app_windows().contains(&w) {
         return;
     }
     let Some((work, mon, all)) = work_areas_of(w) else { return };
@@ -231,14 +231,14 @@ pub(crate) unsafe fn min_windows(what: usize) {
         // back to front, so the window that was in front ends up in front again
         for &w in list.iter().rev() {
             if IsWindow(w) != 0 && IsIconic(w) != 0 {
-                ShowWindow(w, SW_RESTORE);
+                if IsHungAppWindow(w) != 0 { ShowWindowAsync(w, SW_RESTORE) } else { ShowWindow(w, SW_RESTORE) }; // in turn, but never wait for a hung app
             }
         }
     };
     let minimize = |list: &[HWND]| {
         for &w in list {
             note_minimize(w);
-            ShowWindow(w, SW_SHOWMINNOACTIVE);
+            ShowWindowAsync(w, SW_SHOWMINNOACTIVE); // never wait for the app: a busy one held the bar
         }
     };
     match what {

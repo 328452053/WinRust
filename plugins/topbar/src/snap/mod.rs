@@ -155,7 +155,7 @@ pub(super) unsafe fn tile_windows() {
     let saved: Vec<_> = BTNS.with_borrow(|buttons| buttons.iter().flat_map(|b| &b.wins).filter_map(|&hw| {
         let mut pid = 0;
         let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..zeroed() };
-        (IsIconic(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
+        (IsIconic(hw) == 0 && IsHungAppWindow(hw) == 0 && GetWindowThreadProcessId(hw, &mut pid) != 0 && GetWindowPlacement(hw, &mut place) != 0)
             .then_some((hw, pid, place))
     }).collect());
     if saved.is_empty() { return; }
