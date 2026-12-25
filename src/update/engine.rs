@@ -83,6 +83,15 @@ pub(crate) fn apply_targets(tmp: &Path, targets: &[PathBuf], place_missing: &imp
     Ok(())
 }
 
+/// Puts this installer's exe at `dst`, the installed copy the update watcher may be running from. The same exe is left
+/// alone: this runs after every plugin, and each swap of a running copy leaves an `.old` file.
+pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &Path) -> Result<(), String>) -> Result<(), String> {
+    if fs::read(me).ok().zip(fs::read(dst).ok()).is_some_and(|(me, dst)| me == dst) {
+        return Ok(());
+    }
+    apply_targets(me, &[dst.to_path_buf()], place_missing)
+}
+
 fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
     let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
     transport.fetch(&format!("{base}/latest/download/manifest.txt"), &mt)?;

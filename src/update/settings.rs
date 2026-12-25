@@ -168,7 +168,7 @@ pub(super) fn enable() -> Result<(), String> {
     // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
     let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
     if !same && newer.is_none() {
-        put(&me, &self_exe())?;
+        place_own(&me, &self_exe(), &put)?;
         // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
         let marker = version_file();
         let existing = fs::read_to_string(&marker).ok();
