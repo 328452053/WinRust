@@ -23,7 +23,6 @@ pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
 }
 
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
-    let press = TogglePress::begin(hwnd, i);
     match i {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         CHEV if msg == WM_LBUTTONDOWN => choose(hwnd),
@@ -38,6 +37,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
             match msg {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
+                    clear_toggle();
                     if !crate::click_group(&wins) {
                         if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
                             bring(w);
@@ -53,7 +53,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                         }
                     }
                 }
-                WM_LBUTTONDOWN => click_after_press(i, true, false, Some(press)),
+                WM_LBUTTONDOWN => click(i, true, false),
                 WM_MBUTTONDOWN => click(i, false, true),
                 _ => {}
             }
@@ -202,7 +202,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             crate::wheel_window(&wins, steps);
         }
         WM_RBUTTONDOWN => {
-            TogglePress::cancel();
+            clear_toggle();
             right_click(hwnd, x);
             InvalidateRect(hwnd, null(), 0);
         }

@@ -3,10 +3,11 @@
 
 use super::*;
 
-pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) { click_after_press(h, left, mid, None); }
-
-pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<TogglePress>) {
+pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
+    if h <= 0 || !left || mid {
+        clear_toggle();
+    }
     match h {
         // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
         SEARCH if left && lead_keys().iter().filter(|&&k| k == SEARCH).count() > 1 => {
@@ -119,6 +120,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
                 (None, true) => {
+                    clear_toggle();
                     let launch = PINS.with_borrow_mut(|pins| pin.and_then(|i| pins.get_mut(i)).map(|p| {
                         if !p.file_manager {
                             p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
@@ -157,6 +159,7 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                 (Some(&w), false) => close_window(w), // right / middle click
                 // several windows of one app: pick which one (the same list the right-click menu opens with)
                 (Some(_), true) if wins.len() > 1 => {
+                    clear_toggle();
                     if !click_group(&wins) {
                         let bar = BAR.load(Relaxed) as HWND;
                         if opt(Opt::MenuClick) != 0 || !thumbs::show_preview(h, tip_cx(&bar_layout(bar), h)) {
@@ -166,16 +169,11 @@ pub(crate) unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Opt
                 }
                 (Some(&w), true) => {
                     // like the Windows taskbar: the active app's button minimizes it, a minimized one restores, any other raises
-                    if press.is_some_and(|p| p.repeats(w as usize)) { return; }
                     let fg = GetForegroundWindow();
                     // the button's cached list can miss a window the app made or swapped while in front (#2211):
                     // when it does, ask whether the foreground window is still the button's app by identity
                     let active = wins.contains(&fg) || (!fg.is_null() && same_app_window(fg, w));
-                    if active && IsIconic(fg) == 0 {
-                        minimize(fg); // never wait for the app: a busy one held the bar
-                    } else {
-                        bring(w);
-                    }
+                    toggle_window(w, fg, active && IsIconic(fg) == 0);
                 }
                 _ => {}
             }

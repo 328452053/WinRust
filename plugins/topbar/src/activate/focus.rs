@@ -2,7 +2,9 @@ use super::*;
 
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // the thread that switches to other programs' windows
-static SWITCH: Mutex<Option<std::sync::mpsc::Sender<(usize, bool)>>> = Mutex::new(None);
+static SWITCH: Mutex<Option<std::sync::mpsc::Sender<(usize, bool, u64)>>> = Mutex::new(None);
+// bumped on every minimize from a button toggle so a queued restore cannot undo it
+static SWITCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
 pub(crate) unsafe fn force_fg(hw: HWND) {
@@ -19,30 +21,43 @@ unsafe fn force_fg_restore_async(hw: HWND) {
     winrust_common::fg::force_restore_async(hw);
 }
 
-// The bar is one HWND for many buttons. Use the pressed slot and its final window, not the cursor distance.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct TogglePress { button: (usize, i32), down: u32, previous: usize }
+// Covers ShowWindowAsync / switch-thread lag so rapid clicks alternate cleanly without the GetDoubleClickTime() lockout (#1507).
+pub(super) const PENDING_MS: u32 = 250;
 
-thread_local! { static LAST_TOGGLE: Cell<Option<(TogglePress, usize)>> = const { Cell::new(None) }; }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ToggleAction { Minimize, Restore }
 
-impl TogglePress {
-    pub(crate) unsafe fn begin(bar: HWND, slot: i32) -> Self {
-        Self::at((bar as usize, slot), GetMessageTime() as u32, GetDoubleClickTime())
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct LastToggle { pub(super) window: usize, pub(super) action: ToggleAction, pub(super) prev_fg: usize, pub(super) at: u32 }
+
+thread_local! { static LAST_TOGGLE: Cell<Option<LastToggle>> = const { Cell::new(None) }; }
+
+pub(super) fn choose_toggle(last: Option<LastToggle>, window: usize, active_now: bool, iconic_now: bool, fg: usize, now: u32) -> ToggleAction {
+    let pending = last.filter(|l| l.window == window && now.wrapping_sub(l.at) <= PENDING_MS);
+    match pending {
+        Some(l) if l.action == ToggleAction::Minimize => ToggleAction::Restore,
+        Some(l) if iconic_now || active_now || fg == 0 || fg == l.prev_fg => ToggleAction::Minimize,
+        _ if active_now => ToggleAction::Minimize,
+        _ => ToggleAction::Restore,
     }
-
-    pub(super) fn at(button: (usize, i32), down: u32, interval: u32) -> Self {
-        // Only a completed single-window action below rearms the sequence. A drag, Shift+click or group breaks it.
-        let previous = LAST_TOGGLE.take().filter(|(p, _)| p.button == button && down.wrapping_sub(p.down) <= interval);
-        Self { button, down, previous: previous.map_or(0, |(_, w)| w) }
-    }
-
-    pub(crate) fn repeats(self, window: usize) -> bool {
-        LAST_TOGGLE.set(Some((self, window)));
-        self.previous == window
-    }
-
-    pub(crate) fn cancel() { LAST_TOGGLE.take(); }
 }
+
+/// Toggles a single-window button: rapid clicks alternate Minimize/Restore immediately instead of being swallowed.
+pub(crate) unsafe fn toggle_window(w: HWND, fg: HWND, active_now: bool) {
+    let iconic_now = IsIconic(w) != 0;
+    let now = GetMessageTime() as u32;
+    let action = choose_toggle(LAST_TOGGLE.take(), w as usize, active_now, iconic_now, fg as usize, now);
+    LAST_TOGGLE.set(Some(LastToggle { window: w as usize, action, prev_fg: fg as usize, at: now }));
+    match action {
+        ToggleAction::Minimize => {
+            SWITCH_GEN.fetch_add(1, Relaxed);
+            minimize(if active_now { fg } else { w });
+        }
+        ToggleAction::Restore => bring(w),
+    }
+}
+
+pub(crate) fn clear_toggle() { LAST_TOGGLE.take(); }
 
 /// Records that `w` is being minimized from a maximized state, so `bring` returns it maximized.
 pub(crate) unsafe fn note_minimize(w: HWND) {
@@ -84,26 +99,29 @@ pub(crate) unsafe fn bring_fast(w: HWND) {
 unsafe fn switch_to(w: HWND, fast: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
+    let epoch = SWITCH_GEN.load(Relaxed);
     if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() {
-        return bring_ex(w, fast); // our own windows take the foreground on the bar's thread (fg::force)
+        return bring_ex(w, fast, epoch); // our own windows take the foreground on the bar's thread (fg::force)
     }
     let mut switch = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-    if switch.as_ref().is_some_and(|s| s.send((w as usize, fast)).is_ok()) {
+    if switch.as_ref().is_some_and(|s| s.send((w as usize, fast, epoch)).is_ok()) {
         return;
     }
-    let (tx, rx) = std::sync::mpsc::channel::<(usize, bool)>();
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, bool, u64)>();
     let started = std::thread::Builder::new().name("switch".into()).spawn(move || {
         while let Ok(mut req) = rx.recv() {
             while let Ok(newer) = rx.try_recv() {
                 req = newer;
             }
-            unsafe { bring_ex(req.0 as HWND, req.1) };
+            if req.2 == SWITCH_GEN.load(Relaxed) {
+                unsafe { bring_ex(req.0 as HWND, req.1, req.2) };
+            }
         }
     });
-    if started.is_ok() && tx.send((w as usize, fast)).is_ok() {
+    if started.is_ok() && tx.send((w as usize, fast, epoch)).is_ok() {
         *switch = Some(tx);
     } else {
-        bring_ex(w, fast);
+        bring_ex(w, fast, epoch);
     }
 }
 
@@ -118,9 +136,9 @@ pub(crate) unsafe fn restore_card(w: HWND) {
     ShowWindowAsync(w, if take_maximized(w) { SW_SHOWMAXIMIZED } else { SW_RESTORE });
 }
 
-unsafe fn bring_ex(w: HWND, fast: bool) {
-    // queued on the switch thread, the window may have closed before its turn came
-    if IsWindow(w) == 0 {
+unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
+    // queued on the switch thread, the window may have closed or been minimized again before its turn came
+    if IsWindow(w) == 0 || epoch != SWITCH_GEN.load(Relaxed) {
         return;
     }
     // the calls below wait for the window's thread: a hung one would freeze the bar, so only ask and move on
@@ -139,6 +157,9 @@ unsafe fn bring_ex(w: HWND, fast: bool) {
     let was_iconic = IsIconic(w) != 0;
     let remembered = take_maximized(w);
     let was_max = was_iconic && (remembered || (placed && wp.flags & RESTORE_TO_MAX != 0));
+    if epoch != SWITCH_GEN.load(Relaxed) {
+        return;
+    }
     if was_max && placed {
         // show it maximized straight away: SwitchToThisWindow first restores it, and maximizing after visibly flickers
         // an empty rcNormalPosition (some frameless windows) must not be clamped into a monitor's work area
