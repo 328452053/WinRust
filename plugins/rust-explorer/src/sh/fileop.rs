@@ -248,6 +248,8 @@ pub fn delete_recycle(h: *mut c_void, from: &PathBuf, asked: bool, job: std::syn
     }
 }
 
+mod extension;
+
 /// Rename through the shell: a file in use gets its "Try again" box and a taken name is asked about (#385).
 /// Returns the name the item has now, which can be another one than `new` (see `rename_sink::result`).
 /// Like `fileop`, not while ST is borrowed.
@@ -259,6 +261,10 @@ pub(super) fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILE
             Ok(()) => (Outcome::Done, Some(new.to_string())),
             Err(e) => (Outcome::Failed(e.to_string()), None),
         };
+    }
+    if winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "SkipExtensionWarning").unwrap_or(0) != 0
+        && extension::change_extension(from, new) {
+        return (Outcome::Done, Some(new.to_string()));
     }
     let report = Report::default();
     let sink: IFileOperationProgressSink = RenameSink(report.clone()).into();
