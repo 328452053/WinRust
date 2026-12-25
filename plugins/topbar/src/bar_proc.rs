@@ -46,6 +46,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         relook(true);
         second::invalidate();
         fly::invalidate();
+        island::update();
     }
     if msg != 0 && msg == SH_MSG.get() {
         if wp == 5 && lp != 0 {

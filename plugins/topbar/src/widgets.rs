@@ -342,33 +342,33 @@ pub(crate) fn width() -> i32 {
 }
 
 pub(crate) unsafe fn paint(dc: HDC, x0: i32, top: i32, bot: i32) {
+    if !vert() { paint_for(dc, x0, top, bot, style().glass(), bar_alpha()); }
+}
+
+pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool, alpha: u8) {
     let meter = meter_width();
-    if meter > 0 {
-        paint_meter(dc, x0, (top + bot) / 2, meter);
-    }
+    if meter > 0 { paint_meter(dc, x0, (top + bot) / 2, meter); }
     let t = texts();
-    if t.is_empty() || vert() {
-        return;
-    }
+    if t.is_empty() { return; }
     let [_, f_small, _, _] = bar_fonts();
     let ws = slots(dc, f_small, &t); // the widths `width()` gave the layout: a pill keeps its size when it is repainted
     let mut x = x0 + meter + sc(GAP);
     let (pt, pb) = (top + sc(4), bot - sc(4));
     for (i, s) in t.iter().enumerate() {
-        let w = ws.get(i).copied().unwrap_or(0);
-        fill(dc, RECT { left: x, top: pt, right: x + w, bottom: pb }, mix(pal().bg, pal().hover, 0.8), sc(8));
+        let r = RECT { left: x, top: pt, right: x + ws.get(i).copied().unwrap_or(0), bottom: pb };
+        if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, mix(pal().bg, pal().hover, 0.8), sc(8)); }
         SelectObject(dc, f_small);
         if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;
             for (k, l) in s.lines().enumerate() {
                 let lt = pt + k as i32 * slot;
-                text(dc, l, RECT { left: x, top: lt, right: x + w, bottom: lt + slot }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                text(dc, l, RECT { top: lt, bottom: lt + slot, ..r }, pal().text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         } else {
-            text(dc, s, RECT { left: x, top: pt, right: x + w, bottom: pb }, pal().text, DT_CENTER);
+            text(dc, s, r, pal().text, DT_CENTER);
         }
-        x += w + sc(GAP);
+        x = r.right + sc(GAP);
     }
 }
 
