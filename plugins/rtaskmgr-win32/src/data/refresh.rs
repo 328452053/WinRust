@@ -4,7 +4,7 @@ use super::{Data, DiskState, EMA_SECS, Gathered, HistAcc, NicState, Proc, gather
 
 impl Data {
     /// Вносит готовый опрос. Возвращает сообщения от правил (их показывает интерфейс).
-    pub fn apply(&mut self, Gathered { dt, sample, slow }: Gathered) -> Vec<String> {
+    pub fn apply(&mut self, Gathered { dt, real, sample, slow }: Gathered) -> Vec<String> {
         let src = self.src.clone();
         let src = gather::lock(&src);
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
@@ -32,7 +32,7 @@ impl Data {
             *e += ema * (*v - *e);
         }
         if self.etw.is_some() {
-            self.net = net::drain().into_iter().map(|(pid, (rx, tx))| (pid, (rx + tx) as f64 / dt)).collect();
+            self.net = net::drain().into_iter().map(|(pid, (rx, tx))| (pid, (rx + tx) as f64 / real)).collect();
         }
         self.sample = sample;
         self.meminfo = perf::mem_info();
@@ -93,7 +93,7 @@ impl Data {
                 avg: self.ema.get(&pid).copied().unwrap_or(0.0),
                 mem: p.memory(),
                 commit: p.virtual_memory(), // sysinfo reads PrivateUsage there on Windows
-                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / dt },
+                disk: if first { 0.0 } else { (d.read_bytes + d.written_bytes) as f64 / real },
                 net: self.net.get(&pid).copied().unwrap_or(0.0),
                 gpu: self.sample.gpu_by_pid.get(&pid).copied().unwrap_or(0.0),
                 reasons,
@@ -110,7 +110,7 @@ impl Data {
         let (rx, tx) = self.sample.net.as_ref().map_or_else(
             || {
                 let r = src.nets.iter().fold((0u64, 0u64), |a, (_, n)| (a.0 + n.received(), a.1 + n.transmitted()));
-                (r.0 as f64 / dt, r.1 as f64 / dt)
+                (r.0 as f64 / real, r.1 as f64 / real)
             },
             |n| (n.rx, n.tx),
         );

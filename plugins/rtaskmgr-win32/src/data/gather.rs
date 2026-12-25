@@ -17,6 +17,8 @@ pub struct Sources {
 /// Что дал опрос, кроме того, что осталось в `Sources`.
 pub struct Gathered {
     pub(super) dt: f64,
+    /// Сколько прошло на самом деле: байты накоплены за всё это время (пауза, сон).
+    pub(super) real: f64,
     pub(super) sample: perf::Sample,
     pub(super) slow: SlowSample,
 }
@@ -27,7 +29,8 @@ pub(super) fn lock(src: &Mutex<Sources>) -> MutexGuard<'_, Sources> {
 
 pub fn gather(src: &Mutex<Sources>) -> Gathered {
     let s = &mut *lock(src);
-    let dt = s.prev.elapsed().as_secs_f64().clamp(0.3, 5.0);
+    let real = s.prev.elapsed().as_secs_f64().max(0.3);
+    let dt = real.min(5.0);
     s.prev = Instant::now();
     s.sys.refresh_cpu_usage();
     s.sys.refresh_memory();
@@ -39,7 +42,7 @@ pub fn gather(src: &Mutex<Sources>) -> Gathered {
         .with_cmd(UpdateKind::OnlyIfNotSet);
     s.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     s.nets.refresh(true);
-    Gathered { dt, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
+    Gathered { dt, real, sample: s.perf.as_mut().map(|p| p.sample()).unwrap_or_default(), slow: s.slow.read(dt, &s.sys) }
 }
 
 impl Data {
