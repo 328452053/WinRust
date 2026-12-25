@@ -12,13 +12,17 @@ pub fn srt(text: &str) -> Vec<Cue> {
         s.checked_mul(TICKS)?.checked_add(ms.get(..3)?.parse::<i64>().ok()? * (TICKS / 1000))
     };
     let plain = |l: &str| {
-        let mut tag = false;
-        l.chars().filter(|&c| {
-            tag |= c == '<' || c == '{';
-            let keep = !tag;
-            tag &= c != '>' && c != '}';
-            keep
-        }).collect::<String>()
+        let (mut out, mut rest) = (String::new(), l);
+        while let Some(at) = rest.find(['<', '{']) {
+            out.push_str(&rest[..at]);
+            rest = &rest[at..];
+            // "I <3 you" is text: a tag has its closing bracket, and no space after the opening one
+            let end = rest.find(if rest.starts_with('<') { '>' } else { '}' });
+            let keep = if end.is_some() { 0 } else { 1 };
+            out.push_str(&rest[..keep]);
+            rest = &rest[end.map_or(1, |e| e + 1)..];
+        }
+        out + rest
     };
     text.replace('\r', "").split("\n\n").filter_map(|block| {
         let mut lines = block.lines().skip_while(|l| !l.contains("-->"));

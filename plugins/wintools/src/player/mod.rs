@@ -57,6 +57,7 @@ mod tests {
         let cues = srt("1\r\n00:00:01,500 --> 00:00:02,000\r\n<i>Привет</i>\r\n{\\an8}мир\r\n\r\nbroken\r\n\r\n2\r\n01:00:00.000 --> 01:00:01.000 X1:10\r\nb");
         assert_eq!(cues, [(15 * TICKS / 10, 2 * TICKS, "Привет\r\nмир".to_string()), (3600 * TICKS, 3601 * TICKS, "b".to_string())]);
         assert!(srt("9999999999999999999:00:00,000 --> 1,0").is_empty());
+        assert_eq!(srt("00:00:01,000 --> 00:00:02,000\nI <3 you\na <b>b</b>")[0].2, "I <3 you\r\na b");
     }
 
     #[test]
