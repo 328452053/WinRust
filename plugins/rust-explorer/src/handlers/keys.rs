@@ -1,6 +1,6 @@
 //! rust-explorer: keyboard shortcuts and list key handling.
 
-use super::keyboard_menu;
+use super::{TYPED, keyboard_menu};
 #[cfg(test)]
 use super::utf16_prefix_len;
 use crate::*;
@@ -87,6 +87,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
             Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }
+            // a space within a name being typed belongs to the name
+            Action::ExplorerQuickLook if vk == 0x20 && mods == 0 && TYPED.get().is_some_and(|t| t.elapsed().as_millis() < 1000) => return false,
             Action::ExplorerQuickLook => if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),

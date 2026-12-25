@@ -11,6 +11,8 @@ pub(super) use notify::{keyboard_menu, on_notify};
 
 thread_local! { static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; } // a WM_LOOK is on its way
 
+thread_local! { static TYPED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; } // the last letter of a name typed in the list
+
 /// A row drawn without its picture: the rows on screen are looked up once this drawing is over.
 fn look_soon(list: HWND, row: usize) {
     if !LOOKING.replace(true) && unsafe { PostMessageW(GetParent(list), WM_LOOK, row, 0) } == 0 { LOOKING.set(false); }
