@@ -77,6 +77,7 @@ pub(super) fn choose_font() {
     c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
     if unsafe { ChooseFontW(&mut c) } != 0 {
         FACE.set(Some(lf));
+        super::face::keep(&lf);
         for d in DOCS.with_borrow(Clone::clone) {
             apply_font(d.edit as HWND);
         }
