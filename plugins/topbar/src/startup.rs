@@ -45,6 +45,7 @@ pub(super) fn run() {
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
         if winrust_common::launch::args().any(|a| a == "--restore") {
+            init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             touchpad::give_back(); // a killed bar left Windows' touchpad swipes handed to nobody
             barmon::apply();
