@@ -131,7 +131,7 @@ pub(super) fn find(h: HWND, ask: bool) {
 
 /// Opens the tree down to `path` and selects the value in the list.
 pub(super) fn go_to(path: &str, value: Option<&str>) {
-    let mut item = 0;
+    let (mut item, mut reached) = (0, true);
     for part in path.split('\\') {
         if item != 0 {
             fill_children(item);
@@ -141,14 +141,18 @@ pub(super) fn go_to(path: &str, value: Option<&str>) {
         while c != 0 && !path_of(c).rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case(part)) {
             c = tree_next(tree_h(), TVGN_NEXT, c);
         }
+        if c == 0 && item != 0 && reg::subkeys(&readable(&path_of(item))).iter().any(|n| n.eq_ignore_ascii_case(part)) {
+            c = node(tree_h(), item, part, 0, true); // made after its parent was opened here
+        }
         if c == 0 {
+            reached = false; // the value belongs to another key than the one selected now
             break;
         }
         item = c;
     }
     send(tree_h(), TVM_SELECTITEM, TVGN_CARET as usize, item);
     show_values();
-    let at = value.and_then(|n| SHOWN.with_borrow(|v| v.iter().position(|v| v.0 == n)));
+    let at = value.filter(|_| reached).and_then(|n| SHOWN.with_borrow(|v| v.iter().position(|v| v.0 == n)));
     if let Some(i) = at {
         let mut state: LVITEMW = unsafe { std::mem::zeroed() };
         (state.state, state.stateMask) = (LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
