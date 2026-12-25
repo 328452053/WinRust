@@ -283,12 +283,24 @@ mod tests {
         s
     }
 
+    fn known_folder_windows() -> String {
+        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Windows, SHGetKnownFolderPath}};
+        let mut p: *mut u16 = std::ptr::null_mut();
+        assert_eq!(unsafe { SHGetKnownFolderPath(&FOLDERID_Windows, 0, std::ptr::null_mut(), &mut p) }, 0);
+        assert!(!p.is_null());
+        let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
+        let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+        unsafe { CoTaskMemFree(p as *mut _) };
+        s
+    }
+
     #[test]
     fn system_folders_ignore_bogus_environment() {
         let root = std::env::temp_dir().join(format!("winrust-system-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let bogus_pf = root.join("ProgramFiles");
         let bogus_pd = root.join("ProgramData");
+        let bogus_win = root.join("Windows");
         let make = |path: &std::path::Path, text: &str| {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
@@ -326,10 +338,12 @@ mod tests {
         ] {
             make(&bogus_pd.join(rel), "game");
         }
+        make(&bogus_win.join("explorer.exe"), "decoy");
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "tests::system_folders_ignore_bogus_environment_child"])
             .env("WINRUST_TEST_BOGUS_PF", &bogus_pf)
             .env("WINRUST_TEST_BOGUS_PD", &bogus_pd)
+            .env("WINRUST_TEST_BOGUS_WIN", &bogus_win)
             .status()
             .unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -342,26 +356,37 @@ mod tests {
         use std::path::PathBuf;
         let real_pf = known_folder_program_files();
         let real_pd = known_folder_program_data();
+        let real_win = known_folder_windows();
         let real_pf_path = PathBuf::from(&real_pf);
         let real_pd_path = PathBuf::from(&real_pd);
+        let real_win_path = PathBuf::from(&real_win);
         let bogus_pf = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_PF").expect("bogus ProgramFiles"));
         let bogus_pd = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_PD").expect("bogus ProgramData"));
+        let bogus_win = PathBuf::from(std::env::var_os("WINRUST_TEST_BOGUS_WIN").expect("bogus Windows"));
         // Windows ignores ProgramFiles changes passed through CreateProcess, so set the variables in this process.
         unsafe {
             std::env::set_var("ProgramFiles", &bogus_pf);
             std::env::set_var("ProgramData", &bogus_pd);
+            std::env::set_var("SystemRoot", &bogus_win);
+            std::env::set_var("windir", &bogus_win);
             std::env::remove_var("WINRUST_TEST_BOGUS_PF");
             std::env::remove_var("WINRUST_TEST_BOGUS_PD");
+            std::env::remove_var("WINRUST_TEST_BOGUS_WIN");
             std::env::remove_var("WINRUST_TEST_ROOT");
             std::env::remove_var("WINRUST_SHORTCUTS");
             std::env::remove_var("APPDATA");
         }
         assert_eq!(std::env::var_os("ProgramFiles").as_deref(), Some(bogus_pf.as_os_str()));
         assert_eq!(std::env::var_os("ProgramData").as_deref(), Some(bogus_pd.as_os_str()));
+        assert_eq!(std::env::var_os("SystemRoot").as_deref(), Some(bogus_win.as_os_str()));
+        assert_eq!(std::env::var_os("windir").as_deref(), Some(bogus_win.as_os_str()));
         assert_ne!(real_pf_path, bogus_pf);
         assert_ne!(real_pd_path, bogus_pd);
+        assert_ne!(real_win_path, bogus_win);
         assert_eq!(super::launch::program_files_dir(), real_pf);
         assert_eq!(super::launch::program_data_dir(), real_pd);
+        assert_eq!(super::launch::windows_dir(), real_win);
+        assert_eq!(super::launch::system_program("explorer.exe"), format!(r"{real_win}\explorer.exe"));
         assert_eq!(super::launch::system_program("pwsh"), format!(r"{real_pf}\PowerShell\7\pwsh.exe"));
         assert_eq!(super::install::home(), real_pf_path.join("WinRust"));
         assert_eq!(super::install::self_exe(), real_pf_path.join(r"WinRust\WinRust.exe"));

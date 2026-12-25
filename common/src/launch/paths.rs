@@ -53,11 +53,14 @@ pub(super) fn exe_target(target: &str) -> String {
 
 /// The Windows folder as Windows itself reports it: the environment of an elevated process comes from whoever
 /// started it, so %SystemRoot% / %ProgramFiles% cannot be trusted to name the system folders.
-pub(super) fn windows_dir() -> String {
-    let mut buf = [0u16; 260];
-    let n = unsafe { windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n == 0 || n >= buf.len() { return r"C:\Windows".into(); }
-    String::from_utf16_lossy(&buf[..n])
+pub fn windows_dir() -> String {
+    static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let mut buf = [0u16; 260];
+        let n = unsafe { windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() { return r"C:\Windows".into(); }
+        String::from_utf16_lossy(&buf[..n])
+    }).clone()
 }
 
 pub(super) fn system32_dir() -> String {
