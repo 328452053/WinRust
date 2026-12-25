@@ -232,7 +232,9 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 use winrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
-                    run(hwnd, act);
+                    if allow_key_event(act, lp) {
+                        run(hwnd, act);
+                    }
                 } else if msg == WM_SYSKEYDOWN {
                     return DefWindowProcW(hwnd, msg, wp, lp); // Alt+F4, Alt+Space
                 }
@@ -284,5 +286,49 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
         };
     }
     (mods == MOD_CONTROL && vk == b'C' as u32 && !taken(mods, vk)).then_some(KeyAction::Copy)
+}
+
+/// Skips Windows key auto-repeat (bit 30 of `lParam`) for full-bitmap rotations, keeping repeat for navigation and zoom.
+pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool {
+    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KeyAction, allow_key_event};
+
+    #[test]
+    fn rotate_skips_key_auto_repeat_while_other_actions_keep_repeating() {
+        const FIRST: isize = 0x0013_0001; // scan code + repeat count 1, previous state up
+        const REPEAT: isize = (1 << 30) | 0x0013_0001;
+
+        assert!(allow_key_event(KeyAction::Rotate(true), 0));
+        assert!(allow_key_event(KeyAction::Rotate(false), 0));
+        assert!(allow_key_event(KeyAction::Rotate(true), FIRST));
+        assert!(allow_key_event(KeyAction::Rotate(false), FIRST));
+        assert!(!allow_key_event(KeyAction::Rotate(true), 1 << 30));
+        assert!(!allow_key_event(KeyAction::Rotate(false), 1 << 30));
+        assert!(!allow_key_event(KeyAction::Rotate(true), REPEAT));
+        assert!(!allow_key_event(KeyAction::Rotate(false), REPEAT));
+
+        for act in [
+            KeyAction::Close,
+            KeyAction::Next,
+            KeyAction::Prev,
+            KeyAction::First,
+            KeyAction::Last,
+            KeyAction::Delete,
+            KeyAction::Copy,
+            KeyAction::Reveal,
+            KeyAction::ActualSize,
+            KeyAction::Fit,
+            KeyAction::Zoom(true),
+            KeyAction::Zoom(false),
+            KeyAction::FullScreen,
+        ] {
+            assert!(allow_key_event(act, FIRST), "{act:?} should fire on initial press");
+            assert!(allow_key_event(act, REPEAT), "{act:?} should keep working on key auto-repeat");
+        }
+    }
 }
 
