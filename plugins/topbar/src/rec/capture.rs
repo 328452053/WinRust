@@ -259,9 +259,11 @@ unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: bool, until:
             if device.as_ref().is_some_and(|d| !d.read(&mut pcm)) {
                 device = None; // another output now: open that one
             }
-            if device.is_none() && tried.elapsed() > Duration::from_secs(1) {
+            if tried.elapsed() > Duration::from_secs(1) {
                 tried = Instant::now();
-                device = sound::Loopback::open();
+                if device.as_ref().is_none_or(|d| d.left()) {
+                    device = sound::Loopback::open();
+                }
             }
             let hole = plan::silence(now, written + pcm.len() as i64 / 4);
             pcm.resize(pcm.len() + hole as usize * 4, 0);
