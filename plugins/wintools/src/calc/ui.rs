@@ -222,9 +222,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 let b = ctl(h, "BUTTON", k, WS_TABSTOP, 0, KEY0 + i);
                 set_kind(b, if *k == "=" { KIND_ACCENT } else if i >= BASE.len() { KIND_FLAT } else { 0 });
             }
-            for i in 0..12 {
-                ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i);
-            }
+            for i in 0..12 { ctl(h, "BUTTON", "", WS_TABSTOP, 0, EXTRA0 + i); }
             let cat = ctl(h, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32, 0, CAT);
             for (name, _) in categories() {
                 send(cat, CB_ADDSTRING, 0, w(name).as_ptr() as isize);
@@ -239,9 +237,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             menu(h, &[(t!("Режим", "Mode", tw: "模式", uk: "Режим", es: "Modo", fr: "Mode", de: "Modus", tr: "Mod"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", es: "Estándar\tCtrl+1", fr: "Standard\tCtrl+1", de: "Standard\tCtrl+1", tr: "Standart\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", es: "Científica\tCtrl+2", fr: "Scientifique\tCtrl+2", de: "Wissenschaftlich\tCtrl+2", tr: "Bilimsel\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", es: "Programador\tCtrl+3", fr: "Programmeur\tCtrl+3", de: "Programmierer\tCtrl+3", tr: "Programcı\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", es: "Conversor\tCtrl+4", fr: "Convertisseur\tCtrl+4", de: "Umrechner\tCtrl+4", tr: "Dönüştürücü\tCtrl+4"))])]);
         }
         WM_SIZE => layout(h),
-        WM_SETFOCUS => {
-            unsafe { SetFocus(item(FIELD)) };
-        }
+        WM_SETFOCUS => unsafe { SetFocus(item(FIELD)); },
         WM_COMMAND => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             match id {
