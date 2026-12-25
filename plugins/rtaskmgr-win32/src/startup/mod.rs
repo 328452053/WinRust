@@ -32,6 +32,7 @@ static SOURCES: std::sync::LazyLock<[Source; 5]> = std::sync::LazyLock::new(|| [
     Source { label: t!("Папка автозагрузки (все)", "Startup folder (all users)", ja: "スタートアップ フォルダー (全ユーザー)", pt: "Pasta Inicializar (todos os usuários)", zh: "启动文件夹（所有用户）", es: "Carpeta Inicio (todos los usuarios)", de: "Autostart-Ordner (alle)", fr: "Dossier de démarrage (tous les utilisateurs)", tr: "Başlangıç klasörü (tüm kullanıcılar)", tw: "啟動資料夾（所有使用者）", uk: "Тека автозавантаження (усі)"), scope: Scope::HklmStartupFolder },
 ]);
 
+#[derive(Clone)]
 pub struct Item {
     pub name: String, // имя значения реестра или имя файла; путь задачи; имя службы; Store app: its title
     pub command: String,

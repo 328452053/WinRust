@@ -204,7 +204,7 @@ impl App {
 /// Whether there is anything to do for these buttons: a running service cannot be started, an enabled entry not enabled.
 pub(super) fn applies(d: &Data, row: &Row, b: Btn) -> bool {
     let running = row.pids.iter().any(|&p| p != 0);
-    let enabled = d.startup.iter().find(|s| s.key() == row.key).map(|s| s.enabled);
+    let enabled = d.startup.iter().flatten().find(|s| s.key() == row.key).map(|s| s.enabled);
     match b {
         Btn::SvcStart => !running,
         Btn::SvcStop => running,
