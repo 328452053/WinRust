@@ -213,6 +213,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     if !desk() {
         maybe_auto_calc_folder_sizes(h, &dir);
         details::refresh(); // a new folder or a new selection: the details pane follows
+        unsafe { ui::status_dirty(h) }; // and so does the item count
     }
 }
 
