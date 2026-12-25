@@ -3,14 +3,20 @@
 use super::{auto_sizes_marker, group_by, sort_and_regroup, sort_rows};
 use crate::*;
 
-/// The list is sorted by Size and folder sizes keep arriving: sort again, with the selection and the focus kept on
-/// the same items (by name), so the chosen rows stay chosen when they move. The rows of folded groups take
-/// part too (they are in `hidden`). Nothing to do in the thumbnail views, where sizes are not listed.
-/// False = a name box is open; its row must not move, so the caller tries again later.
+/// The list is sorted by Size and folder sizes keep arriving: sort again. Nothing to do in the thumbnail views, where
+/// sizes are not listed. False = a name box is open; its row must not move, so the caller tries again later.
 pub(crate) fn resort_by_size(list: HWND) -> bool {
     if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
-    let (sel, focus, asc) = ST.with_borrow(|st| {
+    let n = resort(list, 3, SORT_ASC.load(Relaxed));
+    if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
+    true
+}
+
+/// Sorts the rows with the selection and the focus kept on the same items (by name), so the chosen rows stay chosen when
+/// they move. The rows of folded groups take part too (they are in `hidden`). Returns the number of rows.
+fn resort(list: HWND, col: usize, asc: bool) -> usize {
+    let (sel, focus) = ST.with_borrow(|st| {
         let mut sel = std::collections::HashSet::new();
         let mut i = -1isize;
         loop {
@@ -20,13 +26,12 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
         }
         let fi = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         let focus = usize::try_from(fi).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
-        (sel, focus, SORT_ASC.load(Relaxed))
+        (sel, focus)
     });
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
-    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, 3, asc));
-    if n == 0 { return true; }
+    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
@@ -37,8 +42,21 @@ pub(crate) fn resort_by_size(list: HWND) -> bool {
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
+    n
+}
+
+/// Sorts what the list shows by a column, as a click on its header asks; search results stay too.
+pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
+    SORT_COL.store(c, Relaxed);
+    SORT_ASC.store(asc, Relaxed);
+    if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
+    let n = resort(list, c, asc);
+    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // a new era would also stop a search still streaming in; its list has no pictures to drop
+    if !search_live() { reset_thumbs(); }
+    if ST.with_borrow(|st| st.thumbs) { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-    true
+    if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
