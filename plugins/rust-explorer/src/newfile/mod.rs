@@ -61,7 +61,7 @@ pub(super) fn kinds() -> Vec<Kind> {
     let mut files: Vec<Kind> = raw.iter().map(|r| Kind {
         ext: r.ext.clone(),
         label: r.label.clone(),
-        base: format!("{new_word} {}{}", r.label, r.ext),
+        base: file_name(&format!("{new_word} {}{}", r.label, r.ext)),
         action: r.action.clone(),
     }).collect();
     if !has_txt {
@@ -76,6 +76,11 @@ pub(super) fn kinds() -> Vec<Kind> {
     files.sort_by_cached_key(|k| listing::name_key(&k.label));
     out.extend(files);
     out
+}
+
+/// A type may be called "C/C++ source": characters no file name can have become spaces.
+fn file_name(name: &str) -> String {
+    name.replace(|c: char| ui::has_invalid_name_chars(c.encode_utf8(&mut [0; 4])), " ")
 }
 
 /// The 32-bit icon bitmap for a "New" row (the type's shell icon, or the folder icon); null when none. The caller deletes it.
@@ -265,6 +270,12 @@ mod tests {
         assert_eq!(menu_label_for(&k, NONE), "Folder");
         k.action = Action::Empty;
         assert_eq!(menu_label_for(&k, key), "Folder");
+    }
+
+    #[test]
+    fn a_type_label_makes_a_valid_file_name() {
+        assert_eq!(file_name("New C/C++ source.cpp"), "New C C++ source.cpp");
+        assert_eq!(file_name("新建 文本文档.txt"), "新建 文本文档.txt");
     }
 
     #[test]
