@@ -54,7 +54,7 @@ impl St {
     }
     pub(super) fn replace_edit(&mut self, v: &[u16]) -> bool {
         let r = self.range();
-        if self.text.len() - r.len() + v.len() > 200 && !v.is_empty() {
+        if self.text.len() - r.len() + v.len() > if self.run { 2048 } else { 200 } && !v.is_empty() {
             return false;
         }
         let end = r.start + v.len();
