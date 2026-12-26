@@ -136,8 +136,28 @@ unsafe fn confirm_end(n: usize) -> bool {
     MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
+/// Keep the process scan, confirmation and elevation off the menu thread. Only one confirmation at a time.
+pub(crate) unsafe fn end_app_later(wins: &[HWND]) {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let owner = |w| {
+        let mut pid = 0;
+        GetWindowThreadProcessId(w, &mut pid);
+        pid
+    };
+    let windows: Vec<_> = wins.iter().map(|&w| (w as usize, owner(w))).collect();
+    crate::shared::spawn_one(&BUSY, move || {
+        // A window handle may have been reused since the click.
+        let wins: Vec<_> = windows.into_iter().filter_map(|(h, pid)| {
+            let w = h as HWND;
+            (pid != 0 && owner(w) == pid).then_some(w)
+        }).collect();
+        if !wins.is_empty() { end_app(&wins, false); }
+    });
+}
+
 /// "End process": ends every process of the app (see app_processes). `dry`: only says which, in the trace.
 pub(crate) unsafe fn end_app(wins: &[HWND], dry: bool) {
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError};
     let (root_sweep, pids) = app_processes(wins);
     let own = root_sweep.len();
     liquid::note(&format!("end app: {own} own the windows, all: {pids:?}"));
@@ -150,7 +170,7 @@ pub(crate) unsafe fn end_app(wins: &[HWND], dry: bool) {
         // Windows asks for rights only for the processes that own the windows (one prompt an app, as before). The
         // rest of the app is ended where that is allowed: a helper that is gone already, or one this bar may not
         // end, is passed over without a prompt each.
-        if (p.is_null() || TerminateProcess(p, 1) == 0) && i < own {
+        if (p.is_null() || TerminateProcess(p, 1) == 0) && GetLastError() == ERROR_ACCESS_DENIED && i < own {
             let args = if root_sweep[i] { format!("/F /T /PID {pid}") } else { format!("/F /PID {pid}") };
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide("taskkill.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_HIDE);
         }

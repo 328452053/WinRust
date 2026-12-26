@@ -226,7 +226,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
             }
             Some(A::Caption) => {}
             Some(A::Close) => wins.iter().for_each(|&w| close_window(w)),
-            Some(A::Kill) => end_app(&wins, false),
+            Some(A::Kill) => end_app_later(&wins),
             None => {}
         }
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
