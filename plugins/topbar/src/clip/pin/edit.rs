@@ -3,6 +3,7 @@
 use super::*;
 use super::window::PinState;
 use crate::clip::draw::draw_stroke;
+use windows_sys::Win32::System::SystemServices::MK_SHIFT;
 
 const TOOLS: [Tool; 4] = [Tool::Pen, Tool::Rect, Tool::Arrow, Tool::Blur];
 
@@ -115,7 +116,7 @@ pub(super) unsafe fn input(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<
             if down {
                 edit.pending = Some(Stroke::begin(edit.tool, p));
             } else if let Some(stroke) = &mut edit.pending {
-                stroke.extend(p);
+                if wp as u32 & MK_SHIFT != 0 { stroke.extend_even(p) } else { stroke.extend(p) }
             }
             if msg == WM_LBUTTONUP {
                 if let Some(mark) = edit.pending.take() { edit.marks.push(mark); }

@@ -25,6 +25,27 @@ mod tests {
     }
 
     #[test]
+    fn shift_makes_squares_circles_and_straight_arrows() {
+        let to = |tool, p| {
+            let mut stroke = Stroke::begin(tool, (100, 100));
+            stroke.extend_even(p);
+            match stroke {
+                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) => b,
+                Stroke::Pen(v) => v[1],
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(to(Tool::Rect, (160, 130)), (160, 160));
+        assert_eq!(to(Tool::Ellipse, (70, 20)), (20, 20));
+        assert_eq!(to(Tool::Rect, (100, 60)), (140, 60));
+        assert_eq!(to(Tool::Arrow, (200, 130)), (200, 100)); // 17 degrees: along the axis
+        assert_eq!(to(Tool::Arrow, (110, 20)), (100, 20));
+        assert_eq!(to(Tool::Arrow, (200, 150)), (200, 200)); // 27 degrees: the diagonal
+        assert_eq!(to(Tool::Arrow, (100, 100)), (100, 100));
+        assert_eq!(to(Tool::Pen, (160, 130)), (160, 130)); // drawn as it is
+    }
+
+    #[test]
     fn custom_order_moves_hit_targets_and_leaves_video_alone() {
         use SelAction::{Copy, Edit, Pin};
         let screen = Rect { left: 0, top: 0, right: 1400, bottom: 900 };
