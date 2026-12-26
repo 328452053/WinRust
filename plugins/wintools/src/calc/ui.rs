@@ -1,4 +1,4 @@
-use super::{eval::{categories, clean, convert, show, calc}, keys::press, num::Num};
+use super::{eval::{categories, clean, convert, show, calc}, history, keys::press, num::Num};
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use winrust_common::t;
@@ -62,9 +62,7 @@ pub(super) fn equals(h: HWND) {
         Some(v) => {
             let r = v.show();
             if r != s {
-                let line = format!("{s} = {r}");
-                send(item(HISTORY), LB_INSERTSTRING, 0, w(&line).as_ptr() as isize);
-                LINES.with_borrow_mut(|l| l.insert(0, r.clone()));
+                history::add(&format!("{s} = {r}"), &r);
             }
             put(&r);
             RESULT_SHOWN.set(Some(r));
@@ -176,7 +174,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let e = ctl(h, "EDIT", "", WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32, WS_EX_CLIENTEDGE, FIELD);
             send(e, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
             ctl(h, "LISTBOX", "", WS_VSCROLL | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_HSCROLL, WS_EX_CLIENTEDGE, HISTORY);
-            send(item(HISTORY), LB_SETHORIZONTALEXTENT, px(600) as usize, 0);
             let b = ctl(h, "EDIT", "", (ES_MULTILINE | ES_READONLY) as u32, 0, BASES);
             send(b, WM_SETFONT, font("Consolas", 11) as usize, 1);
             for (i, k) in BASE.iter().chain(&MEMORY).enumerate() {
@@ -196,10 +193,14 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
             let r = ctl(h, "EDIT", "", (ES_RIGHT | ES_READONLY) as u32, WS_EX_CLIENTEDGE, RESULT);
             send(r, WM_SETFONT, font("Segoe UI", 20) as usize, 1);
             fill_units();
-            menu(h, &[(t!("Режим", "Mode", tw: "模式", uk: "Режим", es: "Modo", fr: "Mode", de: "Modus", tr: "Mod"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", es: "Estándar\tCtrl+1", fr: "Standard\tCtrl+1", de: "Standard\tStrg+1", tr: "Standart\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", es: "Científica\tCtrl+2", fr: "Scientifique\tCtrl+2", de: "Wissenschaftlich\tStrg+2", tr: "Bilimsel\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", es: "Programador\tCtrl+3", fr: "Programmeur\tCtrl+3", de: "Programmierer\tStrg+3", tr: "Programcı\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", es: "Conversor\tCtrl+4", fr: "Convertisseur\tCtrl+4", de: "Umrechner\tStrg+4", tr: "Dönüştürücü\tCtrl+4"))])]);
+            menu(h, &[(t!("Режим", "Mode", tw: "模式", uk: "Режим", es: "Modo", fr: "Mode", de: "Modus", tr: "Mod"), &[(10, t!("Обычный\tCtrl+1", "Standard\tCtrl+1", tw: "標準\tCtrl+1", uk: "Звичайний\tCtrl+1", es: "Estándar\tCtrl+1", fr: "Standard\tCtrl+1", de: "Standard\tStrg+1", tr: "Standart\tCtrl+1")), (11, t!("Инженерный\tCtrl+2", "Scientific\tCtrl+2", tw: "工程\tCtrl+2", uk: "Інженерний\tCtrl+2", es: "Científica\tCtrl+2", fr: "Scientifique\tCtrl+2", de: "Wissenschaftlich\tStrg+2", tr: "Bilimsel\tCtrl+2")), (12, t!("Программист\tCtrl+3", "Programmer\tCtrl+3", tw: "程式設計師\tCtrl+3", uk: "Програміст\tCtrl+3", es: "Programador\tCtrl+3", fr: "Programmeur\tCtrl+3", de: "Programmierer\tStrg+3", tr: "Programcı\tCtrl+3")), (13, t!("Конвертер\tCtrl+4", "Converter\tCtrl+4", tw: "單位轉換器\tCtrl+4", uk: "Конвертер\tCtrl+4", es: "Conversor\tCtrl+4", fr: "Convertisseur\tCtrl+4", de: "Umrechner\tStrg+4", tr: "Dönüştürücü\tCtrl+4"))]),
+                (t!("Журнал", "History", ja: "履歴", pt: "Histórico", zh: "历史记录", tw: "歷程記錄", ko: "기록", uk: "Журнал", cs: "Historie", es: "Historial", fr: "Historique", de: "Verlauf", tr: "Geçmiş"), &[
+                    (history::COPY, t!("Копировать результат", "Copy result", ja: "結果をコピー", pt: "Copiar resultado", zh: "复制结果", tw: "複製結果", ko: "결과 복사", uk: "Копіювати результат", cs: "Kopírovat výsledek", es: "Copiar resultado", fr: "Copier le résultat", de: "Ergebnis kopieren", tr: "Sonucu kopyala")),
+                    (history::CLEAR, t!("Очистить журнал", "Clear history", ja: "履歴を消去", pt: "Limpar histórico", zh: "清除历史记录", tw: "清除歷程記錄", ko: "기록 지우기", uk: "Очистити журнал", cs: "Vymazat historii", es: "Borrar historial", fr: "Effacer l’historique", de: "Verlauf löschen", tr: "Geçmişi temizle"))])]);
         }
         WM_SIZE => layout(h),
         WM_SETFOCUS => unsafe { SetFocus(item(FIELD)); },
+        WM_CONTEXTMENU if wp as HWND == item(HISTORY) => history::menu(h, lp),
         WM_COMMAND => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             match id {
@@ -226,8 +227,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 FROM | TO if code == CBN_SELCHANGE => update(),
                 HISTORY if code == LBN_DBLCLK => {
-                    let i = send(item(HISTORY), LB_GETCURSEL, 0, 0);
-                    if let Some(r) = LINES.with_borrow(|l| l.get(i.max(0) as usize).cloned()) {
+                    if let Some(r) = history::chosen() {
                         put(&r);
                     }
                 }
@@ -237,6 +237,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 11 => set_mode(h, Mode::Scientific),
                 12 => set_mode(h, Mode::Programmer),
                 13 => set_mode(h, Mode::Converter),
+                history::COPY => {
+                    if let Some(r) = history::chosen() {
+                        copy_text(h, &r);
+                    }
+                }
+                history::CLEAR => history::clear(),
                 i if i >= KEY0 && code == BN_CLICKED => {
                     let key = if i >= EXTRA0 {
                         if MODE.get() == Mode::Programmer { PROG[i - EXTRA0] } else { SCI[i - EXTRA0] }

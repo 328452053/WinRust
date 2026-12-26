@@ -1,6 +1,7 @@
 //! Standard, scientific, programmer and unit converter modes, with history and memory.
 use crate::gui::*;
 mod eval;
+mod history;
 mod keys;
 mod num;
 mod ui;
