@@ -207,7 +207,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             let drive: String = dir.to_string_lossy().chars().take(2).collect();
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
-        3 => paste(h, &dir),
+        3 => return paste_here(h, &dir),
         48 => {
             let made = paste_shortcuts(h, &dir);
             reload(h);

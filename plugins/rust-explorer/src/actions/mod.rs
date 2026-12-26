@@ -144,6 +144,8 @@ use from_zip::taken_by_job;
 #[cfg(test)]
 use from_zip::changed_after;
 mod paste;
+mod pasted;
+pub(super) use pasted::{arrived, paste_here, show_pasted};
 pub(super) use paste::*;
 
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }

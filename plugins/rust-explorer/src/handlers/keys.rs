@@ -194,8 +194,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         }
     }
     if mods == sc::MOD_SHIFT && vk == 0x2D && !this_pc(&dir) {
-        paste(h, &dir);
-        reload(h);
+        paste_here(h, &dir);
         return true;
     }
     if mods == sc::MOD_CONTROL {
@@ -216,8 +215,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 return true;
             }
             0x56 if !this_pc(&dir) => {
-                paste(h, &dir);
-                reload(h);
+                paste_here(h, &dir);
                 return true;
             }
             _ => {}

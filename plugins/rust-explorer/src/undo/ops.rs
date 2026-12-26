@@ -40,8 +40,9 @@ pub(crate) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
     match outcome {
         sh::Outcome::Done => {
             if plan.len() == paths.len() && plan.iter().all(|(src, dst)| !pins::same_path(src, dst) && fs::symlink_metadata(dst).is_ok()) {
-                if cut { record(UndoAction::Move(plan)); }
-                else { record(UndoAction::Copy(plan)); }
+                let action = if cut { UndoAction::Move(plan) } else { UndoAction::Copy(plan) };
+                arrived(&action);
+                record(action);
             } else {
                 record_unsupported();
             }
