@@ -11,6 +11,20 @@ pub(crate) fn toggle_all() {
     ALL_WALLS.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The picture of column `c` in a line whose first row starts at `top`, in a page from `left` to `right`.
+pub(crate) fn tile(left: i32, right: i32, top: i32, c: usize, dpi: i32) -> RECT {
+    let p = |v: i32| v * dpi / 96;
+    let w = (right - left) / PER_LINE as i32;
+    let x = left + w * c as i32;
+    RECT { left: x + p(8), top: top + p(6), right: x + w - p(8), bottom: top + p(78) }
+}
+
+/// The trash button on one of the user's own videos: the top right corner of its picture.
+pub(crate) fn trash(view: RECT, dpi: i32) -> RECT {
+    let p = |v: i32| v * dpi / 96;
+    RECT { left: view.right - p(32), top: view.top + p(4), right: view.right - p(4), bottom: view.top + p(32) }
+}
+
 /// Wallpapers as a grid of pictures: two lines of them, the rest behind one row.
 pub(super) fn grid(rows: &mut Vec<Row>, list: Vec<Video>) {
     let (total, all) = (list.len(), ALL_WALLS.load(std::sync::atomic::Ordering::Relaxed));

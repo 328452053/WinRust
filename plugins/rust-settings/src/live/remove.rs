@@ -141,12 +141,12 @@ pub fn remove(path: &Path) -> Result<(), String> {
     ).map(|_| ())
 }
 
-/// Whether the pointer (`x`, `y` device px) is on the trash button at the right end of row `row`.
-pub(crate) fn remove_hit(a: &App, cw: i32, row: usize, x: i32, y: i32) -> bool {
+/// Whether the pointer (`x`, `y` device px) is on the trash button of picture `c` in the line whose first row is `row`.
+pub(crate) fn remove_hit(a: &App, cw: i32, row: usize, c: usize, x: i32, y: i32) -> bool {
     let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    let (_, r) = crate::draw::col(cw, a.dpi);
-    let top = p(ROWS_TOP + ROW_H * row as i32) - p(a.scroll);
-    x >= r - p(48) && x < r - p(16) && y >= top && y < top + p(ROW_H)
+    let (l, r) = crate::draw::col(cw, a.dpi);
+    let b = super::trash(super::tile(l, r, p(ROWS_TOP + ROW_H * row as i32) - p(a.scroll), c, a.dpi), a.dpi);
+    x >= b.left && x < b.right && y >= b.top && y < b.bottom
 }
 
 #[cfg(test)]
@@ -215,13 +215,17 @@ mod tests {
     }
 
     #[test]
-    fn the_trash_button_is_the_right_end_of_its_row() {
-        let a = App { dpi: 96, ..App::default() };
-        let (_, r) = crate::draw::col(940, 96);
-        assert!(remove_hit(&a, 940, 0, r - 24, ROWS_TOP + 10));
-        assert!(!remove_hit(&a, 940, 0, r - 60, ROWS_TOP + 10), "the row body is a play click");
-        assert!(!remove_hit(&a, 940, 0, r - 8, ROWS_TOP + 10), "the margin");
-        assert!(!remove_hit(&a, 940, 1, r - 24, ROWS_TOP + 10), "another row");
-        assert!(remove_hit(&a, 940, 1, r - 24, ROWS_TOP + ROW_H + 10));
+    fn the_trash_button_is_the_corner_of_its_picture() {
+        let mut a = App { dpi: 96, ..App::default() };
+        let (l, r) = crate::draw::col(940, 96);
+        let second = l + (r - l) / super::super::PER_LINE as i32 * 2; // the right end of the second picture's column
+        let hit = |a: &App, row, c, x, y| remove_hit(a, 940, row, c, x, y);
+        assert!(hit(&a, 0, 1, second - 24, ROWS_TOP + 20));
+        assert!(!hit(&a, 0, 1, second - 60, ROWS_TOP + 20), "the picture itself is a play click");
+        assert!(!hit(&a, 0, 1, second - 24, ROWS_TOP + 60), "below the button");
+        assert!(!hit(&a, 0, 0, second - 24, ROWS_TOP + 20), "another picture");
+        assert!(hit(&a, 2, 1, second - 24, ROWS_TOP + ROW_H * 2 + 20));
+        a.scroll = ROW_H;
+        assert!(hit(&a, 2, 1, second - 24, ROWS_TOP + ROW_H + 20), "it scrolls with the page");
     }
 }

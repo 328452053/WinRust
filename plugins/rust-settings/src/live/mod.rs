@@ -11,7 +11,7 @@ use winrust_common::live_wallpaper::{Live, displays};
 mod engine;
 mod grid;
 use grid::grid;
-pub(crate) use grid::{PER_LINE, toggle_all};
+pub(crate) use grid::{PER_LINE, tile, toggle_all, trash};
 mod remove;
 pub use engine::{engine, open_engine};
 use engine::{engine_play, engine_preview, engine_rows, engine_shown, same};

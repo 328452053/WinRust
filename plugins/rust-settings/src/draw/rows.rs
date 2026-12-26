@@ -2,7 +2,7 @@
 
 use super::cache::{preview_picture, program_icon};
 use super::values::{Value, groups, value, value_switch, value_text};
-use super::video::{video_row, walls_row};
+use super::video::walls_row;
 use super::*;
 
 pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll: i32, hover: Option<usize>, ink: &mut Ink) {
@@ -186,9 +186,6 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         DrawIconEx(mem, inner.left, (inner.top + inner.bottom - sz) / 2, ic, sz, sz, 0, null_mut(), DI_NORMAL);
                         inner.left += sz + p(12);
                     }
-                    if let Cmd::Video(v) = cmd {
-                        video_row(mem, a, &t, ink, inner, label, v, &mut playing);
-                    } else {
                     let armed = a.armed.as_deref() == Some(label.as_str());
                     let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
                     let avail = (inner.right - inner.left - p(38)).max(0);
@@ -206,7 +203,6 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         None => ("\u{E76C}", t.dim),
                     };
                     ink.icon(13.0, glyph, inner, icon_ink, DT_RIGHT);
-                    }
                 }
                 Row::Preview(k) => {
                     let top = r.top - p(ROW_H * *k as i32);
