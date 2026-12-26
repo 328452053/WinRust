@@ -68,9 +68,10 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         if desk() {
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
             apply_icon_size(list);
-            // transparent background (the desktop paints it) and shadowed labels, readable on light wallpapers too
-            let ex = LVS_EX_TRANSPARENTBKGND | 0x0080_0000; // LVS_EX_TRANSPARENTSHADOWTEXT
-            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, ex as usize, ex as isize);
+            desktop::shadow::init();
+            // transparent background (the desktop paints it) and optional shadowed labels (ListviewShadow)
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_TRANSPARENTBKGND as usize, LVS_EX_TRANSPARENTBKGND as isize);
+            desktop::shadow::apply_desktop_shadow_style(list);
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
             desk_alpha::attach(list);

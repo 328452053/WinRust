@@ -169,6 +169,24 @@ pub fn composite_white_over_shadow(text_alpha: &[u8], w: usize, h: usize, dx: us
     out
 }
 
+/// Composites crisp white glyph alpha into premultiplied PARGB with no drop shadow.
+pub fn composite_white_no_shadow(text_alpha: &[u8], w: usize, h: usize) -> Vec<u32> {
+    if w == 0 || h == 0 || text_alpha.len() < w * h { return vec![]; }
+    text_alpha[..w * h].iter().map(|&a| {
+        let a = a as u32;
+        (a << 24) | (a << 16) | (a << 8) | a
+    }).collect()
+}
+
+/// Composites desktop icon label glyphs into premultiplied PARGB, with or without a drop shadow.
+pub fn composite_label(text_alpha: &[u8], w: usize, h: usize, shadow: bool) -> Vec<u32> {
+    if shadow {
+        composite_white_over_shadow(text_alpha, w, h, 1, 1)
+    } else {
+        composite_white_no_shadow(text_alpha, w, h)
+    }
+}
+
 
 mod edit_box;
 mod font;
@@ -266,6 +284,29 @@ mod tests {
         assert!((60..=200).contains(&right), "right alpha {right}");
         assert!(left < right, "left {left} right {right}");
         assert_eq!(out[8 * 16 + 9] & 0x00FF_FFFF, 0);
+    }
+
+    #[test]
+    fn composite_label_omits_shadow_halo_when_disabled_and_draws_shadow_when_enabled() {
+        let mut mask = vec![0u8; 16 * 16];
+        for y in 5..11 { mask[y * 16 + 8] = 255; }
+        mask[7 * 16 + 7] = 128; // anti-aliased edge pixel
+
+        let plain = composite_label(&mask, 16, 16, false);
+        assert_eq!(plain.len(), 16 * 16);
+        for (i, &p) in plain.iter().enumerate() {
+            let a = mask[i] as u32;
+            let expected = (a << 24) | (a << 16) | (a << 8) | a;
+            assert_eq!(p, expected, "pixel {i} must be crisp premultiplied white with zero halo");
+        }
+        // Neighbors including (x+1, y+1) where text_alpha == 0 must stay completely transparent.
+        assert_eq!(plain[6 * 16 + 9], 0);
+        assert_eq!(plain[11 * 16 + 9], 0);
+
+        let shadowed = composite_label(&mask, 16, 16, true);
+        let down_right = shadowed[6 * 16 + 9];
+        assert!((down_right >> 24) > 0, "shadow enabled should darken down-right neighbor");
+        assert_eq!(down_right & 0x00FF_FFFF, 0, "shadow pixels must be black (RGB == 0)");
     }
 
     #[test]

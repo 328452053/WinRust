@@ -8,6 +8,7 @@ pub(super) use background::*;
 
 mod app_menu;
 mod menu;
+pub(crate) mod shadow;
 pub(super) use menu::bg_menu;
 
 thread_local! {

@@ -65,7 +65,8 @@ unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let max_w = key.max_w.max(24);
     let pad = 4i32; // the 5x5 blur reaches 2 px, the shadow sits 1 px down and right
     let (alpha_mask, bw, bh, measured_h) = gdi_text_mask(&desktop_logfont(), &key.text, max_w, key.lines, pad)?;
-    let mut final_px = composite_white_over_shadow(&alpha_mask, bw as usize, bh as usize, 1, 1).into_boxed_slice();
+    let shadow = crate::desktop::shadow::desktop_label_shadows();
+    let mut final_px = composite_label(&alpha_mask, bw as usize, bh as usize, shadow).into_boxed_slice();
     let mut gp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(bw, bh, bw * 4, PX_PARGB, final_px.as_mut_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return None; }
     Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, _buf: final_px })
