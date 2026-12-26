@@ -58,8 +58,8 @@ struct State {
     shares: layout::Shares,
     /// The order of the tiles; windows on other virtual desktops or minimized keep their turn.
     order: Vec<Win>,
-    /// Out of the grid. With a size: it did not fit its tile, and goes back when dragged onto one that holds it.
-    floating: Vec<(HWND, Option<[i32; 2]>)>,
+    /// Out of the grid. With a `Win`: it did not fit its tile, and goes back when dragged onto one that holds it.
+    floating: Vec<(HWND, Option<Win>)>,
     /// The tile with the ring: the one last in front.
     framed: HWND,
 }
@@ -83,7 +83,7 @@ fn save() {
         gap: s.gap,
         ratio: s.ratio,
         ring: ringed(),
-        wins: s.order.iter().map(|o| {
+        wins: s.order.iter().chain(s.floating.iter().filter_map(|f| f.1.as_ref())).map(|o| {
             let r = o.before.rcNormalPosition;
             (o.w as isize, o.pid, o.before.showCmd, [r.left, r.top, r.right, r.bottom])
         }).collect(),
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sync(open: &[HWND]) {
     // no borrow is held across a call that moves a window: that can run a window event, which lands here again
     STATE.with_borrow_mut(|s| {
         s.order.retain(|o| pid_of(o.w) == o.pid);
-        s.floating.retain(|&(w, _)| IsWindow(w) != 0);
+        s.floating.retain(|f| IsWindow(f.0) != 0);
         for o in &mut s.order {
             o.zoomed = IsZoomed(o.w) != 0;
             if o.zoomed {
@@ -216,12 +216,12 @@ unsafe fn relay() {
 unsafe fn give_all_back() {
     let _aware = Aware::new();
     anim::ring(None);
-    let order = STATE.with_borrow_mut(|s| {
-        s.floating.clear();
+    let wins = STATE.with_borrow_mut(|s| {
         s.framed = null_mut();
-        std::mem::take(&mut s.order)
+        let too_big = std::mem::take(&mut s.floating).into_iter().filter_map(|f| f.1);
+        std::mem::take(&mut s.order).into_iter().chain(too_big).collect::<Vec<_>>()
     });
-    order.iter().for_each(|o| give_back(o.w, o.pid, o.before));
+    wins.iter().for_each(|o| give_back(o.w, o.pid, o.before));
 }
 
 /// Turns tiling off and returns every window it moved to where it was.
