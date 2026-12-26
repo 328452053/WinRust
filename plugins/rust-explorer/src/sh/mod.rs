@@ -13,6 +13,7 @@ mod clip;
 mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
+mod bg_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;
@@ -32,6 +33,7 @@ pub(crate) use menu_util::system_zip_name;
 pub(crate) use menu_util::{strip_system_zip, top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
+pub use bg_menu::show_folder_bg;
 #[cfg(test)]
 pub use menu::menu_dump;
 

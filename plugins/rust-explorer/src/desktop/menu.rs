@@ -2,13 +2,45 @@
 use crate::*;
 use super::{bin_hidden, bin_hidden_marker, desktop_label_size, desktop_scale, icons_hidden, set_desktop_label_size, set_desktop_scale, set_icons_hidden, desktop_menu_theme, DESKTOP_SIZES, LABEL_SIZES};
 
-/// "Show the full Windows menu on right-click" replaces WinRust's desktop background menu with Windows' (#2584).
-fn use_desktop_shell_bg(desktop: bool, full_menu: bool) -> bool { desktop && full_menu }
+/// "Show the full Windows menu on right-click" replaces WinRust's background menu with Windows'
+/// on the desktop (#2584) and on right-clicked real folders (#2882); the 3-lines toolbar button
+/// (`!from_right_click`) always opens WinRust's own folder settings menu.
+fn use_shell_bg(desktop: bool, full_menu: bool, from_right_click: bool, real_dir: bool) -> bool {
+    if desktop { full_menu } else { full_menu && from_right_click && real_dir }
+}
+
+/// True when `dir` is a real filesystem directory (not This PC, search results, Recycle Bin, ZIP archive, or MTP device).
+fn is_real_folder_bg(dir: &Path, searching: bool) -> bool {
+    !searching && !this_pc(dir) && !is_bin(dir) && zipx::split_zip(dir).is_none()
+        && !sh::is_portable(&dir.to_path_buf()) && dir.is_absolute() && dir.is_dir()
+}
+
+/// Opens Windows' native background Shell context menu (desktop or real directory) and handles WinRust actions.
+/// Returns `true` if the Shell menu ran, or `false` if busy/refused so the caller falls back to WinRust's menu.
+#[allow(unsafe_op_in_unsafe_fn)]
+unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option<POINT>) -> bool {
+    if sh::is_busy() { return false; }
+    let extra = [(MENU_BG_FULL, full_menu_label())];
+    let picked = if desktop { sh::show(h, &[], &extra, at, false) } else { sh::show_folder_bg(h, dir, &extra, at) };
+    match picked {
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
+        Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
+        Ok(sh::MenuChoice::Shell { mutates }) if !desktop => {
+            if mutates { record_unsupported(); }
+            reload(h);
+        }
+        Ok(_) => {}
+        Err(_) => return false,
+    }
+    true
+}
 
 /// Right click on empty space: the folder's own menu.
 #[allow(unsafe_op_in_unsafe_fn)]
 pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
-    if this_pc(&cur_dir()) {
+    let dir = cur_dir();
+    if this_pc(&dir) {
         let menu = CreatePopupMenu();
         menu::item(menu, 1, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"), false);
         let views = CreatePopupMenu();
@@ -22,14 +54,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         return;
     }
-    if use_desktop_shell_bg(desk(), full_menu_marker().exists()) && !sh::is_busy() {
-        let extra = [(MENU_BG_FULL, full_menu_label())];
-        match sh::show(h, &[], &extra, at, false) {
-            Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => return flip_marker(&full_menu_marker()),
-            Ok(_) => return,
-            Err(_) => {} // the shell refused: the quick menu below still opens
-        }
+    let real_dir = is_real_folder_bg(&dir, ui::searching());
+    let from_right_click = at.is_some();
+    if use_shell_bg(desk(), full_menu_marker().exists(), from_right_click, real_dir) && try_shell_bg(h, &dir, desk(), at) {
+        return;
     }
+    let menu_at = at.or_else(|| { let mut pt = POINT::default(); GetCursorPos(&mut pt); Some(pt) });
     let m = CreatePopupMenu();
     let mut layouts_menu = layouts::Menu::default();
     let mut apps = super::app_menu::Menu::default();
@@ -97,6 +127,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 4, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"), false);
         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）", es: "Uso del disco (WinRust Disk)", de: "Speicherbelegung (WinRust Disk)", fr: "Utilisation du disque (WinRust Disk)", tr: "Disk kullanımı (WinRust Disk)", tw: "磁碟使用量（WinRust Disk）", uk: "Зайняте місце (WinRust Disk)"), false); }
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
+        if real_dir { menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false); }
     } else {
         let sort = CreatePopupMenu();
         menu::item(sort, 8, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", es: "Ordenar íconos por nombre", de: "Symbole nach Name sortieren", fr: "Trier les icônes par nom", tr: "Simgeleri ada göre sırala", tw: "依名稱排列圖示", uk: "Упорядкувати значки за назвою"), false);
@@ -215,6 +246,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             return;
         }
         5 => properties(&dir),
+        id if id == MENU_MORE as i32 && !desk() && real_dir => {
+            try_shell_bg(h, &dir, false, menu_at);
+            return;
+        }
         _ => {}
     }
     if id != 0 { reload(h); }
@@ -226,10 +261,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_windows_menu_applies_to_the_desktop_background_only() {
-        assert!(use_desktop_shell_bg(true, true));
-        assert!(!use_desktop_shell_bg(true, false));
-        assert!(!use_desktop_shell_bg(false, true));
-        assert!(!use_desktop_shell_bg(false, false));
+    fn full_windows_menu_applies_to_desktop_and_right_clicked_real_folders() {
+        // Desktop background (#2584): follows full_menu regardless of click source or real_dir.
+        assert!(use_shell_bg(true, true, true, true));
+        assert!(use_shell_bg(true, true, false, false));
+        assert!(!use_shell_bg(true, false, true, true));
+        assert!(!use_shell_bg(true, false, false, false));
+        // Folder background (#2882): requires full_menu, right-click (not 3-lines toolbar button), and a real directory.
+        assert!(use_shell_bg(false, true, true, true));
+        assert!(!use_shell_bg(false, false, true, true));
+        assert!(!use_shell_bg(false, true, false, true)); // 3-lines button keeps WinRust's own folder settings menu
+        assert!(!use_shell_bg(false, true, true, false)); // virtual / zip / This PC / search view stays on WinRust's menu
+        assert!(!use_shell_bg(false, false, false, false));
+    }
+
+    #[test]
+    fn real_folder_bg_excludes_virtual_zip_and_search_views() {
+        let dir = std::env::temp_dir().join(format!("rx-real-folder-bg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let zip_inner = dir.join("archive.zip").join("sub");
+        fs::write(dir.join("archive.zip"), b"PK").unwrap();
+
+        assert!(is_real_folder_bg(&dir, false));
+        assert!(!is_real_folder_bg(&dir, true)); // search results view
+        assert!(!is_real_folder_bg(Path::new(THIS_PC), false));
+        assert!(!is_real_folder_bg(Path::new(BIN), false));
+        assert!(!is_real_folder_bg(&zip_inner, false));
+        assert!(!is_real_folder_bg(&PathBuf::from(sh::PORTABLE).join("Phone"), false));
+        assert!(!is_real_folder_bg(&dir.join("missing"), false));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
