@@ -113,12 +113,25 @@ fn mode(n: u32) -> Mode {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Options { mode: Mode, indexed: bool, limit: u32 }
 
-fn options() -> Options {
+static OPTS_CACHE: Mutex<Option<(Instant, Options, u64)>> = Mutex::new(None);
+
+fn live_options() -> Options {
     Options {
         mode: mode(setting("FolderDateMode", 0)),
         indexed: setting("IndexDates", 0) == 1,
         limit: setting("FolderLimit", 100).clamp(1, 200),
     }
+}
+
+fn cached_options() -> (Options, u64) {
+    const TTL: Duration = Duration::from_secs(5);
+    if let Ok(cache) = OPTS_CACHE.lock() && let Some((at, opts, cooldown)) = *cache && at.elapsed() < TTL {
+        return (opts, cooldown);
+    }
+    let opts = live_options();
+    let cooldown = setting("FolderCooldown", 30).clamp(3, 120) as u64;
+    if let Ok(mut cache) = OPTS_CACHE.lock() { *cache = Some((Instant::now(), opts, cooldown)); }
+    (opts, cooldown)
 }
 
 type Dates = std::collections::HashMap<String, (u64, u64)>;
@@ -143,7 +156,7 @@ fn scan(dir: &Path, opts: Options, era: u32) -> Option<Dates> {
     let root: PathBuf = dir.components().take(2).collect();
     if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) } != 3
         || fs::symlink_metadata(dir).ok()?.file_attributes() & 0x400 != 0 { return None; }
-    let active = || wm::LISTING.is_live(era) && !jobs::busy() && options() == opts;
+    let active = || wm::LISTING.is_live(era) && !jobs::busy() && live_options() == opts;
     let mut walk = Walk { left: 50_000, until: Instant::now() + Duration::from_secs(2) };
     let paths = if opts.indexed { indexed_children(dir, opts.limit)? } else { walk.children(dir, opts.limit)? };
     let mut dates = Dates::new();
@@ -164,13 +177,13 @@ fn scan(dir: &Path, opts: Options, era: u32) -> Option<Dates> {
 // Poll alongside normal folder refresh. Scans never hold the view lock or block the directory reader.
 pub(super) fn tick(dir: &Path) -> bool {
     let mut changed = CHANGED.swap(false, Relaxed);
-    let opts = options();
+    let (opts, cooldown) = cached_options();
     let Ok(mut view) = VIEW.lock() else { return changed };
     if let Some(v) = view.as_ref() {
         if v.dir != dir || v.opts != opts {
             changed |= !v.dates.is_empty();
             *view = None;
-        } else if v.checked.elapsed() < Duration::from_secs(setting("FolderCooldown", 30).clamp(3, 120) as u64) {
+        } else if v.checked.elapsed() < Duration::from_secs(cooldown) {
             return changed;
         }
     }
@@ -180,7 +193,7 @@ pub(super) fn tick(dir: &Path) -> bool {
     drop(view);
     if std::thread::Builder::new().spawn(move || {
         let dates = scan(&dir, opts, era).unwrap_or_default();
-        if wm::LISTING.is_live(era) && options() == opts && let Ok(mut view) = VIEW.lock() {
+        if wm::LISTING.is_live(era) && live_options() == opts && let Ok(mut view) = VIEW.lock() {
             if view.as_ref().map_or(!dates.is_empty(), |v| v.dates != dates) { CHANGED.store(true, Relaxed); }
             *view = Some(View { dir, opts, dates, checked: Instant::now() });
         }

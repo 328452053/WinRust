@@ -41,6 +41,42 @@ pub(super) fn gone(dir: &Path) -> bool {
     exact::metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) && dir.ancestors().last().is_some_and(Path::is_dir)
 }
 
+/// A local poll job dispatched to the single reusable poll worker so timer 11 does not spawn a new OS thread every 1.5s.
+struct LocalPoll { _guard: ScanGuard<'static>, view: View, look: bool, shown: (u32, u64), hw: isize, seen: Option<SystemTime> }
+
+fn run_local_poll(job: LocalPoll) {
+    let LocalPoll { _guard, view, look, shown, hw, seen } = job;
+    if !wm::LISTING.is_live(view.era) { return; }
+    let start = Instant::now();
+    let Some((now, rows)) = snapshot(false, look, seen, || changed_at(&view.dir), || rows_sorted(&view.dir, view.sort)) else {
+        if !gone(&view.dir) { return; }
+        std::thread::sleep(Duration::from_secs(1)); // a build can delete its folder only to make it again
+        if gone(&view.dir) && wm::LISTING.is_live(view.era) { let _ = wm::ROWS.post(hw, Answer::Gone(view)); }
+        return;
+    };
+    LOOK_MS.store(start.elapsed().as_millis() as u32, Relaxed);
+    let print = print_of(&rows);
+    if now == seen && shown == (view.era, print) { return; } // the usual case: nothing happened
+    if wm::LISTING.is_live(view.era) {
+        let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: false, print }));
+    }
+}
+
+fn send_local_poll(job: LocalPoll) {
+    use std::sync::{Mutex, mpsc::{SyncSender, TrySendError, sync_channel}};
+    static TX: Mutex<Option<SyncSender<LocalPoll>>> = Mutex::new(None);
+    let Ok(mut slot) = TX.lock() else { return };
+    if slot.is_none() {
+        let (tx, rx) = sync_channel::<LocalPoll>(1);
+        if std::thread::Builder::new().name("local-poll".into()).spawn(move || {
+            while let Ok(job) = rx.recv() { run_local_poll(job); }
+        }).is_ok() { *slot = Some(tx); }
+    }
+    if let Some(tx) = slot.as_ref() && matches!(tx.try_send(job), Err(TrySendError::Disconnected(_))) {
+        *slot = None;
+    }
+}
+
 /// Poll the active folder without keeping an open handle. A slow share has one worker of its own.
 pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     static LOCAL_BUSY: AtomicBool = AtomicBool::new(false);
@@ -70,22 +106,22 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let shown = SHOWN.get();
     let view = View { era: wm::LISTING.current(), dir, sort: sorted_by() };
     let (hw, seen) = (h as isize, SEEN_CHANGE.get());
+    if !network {
+        send_local_poll(LocalPoll { _guard: guard, view, look, shown, hw, seen });
+        return;
+    }
     let _ = std::thread::Builder::new().spawn(move || {
         let _guard = guard;
-        let read = || if network { rows_sorted_complete(&view.dir, view.sort) } else { rows_sorted(&view.dir, view.sort) };
         if !wm::LISTING.is_live(view.era) { return; }
-        let start = Instant::now();
-        let Some((now, rows)) = snapshot(network, look, seen, || changed_at(&view.dir), read) else {
+        let Some((now, rows)) = snapshot(true, false, seen, || changed_at(&view.dir), || rows_sorted_complete(&view.dir, view.sort)) else {
             if zip || !gone(&view.dir) { return; }
             std::thread::sleep(Duration::from_secs(1)); // a build can delete its folder only to make it again
             if gone(&view.dir) && wm::LISTING.is_live(view.era) { let _ = wm::ROWS.post(hw, Answer::Gone(view)); }
             return;
         };
-        if !network { LOOK_MS.store(start.elapsed().as_millis() as u32, Relaxed); }
         let print = print_of(&rows);
-        if !network && now == seen && shown == (view.era, print) { return; } // the usual case: nothing happened
         if wm::LISTING.is_live(view.era) {
-            let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network, print }));
+            let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: true, print }));
         }
     });
 }}

@@ -25,13 +25,10 @@ fn bin_query_needed(last: Option<&BinStamp>, now: &BinStamp, known: bool) -> boo
 
 /// Write times of each local drive's user `$Recycle.Bin\<sid>` folder; no handle is kept open (safe for eject).
 pub(super) fn bin_stamp(sid: &str) -> BinStamp {
-    recycle::drives()
-        .into_iter()
-        .map(|root| {
-            let mtime = fs::metadata(format!(r"{root}$Recycle.Bin\{sid}")).and_then(|m| m.modified()).ok();
-            (root, mtime)
-        })
-        .collect()
+    recycle::drives().into_iter().map(|root| {
+        let mtime = fs::metadata(format!(r"{root}$Recycle.Bin\{sid}")).and_then(|m| m.modified()).ok();
+        (root, mtime)
+    }).collect()
 }
 
 fn wake_bin_worker() {
@@ -46,9 +43,7 @@ fn wake_bin_worker() {
             while rx.recv().is_ok() {
                 let stamp = sid.as_deref().map(bin_stamp);
                 let known = BIN_FULL.load(Relaxed) != 0;
-                if let Some(now) = stamp.as_ref() {
-                    if !bin_query_needed(last.as_ref(), now, known) { continue; }
-                }
+                if stamp.as_ref().is_some_and(|now| !bin_query_needed(last.as_ref(), now, known)) { continue; }
                 let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
                 if unsafe { SHQueryRecycleBinW(ptr::null(), &mut q) } >= 0 {
                     BIN_FULL.store(if q.i64NumItems > 0 { 2 } else { 1 }, Relaxed);
@@ -104,15 +99,31 @@ pub(super) fn desktop_scale_file() -> PathBuf { icons_marker().with_file_name("d
 /// "Hide Recycle Bin on the desktop" marker file (#1073); absent by default, so the bin shows.
 pub(super) fn bin_hidden_marker() -> PathBuf { icons_marker().with_file_name("desktop-bin-hidden.txt") }
 
-pub(super) fn bin_hidden() -> bool { bin_hidden_marker().exists() }
+static BIN_HIDDEN_CACHE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static DESKTOP_SCALE_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static DESKTOP_LABEL_CACHE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(super) fn bin_hidden() -> bool {
+    match BIN_HIDDEN_CACHE.load(Relaxed) {
+        1 => false,
+        2 => true,
+        _ => { let v = bin_hidden_marker().exists(); BIN_HIDDEN_CACHE.store(if v { 2 } else { 1 }, Relaxed); v }
+    }
+}
+pub(super) fn toggle_bin_hidden() {
+    let m = bin_hidden_marker();
+    flip_marker(&m);
+    BIN_HIDDEN_CACHE.store(if m.exists() { 2 } else { 1 }, Relaxed);
+}
 
 /// The desktop sizes, smallest first: the "Desktop size" menu and Ctrl+wheel step through them.
 pub(super) const DESKTOP_SIZES: [u32; 4] = [75, 85, 100, 125];
 
 pub(super) fn desktop_scale() -> u32 {
-    fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .filter(|v| DESKTOP_SIZES.contains(v))
-        .unwrap_or(if small_marker().exists() { 75 } else { 100 })
+    let c = DESKTOP_SCALE_CACHE.load(Relaxed);
+    if c != 0 { return c; }
+    let v = fs::read_to_string(desktop_scale_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| DESKTOP_SIZES.contains(v)).unwrap_or(if small_marker().exists() { 75 } else { 100 });
+    DESKTOP_SCALE_CACHE.store(v, Relaxed); v
 }
 
 /// The label sizes in percent of the system's icon font, smallest first: the "Icon label size" menu (#1112).
@@ -121,16 +132,20 @@ pub(super) const LABEL_SIZES: [u32; 3] = [85, 100, 125];
 fn desktop_label_file() -> PathBuf { icons_marker().with_file_name("desktop-label-size.txt") }
 
 pub(super) fn desktop_label_size() -> u32 {
-    fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100)
+    let c = DESKTOP_LABEL_CACHE.load(Relaxed);
+    if c != 0 { return c; }
+    let v = fs::read_to_string(desktop_label_file()).ok().and_then(|s| s.trim().parse::<u32>().ok()).filter(|v| LABEL_SIZES.contains(v)).unwrap_or(100);
+    DESKTOP_LABEL_CACHE.store(v, Relaxed); v
+}
+
+fn save_cached_size(k: PathBuf, cache: &std::sync::atomic::AtomicU32, size: u32) {
+    if let Some(p) = k.parent() { let _ = fs::create_dir_all(p); }
+    let _ = fs::write(k, size.to_string()).map(|()| cache.store(size, Relaxed)).map_err(|_| cache.store(0, Relaxed));
+    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
 /// Saves the label size and draws the desktop with it; a reload after it, as for `set_desktop_scale`.
-pub(super) fn set_desktop_label_size(size: u32) {
-    let k = desktop_label_file();
-    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
-    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
-}
+pub(super) fn set_desktop_label_size(size: u32) { save_cached_size(desktop_label_file(), &DESKTOP_LABEL_CACHE, size); }
 
 /// The next desktop size up or down from `size`, staying at the ends.
 pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
@@ -139,12 +154,7 @@ pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
 }
 
 /// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
-pub(super) fn set_desktop_scale(size: u32) {
-    let k = desktop_scale_file();
-    if let Some(parent) = k.parent() { let _ = fs::create_dir_all(parent); }
-    let _ = fs::write(k, size.to_string());
-    unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
-}
+pub(super) fn set_desktop_scale(size: u32) { save_cached_size(desktop_scale_file(), &DESKTOP_SCALE_CACHE, size); }
 
 /// Distribute available horizontal work-area width evenly across the columns that fit so the right margin
 /// matches the left without shrinking cells or changing icon size (#2634).
@@ -238,15 +248,10 @@ pub(super) fn set_icons_hidden(hide: bool) {
     }
 }
 
-
 pub(super) struct DesktopGuard(HANDLE);
 
 impl Drop for DesktopGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { CloseHandle(self.0) };
-        }
-    }
+    fn drop(&mut self) { if !self.0.is_null() { unsafe { CloseHandle(self.0) }; } }
 }
 
 /// Argument of the session-user relaunch of `--desktop`: a copy started with it never hands over again.
@@ -281,15 +286,8 @@ fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
     use windows_sys::Win32::System::Threading::CreateMutexW;
     unsafe {
         let h = CreateMutexW(ptr::null(), 0, w(name).as_ptr());
-        let err = GetLastError();
-        if h.is_null() {
-            // ERROR_ACCESS_DENIED means an elevated desktop instance already owns the mutex.
-            return None;
-        }
-        if err == ERROR_ALREADY_EXISTS {
-            CloseHandle(h);
-            return None;
-        }
+        if h.is_null() { return None; } // ERROR_ACCESS_DENIED: elevated desktop owns the mutex
+        if GetLastError() == ERROR_ALREADY_EXISTS { CloseHandle(h); return None; }
         Some(DesktopGuard(h))
     }
 }
