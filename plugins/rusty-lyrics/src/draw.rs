@@ -77,6 +77,23 @@ impl Canvas {
         }
     }
 
+    /// What is on this part of the screen.
+    pub fn of_screen(a: Area) -> Option<Canvas> {
+        let c = Canvas::new(a.w, a.h)?;
+        unsafe {
+            let screen = GetDC(null_mut());
+            let done = BitBlt(c.dc, 0, 0, a.w, a.h, screen, a.x, a.y, SRCCOPY);
+            ReleaseDC(null_mut(), screen);
+            GdiFlush();
+            (done != 0).then_some(c)
+        }
+    }
+
+    /// Into a window that is not see-through.
+    pub fn copy(&self, to: HDC) {
+        unsafe { BitBlt(to, 0, 0, self.w, self.h, self.dc, 0, 0, SRCCOPY) };
+    }
+
     pub fn show(&self, hwnd: HWND, x: i32, y: i32, seen: f32) {
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (seen * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         let (at, size, from) = (POINT { x, y }, SIZE { cx: self.w, cy: self.h }, POINT { x: 0, y: 0 });
@@ -155,6 +172,17 @@ impl Mask {
 
     fn at(&self, x: i32, y: i32) -> f32 {
         if x < 0 || y < 0 || x >= self.w || y >= self.h { 0.0 } else { f32::from(self.ink[(y * self.w + x) as usize]) }
+    }
+}
+
+#[cfg(test)]
+impl Canvas {
+    /// As a .bmp file.
+    pub fn save(mut self, file: &std::path::Path) {
+        let (w, h) = (self.w, self.h);
+        let head = [54 + w * h * 4, 0, 54, 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0];
+        let body = head.into_iter().chain(self.px().iter().map(|&p| p as i32)).flat_map(i32::to_le_bytes);
+        std::fs::write(file, b"BM".iter().copied().chain(body).collect::<Vec<_>>()).unwrap();
     }
 }
 

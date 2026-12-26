@@ -1,4 +1,4 @@
-//! The two lines on the bar, and the frame around them while the mouse is there.
+//! The two lines on the bar, or only the current one, and the frame around them while the mouse is there.
 use crate::anim::{Anim, ms};
 use crate::bar::{Area, Spot};
 use crate::draw::{Canvas, Font, Mask};
@@ -13,7 +13,7 @@ const SWAY_SECS: f64 = 2.4; // a note goes to the side and back
 const NEXT_LINE: f32 = 0.55; // how much of the next line shows
 // logical pixels, scaled with the bar
 const SWAY: i32 = 8;
-const FONT: i32 = 13;
+const FONT: i32 = 13; // these two also with the size the user chose
 const ROW: i32 = 18;
 const ROUND: i32 = 8;
 
@@ -59,6 +59,12 @@ impl Strip {
         self.due = true;
     }
 
+    /// The same, but it is there at once.
+    pub fn carry(&mut self, spot: &Spot) {
+        self.due = true;
+        self.draw(spot);
+    }
+
     pub fn set(&mut self, spot: &Spot, text: [String; 2]) {
         if text == self.text { return; }
         let all = rolling(&self.text, &text);
@@ -70,10 +76,10 @@ impl Strip {
         (self.text, self.due) = (text, true);
     }
 
-    /// The width of the longer one of the last two lines, with the way a note sways.
+    /// The width of the longer one of the last two lines, with the way a note sways. Of the first of them if only that shows.
     fn longer(&self, spot: &Spot) -> f32 {
         let of = |(note, m): &(bool, Mask)| m.w + if *note { spot.px(SWAY) } else { 0 };
-        self.lines.iter().rev().take(2).map(of).max().unwrap_or(0).min(spot.room()) as f32
+        self.lines.iter().rev().take(2).skip(usize::from(spot.one)).map(of).max().unwrap_or(0).min(spot.room()) as f32
     }
 
     /// The frame, as wide as the text is now.
@@ -121,13 +127,16 @@ impl Strip {
         canvas.px().fill(0);
         let gone = self.gone.now();
         let (look, shown) = (spot.look, self.shown.now() * (1.0 - gone));
+        // Windows gives a click to what is below where nothing is drawn. So faint nobody sees it, but the gaps in the text are ours,
+        // and the edge of the screen below it
+        canvas.round(Area { y: 0, h, ..frame }, 0.0, 0, 1.0 / 255.0);
         if shown > 0.0 { canvas.frame(frame, spot.radius(ROUND), look.line, look.hover, shown); }
         let secs = if motion::enabled() { SystemTime::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64()) } else { 0.0 };
         let (air, scroll) = (spot.air(), self.roll.soft());
         let way = self.lines.iter().map(|l| l.1.w).max().unwrap_or(0) + air; // until the longer line is gone
         for (i, (note, m)) in self.lines.iter().enumerate() {
             let at = i as f32 - scroll;
-            let (light, y) = (light(at), (h / 2) as f32 + (at - 1.0) * spot.px(ROW) as f32);
+            let (light, y) = (light(at, spot.one), (h / 2) as f32 + (at - if spot.one { 0.5 } else { 1.0 }) * spot.text_px(ROW) as f32);
             if light == 0.0 { continue; }
             let out = way as f32 * pull(gone, i) - if *note { spot.px(SWAY) as f32 * sway(secs, at) } else { 0.0 };
             let x = if spot.left { air as f32 - out } else { (w - air - m.w) as f32 + out };
@@ -142,8 +151,8 @@ impl Strip {
 }
 
 fn masks(spot: &Spot, text: &[String]) -> Vec<(bool, Mask)> {
-    let font = Font { face: spot.look.face, px: spot.px(FONT), weight: 400 };
-    text.iter().map(|s| (s == NOTE, Mask::line(s, &font, spot.room(), spot.px(ROW)))).collect()
+    let font = Font { face: spot.look.face, px: spot.text_px(FONT), weight: 400 };
+    text.iter().map(|s| (s == NOTE, Mask::line(s, &font, spot.room(), spot.text_px(ROW)))).collect()
 }
 
 /// The lines that pass by when the text changes, from the old two at the top to the new two at the bottom.
@@ -159,9 +168,10 @@ fn pull(p: f32, line: usize) -> f32 {
     2.0 * p * p * p - p * p
 }
 
-/// How much of a line shows in this row: 0 is the current line's, 1 the next one's. Beyond them it fades.
-fn light(row: f32) -> f32 {
-    let v = if row < 0.0 { 1.0 + row } else if row < 1.0 { 1.0 + (NEXT_LINE - 1.0) * row } else { NEXT_LINE * (2.0 - row) };
+/// How much of a line shows in this row: 0 is the current line's, 1 the next one's. Beyond them, or beyond the only `one`,
+/// it fades.
+fn light(row: f32, one: bool) -> f32 {
+    let v = if row < 0.0 { 1.0 + row } else if one { 1.0 - row } else if row < 1.0 { 1.0 + (NEXT_LINE - 1.0) * row } else { NEXT_LINE * (2.0 - row) };
     v.max(0.0)
 }
 
@@ -195,6 +205,8 @@ mod tests {
 
     #[test]
     fn a_line_brightens_on_its_way_up_and_fades_beyond_both_rows() {
+        assert_eq!([-1.0, 0.0, 0.5, 1.0, 2.0].map(|row| super::light(row, true)), [0.0, 1.0, 0.5, 0.0, 0.0]);
+        let light = |row| super::light(row, false);
         assert_eq!([-1.0, 0.0, 1.0, 2.0].map(light), [0.0, 1.0, NEXT_LINE, 0.0]);
         assert!(light(1.5) < light(1.0) && light(1.0) < light(0.5) && light(0.5) < light(0.0));
         assert!(light(-0.5) > 0.0 && light(-0.5) < light(0.0));

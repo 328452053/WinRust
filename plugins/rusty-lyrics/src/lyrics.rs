@@ -82,6 +82,15 @@ fn message(state: &State) -> [&'static str; 2] {
     }
 }
 
+/// Whether the song has lyrics to show. None: not known yet.
+pub fn found(state: &State) -> Option<bool> {
+    match state {
+        State::Loading => None,
+        State::Synced(_) => Some(true),
+        State::NotFound | State::Offline => Some(false),
+    }
+}
+
 /// The two lines on the bar: the current one and the next.
 pub fn pair(state: &State, pos_ms: i64) -> [String; 2] {
     let State::Synced(lines) = state else { return message(state).map(Into::into) };

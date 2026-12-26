@@ -1,47 +1,49 @@
-//! What is shown when: looks at the song, the bar and the mouse, and moves the two windows.
+//! What is shown when: looks at the song and the settings, and tells the text on each bar.
 use crate::anim::ms;
-use crate::bar::{self, Spot};
-use crate::card::Card;
+use crate::bar::{self, Area};
 use crate::lyrics;
 use crate::player::{SONG, Song};
-use crate::settings::Settings;
-use crate::strip::{ROLL, Strip};
-use std::ptr::null_mut;
+use crate::settings::{Click, Monitors, Settings};
+use crate::strip::ROLL;
+use crate::view::View;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostQuitMessage, SW_HIDE, ShowWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::PostQuitMessage;
 use winrust_common::frames;
 
 pub const TICK: usize = 1; // timers
 pub const FRAME: usize = 2;
+pub const WATCH: usize = 3;
 pub const TICK_MS: u32 = 100;
-const PAUSE: Duration = Duration::from_secs(60); // paused this long, the text leaves
-const OPEN: Duration = ms(450); // the mouse stays this long before the card opens
+pub const WATCH_MS: u32 = 30; // so soon the text notices that View Bar Spotify moves. From then on it looks before every picture
 
 pub struct App {
-    strip: Strip,
-    card: Card,
+    views: Vec<View>, // the first one is the main bar's and always there
     set: Settings,
-    bar: HWND,
-    spot: Option<Spot>, // None: the text is not there
-    seen: Option<Spot>, // at the last look
     paused: Option<Instant>,
-    pointed: Option<Instant>,
+    followed: Option<Instant>, // when View Bar Spotify last moved
+    release: u32, // a button went down on the text: the message when it goes up
+    menu: bool, // it is open
     ticks: u32,
 }
 
 impl App {
-    pub fn new(strip: HWND, card: HWND, set: Settings) -> App {
-        App { strip: Strip::new(strip), card: Card::new(card), set, bar: null_mut(), spot: None, seen: None, paused: None, pointed: None, ticks: 0 }
+    pub fn new(set: Settings) -> App {
+        App { views: vec![View::new(0)], set, paused: None, followed: None, release: 0, menu: false, ticks: 0 }
+    }
+
+    /// The window that gets the timers.
+    pub fn hwnd(&self) -> HWND {
+        self.views[0].hwnd()
     }
 
     pub fn tick(&mut self) {
         self.ticks += 1;
         if self.ticks.is_multiple_of(4) && let Some(set) = Settings::read() { self.set = set; }
-        if self.ticks.is_multiple_of(2) && self.update().is_none() { self.leave(); }
-        self.point();
+        if self.ticks.is_multiple_of(2) { self.update(); }
+        for v in &mut self.views { v.point(self.set.card && !self.menu, self.set.offset); }
         self.frame();
-        if !self.set.show && self.spot.is_none() {
+        if !self.set.show && self.views.iter().all(|v| v.spot().is_none()) {
             match Settings::read() {
                 Some(set) if set.show => self.set = set, // switched on again while the text was leaving
                 _ => unsafe { PostQuitMessage(0) },
@@ -49,92 +51,83 @@ impl App {
         }
     }
 
-    /// None: there is nothing to show.
-    fn update(&mut self) -> Option<()> {
-        if !self.set.show { return None; }
-        let (bar, mut spot) = bar::place(self.set.left)?;
-        let still = self.seen.replace(spot) == Some(spot);
-        let now = {
-            let song = SONG.lock().unwrap();
-            let song = song.as_ref().filter(|s| s.here)?;
-            if rested(&mut self.paused, song.playing, Instant::now()) { return None; }
-            lyrics::pair(&song.state, soon(song))
-        };
-        match self.spot {
-            None if !still => return None, // the bar is still on its way
-            None => self.strip.appear(&spot, now),
-            Some(old) if old.left != spot.left => return None, // it leaves and comes back at the other end
-            Some(old) => {
-                if old.slid(&spot) {
-                    // View Bar Spotify beside it gets wider or narrower: the text follows when that is over
-                    if still { self.strip.glide(old.area.x - spot.area.x); } else { spot = old; }
-                } else if old != spot {
-                    self.strip.moved(&spot);
-                }
-                self.strip.set(&spot, now);
-                self.strip.stay();
-            }
+    fn update(&mut self) {
+        let others = bar::others().len();
+        while self.set.monitors != Monitors::Primary && self.views.len() <= others { self.views.push(View::new(self.views.len())); }
+        let text = self.text();
+        for (i, v) in self.views.iter_mut().enumerate() {
+            let wanted = self.set.show && self.set.monitors.has(i, others);
+            let there = wanted && v.update(&self.set, text.as_ref()).is_some();
+            if !there && !self.menu { v.leave(&self.set); } // it waits for its menu
         }
-        (self.bar, self.spot) = (bar, Some(spot));
-        self.strip.draw(&spot);
-        bar::raise(self.strip.hwnd, bar);
-        Some(())
     }
 
-    /// The text disappears. When the bar itself is gone or on its way, it goes with the bar.
-    fn leave(&mut self) {
-        let Some(spot) = self.spot else { return };
-        if bar::place(spot.left).is_some_and(|(_, now)| now == spot || spot.slid(&now)) { self.strip.leave(); } else { self.hide(); }
+    /// The text goes along with View Bar Spotify. True while that moves.
+    fn follow(&mut self) -> bool {
+        let mut moved = false;
+        for v in &mut self.views { moved |= v.follow(&self.set); }
+        if moved { self.followed = Some(Instant::now()); }
+        self.followed.is_some_and(|at| at.elapsed() < ms(150))
     }
 
-    fn hide(&mut self) {
-        self.spot = None;
-        unsafe { ShowWindow(self.strip.hwnd, SW_HIDE) };
+    pub fn watch(&mut self) {
+        if self.follow() { unsafe { frames::next(self.hwnd(), FRAME) }; }
     }
 
-    /// The mouse on the text: at once a frame, and the card when it stays.
-    fn point(&mut self) {
-        let spot = self.spot.filter(|s| {
-            // the mouse has to come to the text, but then a shorter line does not end it
-            let frame = if self.pointed.is_some() { s.frame(s.room()) } else { self.strip.frame(s) };
-            !self.strip.leaving() && bar::pointed(self.bar, s, frame)
-        });
-        self.strip.point(spot.is_some());
-        let Some(spot) = spot else {
-            self.pointed = None;
-            return self.card.hide();
-        };
-        if self.pointed.get_or_insert_with(Instant::now).elapsed() < OPEN { return; }
-        if let Some(song) = SONG.lock().unwrap().as_ref() {
-            self.card.show(&spot, &song.track, lyrics::all(&song.state, soon(song)));
-        }
+    /// The two lines for the bars. None: there is nothing to show.
+    fn text(&mut self) -> Option<[String; 2]> {
+        let song = SONG.lock().unwrap();
+        let song = song.as_ref().filter(|s| s.here)?;
+        if rested(&mut self.paused, song.playing, Instant::now(), self.set.hide) { return None; }
+        let found = lyrics::found(&song.state).unwrap_or_else(|| self.views.iter().any(View::stays)); // not known yet: as it is now
+        (found || !self.set.hide_no_lyrics).then(|| lyrics::pair(&song.state, soon(song, self.set.offset)))
     }
 
     /// One picture, and the next one for as long as something moves.
     pub fn frame(&mut self) {
-        if let Some(spot) = self.spot {
-            self.strip.draw(&spot);
-            if self.strip.is_gone() { self.hide(); }
-        }
-        self.card.draw();
-        if self.spot.is_some() && self.strip.busy() || self.card.busy() {
-            unsafe { frames::next(self.strip.hwnd, FRAME) };
-        }
+        let mut moves = self.follow();
+        for v in &mut self.views { moves |= v.frame(); }
+        if moves { unsafe { frames::next(self.hwnd(), FRAME) }; }
+    }
+
+    pub fn press(&mut self, down: u32) {
+        self.release = down + 1; // WM_xBUTTONUP follows WM_xBUTTONDOWN
+    }
+
+    /// What a left click does, if this ends a click on the text and not one that began beside it.
+    pub fn release(&mut self, up: u32) -> Option<Click> {
+        (std::mem::take(&mut self.release) == up).then_some(self.set.click)
+    }
+
+    /// The menu opens over this text: what is set, the text's place on the screen, and the scale there. None: there is no text
+    /// any more, or a menu already.
+    pub fn open_menu(&mut self, hwnd: HWND) -> Option<(Settings, Area, i32)> {
+        let (place, dpi) = self.views.iter().find(|v| v.hwnd() == hwnd)?.place().filter(|_| !self.menu)?;
+        if let Some(set) = Settings::read() { self.set = set; }
+        self.menu = true;
+        Some((self.set, place, dpi))
+    }
+
+    pub fn menu_closed(&mut self) {
+        self.menu = false;
+        if let Some(set) = Settings::read() { self.set = set; }
+        self.update();
     }
 }
 
-/// Where the song is in a moment: a new line is halfway in when it is sung.
-fn soon(song: &Song) -> i64 {
-    song.pos() + ROLL.as_millis() as i64 / 2
+/// Where the song is in a moment: a new line is halfway in when it is sung. The user may want it `offset` ms earlier.
+pub fn soon(song: &Song, offset: i64) -> i64 {
+    song.pos() + ROLL.as_millis() as i64 / 2 + offset
 }
 
-/// True once Spotify has been paused for a while.
-fn rested(paused: &mut Option<Instant>, playing: bool, now: Instant) -> bool {
+/// True once Spotify has been paused for so many seconds (0: never).
+fn rested(paused: &mut Option<Instant>, playing: bool, now: Instant, hide: u64) -> bool {
     if playing {
         *paused = None;
         return false;
     }
-    now - *paused.get_or_insert(now) >= PAUSE
+    let since = now - *paused.get_or_insert(now);
+    hide > 0 && since >= Duration::from_secs(hide)
 }
 
 #[cfg(test)]
@@ -142,14 +135,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_leaves_after_a_minute_of_pause() {
+    fn text_leaves_after_the_chosen_time_of_pause() {
         let (start, s) = (Instant::now(), Duration::from_secs);
         let mut paused = None;
-        assert!(!rested(&mut paused, false, start));
-        assert!(!rested(&mut paused, false, start + s(59)));
-        assert!(rested(&mut paused, false, start + s(60)));
-        assert!(!rested(&mut paused, true, start + s(61)));
-        assert!(!rested(&mut paused, false, start + s(62))); // counts from the new pause
-        assert!(rested(&mut paused, false, start + s(122)));
+        assert!(!rested(&mut paused, false, start, 60));
+        assert!(!rested(&mut paused, false, start + s(59), 60));
+        assert!(rested(&mut paused, false, start + s(60), 60));
+        assert!(!rested(&mut paused, true, start + s(61), 60));
+        assert!(!rested(&mut paused, false, start + s(62), 60)); // counts from the new pause
+        assert!(rested(&mut paused, false, start + s(122), 60));
+        assert!(!rested(&mut paused, false, start + s(9999), 0)); // never
+        assert!(rested(&mut paused, false, start + s(72), 10)); // another choice counts from the same pause
     }
 }

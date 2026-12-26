@@ -169,8 +169,12 @@ pub fn scan(bar: &Bar, skip: (i32, i32), anchor: impl Fn(i32) -> i32) -> Option<
     let r = bar.rect;
     let mut used = columns(r, skip)?;
     // Rusty lyrics stands right beside the widget and makes room when it grows: its text is no icon to shrink for
-    if let Some(l) = unsafe { FindWindowW(w!("rusty-lyrics"), w!("Rusty lyrics")) }.ok().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).and_then(rect).filter(|l| l.top < r.bottom && l.bottom > r.top) {
-        for x in l.left.max(r.left)..l.right.min(r.right) { used[(x - r.left) as usize] = false }
+    let mut text = None; // one on each bar
+    while let Ok(h) = unsafe { FindWindowExW(None, text, w!("rusty-lyrics"), w!("Rusty lyrics")) } {
+        text = Some(h);
+        if let Some(l) = rect(h).filter(|l| unsafe { IsWindowVisible(h) }.as_bool() && l.top < r.bottom && l.bottom > r.top) {
+            for x in l.left.max(r.left)..l.right.min(r.right) { used[(x - r.left) as usize] = false }
+        }
     }
     let mut group = bar.tray;
     if bar.index > 0 {

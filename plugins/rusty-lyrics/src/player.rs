@@ -77,6 +77,14 @@ fn heard(slot: &mut Option<Song>, now: Instant, (track, pos_ms, playing): (Track
     s.due(now).then(|| s.track.clone())
 }
 
+/// Pauses Spotify, or lets it play on. On a thread of its own, like every question to it.
+pub fn toggle() {
+    std::thread::spawn(|| {
+        let all = Manager::RequestAsync().and_then(|a| a.join()).and_then(|m| m.GetSessions());
+        if let Some(s) = all.ok().and_then(|all| all.into_iter().find(is_spotify)) { let _ = s.TryTogglePlayPauseAsync().and_then(|a| a.join()); }
+    });
+}
+
 /// Keeps `SONG` up to date for as long as the program runs.
 pub fn watch() {
     let mut manager: Option<Manager> = None;

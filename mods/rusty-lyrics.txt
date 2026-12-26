@@ -5,4 +5,4 @@
 startup Rusty lyrics = "%ProgramFiles%\topbar\rusty-lyrics.exe"
 command Rusty lyrics: on = "%ProgramFiles%\topbar\rusty-lyrics.exe" --show on
 command Rusty lyrics: off = "%ProgramFiles%\topbar\rusty-lyrics.exe" --show off
-command Rusty lyrics: settings = notepad.exe "%APPDATA%\WinRust\mods\settings\rusty-lyrics.ini"
+command Rusty lyrics: settings = "%ProgramFiles%\topbar\rusty-lyrics.exe" --settings
