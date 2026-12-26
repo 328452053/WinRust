@@ -43,9 +43,9 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     // a running copy / move / delete already owns the disks and reloads the list when it posts WM_JOB
     if RENAMING.load(Relaxed) || jobs::busy() || super::loading() { return; }
     let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
-    if IsIconic(h) == 0 && ui::refresh_capacity() && showing_drives() {
-        InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays
-        details::refresh();
+    if IsIconic(h) == 0 && ui::refresh_capacity() {
+        if showing_drives() { InvalidateRect(list, ptr::null(), 0); } // This PC draws free space from the drive table: no reload, the selection stays
+        if showing_drives() || dir.parent().is_none() { details::refresh(); }
     }
     if ui::searching() || this_pc(&dir) || sh::is_portable(&dir) || unc_server(&dir).is_some() { return; }
     let Some(network) = network_path(&dir, ui::known_local_drive) else { return; };

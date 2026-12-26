@@ -32,6 +32,18 @@ pub(super) fn location_of(path: &Path) -> String {
     path.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| pc_label().to_string(), |p| p.to_string_lossy().into_owned())
 }
 
+/// What the pane tells about a drive: its kind, its size and what is left on it, if Windows can tell.
+fn drive_fields(kind: &str, cap: Option<(u64, u64)>) -> Vec<Field> {
+    let mut fields = vec![];
+    if !kind.is_empty() { fields.push(Field { cap: type_label(), val: kind.to_string() }); }
+    if let Some((free, total)) = cap {
+        fields.push(Field { cap: size_label(), val: size_text(total) });
+        fields.push(Field { cap: ui::free_label(), val: size_text(free) });
+    }
+    fields.push(Field { cap: location_label(), val: pc_label().to_string() });
+    fields
+}
+
 /// System image-list index of `path`; an item inside a .zip takes the archive's icon.
 fn info_icon(path: &PathBuf, is_dir: bool) -> i32 {
     let idx = icon_of(path, is_dir);
@@ -72,10 +84,7 @@ pub(super) fn snapshot() -> Info {
     if drive_view {
         if let Some((root, _, _, _, icon)) = sel.first.as_ref().filter(|_| sel.count == 1) {
             let (title, kind, cap) = ui::drive_info(root).unwrap_or_else(|| (root.clone(), "", None));
-            let mut fields = vec![];
-            if !kind.is_empty() { fields.push(Field { cap: type_label(), val: kind.to_string() }); }
-            if let Some((_, total)) = cap { fields.push(Field { cap: size_label(), val: size_text(total) }); }
-            fields.push(Field { cap: location_label(), val: pc_label().to_string() });
+            let fields = drive_fields(kind, cap);
             let path = PathBuf::from(root);
             let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };
             return Info { path, name: title, fields, icon, can_props: true, pic: false, stamp: (0, 0) };
@@ -117,10 +126,11 @@ pub(super) fn snapshot() -> Info {
     if this_pc(&dir) {
         return Info { path: dir, name: pc_label().to_string(), fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, stamp: (0, 0) };
     }
-    let name = label(&dir);
     let zip_or_portable = in_zip() || sh::is_portable(&dir);
-    let mut fields = vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }];
-    fields.push(Field { cap: location_label(), val: location_of(&dir) });
+    let (name, mut fields) = match ui::drive_info(&dir.to_string_lossy()) {
+        Some((title, kind, cap)) => (title, drive_fields(kind, cap)),
+        None => (label(&dir), vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }, Field { cap: location_label(), val: location_of(&dir) }]),
+    };
     let there = !listing::loading(); // a slow disk is not asked while it reads the folder
     if there && !zip_or_portable && !dir.to_string_lossy().starts_with(r"\\") {
         let date = fs::metadata(&dir).map(|m| date_text(m.last_write_time())).unwrap_or_default();
@@ -182,6 +192,14 @@ pub(super) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.ri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drive_tells_its_size_and_what_is_left() {
+        let told: Vec<_> = drive_fields("Local disk", Some((3 << 30, 8 << 30))).into_iter().map(|f| (f.cap, f.val)).collect();
+        let place = (location_label(), pc_label().to_string());
+        assert_eq!(told, [(type_label(), "Local disk".to_string()), (size_label(), size_text(8 << 30)), (ui::free_label(), size_text(3 << 30)), place]);
+        assert_eq!(drive_fields("", None).len(), 1, "an empty card reader");
+    }
 
     #[test]
     fn selection_skips_headers_keeps_first_item_and_totals_known_sizes() {
