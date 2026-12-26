@@ -229,6 +229,8 @@ fn opened(h: HWND, o: Opened) {
                 locked::ask(h, dir, o.request);
             } else if trail {
                 ST.with_borrow_mut(|st| st.hist.skip(&dir, &st.dir));
+            } else { // the user asked for this folder: a click that does nothing says less than the reason
+                warn(h, &not_opened_text(&dir, &err.map_or_else(String::new, |e| std::io::Error::from_raw_os_error(e).to_string())));
             }
             return;
         }
