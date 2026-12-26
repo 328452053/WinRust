@@ -218,6 +218,11 @@ pub(crate) fn show_all_rect(ch_log: i32) -> [i32; 4] {
     [14, ch_log - 42, SIDE_W - 14, ch_log - 12]
 }
 
+/// The page after or before `now` of the `n` in the sidebar, round from the last to the first.
+pub(crate) fn next_page(now: usize, n: usize, back: bool) -> usize {
+    (now + if back { n - 1 } else { 1 }) % n
+}
+
 pub(crate) fn nav_rect(idx: usize) -> [i32; 4] {
     let y = 62 + idx as i32 * 40;
     [10, y, SIDE_W - 10, y + 34]
@@ -339,6 +344,13 @@ mod tests {
         let bot = top + ROW_H;
         let wr = rec_win_rect(right_x, top, bot);
         assert!(matches!(hit_test(&a, 960, 640, (wr[0] + wr[2]) / 2, (wr[1] + wr[3]) / 2), Some(Hit::RecWin)));
+    }
+
+    #[test]
+    fn pages_go_round_both_ways() {
+        assert_eq!([0, 1, 2].map(|i| next_page(i, 3, false)), [1, 2, 0]);
+        assert_eq!([0, 1, 2].map(|i| next_page(i, 3, true)), [2, 0, 1]);
+        assert_eq!((next_page(0, 1, false), next_page(0, 1, true)), (0, 0)); // no tool installed
     }
 
     #[test]

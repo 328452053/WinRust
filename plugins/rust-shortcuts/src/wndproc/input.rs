@@ -55,13 +55,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 Some(Hit::Nav(idx)) => {
                     set_search_focus(hwnd, false);
                     stop_recording();
-                    APP.with_borrow_mut(|a| {
-                        let tools = sidebar_tools(&a.installed, a.show_all);
-                        a.nav = if idx == 0 { None } else { tools.get(idx - 1).copied() };
-                        a.scroll = 0;
-                        a.armed_reset = false;
-                    });
-                    InvalidateRect(hwnd, null(), 0);
+                    open_page(hwnd, |_, _| idx);
                 }
                 Some(Hit::ShowAll) => {
                     set_search_focus(hwnd, false);
@@ -111,6 +105,18 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             0
+}
+
+/// Opens the page `to` picks from the sidebar, given the open one and how many there are.
+unsafe fn open_page(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
+            APP.with_borrow_mut(|a| {
+                let tools = sidebar_tools(&a.installed, a.show_all);
+                let now = a.nav.and_then(|t| tools.iter().position(|&x| x == t)).map_or(0, |i| i + 1);
+                a.nav = to(now, tools.len() + 1).checked_sub(1).and_then(|i| tools.get(i).copied());
+                a.scroll = 0;
+                a.armed_reset = false;
+            });
+            InvalidateRect(hwnd, null(), 0);
 }
 
 pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
@@ -187,6 +193,11 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 return 0;
             }
             match wp as u16 {
+                k @ (VK_TAB | VK_NEXT | VK_PRIOR) if sc::current_mods() & !sc::MOD_SHIFT == sc::MOD_CONTROL => {
+                    let back = k == VK_PRIOR || (k == VK_TAB && sc::current_mods() & sc::MOD_SHIFT != 0);
+                    open_page(hwnd, |now, n| next_page(now, n, back));
+                    0
+                }
                 VK_ESCAPE => {
                     let (focused, had_query) = APP.with_borrow_mut(|a| {
                         let focused = a.search_focused;
