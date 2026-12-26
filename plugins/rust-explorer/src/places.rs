@@ -10,6 +10,7 @@ thread_local! {
 
 /// The desktop's icon list covers every monitor (#125); the icons then keep to the monitors' areas (desk::Grid).
 pub(super) fn place_desk_list(list: HWND) {
+    set_desktop_spacing(list);
     desk::place_list(list);
     desk::relayout(list); // the bar's strips or a monitor changed
 }

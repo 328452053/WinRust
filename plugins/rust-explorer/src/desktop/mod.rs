@@ -146,20 +146,37 @@ pub(super) fn set_desktop_scale(size: u32) {
     unsafe { apply_icon_size(ST.with_borrow(|st| st.list)) };
 }
 
-/// Fit one more usable row when the remaining desktop height is nearly a full icon cell.
+/// Distribute available horizontal work-area width evenly across the columns that fit so the right margin
+/// matches the left without shrinking cells or changing icon size (#2634).
+pub(super) fn desktop_col_spacing(width: i32, desired: i32) -> i32 {
+    if width <= 0 || desired <= 0 { return desired; }
+    let cols = width / desired;
+    if cols <= 1 { return desired; }
+    (width / cols).min(desired * 5 / 4)
+}
+
+/// Fit one more usable row when the remaining desktop height is nearly a full icon cell;
+/// otherwise distribute the slack evenly across the rows that fit so the bottom margin stays balanced.
 pub(super) fn desktop_row_spacing(height: i32, desired: i32) -> i32 {
     if height <= 0 || desired <= 0 { return desired; }
     let rows = (height + desired - 1) / desired;
     let fitted = height / rows;
-    if fitted * 5 >= desired * 4 { fitted } else { desired }
+    if fitted * 5 >= desired * 4 {
+        return fitted;
+    }
+    desktop_col_spacing(height, desired)
 }
 
 pub(super) fn set_desktop_spacing(list: HWND) -> bool {
-    let (_, cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
-    // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
+    if list.is_null() { return false; }
+    let (_, desired_cx, desired_cy) = desk_metrics::desktop_metrics(desktop_scale());
+    // the list spans every monitor (#125): cells are fitted to the primary monitor's free area, where desk::Grid starts
+    let (left, right) = desk_sides();
+    let width = (unsafe { GetSystemMetrics(SM_CXSCREEN) }) - left - right;
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
+    let cx = desktop_col_spacing(width, ui::sc(desired_cx));
     let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size())));
-    let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
+    let want = ((cy as isize & 0xFFFF) << 16) | (cx as isize & 0xFFFF);
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
     true
@@ -279,8 +296,111 @@ fn claim_named_desktop_mutex(name: &str) -> Option<DesktopGuard> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bin_query_needed, claim_named_desktop_mutex, hand_over_to_session_user};
+    use super::{DESKTOP_SIZES, bin_query_needed, claim_named_desktop_mutex, desktop_col_spacing, desktop_row_spacing, hand_over_to_session_user};
+    use crate::{desk, desk_alpha, desk_metrics};
     use std::time::{Duration, UNIX_EPOCH};
+
+    fn sc_dpi(dip: i32, dpi: i32) -> i32 { (dip * dpi + 48) / 96 }
+
+    #[test]
+    fn desktop_col_spacing_1080p_medium_fills_width_symmetrically() {
+        let (icon_w, desired_cx, desired_cy) = desk_metrics::desktop_metrics(100);
+        assert_eq!((icon_w, desired_cx, desired_cy), (48, 78, 98));
+
+        let cx = desktop_col_spacing(1920, desired_cx);
+        assert_eq!(cx, 80);
+        let cols = 1920 / cx;
+        assert_eq!(cols, 24);
+        assert_eq!(cols * cx, 1920, "zero dead right-edge margin on 1920px");
+
+        // Symmetrical outer margins for icon and tile on first and last columns.
+        let left_margin = desk::cell_inset(cx, icon_w);
+        let last_icon_right = (cols - 1) * cx + left_margin + icon_w;
+        let right_margin = 1920 - last_icon_right;
+        assert_eq!(left_margin, 16);
+        assert_eq!(left_margin, right_margin);
+
+        let (first_tile, ..) = desk_alpha::compute_tile_rect(left_margin + icon_w / 2, 10, icon_w, cx, 32, 6, 5, 6, 1920, 1080);
+        let (last_tile, ..) = desk_alpha::compute_tile_rect((cols - 1) * cx + left_margin + icon_w / 2, 10, icon_w, cx, 32, 6, 5, 6, 1920, 1080);
+        assert_eq!(first_tile.left, 1920 - last_tile.right);
+
+        // Even bottom margins for typical 40px and 48px taskbars.
+        for height in [1080 - 40, 1080 - 48, 1080 - 8 - 44, 1080 - 8 - 52] {
+            let cy = desktop_row_spacing(height, desired_cy);
+            let rows = height / cy;
+            assert!(rows >= 10);
+            assert!(height - rows * cy < rows, "height={height} cy={cy} rows={rows}");
+        }
+    }
+
+    #[test]
+    fn desktop_spacing_handles_side_and_vertical_taskbars() {
+        let (_, desired_cx, desired_cy) = desk_metrics::desktop_metrics(100);
+        // 60px side taskbar (raw and with desk_sides 4px breathing gap).
+        for width in [1920 - 60, 1920 - 64] {
+            let cx = desktop_col_spacing(width, desired_cx);
+            let cols = width / cx;
+            assert_eq!(cols, 23);
+            assert_eq!(cx, 80);
+            assert!(width - cols * cx < cols, "width={width} cx={cx}");
+        }
+        // Top/bottom taskbars and short fallback where an extra row cannot squeeze.
+        for height in [1080 - 40, 1080 - 48] {
+            let cy = desktop_row_spacing(height, desired_cy);
+            let rows = height / cy;
+            assert!(rows * cy <= height && height - rows * cy < rows, "height={height} cy={cy}");
+        }
+        assert_eq!(desktop_row_spacing(1038, 82), 79);
+        assert_eq!(desktop_row_spacing(120, 96), 96);
+        assert_eq!(desktop_row_spacing(230, 100), 115); // 3 rows at 76px fails 4/5; 2 rows share slack evenly
+        assert_eq!(desktop_row_spacing(310, 100), 103); // 4 rows at 77px fails 4/5; 3 rows leave 1px
+    }
+
+    #[test]
+    fn desktop_spacing_invariants_across_sizes_resolutions_and_dpis() {
+        let cases = [
+            (1366, 768, 96, 0, 8, 44),
+            (1920, 1080, 96, 0, 8, 52),
+            (1920, 1080, 96, 64, 8, 8),
+            (1920, 1080, 120, 0, 10, 65),
+            (1920, 1080, 144, 0, 12, 78),
+            (2560, 1440, 96, 0, 8, 52),
+            (2560, 1440, 120, 0, 10, 65),
+            (3440, 1440, 96, 0, 8, 52),
+            (3840, 2160, 144, 0, 12, 78),
+            (3840, 2160, 192, 0, 16, 104),
+        ];
+        for (sw, sh, dpi, side, top, bot) in cases {
+            let (width, height) = (sw - side, sh - top - bot);
+            for scale in DESKTOP_SIZES {
+                let (icon_dip, cx_dip, cy_dip) = desk_metrics::desktop_metrics(scale);
+                let (icon_px, desired_cx, desired_cy) = (sc_dpi(icon_dip, dpi), sc_dpi(cx_dip, dpi), sc_dpi(cy_dip, dpi));
+                let cx = desktop_col_spacing(width, desired_cx);
+                let cy = desktop_row_spacing(height, desired_cy);
+                let (cols, rows) = (width / cx, height / cy);
+                assert!(cx >= desired_cx && cx <= desired_cx * 5 / 4, "{sw}x{sh}@{dpi} scale={scale}: cx={cx} desired={desired_cx}");
+                assert!(cx > icon_px && cy > icon_px, "{sw}x{sh}@{dpi} scale={scale}: cell must fit icon");
+                assert!(cols * cx <= width && width - cols * cx < cols, "{sw}x{sh}@{dpi} scale={scale}: cx={cx} cols={cols}");
+                assert!(rows * cy <= height && height - rows * cy < rows, "{sw}x{sh}@{dpi} scale={scale}: cy={cy} rows={rows}");
+            }
+        }
+    }
+
+    #[test]
+    fn desktop_spacing_handles_degenerate_and_narrow_spans() {
+        for bad in [-100, 0] {
+            assert_eq!(desktop_col_spacing(bad, 78), 78);
+            assert_eq!(desktop_row_spacing(bad, 98), 98);
+        }
+        assert_eq!(desktop_col_spacing(1920, 0), 0);
+        assert_eq!(desktop_row_spacing(1080, 0), 0);
+        assert_eq!(desktop_col_spacing(1920, -10), -10);
+        assert_eq!(desktop_row_spacing(1080, -10), -10);
+        // Narrow widths (< 2 columns) keep desired spacing; 2-3 column spans cap growth at 5/4.
+        assert_eq!(desktop_col_spacing(50, 78), 78);
+        assert_eq!(desktop_col_spacing(120, 78), 78);
+        assert_eq!(desktop_col_spacing(233, 78), 78 * 5 / 4);
+    }
 
     #[test]
     fn elevated_desktop_hands_over_only_once_and_only_with_a_session_user_token() {

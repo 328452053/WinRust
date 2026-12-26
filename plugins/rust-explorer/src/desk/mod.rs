@@ -346,6 +346,24 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_grid_preserves_edge_icon_positions_across_refresh() {
+        // #2634: 1920x1080 @ 100% Medium with 48px taskbar (work area 1920x1020) uses 80x92 cells (24x11).
+        let cx = super::super::desktop_col_spacing(1920, 78);
+        let cy = super::super::desktop_row_spacing(1020, 98);
+        assert_eq!((cx, cy), (80, 92));
+        let g = Grid::new(cx, cy, &[(0, 0, 1920, 1020)]);
+        assert!(g.edge.is_empty(), "adaptive 80px columns fill 1920px cleanly without an overlapping edge column");
+        for c in [(0, 0), (0, 10), (23, 0), (23, 10)] {
+            let saved = g.at(c);
+            assert_eq!(g.cell(saved), Some(c));
+            assert_eq!(super::place::loose_cell(&g, saved), Some(c));
+        }
+        assert_eq!(g.at((23, 10)), (23 * 80, 10 * 92));
+        assert_eq!(g.cell((1920, 0)), None);
+        assert_eq!(g.cell((0, 1020)), None);
+    }
+
+    #[test]
     fn grid_spans_monitors() {
         // primary 200x180, one monitor left of it that does not start on a cell edge
         let g = Grid::new(100, 90, &[(0, 0, 200, 180), (-250, 0, -10, 90)]);
