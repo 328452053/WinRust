@@ -77,6 +77,10 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let k = hit(&l, x, y);
             if k == NONE {
                 if let Some(i) = crumb_at(x, y) {
+                    if m == WM_MBUTTONDOWN { // as on a folder in the list
+                        if let Some(p) = crumb_path(i) { crate::tab_open(p); }
+                        return 0;
+                    }
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
