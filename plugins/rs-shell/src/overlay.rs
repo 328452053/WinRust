@@ -212,6 +212,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     mark_session_value("StartupHasBeenRun");
                     mark_session_value("WinRustAutostartDone");
                 }
+                crate::runonce::start_hkcu_run_once(replace);
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.

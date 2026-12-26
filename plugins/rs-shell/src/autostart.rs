@@ -77,7 +77,7 @@ pub(crate) fn exe_path(cmd: &str) -> Option<String> {
     split_exe_command(cmd).map(|(exe, _)| exe)
 }
 
-fn exe_exists(p: &str) -> bool {
+pub(crate) fn exe_exists(p: &str) -> bool {
     if p.contains(['\\', '/']) {
         return std::path::Path::new(p).exists();
     }
@@ -145,7 +145,7 @@ pub(crate) fn mark_session_value(name: &str) {
     if rc == 0 { unsafe { RegCloseKey(h) }; } else { log(&format!("session marker {name} not written: {rc}")); }
 }
 
-fn session_value(name: &str) -> bool {
+pub(crate) fn session_value(name: &str) -> bool {
     winrust_common::reg::exists(&format!(r"HKCU\{}\{name}", session_info()), None)
 }
 

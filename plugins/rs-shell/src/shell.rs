@@ -135,6 +135,7 @@ pub(crate) fn run_shell() {
     let list = autostart();
     log(&format!("autostart: {} entries", list.len()));
     list.iter().for_each(|c| launch(c));
+    crate::runonce::start_hkcu_run_once(true);
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();
     // no bar yet (its logon task is gone in user mode): start it and its hotkey helper from our folder, with our normal rights
