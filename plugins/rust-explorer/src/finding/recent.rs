@@ -109,6 +109,12 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_called_recent_files_and_not_a_search() {
+        for live in [true, false] { assert_eq!(search_title(ui::RECENT, 2, recent_label(), "", live), recent_label()); }
+        assert!(search_title("a", 2, "", "", false).contains('2'));
+    }
+
+    #[test]
     fn a_file_comes_once_by_its_latest_opening() {
         let f = |p: &str, t: u64| (PathBuf::from(p), t);
         let got = newest_of_each(vec![f(r"C:\a.txt", 5), f(r"C:\b.txt", 7), f(r"c:\A.TXT", 9)]);
