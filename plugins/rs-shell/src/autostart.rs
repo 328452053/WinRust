@@ -1,11 +1,7 @@
 use crate::lnk::lnk_target_name;
 use crate::shell::{log, wide};
 use crate::{NO_WINDOW, quiet};
-use std::{
-    os::windows::process::CommandExt,
-    ptr,
-    time::{Duration, Instant},
-};
+use std::{os::windows::process::CommandExt, ptr};
 use winrust_common::{reg, startup};
 
 pub(crate) type Values = [(String, u32, Vec<u8>)];
@@ -111,22 +107,9 @@ pub(crate) fn autostart() -> Vec<String> {
 }
 
 
-/// How long after the overlay starts Explorer may be ended even without the markers below: newer Windows builds (26300)
-/// no longer write them, and the overlay then waited forever. Explorer gets through the autostart well within this.
-pub(crate) const AUTOSTART_GRACE: Duration = Duration::from_secs(90);
-
-/// How long Explorer must have started no new program before it may go. It starts the autostart one program at a time
-/// and waits up to 30 s for each GUI app to become idle (`WaitForInputIdle`), so a shorter pause does not mean the pass
-/// is over: 35 s covers that wait and the gap between the Run keys and the Startup folder (#1296).
-pub(crate) const AUTOSTART_QUIET: Duration = Duration::from_secs(35);
-
-/// True once Explorer has begun this session's Run keys and Startup folder. The overlay starts at logon (a scheduled task),
-/// before Explorer gets to them: ending Explorer earlier would lose the user's autostart apps. Explorer writes each marker
-/// just before its pass, not after it (StartupHasBeenRun 30 ms before the first Startup folder app), so a marker alone
-/// does not mean the programs are running: `may_end_explorer` also waits until Explorer stops starting new ones.
+/// True once Explorer has begun this session's Run keys and Startup folder (`RunStuffHasBeenRun` and `StartupHasBeenRun`).
 pub(crate) fn startup_run() -> bool {
     let k = format!(r"HKCU\{}", session_info());
-    // read in place: this runs every 3 s during logon (it started two reg.exe processes each time)
     ["RunStuffHasBeenRun", "StartupHasBeenRun"].iter().all(|n| winrust_common::reg::exists(&format!(r"{k}\{n}"), None))
 }
 
@@ -242,21 +225,6 @@ pub(crate) fn missing_autostart<'a>(expected: &'a [String], seen: &std::collecti
     expected.iter().filter(|e| !seen.contains(e.as_str())).map(String::as_str).collect()
 }
 
-/// Explorer may go once every program we expect is running and Explorer had its startup delay (~10 s; 30 s when there
-/// are entries we cannot watch, such as Startup folder shortcuts, which it runs in the same pass), or the grace time ran
-/// out (an app that starts and quits at once). Explorer's own markers do not end the wait: it writes them before its pass,
-/// and it can take 30 s per entry, so only `quiet` (35 s with no new child) shows the pass is done (#159, #1296).
-pub(crate) fn may_end_explorer(since_start: Duration, all_running: bool, untracked: usize, quiet: Duration) -> bool {
-    let settle = Duration::from_secs(if untracked > 0 { 30 } else { 15 });
-    quiet >= AUTOSTART_QUIET && (since_start >= AUTOSTART_GRACE || (all_running && since_start >= settle))
-}
-
-/// True when ending Explorer missed autostart entries that we must start ourselves: the first handling this session,
-/// and Explorer had not finished its pass before the overlay started. A later start must not reopen closed apps.
-pub(crate) fn fallback_allowed(handled: bool, markers_at_start: bool, explorer_started: bool) -> bool {
-    !handled && (!markers_at_start || explorer_started)
-}
-
 /// Run commands Explorer never started that we must start ourselves after ending Explorer.
 pub(crate) fn fallback_commands(list: &[String], seen: &std::collections::HashSet<String>, relaunch: bool, include_untracked_startup: bool) -> Vec<String> {
     if !relaunch { return Vec::new(); }
@@ -272,14 +240,6 @@ pub(crate) fn fallback_commands(list: &[String], seen: &std::collections::HashSe
         })
         .cloned()
         .collect()
-}
-
-/// When Explorer last started a program: `kids` are its children now, `seen` the ones of the last look. Returns the
-/// new `last` (now if a child is new) and keeps `kids` as the next `seen`.
-pub(crate) fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now: Instant) -> Instant {
-    let new = kids.iter().any(|k| !seen.contains(k));
-    *seen = kids;
-    if new { now } else { last }
 }
 
 #[cfg(test)]

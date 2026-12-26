@@ -127,29 +127,14 @@ mod tests {
         assert_eq!(DesktopPolicy::new(true, false), DesktopPolicy { replace: true, custom_desktop: true });
         assert_eq!(DesktopPolicy::new(false, false), DesktopPolicy { replace: false, custom_desktop: true });
     }
-    use std::time::Duration;
     #[test]
-    fn ends_explorer_after_the_pass_or_grace() {
-        let (s, q) = (Duration::from_secs, Duration::from_secs(35)); // q: Explorer has started nothing new for 35 s
-        assert!(!may_end_explorer(s(20), false, 0, q)); // apps are still missing: the grace time must end the wait
-        assert!(may_end_explorer(s(90), false, 0, q)); // grace over, whatever is missing
-        assert!(may_end_explorer(s(90), false, 3, q));
-        // everything we watch is running: after Explorer's startup delay, longer with shortcuts we cannot watch
-        assert!(!may_end_explorer(s(9), true, 0, q));
-        assert!(may_end_explorer(s(15), true, 0, q));
-        assert!(!may_end_explorer(s(20), true, 1, q));
-        assert!(may_end_explorer(s(30), true, 1, q));
-    }
-    #[test]
-    fn waits_while_explorer_still_starts_programs() {
-        // #159, #1296: Explorer writes the markers before the Run entries and can wait 30 s for one app to become idle
-        let recent = Duration::from_secs(2);
-        let slow = Duration::from_secs(30); // less than AUTOSTART_QUIET (35 s)
-        assert!(!may_end_explorer(Duration::from_secs(20), true, 0, recent));
-        assert!(!may_end_explorer(Duration::from_secs(90), false, 0, recent));
-        assert!(!may_end_explorer(Duration::from_secs(30), true, 1, recent));
-        assert!(!may_end_explorer(Duration::from_secs(30), true, 0, slow));
-        assert!(may_end_explorer(Duration::from_secs(30), true, 0, Duration::from_secs(35)));
+    fn replace_policy_always_implies_custom_desktop() {
+        for replace in [false, true] {
+            for native in [false, true] {
+                let policy = DesktopPolicy::new(replace, native);
+                assert!(!policy.replace || policy.custom_desktop);
+            }
+        }
     }
     #[test]
     fn starts_entries_explorer_never_reached() {
@@ -161,20 +146,6 @@ mod tests {
         let with_sc = [r#""C:\Users\u\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Proxy.lnk""#.to_string()];
         assert_eq!(fallback_commands(&with_sc, &seen, true, true), with_sc);
         assert!(fallback_commands(&with_sc, &seen, true, false).is_empty());
-        assert!(fallback_allowed(false, false, false)); // sign-in, before Explorer's pass
-        assert!(fallback_allowed(false, true, true)); // Explorer was in the middle of its pass
-        assert!(!fallback_allowed(true, false, true)); // already handled this session
-        assert!(!fallback_allowed(false, true, false)); // Explorer finished before we started
-    }
-    #[test]
-    fn notices_each_program_explorer_starts() {
-        let t0 = std::time::Instant::now();
-        let (t1, t2, t3) = (t0 + Duration::from_secs(3), t0 + Duration::from_secs(6), t0 + Duration::from_secs(9));
-        let mut seen = vec![];
-        assert_eq!(last_start(&mut seen, vec![10, 11], t0, t1), t1); // the first look: everything is new
-        assert_eq!(last_start(&mut seen, vec![10, 11], t1, t2), t1); // nothing new
-        assert_eq!(last_start(&mut seen, vec![11], t1, t2), t1); // one quit: still nothing new
-        assert_eq!(last_start(&mut seen, vec![11, 12], t1, t3), t3); // a new one
     }
     #[test]
     fn watches_the_autostart_exes() {

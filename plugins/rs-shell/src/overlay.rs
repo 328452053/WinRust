@@ -1,7 +1,6 @@
 use crate::autostart::{
-    autostart, autostart_handled, expected_autostart,
-    fallback_allowed, fallback_commands, last_start, launch, mark_autostart_done,
-    mark_session_value, may_end_explorer, missing_autostart, record_running, start_night_light,
+    autostart, autostart_handled, expected_autostart, fallback_commands, launch,
+    mark_autostart_done, mark_session_value, missing_autostart, record_running, start_night_light,
     startup_folder_ran, startup_run,
 };
 use crate::overlay_boot::{claim_overlay_singleton, start_topbar_fast};
@@ -127,20 +126,15 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    // newer builds write no markers: watch for the autostart programs themselves instead of always waiting the full grace
-    let (list, expected, untracked) = if replace {
+    let (list, expected) = if replace {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
-        (list, expected, untracked)
+        log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
+        (list, expected)
     } else {
-        (Vec::new(), Vec::new(), 0)
+        (Vec::new(), Vec::new())
     };
     let handled = replace && autostart_handled();
-    let markers_at_start = replace && startup_run();
-    if replace { log(&format!("autostart to wait for: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked)); }
-    // what the shell Explorer has started so far, and when it last started something (Startup folder shortcuts and Store
-    // apps' startup tasks are its children too, even though we cannot name them in advance)
-    let (mut kids, mut last) = (vec![], began);
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
@@ -155,24 +149,13 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             // both our surfaces must be on screen before the system's one goes away
             stable = if bar_up() && up() { stable + 1 } else { 0 };
             record_running(&mut seen_procs, &winrust_common::proc::list());
-            let missing = missing_autostart(&expected, &seen_procs);
-            last = last_start(&mut kids, winrust_common::proc::children(&winrust_common::proc::shell_explorers()), last, Instant::now());
-            // Full custom desktop: do not keep Explorer's shell (a second Progman window) alive for 35-90 s of serial
-            // autostart waiting while Wallpaper Engine attaches to it and is then torn down (#1232). Once our desktop and
-            // bar are up and stable, hand over, launch whatever Run/Startup entries are still missing ourselves, and write
-            // the session markers so neither ShellAppRuntime nor a later Explorer pass launches them a second time.
-            // Hand over within ~9-12 s instead of waiting 63-69 s for Explorer's serial WaitForInputIdle pass.
-            // Never switch before Explorer has at least begun its Startup-folder pass (or before the 12 s cap),
-            // and relaunch anything still missing on our own non-blocking threads below.
-            // Give Explorer's Run/Startup pass room to do its own job (fewer apps killed mid-start and relaunched by us):
-            // hand over early once every tracked app is already running, or at a 22 s cap instead of 12 s. Untracked
-            // entries (e.g. one updater) no longer block early handoff.
-            // Hand over as soon as the bar and the desktop have been stable for three checks in a row: waiting for
-            // Explorer's Run pass gained nothing (on the 12-25 13:24 boot it had started none of the 11 entries 24 s
-            // in) and the overlay starts every missing entry itself right after the handover.
-            let fast_handoff = policy.custom_desktop && stable >= 3;
-            if stable >= 3 && (fast_handoff || may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed())) {
-                log(&format!("handoff to WinRust desktop (markers: {}, fast: {fast_handoff}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
+            // Hand over as soon as the bar and the desktop have been stable for three checks in a row (`replace`
+            // implies `custom_desktop` via `DesktopPolicy::new`): waiting for Explorer's serial Run/Startup pass
+            // keeps a second Progman alive while live-wallpaper apps attach to it (#1232), and the overlay starts
+            // every missing entry itself right after the handover.
+            if stable >= 3 {
+                let missing = missing_autostart(&expected, &seen_procs);
+                log(&format!("handoff to WinRust desktop (markers: {}, after {} s, not running: {:?})", startup_run(), began.elapsed().as_secs(), missing));
                 let ended = kill_shell_explorer();
                 killed = true;
                 if ended {
@@ -185,8 +168,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                         let mut res: usize = 0;
                         unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
                     }
-                    let relaunch = if fast_handoff { !handled } else { fallback_allowed(handled, markers_at_start, last != began) };
-                    let include_untracked_startup = fast_handoff && !startup_folder_ran();
+                    let relaunch = !handled;
+                    let include_untracked_startup = !startup_folder_ran();
                     record_running(&mut seen_procs, &winrust_common::proc::list());
                     let mut missing_cmds = fallback_commands(&list, &seen_procs, relaunch, include_untracked_startup);
                     // The wallpaper takes the longest to appear and is what the user sees first: start Wallpaper
