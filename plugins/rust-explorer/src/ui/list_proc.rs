@@ -57,7 +57,10 @@ unsafe fn empty_click(h: HWND, pt: POINT) {
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     if m == WM_PAINT && viewmode::small() { crate::listing::small_columns(h); } // a new size reset them some messages ago
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
-        if m == LVM_SETITEMCOUNT && marquee_active(h) { finish_margin_drag(h, true, None); }
+        if m == LVM_SETITEMCOUNT {
+            smooth_scroll::cancel(h);
+            if marquee_active(h) { finish_margin_drag(h, true, None); }
+        }
         let result = DefSubclassProc(h, m, wp, lp);
         if m == LVM_SETITEMCOUNT {
             crate::listing::small_columns(h); // a new row count resets them
@@ -77,7 +80,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         }
         return result;
     }
-    if m == WM_MOUSEWHEEL && marquee_active(h) { return wheel_in_drag(h, wp, lp); }
+    if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
+    if matches!(m, WM_DESTROY | WM_VSCROLL | WM_KEYDOWN | WM_LBUTTONDOWN) { smooth_scroll::cancel(h); }
+    if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
+    if m == WM_MOUSEWHEEL && smooth_scroll::on_wheel(h, wp) { return 0; }
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) && marquee_active(h) {
         let pt = POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
         match m {

@@ -4,13 +4,18 @@ use super::*;
 
 /// The picture of "Small icons": a 16 px icon with the name beside it, no thumbnail.
 pub(super) const SMALL: i32 = 16;
-/// Menu ids: `FIRST + i` is `VIEWS[i]`, the one after them Details.
-pub(super) const FIRST: usize = 50;
+/// Menu ids: `FIRST + i` is `VIEWS[i]`, then Details and the View toggles (kept strictly below `ownstyle::FIRST`
+/// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `CHECKS` stays last so `FIRST..=CHECKS` covers all View items).
+pub(super) const FIRST: usize = 200;
 pub(super) const DETAILS: usize = FIRST + VIEWS.len();
 /// Menu id of "Decrease space between items (compact view)" (#1786).
 pub(super) const COMPACT_VIEW: usize = DETAILS + 1;
+/// Menu id of "Alternating row colors" (#2773).
+pub(super) const ZEBRA_ROWS: usize = COMPACT_VIEW + 1;
+/// Menu id of "Smooth scrolling" (#2773).
+pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = COMPACT_VIEW + 1;
+pub(super) const CHECKS: usize = SMOOTH_SCROLL + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -42,7 +47,14 @@ pub(super) unsafe fn append(m: HMENU) {
         (4, "\u{EA37}", t!("Таблица", "Details", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", if i == 4 { 6 } else { i + 1 }), FIRST + i == now) }; }
-    unsafe { menu::sep(m); menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on()); menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on()); ownstyle::append(m); }
+    unsafe {
+        menu::sep(m);
+        menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
+        menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
+        menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
+        menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
+        ownstyle::append(m);
+    }
 }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
@@ -51,6 +63,8 @@ fn compact_label() -> &'static str { t!("Уменьшить интервал м�
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
+    if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
+    if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
@@ -77,5 +91,15 @@ mod tests {
         assert_eq!(VIEWS.map(named), [0, 1, 2, 3]);
         assert_eq!(THUMB_SIZES.map(named), [3, 2, 2, 2, 1, 1, 1, 0, 0]);
         assert!(VIEWS.iter().all(|s| THUMB_SIZES.contains(s)));
+    }
+
+    #[test]
+    fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
+        let range = FIRST..=CHECKS;
+        for id in [FIRST, DETAILS, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, CHECKS] {
+            assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
+        }
+        const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
 }

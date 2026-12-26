@@ -4,7 +4,7 @@ use super::*;
 use winrust_common::style::{self, ALL, OwnStyle};
 
 /// Menu ids: `FIRST` as the bar, then as Windows' apps, then the styles.
-pub(super) const FIRST: usize = 70;
+pub(super) const FIRST: usize = 250;
 pub(super) const LAST: usize = FIRST + 1 + ALL.len();
 
 /// The choice, for every window of this user; no file = as the bar.

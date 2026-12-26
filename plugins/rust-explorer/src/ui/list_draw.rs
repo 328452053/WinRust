@@ -186,8 +186,10 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = columns_right(cr.right);
+            let base = listbg();
+            let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
-            let b = CreateSolidBrush(listbg());
+            let b = CreateSolidBrush(row_bg);
             FillRect(dc, &row_r, b);
             DeleteObject(b);
             if hdr {
@@ -202,11 +204,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let spacing = compact::cur();
             let pill = rc(sc(CARD_X), r.top + sc(spacing.card_top), right - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
             let bg = card_bg(sel, hot, focus);
+            let card = if bg != base { bg } else { row_bg };
             if clip == clipcue::COPY {
                 // a copied file waiting to be pasted: a thin accent outline round the row
-                fill(dc, pill, mix(listbg(), pal().accent, 0.55), sc(10));
-                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), bg, sc(10) - 2);
-            } else if bg != listbg() { fill(dc, pill, bg, sc(10)); }
+                fill(dc, pill, mix(base, pal().accent, 0.55), sc(10));
+                fill(dc, rc(pill.left + 1, pill.top + 1, pill.right - 1, pill.bottom - 1), card, sc(10) - 2);
+            } else if bg != base { fill(dc, pill, bg, sc(10)); }
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths (left of the row = minus the horizontal scroll)
@@ -243,7 +246,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 // how full the drive is, right of its free space; a column too narrow for both keeps the number
                 let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
                 if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
-                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), bg, cap);
+                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
                 }
             }
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };

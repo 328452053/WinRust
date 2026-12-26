@@ -10,6 +10,8 @@ mod frame;
 mod thumb_rename;
 mod list_draw;
 mod overlays;
+pub(crate) mod zebra;
+pub(crate) mod smooth_scroll;
 mod groups;
 mod columns;
 mod marquee;
