@@ -1,7 +1,7 @@
 use super::*;
 use super::volume::{copy_file, io_threads, long_path};
 use super::under::Under;
-use super::walk::{Entry, folder_link_in, free_name_beside, is_folder_link, path_inside, walk_in};
+use super::walk::{Entry, free_name_beside, is_folder_link, path_inside, walk_in_with};
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
 use winrust_common::{t, tf};
@@ -174,12 +174,13 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
             }
         }
     }
+    let mut skipped_link: Option<PathBuf> = None;
     for src in from {
         if !p.wait() { return Ok(Copied::Cancelled); }
         let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy().into_owned();
         let top = free_name_beside(to, &name, fs::is_dir(src), &mut taken);
         tops.push((src.clone(), top.clone()));
-        walk_in(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel), false).map_err(|e| format!("{}: {e}", src.display()))?;
+        walk_in_with(src, PathBuf::from(top.file_name().unwrap()), &mut entries, Some(&p.cancel), false, Some(&mut skipped_link)).map_err(|e| format!("{}: {e}", src.display()))?;
         if !p.wait() { return Ok(Copied::Cancelled); }
     }
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
@@ -251,7 +252,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
             rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
-        if let Some(l) = entries.iter().filter(|e| e.2.is_none()).find_map(|e| folder_link_in(&e.0)).or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
+        if let Some(l) = skipped_link.or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
             return Err((tf!("Скопировано, но ссылки на папки не переносятся: {}", "Copied, but folder links are not moved: {}", ja: "コピーしましたが、フォルダー リンクは移動されません: {}", pt: "Copiado, mas links de pasta não são movidos: {}", zh: "已复制，但文件夹链接不会移动：{}", es: "Copiado, pero los vínculos a carpetas no se mueven: {}", de: "Kopiert, aber Ordnerverknüpfungen werden nicht verschoben: {}", fr: "Copié, mais les liens de dossier ne sont pas déplacés : {}", tr: "Kopyalandı, ancak klasör bağlantıları taşınmaz: {}", tw: "已複製，但資料夾連結不會移動：{}", uk: "Скопійовано, але посилання на теки не переносяться: {}", l.display()) + t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。", uk: "\nІз джерела нічого не видалено.")).into());
         }
     }

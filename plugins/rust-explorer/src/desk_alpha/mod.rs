@@ -48,7 +48,7 @@ impl Surface {
 
 #[derive(Hash, PartialEq, Eq, Clone)]
 struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
-struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, _buf: Box<[u32]> }
+struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
@@ -97,6 +97,7 @@ thread_local! {
     static STATE: RefCell<DeskState> = RefCell::new(DeskState { hot: -1, ..Default::default() });
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
+    static LABEL_TICK: Cell<u64> = const { Cell::new(0) };
     static SYS_FONT: RefCell<Option<(String, i32, LOGFONTW)>> = const { RefCell::new(None) };
 }
 

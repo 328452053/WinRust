@@ -169,25 +169,33 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
     exact::metadata(dir).and_then(|m| m.modified()).ok()
 }
 
+fn row_eq(a: &Row, b: &Row) -> bool {
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.display_date == b.display_date && a.grp == b.grp
+}
+
+#[cfg(test)]
 pub(super) fn rows_differ(shown: &[&Row], fresh: &[Row]) -> bool {
-    shown.len() != fresh.len()
-        || shown.iter().zip(fresh).any(|(a, b)| a.name != b.name || a.dir != b.dir || a.size != b.size || a.time != b.time || a.display_date != b.display_date || a.grp != b.grp)
+    shown.len() != fresh.len() || shown.iter().zip(fresh).any(|(a, b)| !row_eq(a, b))
 }
 
 pub(super) fn rows_changed_from(dir: &PathBuf, fresh: &[Row]) -> bool {
     ST.with_borrow(|st| {
         if st.dir != *dir { return true; }
-        let mut shown: Vec<&Row> = Vec::with_capacity(fresh.len());
+        let mut i = 0;
         for r in &st.rows {
             if r.hdr {
                 if let Some(bucket) = usize::try_from(r.grp).ok().and_then(|g| st.hidden.get(g)) {
-                    shown.extend(bucket.iter());
+                    for h in bucket {
+                        if fresh.get(i).is_none_or(|b| !row_eq(h, b)) { return true; }
+                        i += 1;
+                    }
                 }
             } else {
-                shown.push(r);
+                if fresh.get(i).is_none_or(|b| !row_eq(r, b)) { return true; }
+                i += 1;
             }
         }
-        rows_differ(&shown, fresh)
+        i != fresh.len()
     })
 }
 

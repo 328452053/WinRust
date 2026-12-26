@@ -61,6 +61,12 @@ unsafe fn gdi_text_mask(lf: &LOGFONTW, text: &str, max_w: i32, lines: u8, pad: i
     Some((alpha, bw, bh, measured_h))
 }
 
+fn next_label_tick() -> u64 {
+    let t = LABEL_TICK.get().wrapping_add(1);
+    LABEL_TICK.set(t);
+    t
+}
+
 unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let max_w = key.max_w.max(24);
     let pad = 4i32; // the 5x5 blur reaches 2 px, the shadow sits 1 px down and right
@@ -69,15 +75,29 @@ unsafe fn build_cached_label(key: &LabelKey) -> Option<CachedLabel> {
     let mut final_px = composite_label(&alpha_mask, bw as usize, bh as usize, shadow).into_boxed_slice();
     let mut gp: *mut GpBitmap = ptr::null_mut();
     if GdipCreateBitmapFromScan0(bw, bh, bw * 4, PX_PARGB, final_px.as_mut_ptr() as *mut u8, &mut gp) != 0 || gp.is_null() { return None; }
-    Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, _buf: final_px })
+    Some(CachedLabel { gp, w: bw, h: bh, text_h: measured_h, pad, used: next_label_tick(), _buf: final_px })
+}
+
+fn evict_cutoff(ticks: &mut [u64], evict: usize) -> u64 {
+    let idx = evict.min(ticks.len().saturating_sub(1));
+    *ticks.select_nth_unstable(idx).1
 }
 
 pub(super) unsafe fn ensure_label(text: &str, max_w: i32, font_px: f32, lines: u8) -> Option<(*mut GpBitmap, i32, i32, i32, i32)> {
     let key = LabelKey { text: text.to_string(), max_w: max_w.max(24), px10: (font_px * 10.0).round() as i32, lines };
-    if let Some(hit) = LABELS.with_borrow(|m| m.get(&key).map(|c| (c.gp, c.w, c.h, c.text_h, c.pad))) { return Some(hit); }
+    if let Some(hit) = LABELS.with_borrow_mut(|m| m.get_mut(&key).map(|c| { c.used = next_label_tick(); (c.gp, c.w, c.h, c.text_h, c.pad) })) {
+        return Some(hit);
+    }
     let built = build_cached_label(&key)?;
     let info = (built.gp, built.w, built.h, built.text_h, built.pad);
-    LABELS.with_borrow_mut(|m| { if m.len() > 512 { m.clear(); } m.insert(key, built); });
+    LABELS.with_borrow_mut(|m| {
+        if m.len() >= 512 {
+            let mut ticks: Vec<u64> = m.values().map(|c| c.used).collect();
+            let cut = evict_cutoff(&mut ticks, 128);
+            m.retain(|_, c| c.used > cut);
+        }
+        m.insert(key, built);
+    });
     Some(info)
 }
 
@@ -189,4 +209,16 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
         if GetClientRect(list, &mut cr) == 0 { return (0, 0); }
         (cr.right, cr.bottom)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn evict_cutoff_drops_oldest_quarter_and_keeps_recent() {
+    let mut ticks: Vec<u64> = (1..=512).rev().collect();
+    let cut = evict_cutoff(&mut ticks, 128);
+    let kept: Vec<u64> = (1..=512).filter(|&t| t > cut).collect();
+    assert_eq!(cut, 129);
+    assert_eq!(kept.len(), 383);
+    assert_eq!(kept[0], 130);
+    assert_eq!(*kept.last().unwrap(), 512);
 }
