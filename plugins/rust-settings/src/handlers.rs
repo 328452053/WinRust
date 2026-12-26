@@ -262,12 +262,12 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                 goto(hwnd, to);
                 InvalidateRect(hwnd, null(), 0);
             }
-            // a page without a working wheel: Page Up / Page Down scroll it
-            k @ (VK_PRIOR | VK_NEXT) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
+            // a page without a working wheel: Page Up / Page Down scroll it, Home / End go to its ends
+            k @ (VK_PRIOR | VK_NEXT | VK_HOME | VK_END) if APP.with_borrow(|a| a.pick.is_none() && a.prompt.is_none()) => {
                 let mut rc: RECT = std::mem::zeroed();
                 GetClientRect(hwnd, &mut rc);
-                let page = chrome::page_height(rc.bottom, APP.with_borrow(|a| a.dpi));
-                clamp_scroll(hwnd, if k == VK_PRIOR { -page } else { page });
+                let page = if matches!(k, VK_HOME | VK_END) { 1 << 24 } else { chrome::page_height(rc.bottom, APP.with_borrow(|a| a.dpi)) };
+                clamp_scroll(hwnd, if matches!(k, VK_PRIOR | VK_HOME) { -page } else { page });
                 InvalidateRect(hwnd, null(), 0);
             }
             _ => {}
