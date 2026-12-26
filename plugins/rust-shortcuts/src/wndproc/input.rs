@@ -9,6 +9,7 @@ use std::{mem::zeroed, ptr::null};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::InvalidateRect,
+    System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::{GlobalLock, GlobalSize, GlobalUnlock}},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use winrust_common::shortcuts as sc;
@@ -153,6 +154,24 @@ pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
             0
 }
 
+/// The line on the clipboard to search for; empty when there is no text.
+unsafe fn clipboard_text(hwnd: HWND) -> String {
+            const CF_UNICODETEXT: u32 = 13;
+            if OpenClipboard(hwnd) == 0 {
+                return String::new();
+            }
+            let mem = GetClipboardData(CF_UNICODETEXT);
+            let at = GlobalLock(mem) as *const u16;
+            let s = if at.is_null() {
+                String::new()
+            } else {
+                first_line(std::slice::from_raw_parts(at, GlobalSize(mem) / 2))
+            };
+            GlobalUnlock(mem);
+            CloseClipboard();
+            s
+}
+
 pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if let Some(act) = APP.with_borrow(|a| a.recording) {
                 if lp & (1 << 30) == 0 { // not the Enter that started it, still held
@@ -201,6 +220,10 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                         VK_HOME => i32::MIN,
                         _ => i32::MAX,
                     });
+                    0
+                }
+                VK_V if sc::current_mods() == sc::MOD_CONTROL => {
+                    clipboard_text(hwnd).chars().for_each(|c| _ = on_char(hwnd, c as usize));
                     0
                 }
                 VK_RETURN => {
