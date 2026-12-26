@@ -66,10 +66,14 @@ pub(crate) fn type_text(name: &str, dir: bool) -> String {
     match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
 }
 
-/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB.
+/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
 pub(crate) fn size_text(b: u64) -> String {
-    const MB: u64 = 1 << 20;
-    if b < MB { format!("{} KB", b.div_ceil(1024)) } else if b < 1 << 30 { format!("{:.1} MB", b as f64 / MB as f64) } else { format!("{:.2} GB", b as f64 / (1u64 << 30) as f64) }
+    match b {
+        0..0x10_0000 => format!("{} KB", b.div_ceil(1024)),
+        0x10_0000..0x4000_0000 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
+        0x4000_0000..0x100_0000_0000 => format!("{:.2} GB", b as f64 / (1u64 << 30) as f64),
+        _ => format!("{:.2} TB", b as f64 / (1u64 << 40) as f64),
+    }
 }
 
 pub(crate) fn date_text(ft: u64) -> String {

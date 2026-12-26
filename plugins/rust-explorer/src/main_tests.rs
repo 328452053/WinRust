@@ -501,6 +501,8 @@ mod tests {
         assert_eq!(size_text(2048), "2 KB");
         assert_eq!(size_text(5 << 20), "5.0 MB");
         assert_eq!(size_text(3 << 30), "3.00 GB");
+        assert_eq!(size_text(1023 << 30), "1023.00 GB");
+        assert_eq!(size_text(7 << 38), "1.75 TB");
     }
 
     #[test]

@@ -65,8 +65,8 @@ pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u6
 /// "56 GB free of 238 GB"
 pub(crate) fn free_text((free, total): (u64, u64)) -> String {
     let gb = |b: u64| b as f64 / 1_073_741_824.0;
-    let small = free < 1 << 30 || total < 10 << 30; // whole gigabytes would read "0 GB"
-    if small {
+    // whole gigabytes would read "0 GB", or a number of four digits
+    if free < 1 << 30 || !(10 << 30..1 << 40).contains(&total) {
         tf!("{} свободно из {}", "{} free of {}", ja: "{} 空き / {}", pt: "{} livres de {}", zh: "{} 可用，共 {}", es: "{} libres de {}", de: "{} frei von {}", fr: "{} libres sur {}", tr: "{} boş / {}", tw: "可用 {}，共 {}", uk: "{} вільно з {}", size_text(free), size_text(total))
     } else {
         tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", uk: "Вільно {} ГБ із {} ГБ", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
@@ -165,5 +165,6 @@ mod tests {
     #[test]
     fn free_space_is_told_in_whole_gigabytes() {
         assert_eq!(free_text((60 << 30, 238 << 30)), "Свободно 60 ГБ из 238 ГБ");
+        assert_eq!(free_text((300 << 30, 2 << 40)), "300.00 GB свободно из 2.00 TB");
     }
 }
