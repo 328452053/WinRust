@@ -112,7 +112,7 @@ pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
 
 /// Runs `set` again for up to 0.2 s while another program has the clipboard open (a clipboard history reads every change):
 /// without that a copy was lost (#2816).
-fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
+pub fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
     let mut tries = 0;
     loop {
         match set() {
