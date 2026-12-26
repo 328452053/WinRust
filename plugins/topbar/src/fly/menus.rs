@@ -49,10 +49,15 @@ pub(super) fn more(tile: u8) -> Option<Act> {
     }
 }
 
-/// Start's power buttons, see `start_power`.
-pub(super) fn power_order() -> &'static [u8] {
+/// Start's supported power buttons on this machine (system capabilities only), see `start_power`.
+pub(crate) fn base_power_order() -> &'static [u8] {
     static ORDER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     ORDER.get_or_init(|| crate::start_power(winrust_common::power::can_hibernate(), crate::has_other_accounts()))
+}
+
+/// Start's visible power buttons, filtered live by `Opt::HideStartPower`.
+pub(super) fn power_order() -> Vec<u8> {
+    crate::visible_start_power(base_power_order(), crate::opt(Opt::HideStartPower))
 }
 
 /// A power button's icon and what it is called.

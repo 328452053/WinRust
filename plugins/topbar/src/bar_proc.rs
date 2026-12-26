@@ -284,7 +284,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
-    if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) { fly::preview_start_settings(); }
+    if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }

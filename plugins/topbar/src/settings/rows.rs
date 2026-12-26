@@ -23,3 +23,33 @@ pub(super) unsafe fn rows(s: usize) -> Vec<Row> {
     }
     v
 }
+
+/// Start menu power/session button visibility switches (backed by the `Opt::HideStartPower` bitmask).
+pub(super) fn start_power_rows() -> Vec<Row> {
+    let mask = crate::opt(Opt::HideStartPower);
+    let mut v = vec![head(t!(
+        "Кнопки питания в меню Пуск",
+        "Start menu power buttons",
+        ja: "スタートメニューの電源ボタン",
+        pt: "Botões de energia no menu Iniciar",
+        zh: "开始菜单电源按钮",
+        cs: "Tlačítka napájení v nabídce Start",
+        es: "Botones de energía en el menú Inicio",
+        de: "Ein/Aus-Schaltflächen im Startmenü",
+        fr: "Boutons d’alimentation du menu Démarrer",
+        tr: "Başlat menüsü güç düğmeleri",
+        tw: "開始功能表電源按鈕",
+        ko: "시작 메뉴 전원 단추",
+        uk: "Кнопки живлення в меню Пуск"
+    ))];
+    for &id in crate::fly::base_power_order() {
+        let (_, label) = crate::fly::power_face(id);
+        v.push(toggle(label, crate::start_power_shown(mask, id), move || {
+            let next = crate::toggle_power_bit(crate::opt(Opt::HideStartPower), id);
+            crate::set_opt(Opt::HideStartPower, next);
+            crate::fly::preview_start_settings();
+            unsafe { relook(false) };
+        }));
+    }
+    v
+}

@@ -19,6 +19,23 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
 
 fn head(s: &str) -> Row { Row::Header(s.into()) }
 
+fn can_hibernate() -> bool {
+    static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HIB.get_or_init(winrust_common::power::can_hibernate)
+}
+
+fn has_other_accounts() -> bool {
+    static OTHER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OTHER.get_or_init(|| {
+        use winrust_common::reg::{get_dword, subkeys};
+        let people = subkeys(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")
+            .iter()
+            .filter(|s| (s.starts_with("S-1-5-21-") || s.starts_with("S-1-12-1-")) && !s.ends_with(".bak"))
+            .count();
+        people > 1 && get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "HideFastUserSwitching") != Some(1)
+    })
+}
+
 fn buttons_rows() -> Vec<Row> {
     let mut v = Vec::new();
     preview_pair(&mut v, 3);
@@ -39,6 +56,22 @@ fn buttons_rows() -> Vec<Row> {
             t!("Только из Пуска WinRust; выключение очищает историю", "Only apps launched from WinRust Start; turning off clears history", zh: "仅记录从此菜单打开的应用；关闭时清空", tw: "僅記錄從此選單開啟的應用；關閉時清除", es: "Solo apps abiertas desde este Inicio; apagar borra el historial", ja: "このスタートから開いたアプリのみ（オフで履歴消去）", pt: "Só apps abertos deste Iniciar; desligar limpa o histórico", uk: "Лише з Пуску WinRust; вимкнення очищує історію", fr: "Seulement celles lancées depuis Démarrer de WinRust ; désactiver efface l’historique", de: "Nur aus dem WinRust-Start geöffnete Apps; Ausschalten löscht den Verlauf", tr: "Yalnızca WinRust Başlat'tan açılanlar; kapatmak geçmişi siler")),
         sw_h::<19>(t!("Список приложений как в Windows", "App list like Windows' Start", ja: "Windows と同じアプリ一覧", pt: "Lista de apps como no Windows", zh: "应用列表与 Windows 一致", es: "Lista de apps como en Windows", tw: "與 Windows 一致的應用程式清單", uk: "Список програм як у Windows", fr: "Liste d’applications comme dans Démarrer de Windows", de: "App-Liste wie im Windows-Start", tr: "Windows Başlat'taki gibi uygulama listesi"),
             t!("Скрывает лишние папки, справки и деинсталляторы", "Hides extra Start folders, manuals and uninstallers", zh: "隐藏多余的文件夹、说明文档与卸载项", tw: "隱藏多餘的資料夾、說明與解除安裝項目", es: "Oculta carpetas, manuales y desinstaladores", ja: "余分なフォルダー・説明書・アンインストーラーを隠す", pt: "Oculta pastas extras, manuais e desinstaladores", uk: "Ховає зайві теки, довідки й деінсталятори", fr: "Masque les dossiers en trop, les manuels et les désinstallateurs", de: "Blendet zusätzliche Startordner, Handbücher und Deinstallationsprogramme aus", tr: "Fazla Başlat klasörlerini, kılavuzları ve kaldırıcıları gizler")),
+        head(t!("Кнопки питания в меню Пуск", "Start menu power buttons", ja: "スタートメニューの電源ボタン", pt: "Botões de energia no menu Iniciar", zh: "开始菜单电源按钮", cs: "Tlačítka napájení v nabídce Start", es: "Botones de energía en el menú Inicio", de: "Ein/Aus-Schaltflächen im Startmenü", fr: "Boutons d’alimentation du menu Démarrer", tr: "Başlat menüsü güç düğmeleri", tw: "開始功能表電源按鈕", ko: "시작 메뉴 전원 단추", uk: "Кнопки живлення в меню Пуск")),
+        sw::<90>(t!("Заблокировать", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁定", cs: "Zamknout", es: "Bloquear", tw: "鎖定", ko: "잠금", uk: "Заблокувати", fr: "Verrouiller", de: "Sperren", tr: "Kilitle")),
+    ]);
+    if has_other_accounts() {
+        v.push(sw::<96>(t!("Сменить пользователя", "Switch user", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача")));
+    }
+    v.extend([
+        sw::<95>(t!("Выход", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", cs: "Odhlásit se", es: "Cerrar sesión", tw: "登出", ko: "로그아웃", uk: "Вихід", fr: "Se déconnecter", de: "Abmelden", tr: "Oturumu kapat")),
+        sw::<91>(t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", cs: "Uspat", es: "Suspender", tw: "睡眠", ko: "절전", uk: "Сон", fr: "Mettre en veille", de: "Energie sparen", tr: "Uyku")),
+    ]);
+    if can_hibernate() {
+        v.push(sw::<94>(t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", cs: "Hibernovat", es: "Hibernar", tw: "休眠", ko: "최대 절전 모드", uk: "Гібернація", fr: "Mettre en veille prolongée", de: "Ruhezustand", tr: "Hazırda beklet")));
+    }
+    v.extend([
+        sw::<92>(t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", cs: "Restartovat", es: "Reiniciar", tw: "重新啟動", ko: "다시 시작", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat")),
+        sw::<93>(t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", cs: "Vypnout", es: "Apagar", tw: "關機", ko: "종료", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat")),
         head(t!("Кнопки панели", "Taskbar buttons", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі", fr: "Boutons de la barre des tâches", de: "Schaltflächen der Taskleiste", tr: "Görev çubuğu düğmeleri")),
         sw::<14>(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", tw: "搜尋", uk: "Пошук", fr: "Rechercher", de: "Suchen", tr: "Ara")),
     ]);

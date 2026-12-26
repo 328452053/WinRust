@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartRecent"), (3, "HideStartPower"), (4, "DragCancel"), (4, "NoEmoji"), (5, "IslandRest"), (6, "RecNoSound")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -212,4 +212,16 @@ fn system_icon_choices_are_in_persisted_order() {
     let Kind::Choice(values, _) = &row.kind else { panic!("expected system icon themes") };
     assert_eq!(values, &["Classic", "Lucide", "Fluent", "Rounded", "ItsHover", "Compact"]);
     assert_eq!(crate::OPTS[Opt::SystemIcons as usize].1, "topbar-system-icons.txt");
+}
+
+#[test]
+fn start_power_visibility_toggles_appear_in_buttons_section() {
+    let page = unsafe { rows(3) };
+    assert!(page.iter().any(|r| r.label == "Кнопки питания в меню Пуск" && matches!(r.kind, Kind::Head)));
+    for &id in crate::fly::base_power_order() {
+        let (_, label) = crate::fly::power_face(id);
+        let row = page.iter().find(|r| r.label == label && matches!(r.kind, Kind::Toggle(_)));
+        assert!(row.is_some(), "missing Start power toggle for id {id} ({label})");
+    }
+    assert_eq!(crate::OPTS[Opt::HideStartPower as usize].1, "topbar-hide-start-power.txt");
 }

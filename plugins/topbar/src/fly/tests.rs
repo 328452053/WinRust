@@ -317,6 +317,23 @@ mod tile_tests {
         assert_eq!(moved(o, 4, 4), o);
     }
 
+    static POWER_OPT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct HideStartPowerGuard {
+        prev: u32,
+    }
+    impl HideStartPowerGuard {
+        fn set(mask: u32) -> Self {
+            let slot = &crate::opt_vals()[crate::Opt::HideStartPower as usize];
+            Self { prev: slot.swap(mask, Relaxed) }
+        }
+    }
+    impl Drop for HideStartPowerGuard {
+        fn drop(&mut self) {
+            crate::opt_vals()[crate::Opt::HideStartPower as usize].store(self.prev, Relaxed);
+        }
+    }
+
     #[test]
     fn each_start_power_icon_offers_cancel_and_returns_to_the_row() {
         use super::{Act, CONFIRM, power_order, rects, run_act};
@@ -326,8 +343,10 @@ mod tile_tests {
         if crate::win7() {
             return; // the Win7 style keeps power actions behind its power menu
         }
+        let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = HideStartPowerGuard::set(0);
         CONFIRM.set(-1);
-        for &p in power_order() {
+        for p in power_order() {
             let at = |a| rects(Kind::Start).into_iter().find(|&(_, v)| v == a).unwrap().0;
             let icon = at(Act::Power(p));
             // Only dispatch the icon and Cancel. Never execute the action under test.
@@ -345,6 +364,8 @@ mod tile_tests {
     #[test]
     fn sign_out_is_offered_with_its_own_labels_and_glyph() {
         use super::{power_face, power_order};
+        let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = HideStartPowerGuard::set(0);
         assert!(power_order().contains(&5));
         let (glyph, label) = power_face(5);
         assert!(!glyph.is_empty() && !label.is_empty());
@@ -364,6 +385,45 @@ mod tile_tests {
             assert_ne!(crate::power_question(p), crate::power_question(6));
             assert_ne!(crate::power_verb(p), crate::power_verb(6));
         }
+    }
+
+    #[test]
+    fn start_power_visibility_bitmask_updates_rects_and_handles_empty() {
+        use super::{Act, CONFIRM, POWER_MENU, base_power_order, power_order, power_rects, rects, win7};
+        let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = HideStartPowerGuard::set(0);
+        let slot = &crate::opt_vals()[crate::Opt::HideStartPower as usize];
+        let prev_confirm = CONFIRM.replace(-1);
+        let prev_menu = POWER_MENU.replace(false);
+
+        // Hide Lock (0) and Sign out (5); remaining supported buttons stay visible.
+        let mask = (1u32 << 0) | (1u32 << 5);
+        slot.store(mask, Relaxed);
+        let filtered = power_order();
+        assert!(!filtered.contains(&0) && !filtered.contains(&5));
+        assert_eq!(filtered, crate::visible_start_power(base_power_order(), mask));
+        let (w, h) = super::size(Kind::Start);
+        let prects = power_rects(w, h);
+        assert_eq!(prects.len(), filtered.len());
+        assert!(prects.iter().all(|(rc, _)| rc.right > rc.left && rc.bottom > rc.top));
+        assert_eq!(win7::power_menu_rows(w, h, filtered.len()), filtered.len().min(win7::power_menu_rows(w, h, 16)));
+
+        // Hide every button: 0 visible buttons must produce valid geometry and no panics.
+        slot.store(u32::MAX, Relaxed);
+        assert!(power_order().is_empty());
+        assert!(power_rects(w, h).is_empty());
+        assert_eq!(win7::power_menu_rows(w, h, 0), 0);
+        POWER_MENU.set(true);
+        let start_rects = rects(Kind::Start);
+        assert!(start_rects.iter().all(|(rc, _)| rc.right > rc.left && rc.bottom > rc.top));
+        if !crate::win7() {
+            assert!(!start_rects.iter().any(|(_, a)| matches!(a, Act::Power(_))));
+        } else {
+            assert!(!start_rects.iter().any(|(_, a)| *a == Act::PowerMenuClose));
+        }
+
+        POWER_MENU.set(prev_menu);
+        CONFIRM.set(prev_confirm);
     }
 
     #[test]

@@ -65,6 +65,21 @@ pub(crate) fn start_power(hibernate: bool, other_accounts: bool) -> Vec<u8> {
     [0, 6, 5, 1, 4, 2, 3].into_iter().filter(|&p| (p != 4 || hibernate) && (p != 6 || other_accounts)).collect()
 }
 
+/// Whether Start power button `id` is visible under `hidden_mask` (bit `1 << id` hides it).
+pub(crate) fn start_power_shown(hidden_mask: u32, id: u8) -> bool {
+    id >= 32 || (hidden_mask & (1u32 << id)) == 0
+}
+
+/// Filters Start's supported power button list by the `Opt::HideStartPower` bitmask (bit `1 << id` = hidden).
+pub(crate) fn visible_start_power(base: &[u8], hidden_mask: u32) -> Vec<u8> {
+    base.iter().copied().filter(|&id| start_power_shown(hidden_mask, id)).collect()
+}
+
+/// Flips the visibility bit for Start power button `id` in `hidden_mask`.
+pub(crate) fn toggle_power_bit(hidden_mask: u32, id: u8) -> u32 {
+    if id < 32 { hidden_mask ^ (1u32 << id) } else { hidden_mask }
+}
+
 /// Somebody else has signed in on this PC before, and Windows' policy does not hide switching between accounts.
 pub(crate) fn has_other_accounts() -> bool {
     use winrust_common::reg::{get_dword, subkeys};
@@ -181,11 +196,59 @@ pub(crate) unsafe fn sleep_menu(x: i32) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn only_accounts_of_people_count_as_other_users() {
         let sids = ["S-1-5-18", "S-1-5-19", "S-1-5-20", "S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1001.bak", "S-1-5-80-7"].map(String::from);
         assert_eq!(super::people(&sids), 1);
         let shared = ["S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-1002", "S-1-12-1-4-5-6-7"].map(String::from);
         assert_eq!(super::people(&shared), 3);
+    }
+
+    #[test]
+    fn visible_start_power_filters_by_bitmask() {
+        let full = start_power(true, true);
+        assert_eq!(full, [0, 6, 5, 1, 4, 2, 3]);
+        assert_eq!(visible_start_power(&full, 0), full);
+        // Hide each individual power/session button and verify only that one disappears.
+        for &id in &full {
+            let masked = visible_start_power(&full, 1u32 << id);
+            assert!(!masked.contains(&id), "id {id} should be hidden");
+            assert_eq!(masked.len(), full.len() - 1);
+        }
+        // Hide Lock (0), Sign out (5), and Sleep (1) on a standard machine (no hibernate/other accounts).
+        let core = start_power(false, false);
+        assert_eq!(core, [0, 5, 1, 2, 3]);
+        let mask = (1u32 << 0) | (1u32 << 5) | (1u32 << 1);
+        assert_eq!(visible_start_power(&core, mask), [2, 3]);
+        // Hide every button cleanly -> empty vec.
+        let all_hidden = full.iter().fold(0u32, |m, &id| m | (1u32 << id));
+        assert!(visible_start_power(&full, all_hidden).is_empty());
+        assert!(visible_start_power(&core, u32::MAX).is_empty());
+    }
+
+    #[test]
+    fn toggle_power_bit_round_trips_independently() {
+        let mut mask = 0u32;
+        for id in [0u8, 1, 2, 3, 4, 5, 6] {
+            assert!(start_power_shown(mask, id));
+            mask = toggle_power_bit(mask, id);
+            assert!(!start_power_shown(mask, id));
+        }
+        // Flipping Sleep (1) back on leaves all other bits hidden.
+        mask = toggle_power_bit(mask, 1);
+        assert!(start_power_shown(mask, 1));
+        for id in [0u8, 2, 3, 4, 5, 6] {
+            assert!(!start_power_shown(mask, id));
+        }
+        // Flipping every remaining hidden bit returns mask to 0.
+        for id in [0u8, 2, 3, 4, 5, 6] {
+            mask = toggle_power_bit(mask, id);
+        }
+        assert_eq!(mask, 0);
+        // Out-of-range id is a safe no-op.
+        assert_eq!(toggle_power_bit(0b101, 32), 0b101);
+        assert!(start_power_shown(u32::MAX, 32));
     }
 }

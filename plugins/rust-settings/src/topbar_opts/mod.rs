@@ -172,6 +172,21 @@ pub(super) fn set_clock_format(f: ClockFormat) {
     reload_topbar(0);
 }
 
+pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
+pub(super) const START_POWER_FLAG_BASE: u8 = 90;
+
+pub(super) fn start_power_shown_in(dir: &std::path::Path, power_id: u8) -> bool {
+    let mask = read_opt_in(dir, HIDE_START_POWER_FILE).unwrap_or(0);
+    power_id >= 32 || (mask & (1u32 << power_id)) == 0
+}
+
+pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 {
+    let mask = read_opt_in(dir, HIDE_START_POWER_FILE).unwrap_or(0);
+    let next = if power_id < 32 { mask ^ (1u32 << power_id) } else { mask };
+    write_opt_in(dir, HIDE_START_POWER_FILE, next);
+    next
+}
+
 pub(super) fn flag_state(id: u8) -> Option<bool> {
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
@@ -186,6 +201,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         57 => clock_format().inline,
         70..=77 => return enhancements::flag(id),
         60..=69 => return editors::extra_flag_state(id),
+        START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
         _ => {
             let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
             let v = read_opt(file);
@@ -230,6 +246,12 @@ pub(crate) fn toggle_flag(id: u8) {
         }
         70..=77 => enhancements::toggle(id),
         60..=69 => editors::extra_toggle_flag(id),
+        START_POWER_FLAG_BASE..=96 => {
+            if let Some(d) = appdata_dir() {
+                toggle_start_power_in(&d, id - START_POWER_FLAG_BASE);
+            }
+            reload_topbar(0);
+        }
         _ => {
             let Some(&(_, file, _)) = FLAGS.iter().find(|f| f.0 == id as usize) else { return };
             write_opt(file, (read_opt(file) == 0) as u32, 0);
@@ -303,5 +325,34 @@ mod tests {
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(view_titles().len(), 9);
+    }
+
+    #[test]
+    fn start_power_bitmask_persists_and_toggles_cleanly() {
+        let dir = std::env::temp_dir().join(format!("wr_start_power_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Absent file means every Start power/session button is shown.
+        for id in 0..=6u8 {
+            assert!(start_power_shown_in(&dir, id));
+        }
+        // Hide Lock (0), Sign out (5), and Sleep (1).
+        assert_eq!(toggle_start_power_in(&dir, 0), 1 << 0);
+        assert_eq!(toggle_start_power_in(&dir, 5), (1 << 0) | (1 << 5));
+        assert_eq!(toggle_start_power_in(&dir, 1), (1 << 0) | (1 << 5) | (1 << 1));
+        assert!(!start_power_shown_in(&dir, 0));
+        assert!(!start_power_shown_in(&dir, 5));
+        assert!(!start_power_shown_in(&dir, 1));
+        assert!(start_power_shown_in(&dir, 2));
+        assert!(start_power_shown_in(&dir, 3));
+        assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), Some((1 << 0) | (1 << 5) | (1 << 1)));
+        // Toggling them back on restores mask 0 and removes the file.
+        assert_eq!(toggle_start_power_in(&dir, 5), (1 << 0) | (1 << 1));
+        assert!(start_power_shown_in(&dir, 5));
+        assert_eq!(toggle_start_power_in(&dir, 0), 1 << 1);
+        assert_eq!(toggle_start_power_in(&dir, 1), 0);
+        assert_eq!(read_opt_in(&dir, HIDE_START_POWER_FILE), None);
+        assert!(!dir.join(HIDE_START_POWER_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

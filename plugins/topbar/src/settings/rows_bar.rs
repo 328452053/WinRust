@@ -203,9 +203,12 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
             unsafe { crate::fly::pinned_page_option_changed() };
             crate::fly::preview_start_settings();
         })),
+    ];
+    rows.extend(start_power_rows());
+    rows.extend([
         head(t!("Кнопки панели", "Taskbar buttons", zh: "任务栏按钮", tw: "工作列按鈕", es: "Botones de la barra", ja: "バーのボタン", pt: "Botões da barra", uk: "Кнопки панелі", fr: "Boutons de la barre des tâches", de: "Schaltflächen der Taskleiste", tr: "Görev çubuğu düğmeleri")),
         toggle(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук"), crate::opt(Opt::NoSearch) == 0, tb(|| flip(Opt::NoSearch))),
-    ];
+    ]);
     if crate::opt(Opt::NoSearch) == 0 {
         rows.push(toggle(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", es: "Campo de búsqueda ancho", de: "Breites Suchfeld", fr: "Champ de recherche large", tr: "Geniş arama alanı", tw: "寬搜尋方塊", ko: "넓은 검색창", uk: "Широке поле пошуку", cs: "Široké pole hledání"), crate::opt(Opt::SearchPill) != 0, tb(|| flip(Opt::SearchPill))));
     }
