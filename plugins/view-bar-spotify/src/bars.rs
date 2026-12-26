@@ -167,7 +167,11 @@ fn used(px: &[u8], w: usize, h: usize, skip_l: i32, skip_r: i32) -> Vec<bool> {
 /// Onde comeca o grupo da direita (relogio e bandeja) e onde terminam os icones a esquerda de anchor(grupo).
 pub fn scan(bar: &Bar, skip: (i32, i32), anchor: impl Fn(i32) -> i32) -> Option<(i32, i32)> {
     let r = bar.rect;
-    let used = columns(r, skip)?;
+    let mut used = columns(r, skip)?;
+    // Rusty lyrics stands right beside the widget and makes room when it grows: its text is no icon to shrink for
+    if let Some(l) = unsafe { FindWindowW(w!("rusty-lyrics"), w!("Rusty lyrics")) }.ok().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).and_then(rect).filter(|l| l.top < r.bottom && l.bottom > r.top) {
+        for x in l.left.max(r.left)..l.right.min(r.right) { used[(x - r.left) as usize] = false }
+    }
     let mut group = bar.tray;
     if bar.index > 0 {
         // as outras barras nao publicam a bandeja: vai da direita ate o primeiro vao grande

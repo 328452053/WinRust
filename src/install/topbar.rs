@@ -1,4 +1,5 @@
 //! topbar: the bottom bar instead of the taskbar, plus reshell hotkeys and the PowerShell profile block.
+use super::lyrics;
 use crate::*;
 
 pub(crate) fn bar_dir() -> PathBuf {
@@ -75,8 +76,18 @@ pub(crate) fn shells_run(script: &str) -> Result<(), String> {
     r
 }
 
+/// Rusty lyrics: next to the bar. It ends at once until the user switches it on ("Rusty lyrics: on" in the search).
+fn lyrics_install(payload: &Path) {
+    let exe = bar_dir().join("rusty-lyrics.exe");
+    let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
+    soft("rusty-lyrics", put(&payload.join("rusty-lyrics.exe"), &exe));
+    if user_roaming_appdata().is_some_and(|d| lyrics::add(&d.join(r"WinRust\mods"))) {
+        let _ = winrust_common::launch::program(&exe.to_string_lossy());
+    }
+}
+
 pub(crate) fn bar_install() -> Result<(), String> {
-    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe"], |d| {
+    with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
         put(&d.join("oxid-settings.exe"), &bar_dir().join("oxid-settings.exe"))?;
@@ -120,6 +131,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
             run("reg", &["add", RUN_KEY, "/v", "topbar", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
+        lyrics_install(d);
         soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })
@@ -145,6 +157,10 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
     let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
+    let _ = run("taskkill", &["/f", "/im", "rusty-lyrics.exe"]);
+    if let Some(ra) = user_roaming_appdata() {
+        lyrics::remove(&ra.join(r"WinRust\mods"));
+    }
     let _ = run("taskkill", &["/f", "/im", "view-bar-spotify.exe"]);
     if let Some(vbs) = vbs_dir() {
         let _ = fs::remove_dir_all(&vbs);

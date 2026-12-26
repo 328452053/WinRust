@@ -67,10 +67,11 @@ fn swaps_outdated_exe_installs_companion_and_records_version() {
     let (transport, pubkey) = build_release(base, "v0.8.7", &[
         ("topbar.exe", b"new-topbar"),
         ("oxid-settings.exe", b"new-oxid"),
+        ("rusty-lyrics.exe", b"new-lyrics"),
         ("purge.exe", b"not-installed"),
     ]);
     let resolve = |name: &str| match name {
-        "topbar.exe" | "oxid-settings.exe" => vec![bar.join(name)],
+        "topbar.exe" | "oxid-settings.exe" | "rusty-lyrics.exe" => vec![bar.join(name)],
         "purge.exe" => vec![root.join("purge").join(name)],
         _ => vec![],
     };
@@ -81,6 +82,7 @@ fn swaps_outdated_exe_installs_companion_and_records_version() {
     assert!(!msg.contains("purge.exe"));
     assert_eq!(fs::read(bar.join("topbar.exe")).unwrap(), b"new-topbar");
     assert_eq!(fs::read(bar.join("oxid-settings.exe")).unwrap(), b"new-oxid");
+    assert_eq!(fs::read(bar.join("rusty-lyrics.exe")).unwrap(), b"new-lyrics");
     assert!(!root.join("purge").join("purge.exe").exists());
     assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.8.7");
     let _ = fs::remove_dir_all(&root);
