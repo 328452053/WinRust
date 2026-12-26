@@ -3,7 +3,7 @@
 
 use super::load::load_rows;
 use super::poll::{ScanGuard, View, network_due, network_path, snapshot};
-use super::reader::Answer;
+use super::reader::{Answer, above, front};
 use super::rows::{rows_changed_from, rows_sorted, rows_sorted_complete};
 use super::select::{selected, selection_indices};
 use super::pictures;
@@ -36,6 +36,11 @@ fn print_of(rows: &[Row]) -> u64 {
     h.finish()
 }
 
+/// `dir` was deleted or renamed. A share or a drive that is away with all its folders does not count: it can come back.
+pub(super) fn gone(dir: &Path) -> bool {
+    exact::metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) && dir.ancestors().last().is_some_and(Path::is_dir)
+}
+
 /// Poll the active folder without keeping an open handle. A slow share has one worker of its own.
 pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     static LOCAL_BUSY: AtomicBool = AtomicBool::new(false);
@@ -51,7 +56,8 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let Some(network) = network_path(&dir, ui::known_local_drive) else { return; };
     let now = Instant::now();
     if network && !network_due(LAST_NETWORK_SCAN.get(), now) { return; }
-    if !network && in_zip() { return; }
+    let zip = in_zip();
+    if !network && zip { return; }
     let Some(guard) = ScanGuard::claim(if network { &NETWORK_BUSY } else { &LOCAL_BUSY }) else { return; };
     if network {
         LAST_NETWORK_SCAN.set(Some(now));
@@ -69,7 +75,12 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
         let read = || if network { rows_sorted_complete(&view.dir, view.sort) } else { rows_sorted(&view.dir, view.sort) };
         if !wm::LISTING.is_live(view.era) { return; }
         let start = Instant::now();
-        let Some((now, rows)) = snapshot(network, look, seen, || changed_at(&view.dir), read) else { return };
+        let Some((now, rows)) = snapshot(network, look, seen, || changed_at(&view.dir), read) else {
+            if zip || !gone(&view.dir) { return; }
+            std::thread::sleep(Duration::from_secs(1)); // a build can delete its folder only to make it again
+            if gone(&view.dir) && wm::LISTING.is_live(view.era) { let _ = wm::ROWS.post(hw, Answer::Gone(view)); }
+            return;
+        };
         if !network { LOOK_MS.store(start.elapsed().as_millis() as u32, Relaxed); }
         let print = print_of(&rows);
         if !network && now == seen && shown == (view.era, print) { return; } // the usual case: nothing happened
@@ -122,6 +133,20 @@ unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
     details::refresh();
 }}
 
+/// Not the moment to change the rows: under a drag, an open menu or a name box.
+unsafe fn in_use(list: HWND) -> bool { unsafe {
+    !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
+        || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
+        || put(list, LVM_GETEDITCONTROL, 0, 0) != 0
+}}
+
+/// The folder on screen was deleted elsewhere: the nearest one that is left takes its place.
+pub(super) unsafe fn leave(h: HWND, view: View) { unsafe {
+    let (list, current) = ST.with_borrow(|st| (st.list, view.matches(wm::LISTING.current(), &st.dir, sorted_by())));
+    if !current || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() || in_use(list) { return; } // the next tick looks again
+    front(h, above(&view.dir), Box::new(|| ()));
+}}
+
 pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
     let current = ST.with_borrow(|st| c.view.matches(wm::LISTING.current(), &st.dir, sorted_by()));
@@ -135,12 +160,7 @@ pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
         SEEN_CHANGE.set(c.now);
         return;
     }
-    // not under a drag, an open menu or a name box: the next tick
-    let list = ST.with_borrow(|st| st.list);
-    let busy = !windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture().is_null()
-        || IsWindowVisible(FindWindowW(w("#32768").as_ptr(), ptr::null())) != 0
-        || put(list, LVM_GETEDITCONTROL, 0, 0) != 0;
-    if busy { return; }
+    if in_use(ST.with_borrow(|st| st.list)) { return; } // the next tick
     fill_known_sizes(&c.view.dir, &mut c.rows); // folder sizes that arrived since
     // A folder's write time can move without changing any visible row (hidden/temp files, metadata noise);
     // skipping reload avoids wiping thumbnails and restarting folder-size walks every 1.5 s.
@@ -190,6 +210,17 @@ mod tests {
         assert_eq!(st.rows.iter().map(|r| (r.name.as_str(), r.size, r.thumb)).collect::<Vec<_>>(), [("b", 1, 4), ("a", 9, -2)]);
         assert_eq!(st.hidden[0][0].size, 7);
         assert!(update(st, &fresh).is_empty());
+    }
+
+    #[test]
+    fn a_folder_is_gone_only_while_its_drive_is_there() {
+        let dir = env::temp_dir().join(format!("rx-gone-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        assert!(!gone(&dir));
+        fs::remove_dir(&dir).unwrap();
+        assert!(gone(&dir) && gone(&dir.join("inside")));
+        let free = ('D'..='Z').rev().map(|d| PathBuf::from(format!(r"{d}:\"))).find(|root| !root.exists());
+        if let Some(root) = free { assert!(!gone(&root) && !gone(&root.join("dir"))); }
     }
 
     #[test]

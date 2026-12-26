@@ -34,7 +34,7 @@ impl Drop for ScanGuard<'_> {
     fn drop(&mut self) { self.0.store(false, Relaxed); }
 }
 
-pub(super) struct View { pub(super) era: u32, pub(super) dir: PathBuf, pub(super) sort: (usize, bool) }
+pub(crate) struct View { pub(super) era: u32, pub(super) dir: PathBuf, pub(super) sort: (usize, bool) }
 
 impl View {
     pub(super) fn matches(&self, era: u32, dir: &Path, sort: (usize, bool)) -> bool {
