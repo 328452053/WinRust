@@ -118,7 +118,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             if ime::composing() {
                 return DefWindowProcW(hw, msg, wp, lp);
             }
-            if ime::query_key(wp as u16) {
+            if ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0) {
                 CHOSEN.set(false);
                 query_changed(hw);
             }
