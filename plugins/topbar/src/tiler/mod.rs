@@ -110,6 +110,14 @@ pub(crate) fn load() {
     RING.store(saved.ring, Relaxed);
 }
 
+/// WinRust Settings writes the choice into the file and asks the bar to read its options again.
+pub(crate) unsafe fn reload() {
+    let want = std::fs::read_to_string(file()).is_ok_and(|t| store::parse(&t).on);
+    if want != on() {
+        command(Command::Toggle as usize);
+    }
+}
+
 /// Is the ring around the tile in front wanted?
 pub(crate) fn ringed() -> bool {
     RING.load(Relaxed)

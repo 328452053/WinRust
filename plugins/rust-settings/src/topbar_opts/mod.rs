@@ -9,6 +9,7 @@ pub(crate) mod position_ui;
 pub(crate) mod preview;
 mod preview_buttons;
 pub(crate) mod enhancements;
+pub(crate) mod tiler;
 pub(crate) mod sections;
 mod sections_more;
 
@@ -196,6 +197,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 
 pub(crate) fn toggle_flag(id: u8) {
     match id {
+        90 => tiler::toggle(),
         0 => {
             // Preserve the legacy link when IslandQuiet has never been set explicitly.
             if read_opt("topbar-island-quiet.txt") == 0 {
