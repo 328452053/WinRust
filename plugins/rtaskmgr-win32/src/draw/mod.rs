@@ -4,13 +4,14 @@ use crate::{data::*, model::*, ui::*};
 mod graph;
 mod overlays;
 mod perf_items;
+mod perf_names;
 mod perf_layout;
 mod perf_npu;
 mod perf_view;
 mod table;
 
 #[cfg(test)]
-pub use perf_items::conn_name;
+pub use perf_names::conn_name;
 pub use perf_items::perf_items_for;
 pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, perf_metrics, tile_cols};
 use perf_layout::mem_dimm_facts;
@@ -238,12 +239,12 @@ mod tests {
     #[test]
     fn several_disks_adapters_and_gpus_get_their_own_items() {
         let mut d = Data::new(crate::store::Settings::default());
-        d.disks = vec![disk(0, "C:"), disk(1, "D: E:")];
+        d.disks = vec![disk(0, "C:"), disk(1, "D: E:"), disk(2, "")];
         d.nics = vec![nic("Intel Wi-Fi 6 AX200"), nic("Realtek PCIe GbE Family Controller"), nic("Qualcomm Wireless 802.11ac")];
         d.gpus = vec![gpu("Intel UHD Graphics", 0x8086), gpu("AMD Radeon RX", 0x1002)];
         let items = perf_items(&d);
         let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
-        assert_eq!(titles, ["ЦП", "Память", "Диск 0 (C:)", "Диск 1 (D: E:)", "Wi-Fi", "Ethernet", "Wi-Fi 2", "GPU 0", "GPU 1"]);
+        assert_eq!(titles, ["ЦП", "Память", "Диск 0 (C:)", "Диск 1 (D: E:)", "Диск 2", "Wi-Fi", "Ethernet", "Wi-Fi 2", "GPU 0", "GPU 1"]);
         assert_eq!(perf_kinds(&d).len(), items.len());
         // у каждого GPU — свои сведения: DirectX, расположение и температура (в том числе не NVIDIA)
         let g1 = items.last().unwrap();
@@ -254,6 +255,8 @@ mod tests {
         let d1 = &items[3];
         assert!(d1.facts.iter().any(|f| f.0.contains("Системный") && f.1 == "Нет"));
         assert_eq!(conn_name("Bluetooth Device (Personal Area Network)"), "Bluetooth");
+        assert_eq!(conn_name("Realtek RTL8852BE WiFi 6 PCIe Adapter"), "Wi-Fi");
+        for vpn in ["WireGuard Tunnel", "Wintun Userspace Tunnel", "TAP-Windows Adapter V9"] { assert_eq!(conn_name(vpn), "Виртуальный адаптер"); }
     }
 
     #[test]
