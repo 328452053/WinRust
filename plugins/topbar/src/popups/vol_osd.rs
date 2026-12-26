@@ -6,11 +6,22 @@ use super::*;
 pub(crate) const TIP_EX_STYLE: u32 = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
 /// `SetWindowPos` flags for raising the OSD pill above borderless fullscreen windows without taking focus.
 pub(super) const OSD_SWP_FLAGS: u32 = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER;
+/// Logical size of the bottom-center volume/brightness OSD pill.
+pub(super) const OSD_W: i32 = 232;
+pub(super) const OSD_H: i32 = 52;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OsdKind {
     Volume,
     Brightness(i32),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct OsdLayout {
+    pub(super) icon: RECT,
+    pub(super) track: RECT,
+    pub(super) track_h: i32,
+    pub(super) label: RECT,
 }
 
 pub(super) fn tip_ex_style_for_osd(ex: u32, osd: bool) -> u32 {
@@ -50,6 +61,37 @@ pub(super) fn vol_osd_glyph(vol: i32, muted: bool) -> &'static str {
     }
 }
 
+/// Numeric readout shown in the OSD pill: `"0"` when muted, otherwise `level` clamped to `0..=100`.
+pub(super) fn vol_osd_label(level: i32, muted: bool) -> String {
+    let shown = if muted { 0 } else { level.clamp(0, 100) };
+    shown.to_string()
+}
+
+/// Computes non-overlapping icon, slider track, and numeric label rectangles inside an OSD pill of size `w`×`h`.
+pub(super) fn vol_osd_layout(w: i32, h: i32, scale: f32) -> OsdLayout {
+    let s = |v: i32| (v as f32 * scale) as i32;
+    let pad_l = s(14);
+    let pad_r = s(16);
+    let gap_l = s(10);
+    let gap_r = s(8);
+    let icon_w = s(28);
+    let label_w = s(32);
+
+    let icon = RECT { left: pad_l, top: 0, right: (pad_l + icon_w).min(w), bottom: h };
+    let label_right = (w - pad_r).max(icon.right);
+    let label_left = (label_right - label_w).max(icon.right);
+    let label = RECT { left: label_left, top: 0, right: label_right, bottom: h };
+
+    let mid = h / 2;
+    let th = s(2).max(1);
+    let track_h = 2 * th;
+    let track_left = (icon.right + gap_l).min(label.left);
+    let track_right = (label.left - gap_r).max(track_left);
+    let track = RECT { left: track_left, top: mid - th, right: track_right, bottom: mid + th };
+
+    OsdLayout { icon, track, track_h, label }
+}
+
 /// Filled track width in pixels: 0 when muted or at 0%, otherwise at least a full rounded cap (`track_h`).
 pub(super) fn vol_osd_fill_width(track_w: i32, track_h: i32, vol: i32, muted: bool) -> i32 {
     if muted || vol <= 0 || track_w <= 0 {
@@ -84,7 +126,7 @@ pub(super) fn vol_osd_pos(
     (x, y)
 }
 
-/// Positions and shows the bottom-center 204x52 OSD pill for volume or brightness.
+/// Positions and shows the bottom-center OSD pill for volume or brightness.
 pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
     shot::forget_notice();
     thumb_drop();
@@ -92,7 +134,7 @@ pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
     liquid::forget(tw);
     TIP_OSD.set(Some(kind));
     set_tip_transparent(tw, true);
-    let (w, h) = (sc(204), sc(52));
+    let (w, h) = (sc(OSD_W), sc(OSD_H));
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
     } else {
@@ -146,36 +188,43 @@ pub(super) unsafe fn show_brightness_osd(bar: HWND, level: i32) -> bool {
 }
 
 unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
-    let (glyph, icon_color, level, muted) = match kind {
+    let (glyph, fg, level, muted) = match kind {
         OsdKind::Volume => {
             let (vol, muted) = VOL.get();
-            let vol = vol.max(0);
+            let vol = vol.clamp(0, 100);
             (vol_osd_glyph(vol, muted), if muted { pal().dim } else { pal().text }, vol, muted)
         }
         OsdKind::Brightness(level) => ("\u{E706}", pal().text, level.clamp(0, 100), false),
     };
+    let layout = vol_osd_layout(w, h, display_scale());
+    SetBkMode(dc, TRANSPARENT as i32);
+
     let f_glyph = CreateFontW(
         -sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
         wide(winrust_common::style::icon_face()).as_ptr(),
     );
     let of = SelectObject(dc, f_glyph);
-    SetBkMode(dc, TRANSPARENT as i32);
-    let icon_rc = RECT { left: sc(14), top: 0, right: sc(42), bottom: h };
-    text(dc, glyph, icon_rc, icon_color, DT_CENTER);
+    text(dc, glyph, layout.icon, fg, DT_CENTER);
     SelectObject(dc, of);
     DeleteObject(f_glyph);
 
-    let (left, right, mid) = (sc(52), w - sc(22), h / 2);
-    let th = sc(2).max(1);
-    let track_h = 2 * th;
-    let track_rc = RECT { left, top: mid - th, right, bottom: mid + th };
     let track_bg = mix(pal().bg, pal().text, if style().light() { 0.20 } else { 0.22 });
-    fill(dc, track_rc, track_bg, track_h);
+    fill(dc, layout.track, track_bg, layout.track_h);
 
-    let fw = vol_osd_fill_width(right - left, track_h, level, muted);
+    let fw = vol_osd_fill_width(layout.track.right - layout.track.left, layout.track_h, level, muted);
     if fw > 0 {
-        fill(dc, RECT { right: left + fw, ..track_rc }, pal().accent, track_h);
+        fill(dc, RECT { right: layout.track.left + fw, ..layout.track }, pal().accent, layout.track_h);
     }
+
+    let f_label = CreateFontW(
+        -sc(13), 0, 0, 0, if mac() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0,
+        wide(ui_face()).as_ptr(),
+    );
+    let of = SelectObject(dc, f_label);
+    let label = vol_osd_label(level, muted);
+    text(dc, &label, layout.label, fg, DT_RIGHT);
+    SelectObject(dc, of);
+    DeleteObject(f_label);
 }
 
 pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind) {
@@ -218,5 +267,71 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
     SelectObject(dc, old);
     DeleteObject(bmp);
     DeleteDC(dc);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OSD_H, OSD_W, vol_osd_fill_width, vol_osd_label, vol_osd_layout};
+
+    #[test]
+    fn label_formats_clamps_and_handles_mute() {
+        assert_eq!(vol_osd_label(0, false), "0");
+        assert_eq!(vol_osd_label(1, false), "1");
+        assert_eq!(vol_osd_label(50, false), "50");
+        assert_eq!(vol_osd_label(100, false), "100");
+        assert_eq!(vol_osd_label(50, true), "0");
+        assert_eq!(vol_osd_label(100, true), "0");
+        assert_eq!(vol_osd_label(-5, false), "0");
+        assert_eq!(vol_osd_label(-1, true), "0");
+        assert_eq!(vol_osd_label(140, false), "100");
+    }
+
+    #[test]
+    fn layout_keeps_icon_track_and_label_separated_across_dpis() {
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0, 2.5] {
+            let w = (OSD_W as f32 * scale) as i32;
+            let h = (OSD_H as f32 * scale) as i32;
+            let l = vol_osd_layout(w, h, scale);
+
+            // All rectangles stay strictly inside pill bounds
+            assert!(l.icon.left > 0 && l.icon.left < l.icon.right, "scale={scale}");
+            assert!(l.icon.top == 0 && l.icon.bottom == h, "scale={scale}");
+            assert!(l.track.left < l.track.right, "scale={scale}");
+            assert!(l.track.top > 0 && l.track.bottom < h, "scale={scale}");
+            assert_eq!(l.track.bottom - l.track.top, l.track_h, "scale={scale}");
+            assert!(l.label.left < l.label.right && l.label.right < w, "scale={scale}");
+            assert!(l.label.top == 0 && l.label.bottom == h, "scale={scale}");
+
+            // Non-overlapping horizontal order with positive gaps between sections
+            assert!(l.icon.right < l.track.left, "icon overlaps track at scale={scale}");
+            assert!(l.track.right < l.label.left, "track overlaps label at scale={scale}");
+
+            // Label box fits 3 digits ("100") and track stays comfortably wide
+            assert!(l.label.right - l.label.left >= (30.0 * scale) as i32, "label too narrow at scale={scale}");
+            assert!(l.track.right - l.track.left >= (110.0 * scale) as i32, "track too narrow at scale={scale}");
+
+            // Full track fill never extends past the track into the label
+            let full_w = vol_osd_fill_width(l.track.right - l.track.left, l.track_h, 100, false);
+            assert_eq!(l.track.left + full_w, l.track.right, "scale={scale}");
+            assert!(l.track.left + full_w < l.label.left, "scale={scale}");
+        }
+    }
+
+    #[test]
+    fn layout_stays_ordered_on_degenerate_narrow_width() {
+        let l = vol_osd_layout(40, 52, 1.0);
+        assert!(l.icon.left <= l.icon.right);
+        assert!(l.icon.right <= l.track.left);
+        assert!(l.track.left <= l.track.right);
+        assert!(l.track.right <= l.label.left);
+        assert!(l.label.left <= l.label.right);
+        assert!(l.label.right <= 40);
+    }
+
+    #[test]
+    fn osd_pill_centers_cleanly_at_default_size() {
+        assert_eq!(super::vol_osd_pos(1920, 1080, OSD_W, OSD_H, true, true, 1032, 12, 48), (844, 968));
+        assert_eq!(super::vol_osd_pos(1920, 1080, OSD_W, OSD_H, false, true, 0, 12, 48), (844, 980));
+    }
 }
 
