@@ -74,6 +74,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
     // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
     if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
+    super::undo::menu::append(m);
     if console_dir(&cur_dir()) {
         let term = CreatePopupMenu();
         menu::item(term, 17, "\u{E756}", t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут"), false);
@@ -245,6 +246,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             if !desk() && !made.is_empty() { select_paths(&made); }
             return;
         }
+        28 => return undo_last(h),
+        29 => return redo_last(h),
         5 => properties(&dir),
         id if id == MENU_MORE as i32 && !desk() && real_dir => {
             try_shell_bg(h, &dir, false, menu_at);

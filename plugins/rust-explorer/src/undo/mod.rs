@@ -166,6 +166,7 @@ pub(super) fn record_rename(from: &Path, new: Option<&str>) {
 
 /// `paths` moved / copied into `dir` by the shell; remembers the destinations when the result is unambiguous
 /// (local paths, no name clash: the shell asks about those, so the new name is not known here).
+pub(super) mod menu;
 mod ops;
 mod run;
 mod steps;
