@@ -146,12 +146,11 @@ pub(crate) mod checks {
     pub(crate) unsafe fn draw(dc: HDC, r: RECT, checked: bool) {
         fill(dc, r, if checked { pal().accent } else { pal().dim }, sc(4));
         if !checked { return fill(dc, rc(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), listbg(), sc(3)); }
-        let f = font(11, 400, winrust_common::style::icon_face()) as HFONT;
+        let f = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
         let old = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
         text(dc, "\u{E73E}", r, listbg(), DT_CENTER);
         SelectObject(dc, old);
-        DeleteObject(f);
     }
 
     /// The boxes of the icon views, once the list painted its items.

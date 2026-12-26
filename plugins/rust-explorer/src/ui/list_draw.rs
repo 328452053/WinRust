@@ -78,9 +78,7 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
         None
     };
     if let Some(top) = empty_below_top(hdr_h, last_bottom, cr.bottom) {
-        let b = CreateSolidBrush(listbg());
-        FillRect(dc, &rc(0, top, cr.right, cr.bottom), b);
-        DeleteObject(b);
+        fill_rect_solid(dc, &rc(0, top, cr.right, cr.bottom), listbg());
     }
 }
 
@@ -124,8 +122,30 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let dc = cd.nmcd.hdc;
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
+    thread_local! {
+        static LIST_METRICS: Cell<(isize, [i32; 4], isize, i32, i32)> = const { Cell::new((0, [0; 4], 0, 0, 0)) };
+    }
+    let fetch_metrics = || {
+        let cw = [
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
+            SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
+        ];
+        let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+        let (mut iw, mut ih) = (0, 0);
+        ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
+        (list as isize, cw, himl, iw, ih)
+    };
+    let get_metrics = || {
+        let m = LIST_METRICS.get();
+        if m.0 == list as isize { m } else { fetch_metrics() }
+    };
     match cd.nmcd.dwDrawStage {
-        CDDS_PREPAINT => (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize,
+        CDDS_PREPAINT => {
+            LIST_METRICS.set(fetch_metrics());
+            (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
+        }
         CDDS_POSTPAINT => {
             let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
             let mut hr: RECT = std::mem::zeroed();
@@ -135,14 +155,15 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             clear_below_rows(list, dc, cr, n);
             // The Explorer list theme draws column lines in the body, but the rows painted above cover them. Draw the
             // dividers over the whole body so they pass over the rows too, aligned with the header separators.
+            let cw = get_metrics().1;
             let mut x = 0;
-            for k in 0..4 {
-                x += SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32;
+            for w in cw {
+                x += w;
                 if x > 1 && x <= cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
             }
             if n == 0 {
                 // an empty folder says so instead of showing a blank list
-                let (f_big, f_txt) = (font(40, 400, winrust_common::style::icon_face()) as HFONT, font(14, 400, ui_face()) as HFONT);
+                let (f_big, f_txt) = (kept_font(40, 400, winrust_common::style::icon_face()) as HFONT, kept_font(14, 400, ui_face()) as HFONT);
                 SetBkMode(dc, TRANSPARENT as i32);
                 let mid = cr.bottom / 3;
                 let of = SelectObject(dc, f_big);
@@ -161,8 +182,6 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 };
                 text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);
-                DeleteObject(f_big);
-                DeleteObject(f_txt);
             }
             draw_link_arrows(list, dc, cr, true);
             if let Some(mr) = marquee_rect_for(list) {
@@ -189,9 +208,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let base = listbg();
             let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
-            let b = CreateSolidBrush(row_bg);
-            FillRect(dc, &row_r, b);
-            DeleteObject(b);
+            fill_rect_solid(dc, &row_r, row_bg);
             if hdr {
                 // a group heading: a chevron (folded / unfolded) and its name in the accent colour, never highlighted
                 let folded = ST.with_borrow(|st| st.collapsed.contains(&name[1..]));
@@ -212,12 +229,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             } else if bg != base { fill(dc, pill, bg, sc(10)); }
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
-            // columns from the header widths (left of the row = minus the horizontal scroll)
-            let cw: Vec<i32> = (0..4).map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).collect();
-            let x: Vec<i32> = (0..4).map(|k| r.left + cw[..k].iter().sum::<i32>()).collect();
-            let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
-            let (mut iw, mut ih) = (0, 0);
-            ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
+            // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
+            let (_, cw, himl, iw, ih) = get_metrics();
+            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
             if icon >= 0 && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
             else if icon >= 0 { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();

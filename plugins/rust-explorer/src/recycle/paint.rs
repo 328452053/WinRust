@@ -120,12 +120,11 @@ pub(super) unsafe fn paint(h: HWND) {
     let wdc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
-    let old = SelectObject(dc, bmp as _);
+    thread_local!(static FRAME: winrust_common::backbuf::BackBuffer = const { winrust_common::backbuf::BackBuffer::new() });
+    let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
+    if dc.is_null() { EndPaint(h, &ps); return; }
     let pal = crate::ui::pal();
-    let b = CreateSolidBrush(pal.bg);
-    FillRect(dc, &cr, b);
-    DeleteObject(b as _);
+    crate::ui::fill_rect_solid(dc, &cr, pal.bg);
     winrust_common::style::backdrop(dc, cr, crate::ui::sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_title, f_body, f_small, f_glyph] = fonts();
@@ -178,9 +177,6 @@ pub(super) unsafe fn paint(h: HWND) {
     }
     SelectObject(dc, of);
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    DeleteObject(bmp as _);
-    DeleteDC(dc);
     EndPaint(h, &ps);
 }
 
@@ -204,7 +200,7 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
                 crate::ui::text(dc, &progress_text(), rc(0, mid - crate::ui::sc(10), cr.right, mid + crate::ui::sc(14)), pal.dim, DT_CENTER);
                 SelectObject(dc, of);
             } else if count() == 0 {
-                let big = crate::ui::font(44, 400, winrust_common::style::icon_face()) as HFONT;
+                let big = crate::ui::kept_font(44, 400, winrust_common::style::icon_face()) as HFONT;
                 SetBkMode(dc, TRANSPARENT as i32);
                 let mid = cr.bottom / 3;
                 let of = SelectObject(dc, big as _);
@@ -213,7 +209,6 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
                 let msg = if QUERY.with_borrow(|q| q.trim().is_empty()) { t!("Корзина пуста", "The Recycle Bin is empty", ja: "ごみ箱は空です", pt: "A Lixeira está vazia", zh: "回收站为空", es: "La Papelera de reciclaje está vacía", de: "Der Papierkorb ist leer", fr: "La Corbeille est vide", tr: "Geri Dönüşüm Kutusu boş", tw: "資源回收筒是空的", uk: "Кошик порожній") } else { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено") };
                 crate::ui::text(dc, msg, rc(0, mid + crate::ui::sc(16), cr.right, mid + crate::ui::sc(42)), pal.dim, DT_CENTER);
                 SelectObject(dc, of);
-                DeleteObject(big as _);
             }
             CDRF_DODEFAULT as isize
         }
@@ -237,9 +232,7 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
             }
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
-            let b = CreateSolidBrush(crate::ui::listbg());
-            FillRect(dc, &rc(0, r.top, cr.right, r.bottom), b);
-            DeleteObject(b as _);
+            crate::ui::fill_rect_solid(dc, &rc(0, r.top, cr.right, r.bottom), crate::ui::listbg());
             let sel = put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED != 0;
             let hot = crate::ui::row_hot() == i as isize;
             let focus = GetFocus() == list;
@@ -252,8 +245,13 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
             };
             if bg != crate::ui::listbg() { crate::ui::fill(dc, pill, bg, crate::ui::sc(10)); }
             if sel { crate::ui::fill(dc, rc(pill.left, pill.top + crate::ui::sc(8), pill.left + crate::ui::sc(3), pill.bottom - crate::ui::sc(8)), if focus { pal.accent } else { pal.dim }, crate::ui::sc(3)); }
-            let cw: Vec<i32> = (0..4).map(|k| put(list, LVM_GETCOLUMNWIDTH, k, 0) as i32).collect();
-            let x: Vec<i32> = (0..4).map(|k| r.left + cw[..k].iter().sum::<i32>()).collect();
+            let cw = [
+                put(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
+                put(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
+                put(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
+                put(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
+            ];
+            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2]];
             let himl = put(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
             let (mut iw, mut ih) = (0, 0);
             ImageList_GetIconSize(himl as _, &mut iw, &mut ih);

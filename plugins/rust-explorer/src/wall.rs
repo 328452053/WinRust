@@ -57,8 +57,31 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
         let src = LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE);
         if src.is_null() && own.iter().all(|m| m.1 == 0) { return 0; }
         let screen = GetDC(std::ptr::null_mut());
-        let dst = CreateCompatibleBitmap(screen, cw, ch);
         let (sdc, ddc) = (CreateCompatibleDC(screen), CreateCompatibleDC(screen));
+        let mut bi: BITMAPINFO = std::mem::zeroed();
+        bi.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: cw,
+            biHeight: -ch,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        };
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        let dst = if sdc.is_null() || ddc.is_null() {
+            std::ptr::null_mut()
+        } else {
+            CreateDIBSection(ddc, &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0)
+        };
+        if dst.is_null() {
+            if !sdc.is_null() { DeleteDC(sdc); }
+            if !ddc.is_null() { DeleteDC(ddc); }
+            ReleaseDC(std::ptr::null_mut(), screen);
+            if !src.is_null() { DeleteObject(src); }
+            for (_, own) in own { if own != 0 { DeleteObject(own as _); } }
+            return 0;
+        }
         let o2 = SelectObject(ddc, dst);
         PatBlt(ddc, 0, 0, cw, ch, BLACKNESS); // the gaps between monitors of different heights
         SetStretchBltMode(ddc, HALFTONE);
@@ -90,6 +113,14 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
             if own != 0 { DeleteObject(pic); }
         }
         SelectObject(ddc, o2);
+        // Flush queued GDI blits before writing DIB bits on the CPU, then pre-fill alpha once.
+        GdiFlush();
+        if !bits.is_null() && cw > 0 && ch > 0 {
+            if let Some(len) = (cw as usize).checked_mul(ch as usize) {
+                let px = std::slice::from_raw_parts_mut(bits as *mut u32, len);
+                for p in px { *p |= 0xFF00_0000; }
+            }
+        }
         DeleteDC(sdc); DeleteDC(ddc); ReleaseDC(std::ptr::null_mut(), screen);
         if !src.is_null() { DeleteObject(src); }
         dst as isize

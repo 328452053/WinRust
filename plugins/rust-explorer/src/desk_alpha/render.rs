@@ -87,14 +87,15 @@ unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[
     } else {
         let (bmp, bw, bh) = WALL.get();
         if bmp != 0 && bw > 0 && bh > 0 {
-            let mem = CreateCompatibleDC(surf.dc);
-            if !mem.is_null() {
-                let old = SelectObject(mem, bmp as HGDIOBJ);
-                BitBlt(surf.dc, x0, y0, x1 - x0, y1 - y0, mem, x0 + desk::list_offset().0, y0 + desk::list_offset().1, SRCCOPY);
-                SelectObject(mem, old); DeleteDC(mem);
+            struct WallDc(std::cell::Cell<isize>); impl Drop for WallDc { fn drop(&mut self) { let p = self.0.get(); if p != 0 { unsafe { DeleteDC(p as HDC); } } } }
+            thread_local! { static WALL_DC: WallDc = const { WallDc(std::cell::Cell::new(0)) }; }
+            let (ox, oy) = desk::list_offset();
+            if x0 + ox < 0 || y0 + oy < 0 || x1 + ox > bw || y1 + oy > bh {
+                let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);
+                for y in y0..y1 { buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize].fill(0xFF00_0000); }
             }
-            let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);
-            for y in y0..y1 { for px in &mut buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize] { *px |= 0xFF00_0000; } }
+            let mem = WALL_DC.with(|w| match w.0.get() as HDC { p if !p.is_null() => p, _ => { let p = CreateCompatibleDC(surf.dc); w.0.set(p as isize); p } });
+            if !mem.is_null() { let old = SelectObject(mem, bmp as HGDIOBJ); BitBlt(surf.dc, x0, y0, x1 - x0, y1 - y0, mem, x0 + ox, y0 + oy, SRCCOPY); SelectObject(mem, old); }
         } else {
             let bg = argb(255, GetSysColor(COLOR_BACKGROUND));
             let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);
@@ -294,7 +295,5 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     });
     }
     }
-    if (SURFACE_DIRTY.get() || RERENDER.replace(false)) && IsWindowVisible(list) != 0 {
-        request_render(list);
-    }
+    if (SURFACE_DIRTY.get() || RERENDER.replace(false)) && IsWindowVisible(list) != 0 { request_render(list); }
 }

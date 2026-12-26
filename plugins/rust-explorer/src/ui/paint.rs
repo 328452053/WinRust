@@ -20,23 +20,30 @@ pub(crate) unsafe fn fill(dc: HDC, r: RECT, c: u32, rad: i32) {
     winrust_common::style::finish(dc, r, c, rad);
 }
 
+/// Fast flat rectangle fill using the stock DC_BRUSH (no CreateSolidBrush / DeleteObject churn).
+pub(crate) unsafe fn fill_rect_solid(dc: HDC, r: &RECT, c: u32) {
+    let prev = SetDCBrushColor(dc, c);
+    FillRect(dc, r, GetStockObject(DC_BRUSH) as HBRUSH);
+    SetDCBrushColor(dc, prev);
+}
+
 unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     let rad = if winrust_common::style::style().square() { 0 } else { rad };
     use windows_sys::Win32::Graphics::GdiPlus::*;
     let (wd, ht) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if wd <= 0.0 || ht <= 0.0 { return; }
+    if rad <= 0 {
+        fill_rect_solid(dc, &r, c);
+        return;
+    }
     let mut g: *mut GpGraphics = ptr::null_mut();
-    if rad <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        let b = CreateSolidBrush(c);
-        if rad <= 0 {
-            FillRect(dc, &r, b);
-        } else {
-            let (ob, op) = (SelectObject(dc, b), SelectObject(dc, GetStockObject(NULL_PEN)));
-            RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
-            SelectObject(dc, ob);
-            SelectObject(dc, op);
-        }
-        DeleteObject(b);
+    if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+        let prev = SetDCBrushColor(dc, c);
+        let (ob, op) = (SelectObject(dc, GetStockObject(DC_BRUSH)), SelectObject(dc, GetStockObject(NULL_PEN)));
+        RoundRect(dc, r.left, r.top, r.right + 1, r.bottom + 1, rad, rad);
+        SelectObject(dc, ob);
+        SelectObject(dc, op);
+        SetDCBrushColor(dc, prev);
         return;
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -49,17 +56,29 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     GdipAddPathArc(path, x + wd - d, y + ht - d, d, d, 0.0, 90.0);
     GdipAddPathArc(path, x, y + ht - d, d, d, 90.0, 90.0);
     GdipClosePathFigure(path);
-    let mut br: *mut GpSolidFill = ptr::null_mut();
-    GdipCreateSolidFill(0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255), &mut br); // COLORREF -> ARGB
-    GdipFillPath(g, br as *mut GpBrush, path);
-    GdipDeleteBrush(br as *mut GpBrush);
+    let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> ARGB
+    struct SolidBr(Cell<*mut GpSolidFill>);
+    impl Drop for SolidBr { fn drop(&mut self) { let p = self.0.get(); if !p.is_null() { unsafe { GdipDeleteBrush(p as *mut GpBrush); } } } }
+    thread_local! { static SOLID_BR: SolidBr = const { SolidBr(Cell::new(ptr::null_mut())) }; }
+    let mut br = SOLID_BR.with(|b| b.0.get());
+    if br.is_null() {
+        if GdipCreateSolidFill(argb, &mut br) == 0 && !br.is_null() { SOLID_BR.with(|b| b.0.set(br)); }
+    } else {
+        GdipSetSolidFillColor(br, argb);
+    }
+    if !br.is_null() { GdipFillPath(g, br as *mut GpBrush, path); }
     GdipDeletePath(path);
     GdipDeleteGraphics(g);
 }
 
 pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
     SetTextColor(dc, c);
-    DrawTextW(dc, w(s).as_ptr(), -1, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    thread_local! { static WIDE: RefCell<Vec<u16>> = RefCell::new(Vec::with_capacity(128)); }
+    WIDE.with_borrow_mut(|buf| {
+        buf.clear();
+        buf.extend(s.encode_utf16());
+        DrawTextW(dc, buf.as_ptr(), buf.len() as i32, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    });
 }
 
 /// The colour of an error: a red that reads on a light and on a dark window.
@@ -88,9 +107,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    let bg = CreateSolidBrush(pal().bg);
-    FillRect(dc, &cr, bg);
-    DeleteObject(bg);
+    fill_rect_solid(dc, &cr, pal().bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());

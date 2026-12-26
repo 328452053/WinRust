@@ -110,17 +110,14 @@ pub(crate) unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
 /// a hairline underneath and the soft hover tint; the chevron and title sit exactly like the details view's rows.
 pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool) {
     let bg = listbg();
-    let b = CreateSolidBrush(bg);
-    FillRect(dc, &area, b);
-    DeleteObject(b);
+    fill_rect_solid(dc, &area, bg);
     if hot { fill(dc, area, mix(bg, pal().text, 0.055), 0); }
     SetBkMode(dc, TRANSPARENT as i32);
     let x0 = area.left + sc(14);
-    let glyph = font(11, 400, winrust_common::style::icon_face()) as HFONT;
+    let glyph = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let ofg = SelectObject(dc, glyph);
     text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7).min((area.bottom - area.top - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
     SelectObject(dc, ofg);
-    DeleteObject(glyph);
     let of = SelectObject(dc, list_fonts().0 as HFONT);
     text(dc, title, rc(x0 + sc(20), area.top + sc(8).min((area.bottom - area.top - sc(22)).max(0)), area.right, area.bottom), pal().accent, DT_LEFT);
     SelectObject(dc, of);
