@@ -270,6 +270,13 @@ pub(super) fn page_buttons(p: Page) -> Vec<(Btn, &'static str, char)> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_tip_of_a_cut_cell_has_an_end() {
+        assert_eq!(super::mouse::tip_text("conhost.exe --headless"), "conhost.exe --headless");
+        assert_eq!(super::mouse::tip_text(&"é".repeat(600)), "é".repeat(600));
+        assert_eq!(super::mouse::tip_text(&"é".repeat(601)), "é".repeat(600) + "…");
+    }
+
+    #[test]
     fn buttons_are_grey_where_there_is_nothing_to_do() {
         use super::{mouse::applies, *};
         let mut d = Data::new(store::Settings::default());

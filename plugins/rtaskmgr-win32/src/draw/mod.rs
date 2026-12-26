@@ -14,6 +14,7 @@ mod table;
 #[cfg(test)]
 pub use perf_names::conn_name;
 pub use perf_items::perf_items_for;
+pub use table::name_x;
 pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, perf_metrics, tile_cols};
 use perf_layout::mem_dimm_facts;
 pub use perf_view::{GLayout, GraphSpec};

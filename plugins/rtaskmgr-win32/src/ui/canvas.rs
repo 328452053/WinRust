@@ -96,20 +96,20 @@ impl<'a> G<'a> {
         self.text_in(r, s, f, c, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS)
     }
 
-    /// Высота текста с переносом по словам при заданной ширине.
+    /// Высота текста с переносом по словам при заданной ширине; слово длиннее строки (путь) тоже переносится.
     pub fn wrap_h(&self, s: &str, f: Font, w: i32) -> i32 {
         let ws: Vec<u16> = s.encode_utf16().collect();
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
             let mut rc = RECT { left: 0, top: 0, right: w.max(10), bottom: 0 };
-            DrawTextW(self.dc, ws.as_ptr(), ws.len() as i32, &mut rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+            DrawTextW(self.dc, ws.as_ptr(), ws.len() as i32, &mut rc, DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
             SelectObject(self.dc, old);
             rc.bottom
         }
     }
 
     pub fn text_wrapped(&self, r: R, s: &str, f: Font, c: Rgb) {
-        self.text_in(r, s, f, c, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        self.text_in(r, s, f, c, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL);
     }
 
     pub fn text_w(&self, s: &str, f: Font) -> i32 {

@@ -1,6 +1,17 @@
 use crate::{app::*, data::*, model::*, ui::*};
 use super::{NAV_W, ROW_H, agg_text, agg_value, draw_vbar};
 
+fn has_icon(page: Page, row: &Row) -> bool {
+    row.icon_path.is_some() || page == Page::Processes || (page == Page::Users && row.depth > 0)
+}
+
+/// Where the text of the first column starts, from the left edge of its cell: after the arrow of a group and the icon.
+pub fn name_x(g: &G, page: Page, row: &Row) -> i32 {
+    let arrow = if matches!(page, Page::Processes | Page::Users) { g.px(18.0) } else { 0 };
+    let icon = if has_icon(page, row) { g.px(16.0) + g.px(8.0) } else { 0 };
+    g.px(8.0) + g.px(4.0) + row.depth as i32 * g.px(22.0) + arrow + icon
+}
+
 impl App {
     // ---------------- боковая панель ----------------
     pub fn draw_nav(&self, g: &G, ui: &Ui, lay: &Lay) {
@@ -158,13 +169,12 @@ impl App {
                         }
                         x += g.px(18.0);
                     }
-                    if row.icon_path.is_some() || page == Page::Processes || (page == Page::Users && row.depth > 0) {
+                    if has_icon(page, row) {
                         let sz = g.px(16.0);
                         let ico = row.icon_path.as_deref().and_then(|p| d.res.get(p)).map_or(0, |r| r.icon);
                         g.icon(if ico != 0 { ico } else { d.res.generic_icon }, x, y + (row_h - sz) / 2, sz);
-                        x += sz + g.px(8.0);
                     }
-                    g.text(R::new(x, y, inner.r, y + row_h), text, Font::Ui, th.text);
+                    g.text(R::new(cell.l + name_x(g, page, row), y, inner.r, y + row_h), text, Font::Ui, th.text);
                 } else if page == Page::Processes && ci == cols.len() - 1 && row.sev > 0 {
                     let col = match row.sev {
                         3 => th.bad,
