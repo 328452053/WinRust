@@ -37,17 +37,21 @@ impl App {
                     MI::Sep,
                     MI::Item(t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"), Act::OpenDir),
                     MI::Item(t!("Копировать командную строку", "Copy command line", ja: "コマンド ラインをコピー", pt: "Copiar linha de comando", zh: "复制命令行", es: "Copiar línea de comandos", de: "Befehlszeile kopieren", fr: "Copier la ligne de commande", tr: "Komut satırını kopyala", tw: "複製命令列", uk: "Копіювати командний рядок"), Act::CopyCmd),
+                    MI::Item(t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", ko: "속성", uk: "Властивості"), Act::Properties),
                     MI::Sep,
                     MI::Item(t!("Правило: понижать приоритет при ЦП > 25% дольше 60 с", "Rule: lower priority when CPU > 25% for over 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら優先度を下げる", pt: "Regra: reduzir a prioridade quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时降低优先级", es: "Regla: bajar la prioridad si la CPU supera el 25% durante más de 60 s", de: "Regel: Priorität senken, wenn CPU > 25 % länger als 60 s", fr: "Règle : réduire la priorité si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa önceliği düşür", tw: "規則：當 CPU > 25% 持續超過 60 秒時降低優先順序", uk: "Правило: знижувати пріоритет, якщо ЦП > 25% довше 60 с"), Act::RuleLower),
                     MI::Item(t!("Правило: уведомлять при ЦП > 25% дольше 60 с", "Rule: notify when CPU > 25% for over 60 s", ja: "ルール: CPU が 60 秒を超えて 25% を超えたら通知する", pt: "Regra: avisar quando a CPU > 25% por mais de 60 s", zh: "规则：CPU 超过 25% 持续 60 秒以上时通知", es: "Regla: avisar si la CPU supera el 25% durante más de 60 s", de: "Regel: benachrichtigen, wenn CPU > 25 % länger als 60 s", fr: "Règle : avertir si le processeur dépasse 25 % pendant plus de 60 s", tr: "Kural: CPU 60 saniyeden uzun süre %25'i aşarsa bildir", tw: "規則：當 CPU > 25% 持續超過 60 秒時通知", uk: "Правило: сповіщати, якщо ЦП > 25% довше 60 с"), Act::RuleNotify),
                 ]);
+                if page != Page::Details {
+                    v.insert(v.iter().rposition(|m| matches!(m, MI::Item(_, Act::OpenDir))).unwrap_or(0), details(true));
+                }
                 if self.selected_row().is_some_and(|r| priority_rule_name(&self.data.borrow().procs, &r.pids).is_some()) {
                     v.push(priority_rule_menu());
                 }
                 v
             }
-            Page::Services => vec![act(t!("Запустить службу", "Start service", ja: "サービスを開始", pt: "Iniciar serviço", zh: "启动服务", es: "Iniciar servicio", de: "Dienst starten", fr: "Démarrer le service", tr: "Hizmeti başlat", tw: "啟動服務", uk: "Запустити службу"), Act::SvcStart, Btn::SvcStart), act(t!("Остановить службу", "Stop service", ja: "サービスを停止", pt: "Parar serviço", zh: "停止服务", es: "Detener servicio", de: "Dienst beenden", fr: "Arrêter le service", tr: "Hizmeti durdur", tw: "停止服務", uk: "Зупинити службу"), Act::SvcStop, Btn::SvcStop)],
-            Page::Startup => vec![act(t!("Включить", "Enable", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), Act::StartEnable, Btn::StartEnable), act(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), Act::StartDisable, Btn::StartDisable), MI::Sep, MI::Item(t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"), Act::OpenDir)],
+            Page::Services => vec![act(t!("Запустить службу", "Start service", ja: "サービスを開始", pt: "Iniciar serviço", zh: "启动服务", es: "Iniciar servicio", de: "Dienst starten", fr: "Démarrer le service", tr: "Hizmeti başlat", tw: "啟動服務", uk: "Запустити службу"), Act::SvcStart, Btn::SvcStart), act(t!("Остановить службу", "Stop service", ja: "サービスを停止", pt: "Parar serviço", zh: "停止服务", es: "Detener servicio", de: "Dienst beenden", fr: "Arrêter le service", tr: "Hizmeti durdur", tw: "停止服務", uk: "Зупинити службу"), Act::SvcStop, Btn::SvcStop), MI::Sep, details(self.selected_row().is_some_and(|r| r.pids != [0]))],
+            Page::Startup => vec![act(t!("Включить", "Enable", ja: "有効にする", pt: "Ativar", zh: "启用", es: "Habilitar", de: "Aktivieren", fr: "Activer", tr: "Etkinleştir", tw: "啟用", uk: "Увімкнути"), Act::StartEnable, Btn::StartEnable), act(t!("Отключить", "Disable", ja: "無効にする", pt: "Desativar", zh: "禁用", es: "Deshabilitar", de: "Deaktivieren", fr: "Désactiver", tr: "Devre dışı bırak", tw: "停用", uk: "Вимкнути"), Act::StartDisable, Btn::StartDisable), MI::Sep, MI::Item(t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу"), Act::OpenDir), MI::Item(t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", ko: "속성", uk: "Властивості"), Act::Properties)],
             Page::Rules => {
                 let rule = self.selected_row().and_then(|r| r.key.parse::<usize>().ok())
                     .and_then(|i| self.data.borrow().rules.get(i).cloned());
@@ -162,6 +166,12 @@ impl App {
     }
 
     // ================= действия =================
+}
+
+/// Grey for a service that is not running.
+fn details(running: bool) -> MI {
+    let text = t!("Перейти к подробностям", "Go to details", ja: "詳細の表示", pt: "Ir para detalhes", zh: "转到详细信息", es: "Ir a detalles", de: "Zu Details wechseln", fr: "Accéder aux détails", tr: "Ayrıntılara git", tw: "移至詳細資料", ko: "세부 정보로 이동", uk: "Перейти до подробиць");
+    if running { MI::Item(text, Act::Details) } else { MI::Dim(text) }
 }
 
 fn build_menu(items: &[MI], acts: &mut Vec<Act>) -> HMENU {

@@ -54,6 +54,16 @@ impl App {
         }
     }
 
+    /// Selects the first of these processes on the Details page, in the middle of the list.
+    pub(super) fn go_details(&self, pids: &[u32]) {
+        let area = self.ui.borrow().lay.as_ref().map_or(0.0, |l| l.rows_area.h() as f64);
+        let Some(pid) = pids.iter().copied().find(|&p| p != 0) else { return };
+        self.go_page(Page::Details);
+        let Some(t) = self.ui.borrow().rows.iter().position(|r| r.pids == [pid]) else { return };
+        self.select_row(t);
+        self.ui.borrow_mut().scroll = t as f64 * (ROW_H * self.scale).round() - area / 2.0; // the next painting keeps it within the list
+    }
+
     /// Keys that mean the same on every page. True: done with.
     pub(super) fn window_key(&self, vk: u32, mods: u32) -> bool {
         if self.ui.borrow().run {

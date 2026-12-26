@@ -68,12 +68,12 @@ impl App {
                 report(if on { t!("Режим эффективности включён", "Efficiency mode on", ja: "効率モードをオンにしました", pt: "Modo de eficiência ligado", zh: "能效模式已开启", es: "Modo de eficiencia activado", de: "Effizienzmodus an", fr: "Mode d’efficacité activé", tr: "Verimlilik modu açık", tw: "已開啟效率模式", uk: "Режим ефективності увімкнено") } else { t!("Режим эффективности выключен", "Efficiency mode off", ja: "効率モードをオフにしました", pt: "Modo de eficiência desligado", zh: "能效模式已关闭", es: "Modo de eficiencia desactivado", de: "Effizienzmodus aus", fr: "Mode d’efficacité désactivé", tr: "Verimlilik modu kapalı", tw: "已關閉效率模式", uk: "Режим ефективності вимкнено") }, ok.len());
             }
             Act::Affinity(half) => report(t!("Привязка к ядрам", "Core affinity", ja: "コア アフィニティ", pt: "Afinidade de núcleos", zh: "CPU 相关性", es: "Afinidad de núcleos", de: "Kernaffinität", fr: "Affinité des cœurs", tr: "Çekirdek ataması", tw: "核心親和性", uk: "Прив'язка до ядер"), pids.iter().filter(|&&p| sys::set_affinity(p, half)).count()),
-            Act::OpenDir => {
+            Act::OpenDir | Act::Properties => {
                 let d = self.data.borrow();
                 let path = pids.iter().find_map(|&p| d.procs.iter().find(|x| x.pid == p).and_then(|x| x.exe.clone()));
                 drop(d);
                 match path {
-                    Some(p) => winrust_common::reveal(&p.replace("\\..\\", "\\")),
+                    Some(p) => (if act == Act::OpenDir { winrust_common::reveal } else { sys::properties })(&p.replace("\\..\\", "\\")),
                     None => self.toast(t!("Путь к файлу недоступен (системный или защищённый процесс)", "File path unavailable (system or protected process)", ja: "ファイルのパスを取得できません (システムまたは保護されたプロセス)", pt: "Caminho do arquivo indisponível (processo do sistema ou protegido)", zh: "无法获取文件路径（系统进程或受保护进程）", es: "Ruta del archivo no disponible (proceso del sistema o protegido)", de: "Dateipfad nicht verfügbar (System- oder geschützter Prozess)", fr: "Chemin du fichier indisponible (processus système ou protégé)", tr: "Dosya yolu yok (sistem veya korumalı işlem)", tw: "無法取得檔案路徑（系統或受保護的處理程序）", uk: "Шлях до файлу недоступний (системний або захищений процес)")),
                 }
             }
@@ -138,8 +138,8 @@ impl App {
         let on = match act {
             Act::StartEnable => true,
             Act::StartDisable => false,
-            Act::OpenDir => {
-                if let Some(p) = &row.icon_path { winrust_common::reveal(p); }
+            Act::OpenDir | Act::Properties => {
+                if let Some(p) = &row.icon_path { if act == Act::OpenDir { winrust_common::reveal(p) } else { sys::properties(p) } }
                 return;
             }
             _ => return,

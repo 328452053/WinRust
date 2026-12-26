@@ -52,6 +52,19 @@ pub fn relaunch_as_admin(args: &str) -> bool {
     unsafe { winapi::um::shellapi::ShellExecuteW(null_mut(), verb.as_ptr(), path.as_ptr(), params.as_ptr(), std::ptr::null(), 1) as usize > 32 }
 }
 
+/// The Properties window of a file.
+pub fn properties(path: &str) {
+    use winapi::um::{shellapi::{SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW}, winuser::SW_SHOW};
+    let (verb, file) = (wide("properties"), wide(path));
+    unsafe {
+        let mut i: SHELLEXECUTEINFOW = std::mem::zeroed();
+        i.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        i.fMask = SEE_MASK_INVOKEIDLIST;
+        (i.lpVerb, i.lpFile, i.nShow) = (verb.as_ptr(), file.as_ptr(), SW_SHOW);
+        ShellExecuteExW(&mut i);
+    }
+}
+
 // ---------- системный диспетчер задач ----------
 
 /// Запуск через IFEO: Windows передаёт первым аргументом путь к taskmgr.exe, дальше — его собственные аргументы

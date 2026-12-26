@@ -141,6 +141,9 @@ impl App {
         if act == Act::Toggle {
             return self.toggle_expand(&row.key);
         }
+        if act == Act::Details {
+            return self.go_details(&row.pids);
+        }
         match page {
             Page::Services => return self.act_service(&row, act),
             Page::Startup => return self.act_startup(&row, act),

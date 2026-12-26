@@ -151,6 +151,8 @@ pub enum Act {
     Affinity(bool),
     OpenDir,
     CopyCmd,
+    Properties,
+    Details,
     RuleLower,
     RuleNotify,
     RulePriority(u32),
