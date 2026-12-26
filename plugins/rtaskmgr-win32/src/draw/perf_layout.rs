@@ -172,6 +172,8 @@ pub struct PerfItem<'a> {
     /// Что рисовать в миниатюре слева, когда это не первый график (ЦП по логическим процессорам).
     pub thumb: Option<Vec<(&'a VecDeque<f32>, Rgb)>>,
     pub composition: Option<(String, Vec<(f32, Rgb)>)>,
+    /// Компактная легенда в шапке сетки графиков (P / E / LP-E ядра гибридного ЦП).
+    pub legend: Vec<(Rgb, &'static str)>,
 }
 
 

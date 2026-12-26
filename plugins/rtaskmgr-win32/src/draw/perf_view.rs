@@ -20,7 +20,7 @@ impl App {
             }
             let pad = g.px(10.0).min(r.h() / 7);
             let thumb = R::new(r.l + g.px(10.0), r.t + pad, r.l + g.px(10.0) + g.px(72.0), r.b - pad);
-            buffers.draw(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false);
+            buffers.draw(g, thumb, it.thumb.as_deref().unwrap_or(&it.graphs[0].series), None, it.graphs[0].ymax, false, None);
             let tx = thumb.r + g.px(10.0);
             let details: Vec<&str> = [it.line1.as_str(), &it.line2].into_iter().filter(|s| !s.is_empty()).collect();
             let lines = item_lines(r.h(), g.s, details.len());
@@ -113,7 +113,7 @@ impl App {
             let (lbl_r, rhs_l) = split_header(rr.l, rr.r, g.text_w(&gs.label, Font::Small) + g.px(4.0), g.text_w(&gs.right, Font::Small) + g.px(4.0), g.px(8.0));
             g.text(R::new(rr.l, rr.t, lbl_r, rr.t + lab), &gs.label, Font::Small, g.th.dim);
             g.text_right(R::new(rhs_l, rr.t, rr.r, rr.t + lab), &gs.right, Font::Small, g.th.dim);
-            buffers.draw(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.shade, gs.ymax, true);
+            buffers.draw(g, R::new(rr.l, rr.t + lab + g.px(2.0), rr.r, rr.b), &gs.series, gs.shade, gs.ymax, true, gs.tag);
         };
         match it.layout {
             GLayout::Single => one(&it.graphs[0], r),
@@ -139,9 +139,27 @@ impl App {
                 let head = it.graphs.first();
                 let left_s = head.map_or("", |h| h.label.as_str());
                 let right_s = head.map_or("", |h| h.right.as_str());
-                let (lbl_r, rhs_l) = split_header(r.l, r.r, g.text_w(left_s, Font::Small) + g.px(4.0), g.text_w(right_s, Font::Small) + g.px(4.0), g.px(8.0));
+                let left_w = g.text_w(left_s, Font::Small) + g.px(4.0);
+                let right_w = g.text_w(right_s, Font::Small) + g.px(4.0);
+                let (lbl_r, rhs_l) = split_header(r.l, r.r, left_w, right_w, g.px(8.0));
                 g.text(R::new(r.l, r.t, lbl_r, r.t + lab), left_s, Font::Small, g.th.dim);
                 g.text_right(R::new(rhs_l, r.t, r.r, r.t + lab), right_s, Font::Small, g.th.dim);
+                if !it.legend.is_empty() {
+                    let mut x = r.l + left_w + g.px(12.0);
+                    let max_x = rhs_l - g.px(8.0);
+                    let sw = g.px(8.0).max(4);
+                    let sw_y = r.t + (lab - sw) / 2;
+                    for &(color, text) in &it.legend {
+                        if x + sw + g.px(4.0) + g.px(18.0) > max_x {
+                            break;
+                        }
+                        g.fill(R::new(x, sw_y, x + sw, sw_y + sw), color);
+                        let tx = x + sw + g.px(4.0);
+                        let tr = (tx + g.text_w(text, Font::Small) + g.px(2.0)).min(max_x);
+                        g.text(R::new(tx, r.t, tr, r.t + lab), text, Font::Small, g.th.dim);
+                        x = tr + g.px(12.0);
+                    }
+                }
                 let area = R::new(r.l, r.t + lab + g.px(2.0), r.r, r.b);
                 let n = it.graphs.len() as i32;
                 let tgap = g.px(4.0);
@@ -150,7 +168,7 @@ impl App {
                 let (cw, ch) = ((area.w() - tgap * (cols - 1)) / cols, (area.h() - tgap * (rows - 1)) / rows);
                 for (i, gs) in it.graphs.iter().enumerate() {
                     let (cx, cy) = (area.l + (i as i32 % cols) * (cw + tgap), area.t + (i as i32 / cols) * (ch + tgap));
-                    buffers.draw(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.shade, gs.ymax, false);
+                    buffers.draw(g, R::new(cx, cy, cx + cw, cy + ch), &gs.series, gs.shade, gs.ymax, false, gs.tag);
                 }
             }
         }
@@ -167,6 +185,8 @@ pub struct GraphSpec<'a> {
     /// Слой одной заливкой под линиями: время ядра у ЦП («Показать время ядра»).
     pub shade: Option<(&'a VecDeque<f32>, Rgb)>,
     pub ymax: f32,
+    /// Необязательная метка типа ядра в левом верхнем углу плитки («P», «E», «LP»).
+    pub tag: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

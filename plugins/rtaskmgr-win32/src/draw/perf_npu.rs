@@ -9,7 +9,7 @@ pub(super) fn item(d: &Data, i: usize, color: Rgb, full: bool) -> PerfItem<'_> {
     let title = format!("NPU {}", d.gpus[..i].iter().filter(|g| g.adapter.npu).count());
     let usage = t!("Использование", "Utilization", ja: "使用率", pt: "Utilização", zh: "利用率", es: "Uso", de: "Auslastung", fr: "Utilisation", tr: "Kullanım", tw: "使用率", ko: "사용률", uk: "Використання");
     let memory = t!("Общая память", "Shared memory", ja: "共有メモリ", pt: "Memória compartilhada", zh: "共享内存", es: "Memoria compartida", de: "Gemeinsam genutzter Speicher", fr: "Mémoire partagée", tr: "Paylaşılan bellek", tw: "共用記憶體", ko: "공유 메모리", uk: "Спільна пам'ять");
-    let graph = |label: &str, right: String, q, ymax| GraphSpec { label: label.into(), right, series: vec![(q, color)], shade: None, ymax };
+    let graph = |label: &str, right: String, q, ymax| GraphSpec { label: label.into(), right, series: vec![(q, color)], shade: None, ymax, tag: None };
     let dash = |s: &str| if s.is_empty() { "—".to_string() } else { s.to_string() };
     PerfItem {
         kind: PerfKind::Gpu(i),
@@ -29,5 +29,6 @@ pub(super) fn item(d: &Data, i: usize, color: Rgb, full: bool) -> PerfItem<'_> {
         ] },
         thumb: None,
         composition: None,
+        legend: vec![],
     }
 }

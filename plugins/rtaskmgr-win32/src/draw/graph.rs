@@ -41,7 +41,9 @@ impl GraphBuffers {
 
     /// График: сетка, заливка под линией и сама линия; самое новое значение — справа.
     /// `shade` — слой одной заливкой, без линии (время ядра): рисуется поверх заливок рядов, но под их линиями.
-    pub(super) fn draw(&mut self, g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool) {
+    /// `tag` — метка типа ядра («P», «E», «LP») в левом верхнем углу плитки и тонкая акцентная полоска сверху.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw(&mut self, g: &G, r: R, series: &[(&VecDeque<f32>, Rgb)], shade: Option<(&VecDeque<f32>, Rgb)>, ymax: f32, grid: bool, tag: Option<&str>) {
         let th = g.th;
         g.fill(r, th.bg.lerp(if th.dark { Rgb(0, 0, 0) } else { Rgb(255, 255, 255) }, 0.12));
         if grid {
@@ -67,6 +69,22 @@ impl GraphBuffers {
             }
         });
         let first = series.first().map_or(th.border, |s| s.1);
+        if let Some(tag) = tag {
+            let bar = g.px(2.0).max(2);
+            if r.w() > 4 && r.h() > bar + 2 {
+                g.fill(R::new(r.l + 1, r.t + 1, r.r - 1, r.t + 1 + bar), first);
+            }
+            if r.w() >= g.px(32.0) && r.h() >= g.px(26.0) {
+                let pad_x = g.px(4.0);
+                let pad_y = g.px(3.0) + bar;
+                let bw = g.text_w(tag, Font::Small) + g.px(6.0);
+                let bh = g.px(14.0);
+                let badge = R::new(r.l + pad_x, r.t + pad_y, (r.l + pad_x + bw).min(r.r - g.px(2.0)), (r.t + pad_y + bh).min(r.b - g.px(2.0)));
+                let bg = th.bg.lerp(first, if th.dark { 0.22 } else { 0.14 });
+                g.fill(badge, bg);
+                g.text_center(badge, tag, Font::Small, first.readable_on(bg, th.text));
+            }
+        }
         g.frame(r, th.bg.lerp(first, 0.75));
     }
 }
