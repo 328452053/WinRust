@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use ui::has_invalid_name_chars;
 
 mod dialog;
+mod layout;
 mod plan;
 mod steps;
 use plan::{Item, key, name_of};
