@@ -56,7 +56,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shor
         let m = CreatePopupMenu();
         let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
         let reuse = |id: u32, glyph: &'static str| if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label) };
-        if single || paths.iter().all(|p| p.is_file()) {
+        if paths.len() <= MOST || paths.iter().all(|p| p.is_file()) {
             add(MENU_OPEN, "\u{E8E5}", open_label());
         }
         // the short menu lacked what Windows' own offers on programs and scripts (#1376)
@@ -210,7 +210,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
     };
     match picked {
-        Ok(sh::MenuChoice::Custom(MENU_OPEN)) => for p in paths { unsafe { activate(h, p.clone(), p.is_dir()) } },
+        Ok(sh::MenuChoice::Custom(MENU_OPEN)) => unsafe { open_all(h, paths.iter().map(|p| (p.clone(), p.is_dir())).collect(), false) },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => run_verb(h, &paths[0], "runas"),

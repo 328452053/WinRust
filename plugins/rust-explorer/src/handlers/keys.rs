@@ -212,6 +212,12 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             0x41 => {
                 unsafe { ui::checks::mark_all(list, true) };
+                // without a row in focus, as in a folder just opened, the list does not report Enter
+                if put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize) < 0 {
+                    let mut it: LVITEMW = unsafe { std::mem::zeroed() };
+                    (it.stateMask, it.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
+                    if let Some(i) = rename_row(list) { put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize); }
+                }
                 return true;
             }
             0x56 if !this_pc(&dir) => {
