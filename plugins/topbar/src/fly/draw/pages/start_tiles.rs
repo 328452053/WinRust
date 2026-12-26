@@ -133,12 +133,12 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = if let Some(Act::Power(p)) = over {
         match p {
-            0 => t!("Блокировка", "Lock", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定", uk: "Блокування"),
-            1 => t!("Сон", "Sleep", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠", uk: "Сон"),
-            2 => t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", uk: "Перезавантаження"),
-            3 => t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機", uk: "Завершити роботу"),
-            5 => t!("Выход", "Sign out", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", de: "Abmelden", fr: "Se déconnecter", tr: "Oturumu kapat", tw: "登出", uk: "Вихід"),
-            _ => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Mettre en veille prolongée", tr: "Hazırda beklet", tw: "休眠", uk: "Гібернація"),
+            0 => t!("Блокировка", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁屏", es: "Bloquear", de: "Sperren", fr: "Verrouiller", tr: "Kilitle", tw: "鎖定", uk: "Блокування"),
+            1 => t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", de: "Energie sparen", fr: "Veille", tr: "Uyku", tw: "睡眠", uk: "Сон"),
+            2 => t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", uk: "Перезавантаження"),
+            3 => t!("Завершение работы", "Shut down", ar: "إيقاف التشغيل", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Kapat", tw: "關機", uk: "Завершити роботу"),
+            5 => t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", de: "Abmelden", fr: "Se déconnecter", tr: "Oturumu kapat", tw: "登出", uk: "Вихід"),
+            _ => t!("Гибернация", "Hibernate", ar: "الإسبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Mettre en veille prolongée", tr: "Hazırda beklet", tw: "休眠", uk: "Гібернація"),
         }.to_string()
     } else {
         match CONFIRM.get() {

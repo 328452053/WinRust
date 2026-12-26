@@ -47,12 +47,12 @@ pub fn clean_temp(done: impl FnOnce(String) + Send + 'static) {
     std::thread::spawn(move || {
         let (b, n) = clean_dir(&temp_dir(), TEMP_AGE);
         TEMP_BYTES.store(dir_bytes(&temp_dir(), TEMP_AGE), Relaxed);
-        done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", n, crate::power::size(b)));
+        done(tf!("Удалено файлов: {} ({})", "Files deleted: {} ({})", ar: "الملفات المحذوفة: {} ({})", ja: "削除したファイル: {} ({})", pt: "Arquivos excluídos: {} ({})", zh: "已删除文件：{}（{}）", es: "Archivos eliminados: {} ({})", de: "Gelöschte Dateien: {} ({})", fr: "Fichiers supprimés : {} ({})", tr: "Silinen dosyalar: {} ({})", tw: "已刪除檔案：{}（{}）", uk: "Видалено файлів: {} ({})", n, crate::power::size(b)));
     });
 }
 
 fn measuring_text() -> String {
-    t!("считаю…", "measuring…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…").into()
+    t!("считаю…", "measuring…", ar: "جارٍ القياس…", ja: "測定中…", pt: "medindo…", zh: "正在计算…", es: "midiendo…", de: "wird gemessen …", fr: "mesure…", tr: "ölçülüyor…", tw: "正在計算…", uk: "обчислюю…").into()
 }
 
 pub fn temp_text() -> String {
@@ -94,7 +94,7 @@ pub fn measure_bin(done: impl FnOnce() + Send + 'static) {
 pub(super) fn format_bin(raw: u64) -> String {
     match raw {
         BIN_UNSET | BIN_BUSY => measuring_text(),
-        0 => t!("пуста", "empty", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня").into(),
+        0 => t!("пуста", "empty", ar: "فارغ", ja: "空", pt: "vazia", zh: "空", es: "vacía", de: "leer", fr: "vide", tr: "boş", tw: "空白", uk: "порожня").into(),
         b => crate::power::size(b),
     }
 }

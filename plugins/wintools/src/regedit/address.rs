@@ -57,7 +57,7 @@ fn enter(edit: HWND) {
     // a key that may not be read still opens the tree as far as it goes
     match path.filter(|p| !matches!(open(p, KEY_QUERY_VALUE), Err(ERROR_FILE_NOT_FOUND))) {
         Some(path) => go_to(&path, None),
-        None => info(unsafe { GetParent(edit) }, &tf!("Такого раздела нет:\n{}", "There is no such key:\n{}", ja: "このキーはありません:\n{}", pt: "Essa chave não existe:\n{}", zh: "没有此项:\n{}", tw: "沒有此機碼：\n{}", uk: "Такого розділу немає:\n{}", es: "No existe esa clave:\n{}", fr: "Cette clé n’existe pas :\n{}", de: "Diesen Schlüssel gibt es nicht:\n{}", tr: "Böyle bir anahtar yok:\n{}", typed.trim())),
+        None => info(unsafe { GetParent(edit) }, &tf!("Такого раздела нет:\n{}", "There is no such key:\n{}", ar: "لا يوجد مفتاح كهذا:\n{}", ja: "このキーはありません:\n{}", pt: "Essa chave não existe:\n{}", zh: "没有此项:\n{}", tw: "沒有此機碼：\n{}", uk: "Такого розділу немає:\n{}", es: "No existe esa clave:\n{}", fr: "Cette clé n’existe pas :\n{}", de: "Diesen Schlüssel gibt es nicht:\n{}", tr: "Böyle bir anahtar yok:\n{}", typed.trim())),
     }
 }
 

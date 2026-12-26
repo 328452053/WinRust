@@ -169,7 +169,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     }
                     let tl = inner.left + p(34);
                     ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
-                    let sub = if busy { t!("Подключение…", "Connecting…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…").into() } else { note.clone() };
+                    let sub = if busy { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…").into() } else { note.clone() };
                     ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy || nw.connected { t.accent } else { t.dim }, DT_LEFT);
                     if nw.connected {
                         ink.icon(13.0, "\u{E73E}", inner, t.accent, DT_RIGHT);
@@ -187,14 +187,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         inner.left += sz + p(12);
                     }
                     let armed = a.armed.as_deref() == Some(label.as_str());
-                    let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
+                    let value = if armed { t!("Нажмите ещё раз", "Click again", ar: "انقر مرة أخرى", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
                     let avail = (inner.right - inner.left - p(38)).max(0);
                     let vw = text_width(mem, body, &value).min(avail / 2);
                     let lw = text_width(mem, body, label).min((avail - vw).max(avail / 2));
                     let lr = RECT { right: if hint.is_some() { (inner.right - p(28) - vw).max(inner.left + lw) } else { inner.left + lw }, ..inner };
                     row_label(ink, label, hint, r, lr, if armed { winrust_common::style::BAD } else { t.fg }, t.dim, &p);
                     let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
-                    let color = if armed { winrust_common::style::BAD } else if default == Some(true) { sidebar::good(&t) } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
+                    let color = if armed { winrust_common::style::BAD } else if default == Some(true) { sidebar::good(&t) } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
                     ink.body(14.5, &value, RECT { left: inner.left + lw + p(16), right: inner.right - p(22), ..inner }, color, DT_RIGHT);
                     // a finished default shows a check; a row that still needs setup keeps the arrow
                     let (glyph, icon_ink) = match default {

@@ -242,7 +242,7 @@ pub fn restart_stale_component(
         if still_procs.iter().any(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime)) {
             return Err(tf!(
                 "{} всё ещё запущен в старой версии",
-                "{} is still running the old version",
+                "{} is still running the old version", ar: "{} لا يزال يعمل بالإصدار القديم",
                 ja: "{} は古いバージョンのまま実行中です",
                 pt: "{} ainda está executando a versão antiga",
                 zh: "{} 仍在运行旧版本",

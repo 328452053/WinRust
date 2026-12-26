@@ -27,7 +27,7 @@ impl LaunchVerb {
 pub(crate) fn diff_user_label() -> &'static str {
     t!(
         "Запуск от имени другого пользователя",
-        "Run as different user",
+        "Run as different user", ar: "تشغيل كمستخدم مختلف",
         ja: "別のユーザーとして実行",
         pt: "Executar como outro usuário",
         zh: "以其他用户身份运行",
