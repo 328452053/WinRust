@@ -1,7 +1,7 @@
 //! Topbar card grid: responsive glass cards opening focused sub-pages.
 
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TopbarView {
@@ -32,6 +32,7 @@ const VIEWS: [TopbarView; 9] = [
 
 thread_local! {
     static VIEW: Cell<TopbarView> = const { Cell::new(TopbarView::Home) };
+    static INDEX: RefCell<Vec<(String, Vec<Row>)>> = const { RefCell::new(Vec::new()) };
 }
 
 const CARD_TOP: i32 = HEAD + 12;
@@ -101,8 +102,15 @@ pub(crate) fn page_title() -> String {
     }
 }
 
-pub(crate) fn view_titles() -> Vec<String> {
-    VIEWS.iter().map(|&v| card_meta(v).2).collect()
+/// Reads the rows of every card for the search. Which rows a card has depends on the options, so each new search reads them again.
+pub(crate) fn refresh_index() {
+    INDEX.set(VIEWS.iter().map(|&v| (card_meta(v).2, sections::rows_for(v))).collect());
+}
+
+/// The title and the rows of every card, as the search saw them last.
+pub(crate) fn with_index<R>(f: impl FnOnce(&[(String, Vec<Row>)]) -> R) -> R {
+    if INDEX.with_borrow(Vec::is_empty) { refresh_index(); }
+    INDEX.with_borrow(|v| f(v))
 }
 
 pub(crate) fn open_view(title: &str) {

@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(entries_with(&p, "  ", |_| true).len(), p.len());
         assert_eq!(entries_with(&p, "  ", |i| page_visible_with(i, false)).len(), p.len() - 1);
         p[1].rows = ["Вывод", "Ввод"].iter().flat_map(|h| [Row::Header((*h).into()), Row::Info("Громкость".into(), String::new())]).collect();
-        let list = entries_with(&p, "громк", |_| true);
+        let list = entries_with(&p, "громк", |i| i != TOPBAR_PAGE);
         assert_eq!(list.iter().map(|e| line_text(e, &list, &p)).collect::<Vec<_>>(), ["Громкость · Вывод", "Громкость · Ввод"]);
         let one = entries_with(&p, "цвет", |_| true);
         assert_eq!(line_text(&one[0], &one, &p), "Цвет");

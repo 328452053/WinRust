@@ -83,6 +83,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 match (wp >> 16) as u32 {
                     EN_CHANGE => {
                         let text = edit_text(lp);
+                        if APP.with_borrow(|a| a.nav_query.is_empty()) { topbar_opts::refresh_index(); }
                         APP.with_borrow_mut(|a| (a.nav_query, a.nav_scroll, a.nav_hover) = (text, 0, None));
                         InvalidateRect(hwnd, null(), 0);
                     }
