@@ -6,8 +6,9 @@ use super::*;
 
 const SEE_MASK_FLAG_NO_UI: u32 = 0x0000_0400;
 
-/// Back / forward along the visited-folder trail.
+/// Back / forward along the visited-folder trail. Search results are not on it: from them Back leads to the folder they cover.
 pub(super) fn nav(h: HWND, back: bool) {
+    if back && ui::searching() { return go(h, cur_dir()); }
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);

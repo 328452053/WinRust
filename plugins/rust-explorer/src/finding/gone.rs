@@ -170,6 +170,12 @@ mod tests {
             assert_eq!((hits(), selected().2), (before, vec![path("f2")]));
             assert_eq!(put(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize, !thumbs);
         }
+
+        // Back leads to the folder behind the results, although nothing was visited before it
+        fs::write(path("e"), "e").unwrap();
+        nav(host.0, true);
+        assert!(!ui::searching() && cur_dir() == d);
+        assert_eq!(hits(), ["b", "c", "e"].map(PathBuf::from));
         let _ = fs::remove_dir_all(&d);
     }
 }
