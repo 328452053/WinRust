@@ -206,6 +206,15 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 }
             }
         }
+        WM_MBUTTONDOWN => {
+            if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) {
+                if let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
+                    PRESS.set((5000 + i as i32, now()));
+                    InvalidateRect(h, ptr::null(), 0);
+                    PostMessageW(GetParent(h), WM_UI, 30, i as isize);
+                }
+            }
+        }
         WM_LBUTTONDOWN => {
             if nav_on_grip(h, x) {
                 let mut pt: POINT = std::mem::zeroed();

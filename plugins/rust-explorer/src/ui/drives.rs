@@ -219,6 +219,11 @@ pub(crate) const FAVORITE_GLYPH: &str = "\u{E735}";
 /// A row of the pane that is no folder: nothing can be dropped on it and it has no menu.
 pub fn command_row(p: &Path) -> bool { p.as_os_str() == MAPDRIVE || p.as_os_str() == RECENT || p.as_os_str() == FAVORITES }
 
+/// Whether a left-pane row can be opened in a new tab (middle click): section headings, command rows and Recycle Bin cannot.
+pub(crate) fn can_open_nav_in_tab(p: &Path) -> bool {
+    !p.as_os_str().is_empty() && !command_row(p) && !crate::is_bin(p)
+}
+
 pub fn nav_path(i: usize) -> Option<PathBuf> {
     NAV.with_borrow(|n| n.get(i).map(|x| x.path.clone()).filter(|p| !p.as_os_str().is_empty()))
 }
@@ -261,5 +266,36 @@ mod capacity_tests {
         assert!(!update_capacity(&mut drives, |_| Some((40, 100)))); // the same: nothing to repaint
         assert!(!update_capacity(&mut drives, |_| None)); // a failed read keeps what is shown
         assert_eq!(drives[0].cap, Some((40, 100)));
+    }
+}
+
+#[cfg(test)]
+mod nav_tab_tests {
+    use super::{FAVORITES, MAPDRIVE, can_open_nav_in_tab};
+    use std::path::Path;
+
+    #[test]
+    fn navigable_sidebar_rows_can_open_in_a_new_tab() {
+        for p in [
+            r"C:\Users\me",
+            r"C:\Users\me\Desktop",
+            r"C:\Users\me\OneDrive",
+            r"C:\",
+            r"Z:\",
+            r"\\wsl.localhost\Ubuntu\",
+            r"\\server\share",
+            crate::THIS_PC,
+            crate::sh::PORTABLE,
+        ] {
+            assert!(can_open_nav_in_tab(Path::new(p)), "expected tab-openable: {p}");
+        }
+    }
+
+    #[test]
+    fn non_tab_sidebar_rows_are_rejected() {
+        for p in ["", MAPDRIVE, FAVORITES, crate::ui::RECENT, crate::BIN] {
+            assert!(!can_open_nav_in_tab(Path::new(p)), "expected non-tab row: {p}");
+        }
+        assert!(!can_open_nav_in_tab(&Path::new(r"C:\Users\me\Desktop").join(crate::BIN)));
     }
 }
