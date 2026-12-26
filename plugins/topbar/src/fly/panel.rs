@@ -14,6 +14,7 @@ pub fn init(hi: HINSTANCE) {
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
     let h = FH.replace(null_mut());
+    reset_start_wheel();
     unsafe {
         close_pin_group(h, true);
         cancel_pin_drag(true);

@@ -19,7 +19,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 crate::notif::dismiss(id);
                 close();
             } else {
-                NOTE_SCROLL.set(0);
+                reset_note_scroll();
                 READING.set(Some(id));
             }
         }

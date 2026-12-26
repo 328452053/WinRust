@@ -28,6 +28,7 @@ mod panel;
 mod pos;
 mod state;
 mod sync;
+mod wheel;
 mod wnd;
 mod wnd_key;
 mod wnd_mouse;
@@ -44,6 +45,7 @@ use pos::*;
 use pos::ORDER; // ours, not the bar's of the same name
 use state::*;
 use sync::*;
+use wheel::*;
 use wnd::proc;
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
 pub(crate) use panel::{move_over_pill, preview_type, toggle_month, typed};

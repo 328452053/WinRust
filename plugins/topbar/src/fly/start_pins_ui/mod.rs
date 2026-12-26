@@ -9,7 +9,6 @@ pub(super) const LIST_H: i32 = 40;
 const RECENT_H: i32 = 64;
 pub(super) const LETTER_H: i32 = 24;
 pub(super) const SECTION_GAP: i32 = 20;
-pub(super) const WHEEL_STEP: i32 = 80;
 pub(super) const GROUP_COLS: usize = 4;
 pub(super) const GROUP_CARD_W: i32 = 400;
 pub(super) const GROUP_TITLE_H: i32 = 48;

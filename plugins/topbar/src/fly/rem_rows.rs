@@ -33,14 +33,18 @@ pub(super) fn in_view(day: (i32, i32, i32)) -> (Vec<Rem>, usize, usize) {
 }
 
 /// The wheel at a point of the screen. true = it was over the reminders.
-pub(super) unsafe fn wheel(hw: HWND, mut pt: POINT, delta: i32) -> bool {
+pub(super) unsafe fn wheel(hw: HWND, mut pt: POINT, delta: i16) -> bool {
     if CAL_MINI.get() || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
         || pt.y < sc(CAL_H) || pt.y >= sc(NOTE_Y - 2) {
         return false;
     }
-    let ticks = WHEEL.get() - delta;
-    WHEEL.set(ticks % 120);
-    FIRST.set(FIRST.get().saturating_add_signed((ticks / 120) as isize)); // cut to the list by `in_view`
+    let mut acc = WHEEL.get();
+    let steps = wheel_detents(&mut acc, delta);
+    WHEEL.set(acc);
+    if steps == 0 {
+        return true;
+    }
+    FIRST.set(FIRST.get().saturating_add_signed(-steps as isize)); // cut to the list by `in_view`
     if refresh_calendar() {
         hover_calendar(hw);
         InvalidateRect(hw, null(), 0);

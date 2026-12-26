@@ -236,17 +236,23 @@ mod fly_tests {
             let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE, -32000, -32000, 100, 100, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             assert!(!hwnd.is_null());
             FH.set(hwnd);
+            reset_start_wheel();
             FLY.set(Some(Kind::Quick));
-            SCROLL_Y.set(80);
+            SCROLL_Y.set(START_WHEEL_STEP_PX);
             ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
-            assert_eq!(SCROLL_Y.get(), 80);
+            assert_eq!(SCROLL_Y.get(), START_WHEEL_STEP_PX);
             assert_eq!(GetUpdateRect(hwnd, null_mut(), 0), 0);
 
             FLY.set(Some(Kind::Start));
+            proc(hwnd, WM_MOUSEWHEEL, 10 << 16, 0);
+            assert_eq!(SCROLL_Y.get(), START_WHEEL_STEP_PX - 5);
+            assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
+            ValidateRect(hwnd, null());
             proc(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
             assert_eq!(SCROLL_Y.get(), 0);
             assert_ne!(GetUpdateRect(hwnd, null_mut(), 0), 0);
+            reset_start_wheel();
             FH.set(null_mut());
             FLY.set(None);
             DestroyWindow(hwnd);

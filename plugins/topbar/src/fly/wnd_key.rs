@@ -94,6 +94,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
                 SCROLL.set(0);
                 SCROLL_Y.set(0);
+                reset_start_wheel();
                 SEL.set(0);
                 CHOSEN.set(false);
             } else {

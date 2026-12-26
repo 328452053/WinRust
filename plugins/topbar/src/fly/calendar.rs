@@ -212,7 +212,7 @@ thread_local! {
     static PAGE: RefCell<std::rc::Rc<CalendarPage>> = RefCell::default();
     static HITS: RefCell<Vec<(RECT, Act)>> = const { RefCell::new(Vec::new()) };
     static FIRST: Cell<usize> = const { Cell::new(0) };
-    static WHEEL: Cell<i32> = const { Cell::new(0) };
+    static WHEEL: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // (cards detent acc, open body px rem)
 }
 
 pub(super) fn calendar_page() -> std::rc::Rc<CalendarPage> {
@@ -221,31 +221,35 @@ pub(super) fn calendar_page() -> std::rc::Rc<CalendarPage> {
 
 pub(super) fn reset_notes() {
     FIRST.set(0);
-    WHEEL.set(0);
+    WHEEL.set((0, 0));
     READING.set(None);
     rem_rows::reset();
 }
+
+pub(super) fn reset_note_scroll() { NOTE_SCROLL.set(0); WHEEL.set((WHEEL.get().0, 0)); }
 
 fn note_start(first: usize, total: usize, steps: i32) -> usize {
     first.saturating_add_signed(steps as isize).min(total.saturating_sub(crate::notif::ROWS))
 }
 
 /// The wheel message has screen coordinates. Only the reminders and the card viewport consume it.
-pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i32) {
+pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
     if rem_rows::wheel(hw, pt, delta) || CAL_MINI.get() || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
         || pt.y < sc(NOTE_Y + 40) || pt.y >= sc(NOTE_Y + NOTES_H - 8) {
         return;
     }
+    let (mut acc, mut rem) = WHEEL.get();
     if READING.get().is_some() {
-        NOTE_SCROLL.set((NOTE_SCROLL.get() - sc(36) * delta / 120).max(0));
+        let px = wheel_scroll_px(&mut rem, delta, sc(36));
+        WHEEL.set((acc, rem));
+        if px == 0 { return; }
+        NOTE_SCROLL.set(NOTE_SCROLL.get().saturating_sub(px).max(0));
     } else {
-        let ticks = WHEEL.get() - delta;
-        WHEEL.set(ticks % 120);
+        let steps = wheel_detents(&mut acc, delta);
+        WHEEL.set((acc, rem));
         let page = calendar_page();
-        let first = note_start(page.first, page.total, ticks / 120);
-        if first == page.first {
-            return;
-        }
+        let first = note_start(page.first, page.total, -steps);
+        if first == page.first { return; }
         FIRST.set(first);
         refresh_calendar();
         hover_calendar(hw);

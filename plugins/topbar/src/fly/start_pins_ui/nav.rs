@@ -211,6 +211,7 @@ pub(super) unsafe fn activate_pin_item(w: i32, idx: usize) -> bool {
 /// that can open a group card, including Win7, where the card grows out of the group's left-column row.
 pub(in crate::fly) unsafe fn open_pin_group_at(idx: usize, from: RECT) {
     OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: std::time::Instant::now(), scroll_row: 0, sel: 0 }));
+    reset_start_wheel();
     cancel_group_rename(FH.get());
 }
 
