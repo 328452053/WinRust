@@ -196,7 +196,7 @@ impl App {
             out += &cols.iter().map(|&i| esc(r.cells.get(i).map_or("", String::as_str))).collect::<Vec<_>>().join(";");
         }
         let (y, mo, d, h, mi, s) = sys::local_time();
-        let dir = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default().join("Desktop");
+        let dir = winrust_common::launch::desktop_dir();
         let name = format!("rtaskmgr-{}-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}.csv", page_title(ui.page));
         drop(ui); // the dialog pumps messages: nothing may stay borrowed
         let Some(path) = save_csv_as(self.win.handle.hwnd().unwrap_or(std::ptr::null_mut()) as _, &dir, &name) else { return };
@@ -210,7 +210,7 @@ impl App {
 }
 
 /// "Save as" for a CSV export, starting on the Desktop; None when cancelled.
-fn save_csv_as(owner: windows_sys::Win32::Foundation::HWND, dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+fn save_csv_as(owner: windows_sys::Win32::Foundation::HWND, dir: &str, name: &str) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::{GetSaveFileNameW, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW};
     let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
@@ -218,7 +218,7 @@ fn save_csv_as(owner: windows_sys::Win32::Foundation::HWND, dir: &std::path::Pat
     for (to, c) in file.iter_mut().zip(name.encode_utf16().take(1023)) {
         *to = c;
     }
-    let (dir, filter, ext) = (wide(dir.as_os_str()), wide("CSV\0*.csv\0".as_ref()), wide("csv".as_ref()));
+    let (dir, filter, ext) = (wide(dir.as_ref()), wide("CSV\0*.csv\0".as_ref()), wide("csv".as_ref()));
     let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     o.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     (o.hwndOwner, o.lpstrFile, o.nMaxFile) = (owner, file.as_mut_ptr(), file.len() as u32);

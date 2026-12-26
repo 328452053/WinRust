@@ -117,6 +117,12 @@ pub fn program_data_dir() -> String {
     DIR.get_or_init(|| known_folder(&FOLDERID_ProgramData, r"C:\ProgramData")).clone()
 }
 
+/// The user's Desktop folder, also when it was moved: OneDrive's backup moves it to `OneDrive\Desktop`. Empty: unknown.
+pub fn desktop_dir() -> String { known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Desktop, "") }
+
+/// The user's Downloads folder, also when it was moved to another drive. Empty: unknown.
+pub fn downloads_dir() -> String { known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Downloads, "") }
+
 /// The full path of a Windows tool for a caller that may run elevated: CreateProcess searches the caller's own
 /// folder first, so a `reg.exe` dropped next to the installer or the bar would run instead of the real one.
 /// A name that already carries a path is left alone.

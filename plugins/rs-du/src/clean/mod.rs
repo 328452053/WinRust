@@ -91,7 +91,7 @@ fn projects(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char) -> V
 /// Old installers and archives lying in Downloads (top level only).
 fn old_downloads(drive: char) -> Option<Item> {
     const EXT: [&str; 7] = ["exe", "msi", "msix", "iso", "zip", "rar", "7z"];
-    let dl = env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join("Downloads")).filter(|p| on_drive(p, drive))?;
+    let dl = Some(PathBuf::from(winrust_common::launch::downloads_dir())).filter(|p| on_drive(p, drive))?;
     let paths: Vec<PathBuf> = fs::read_dir(&dl).ok()?.flatten().filter(|e| {
         let p = e.path();
         e.metadata().is_ok_and(|m| m.is_file() && quiet_for(&m, 90)) && p.extension().is_some_and(|x| EXT.contains(&x.to_string_lossy().to_lowercase().as_str()))
