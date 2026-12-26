@@ -145,6 +145,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         let mut none: LVITEMW = unsafe { std::mem::zeroed() };
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
         put(list, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // rows moved: selection would hit others
+        put(list, LVM_SETSELECTIONMARK, 0, -1);
         put(list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
     } else {
         put(list, LVM_DELETEALLITEMS, 0, 0);

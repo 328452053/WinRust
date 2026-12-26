@@ -102,6 +102,7 @@ pub(crate) unsafe fn set_selection(paths: &[PathBuf], clear_on_miss: bool) -> (H
             it.state = LVIS_SELECTED | if n == 0 { LVIS_FOCUSED } else { 0 };
             put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         }
+        put(list, LVM_SETSELECTIONMARK, 0, hits.first().map_or(-1, |&i| i as isize));
     }
     (list, hits.first().copied())
 }

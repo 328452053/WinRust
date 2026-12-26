@@ -15,6 +15,7 @@ pub(crate) mod smooth_scroll;
 mod groups;
 mod columns;
 mod marquee;
+mod range_sel;
 mod list_proc;
 mod layout;
 mod paint;
@@ -40,6 +41,7 @@ pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_f
 pub(crate) use columns::*;
 pub use marquee::{forward_margin_press, over_list_area};
 pub(crate) use marquee::*;
+pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
 pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
 pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};

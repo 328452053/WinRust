@@ -206,5 +206,11 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             };
         }
     }
+    if m == WM_LBUTTONDOWN {
+        if let Some(res) = range_sel::on_lbutton_down(h, wp, lp) { return res; }
+    }
+    if m == WM_KEYDOWN {
+        if let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
+    }
     DefSubclassProc(h, m, wp, lp)
 }

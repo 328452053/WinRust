@@ -32,16 +32,20 @@ fn resort(list: HWND, col: usize, asc: bool) -> usize {
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
     let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
+    let mut focus_idx = None;
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
+            let is_focus = !r.hdr && focus.as_deref() == Some(r.name.as_str());
+            if is_focus { focus_idx = Some(i); }
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
-                | (if !r.hdr && focus.as_deref() == Some(r.name.as_str()) { LVIS_FOCUSED } else { 0 });
+                | (if is_focus { LVIS_FOCUSED } else { 0 });
             if state == 0 { continue; }
             item.stateMask = state;
             item.state = state;
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
+    put(list, LVM_SETSELECTIONMARK, 0, focus_idx.map_or(-1, |i| i as isize));
     n
 }
 
