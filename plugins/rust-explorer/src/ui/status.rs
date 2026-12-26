@@ -93,4 +93,8 @@ pub unsafe fn status_dirty(h: HWND) {
     GetClientRect(h, &mut cr);
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
     InvalidateRect(h, &strip, 0);
+    if checks::on() { // the box over the list tells whether all are selected
+        let hdr = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |st| put(st.list, LVM_GETHEADER, 0, 0) as HWND));
+        if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+    }
 }

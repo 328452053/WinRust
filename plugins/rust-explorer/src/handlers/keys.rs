@@ -207,10 +207,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 return true;
             }
             0x41 => {
-                let mut it: LVITEMW = unsafe { std::mem::zeroed() };
-                it.stateMask = LVIS_SELECTED;
-                it.state = LVIS_SELECTED;
-                put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+                unsafe { ui::checks::mark_all(list, true) };
                 return true;
             }
             0x56 if !this_pc(&dir) => {

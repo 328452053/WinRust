@@ -199,7 +199,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     let f = font(13, if sorted { 600 } else { 400 }, ui_face()) as HFONT;
                     let of = SelectObject(dc, f);
                     SetBkMode(dc, TRANSPARENT as i32);
-                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(r.left + sc(10), r.top, r.right - sc(12), r.bottom), if sorted { pal().text } else { pal().dim }, DT_LEFT);
+                    let all = if i == 0 { checks::all_box(r) } else { None };
+                    if let Some(b) = all { checks::draw(dc, b, checks::all_marked(h)); }
+                    let left = all.map_or(r.left + sc(10), |b| b.right + sc(8));
+                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - sc(12), r.bottom), if sorted { pal().text } else { pal().dim }, DT_LEFT);
                     SelectObject(dc, of);
                     DeleteObject(f);
                     CDRF_SKIPDEFAULT as isize

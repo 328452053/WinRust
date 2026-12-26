@@ -265,6 +265,17 @@ mod heading_tests {
             assert!(!checks::press(list, at(0, sc(60))) && !checks::press(list, at(2, 0)), "beside a box, and a group heading");
             assert!(checks::press(list, at(0, 0)));
             assert_eq!(selected(), [false, true, false]);
+            // the box in the header takes all, then none; the heading does not count
+            let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
+            let mut r: RECT = std::mem::zeroed();
+            SendMessageW(hdr, HDM_GETITEMRECT, 0, &mut r as *mut _ as isize);
+            let over = |dx: i32| POINT { x: r.left + sc(22) + dx, y: (r.top + r.bottom) / 2 };
+            assert!(!checks::press_all(list, hdr, over(sc(60))) && !checks::all_marked(list), "beside the box");
+            assert!(checks::press_all(list, hdr, over(0)) && checks::all_marked(list));
+            assert_eq!(selected()[..2], [true, true]);
+            assert!(checks::press(list, at(1, 0)) && !checks::all_marked(list), "one is missing");
+            assert!(checks::press_all(list, hdr, over(0)) && checks::press_all(list, hdr, over(0)));
+            assert_eq!(selected(), [false; 3]);
             checks::set(false);
             DestroyWindow(list);
             ST.with_borrow_mut(|st| { st.rows.clear(); st.main_list = ptr::null_mut(); });

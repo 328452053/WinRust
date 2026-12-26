@@ -119,6 +119,7 @@ unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: 
                 }
                 return 0; // a divider: the header itself must not start a drag
             }
+            if checks::press_all(GetParent(h), h, ht.pt) { return 0; } // the box over the list: no sorting
         }
         WM_MOUSEMOVE => {
             if let Some((k, kleft)) = COLDIM.get() {
