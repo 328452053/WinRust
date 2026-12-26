@@ -1,6 +1,6 @@
 //! The on-screen buttons (#1743): previous, rotate, next. They come up over the bottom of the picture when the mouse moves
-//! and go again once it rests elsewhere. Each does what its key does.
-use crate::{APP, wide, wndproc::{KeyAction, run}};
+//! and go again once it rests elsewhere, in full screen with the pointer. Each does what its key does.
+use crate::{APP, full, wide, wndproc::{KeyAction, run}};
 use std::{cell::Cell, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*,
@@ -90,8 +90,13 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
             set(hwnd, Bar { shown, hot, ..b });
             if !shown {
                 unsafe { KillTimer(hwnd, TIMER_HIDE) };
+                hide_pointer(hwnd);
             }
             Some(0)
+        }
+        WM_SIZE if full::on() => {
+            unsafe { SetTimer(hwnd, TIMER_HIDE, HIDE_MS, None) }; // for a pointer that does not move after F11
+            None
         }
         // the second of two quick clicks comes as a double click
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if b.shown => {
@@ -114,6 +119,17 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
             None
         }
         _ => None,
+    }
+}
+
+/// In full screen the pointer goes away with the buttons; its next move brings both back (`WM_SETCURSOR`).
+fn hide_pointer(hwnd: HWND) {
+    let mut p = POINT { x: 0, y: 0 };
+    unsafe {
+        GetCursorPos(&mut p);
+        if full::on() && WindowFromPoint(p) == hwnd {
+            SetCursor(null_mut());
+        }
     }
 }
 

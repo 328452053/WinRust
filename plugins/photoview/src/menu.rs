@@ -1,5 +1,5 @@
 //! The right-click menu, and what is done with the file shown: copy, show in its folder, Recycle Bin.
-use crate::{APP, decode::Img, load, wide, wndproc::{KeyAction, run}};
+use crate::{APP, decode::Img, full, load, wide, wndproc::{KeyAction, run}};
 use std::{os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr::null};
 use windows_sys::Win32::{
     Foundation::*,
@@ -59,6 +59,11 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     };
     let copy = t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", es: "Copiar\tCtrl+C", de: "Kopieren\tStrg+C", fr: "Copier\tCtrl+C", tr: "Kopyala\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C");
     let folder = t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу");
+    let full = if full::on() {
+        t!("Выйти из полноэкранного режима\tF11", "Exit full screen\tF11", ja: "全画面表示を終了\tF11", pt: "Sair da tela cheia\tF11", zh: "退出全屏\tF11", cs: "Ukončit režim celé obrazovky\tF11", es: "Salir de pantalla completa\tF11", de: "Vollbild beenden\tF11", fr: "Quitter le plein écran\tF11", tr: "Tam ekrandan çık\tF11", tw: "結束全螢幕\tF11", ko: "전체 화면 종료\tF11", uk: "Вийти з повноекранного режиму\tF11")
+    } else {
+        t!("Во весь экран\tF11", "Full screen\tF11", ja: "全画面表示\tF11", pt: "Tela cheia\tF11", zh: "全屏\tF11", cs: "Celá obrazovka\tF11", es: "Pantalla completa\tF11", de: "Vollbild\tF11", fr: "Plein écran\tF11", tr: "Tam ekran\tF11", tw: "全螢幕\tF11", ko: "전체 화면\tF11", uk: "На весь екран\tF11")
+    };
     // None: a line between two groups; `false`: greyed without a picture
     let items = [
         Some((KeyAction::Copy, copy.to_string(), true)),
@@ -68,6 +73,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         Some((KeyAction::Fit, own(Action::PhotoFit), picture)),
         Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture)),
         Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture)),
+        Some((KeyAction::FullScreen, full.to_string(), true)),
         None,
         Some((KeyAction::Delete, own(Action::PhotoDelete), true)),
     ];
