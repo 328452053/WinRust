@@ -150,6 +150,12 @@ fn open(h: HWND, to: To, dir: PathBuf, then: Box<dyn FnOnce()>) -> Result<bool, 
 /// Reads the folder on screen again. One that takes long stays on screen as it was until its new rows are there.
 pub(crate) fn reload(h: HWND) { reload_then(h, || ()); }
 
+/// `reload` with the chosen items still chosen and in view: a refresh, or the same folder shown in another way.
+pub(crate) fn reload_kept(h: HWND) {
+    let keep = if desk() { Vec::new() } else { chosen() };
+    reload_then(h, move || if !keep.is_empty() { unsafe { select_paths(&keep) } });
+}
+
 /// `reload`, and `then` once the new rows are on screen; not at all if the window went to another folder first.
 pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
     let dir = cur_dir();

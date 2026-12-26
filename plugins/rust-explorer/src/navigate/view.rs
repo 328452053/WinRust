@@ -35,12 +35,17 @@ pub(crate) fn rescale_thumbs() {
 }
 
 pub(crate) fn toggle_view(h: HWND) {
+    let keep = chosen();
     let on = ST.with_borrow_mut(|st| { st.thumbs = !st.thumbs; st.thumbs });
     THUMBS.store(on, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (on, view_size())); }
     if on { cancel_dir_sizes(); }
     relist(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
+    choose_again(&keep);
 }
+
+/// After another view: the items chosen before it, in view.
+fn choose_again(keep: &[PathBuf]) { if !desk() && !keep.is_empty() { unsafe { select_paths(keep) }; } }
 
 /// Thumbnails (true) or details, whichever is not showing yet.
 pub(crate) fn set_thumbs(h: HWND, on: bool) { if ST.with_borrow(|st| st.thumbs) != on { toggle_view(h); } }
@@ -100,6 +105,7 @@ pub(crate) unsafe fn replace_normal_imagelist(list: HWND, old: isize, w: i32, h:
 
 /// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for this folder.
 pub(crate) fn set_thumb_size(h: HWND, size: i32) {
+    let keep = chosen();
     VIEW_SIZE.store(size, Relaxed);
     if !ui::searching() && !in_zip() { folders::remember_view(h, &cur_dir(), (true, size)); }
     let (px, on, himl, ghiml, main_list, glist) = ST.with_borrow(|st| (ui::sc(size), st.thumbs, st.himl, st.ghiml, st.main_list, st.glist));
@@ -121,6 +127,7 @@ pub(crate) fn set_thumb_size(h: HWND, size: i32) {
         cancel_dir_sizes();
         relist(h);
     }
+    choose_again(&keep);
 }
 
 /// Wheel `delta` on top of the `rest` of earlier ones -> (whole notches of 120, new rest). Fine wheels and touchpads send

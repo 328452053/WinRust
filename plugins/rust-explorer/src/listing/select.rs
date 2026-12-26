@@ -50,6 +50,14 @@ pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
     })
 }
 
+/// The paths of the selected rows, drives of This PC too.
+pub(crate) fn chosen() -> Vec<PathBuf> {
+    if !showing_drives() { return selected().2; }
+    let list = ST.with_borrow(|st| st.list);
+    let next = |i: isize| Some(put(list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize)).filter(|&i| i >= 0);
+    std::iter::successors(next(-1), |&i| next(i)).filter_map(drive_at).collect()
+}
+
 /// The first selected row a new name can be typed in: with everything selected in a grouped folder, a heading comes first.
 pub(crate) fn rename_row(list: HWND) -> Option<usize> {
     let mut i = -1isize;
@@ -106,4 +114,39 @@ fn restoring_selection_uses_row_order_and_ignores_headers_and_missing_paths() {
     assert_eq!(selection_indices(dir, &rows, &paths), vec![1, 2]);
     assert!(selection_indices(dir, &rows, &[]).is_empty());
     assert!(selection_indices(Path::new(r"C:\other"), &rows, &paths).is_empty());
+}
+
+/// A refresh leaves the chosen files chosen, whatever came before them; so it does for the drives of This PC.
+#[test]
+fn a_refresh_keeps_the_selection() {
+    use windows_sys::Win32::UI::Controls::{ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx};
+    let d = env::temp_dir().join(format!("rx-kept-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    for n in ["b", "c", "d"] { fs::write(d.join(n), n).unwrap(); }
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 300, 220, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 280, 200, host, ptr::null_mut(), ptr::null_mut(), ptr::null());
+        ST.with_borrow_mut(|st| { (st.list, st.main_list, st.dir) = (list, list, d.clone()); st.tabs.push(Tab::new(d.clone())); });
+        load(host, d.clone());
+        let two = vec![d.join("b"), d.join("d")];
+        select_paths(&two);
+        fs::write(d.join("a"), "a").unwrap(); // the rows move down
+        let keep = chosen();
+        load(host, d.clone());
+        assert!(chosen().is_empty(), "their numbers are other files now");
+        select_paths(&keep);
+        assert_eq!((keep, chosen()), (two.clone(), two));
+
+        let drive = |n: &str| Row { display_date: None, name: n.into(), dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        ST.with_borrow_mut(|st| { st.dir = THIS_PC.into(); st.rows = vec![drive(r"C:\"), drive(r"D:\")]; });
+        put(list, LVM_SETITEMCOUNT, 2, 0);
+        select_paths(&[r"D:\".into()]);
+        assert_eq!(chosen(), [PathBuf::from(r"D:\")]);
+        assert!(selected().2.is_empty(), "a drive is no file to cut or delete");
+        DestroyWindow(host);
+        ST.with_borrow_mut(|st| { st.rows.clear(); st.tabs.clear(); (st.list, st.main_list) = (ptr::null_mut(), ptr::null_mut()); });
+    }
+    let _ = fs::remove_dir_all(&d);
 }

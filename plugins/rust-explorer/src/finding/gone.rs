@@ -18,7 +18,7 @@ pub(super) fn show_title(h: HWND, q: &str, n: usize, where_: &str, more: &str, l
 
 /// A file job ended: a folder is read again. Search results (also one still running) stay, without the hits that are gone.
 pub(crate) fn after_job(h: HWND) {
-    if !ui::searching() { return reload(h); }
+    if !ui::searching() { return reload_kept(h); }
     let hits: Vec<PathBuf> = ST.with_borrow(|st| st.rows.iter().map(|r| PathBuf::from(&r.name)).collect()); // full paths, unlike a folder's rows
     let to = h as isize;
     std::thread::spawn(move || { // hits can lie on a slow share

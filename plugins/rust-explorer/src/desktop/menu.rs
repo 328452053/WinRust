@@ -48,7 +48,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(menu, "\u{E890}", viewmode::title(), views);
         match menu::track(h, menu) as usize {
             0 => {}
-            1 => { ui::nav_refresh(); reload(h); }
+            1 => { ui::nav_refresh(); reload_kept(h); }
             id if id >= ownstyle::FIRST => ownstyle::pick(h, id),
             id => viewmode::pick(h, id),
         }
@@ -255,7 +255,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         _ => {}
     }
-    if id != 0 { reload(h); }
+    if id != 0 { reload_kept(h); }
     if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
