@@ -31,7 +31,7 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <b>Türkçe</b></p>
 
-<p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal temasında WinRust masaüstü. Üstteki koyu renkli çubukta uygulama simgeleri, işlemci ve bellek göstergeleri yer alıyor. Arka planda Windows 11 duvar kâğıdı var." width="100%"></p>
+<p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal stilinde WinRust masaüstü. Mavi ve turuncu duvar kâğıdının üzerinde Rust Explorer ve Ayarlar, altta uygulama simgelerini, işlemciyi ve belleği gösteren çubuk" width="100%"></p>
 
 > [!WARNING]
 > **Başlamadan önce okuyun.** WinRust, Windows Search hizmetini devre dışı bırakır, görev çubuğunu gizler ve Explorer’ın Windows kabuğu olarak çalışmasını durdurabilir. Çalıştırılabilir dosyada kod imzası bulunmadığından SmartScreen uyarı verir. Kurulum programı önce bir geri yükleme noktası oluşturmaya çalışır. Windows bunu yalnızca Sistem Koruması açıksa ve 24 saatte en fazla bir kez yapar. Bu nedenle WinRust’ı önce yedek bir bilgisayarda veya sanal makinede deneyin.
@@ -63,32 +63,27 @@
 
 ## Neden WinRust?
 
-**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **9** stil · **13** dil
+**185 kat** daha hızlı arama · Kabuk için **46 MB** bellek · **13** stil · **13** dil
 
 - **Hızlı.** Klasör penceresi 420 ms yerine 60 ms’de açılır. C: sürücüsünün tamamında arama 45 ms sürer. [Ölçümlere bakın](#performans-ölçümleri).
 - **Hafif.** Kabuğun tamamı 46 MB bellek kullanır. Testte explorer.exe 366 MB kullandı.
 - **Yerel uygulamalar.** Küçük Win32 programları .NET veya Electron gerektirmez.
 - **Geri alınabilir ayarlar.** Her değer değiştirilmeden önce kaydedilir ve kaldırma sırasında geri yüklenir. Tek düğmeyle tüm bileşenleri kaldırabilirsiniz.
-- **Kişiselleştirme.** Liquid Glass efektli Oxid (BETA) dâhil dokuz stil arasından seçim yapın, görünümlerinizi kaydedin, dilediğiniz rengi seçin ve çubuğu ekranın istediğiniz kenarına taşıyın. 13 dil desteklenir.
+- **Kişiselleştirme.** Liquid Glass efektli Oxid (BETA) dâhil on üç stil arasından seçim yapın, görünümlerinizi kaydedin, dilediğiniz rengi seçin ve çubuğu ekranın istediğiniz kenarına taşıyın. 13 dil desteklenir.
 - **Topluluk.** [Discord’da](https://discord.gg/5H4r7kBsxP) İngilizce ve Rusça yardım alabilir, fikirlerinizi ve masaüstü düzeninizi paylaşabilirsiniz.
 
 ## Ekran görüntüleri
 
-![Rust Explorer — Sekmeler, Hızlı Erişim, sürücüler ve WinRustDemo proje klasörü](docs/screenshots/explorer.webp)
-
-*Rust Explorer — Sekmeler, Hızlı Erişim, sürücüler ve WinRustDemo proje klasörü (Normal teması)*
-
-![Görev Yöneticisi — Performans sayfasında işlemci grafiği, bellek, diskler, Ethernet ve GPU](docs/screenshots/task-manager.webp)
-
-*Görev Yöneticisi — Performans sayfasında işlemci grafiği, bellek, diskler, Ethernet ve GPU (Normal teması)*
-
-![WinRust Ayarları — kenar çubuğu ve Ekran ve Sistem genel görünümü](docs/screenshots/settings.webp)
-
-*Ayarlar — Ekran, ses, güç, depolama ve ağ seçenekleri (Normal teması)*
-
-![Not Defteri — WinRust temasına uyum sağlayan sekmeli metin düzenleyicisi ve örnek notlar](docs/screenshots/notepad.webp)
-
-*Not Defteri — WinRust temasına uyum sağlayan sekmeli metin düzenleyicisi ve örnek notlar (Normal teması)*
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/explorer.webp" alt="Rust Explorer — Sekmeler, Hızlı Erişim, sürücüler ve WinRustDemo proje klasörü"><br><sub><b>Rust Explorer</b> · Sekmeler, Hızlı Erişim, sürücüler ve WinRustDemo proje klasörü</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/task-manager.webp" alt="Görev Yöneticisi — Performans sayfasında işlemci grafiği, bellek, diskler, Ethernet ve GPU"><br><sub><b>Görev Yöneticisi</b> · Performans sayfasında işlemci grafiği, bellek, diskler, Ethernet ve GPU</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/settings.webp" alt="WinRust Ayarları — kenar çubuğu ve Ekran ve Sistem genel görünümü"><br><sub><b>Ayarlar</b> · Ekran, ses, güç, depolama ve ağ seçenekleri</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/personalization.webp" alt="WinRust Ayarları’nın 13 stilin önizlemelerini gösteren Kişiselleştirme sayfası"><br><sub><b>Kişiselleştirme</b> · 13 stilin tamamı, kendi renkleriniz ve dil seçimi</sub></td>
+</tr>
+</table>
 
 ## Kurulum
 
@@ -205,6 +200,8 @@ Windows 11 tarzı çubukta pencereler, saat, ses düzeyi ve menüler bulunur. Ex
 
 Değişiklikler hemen uygulanır. Ok tuşları, Enter, Tab ve Esc kullanılabilir. Uygulama düğmelerini sürükleyerek sıralayabilirsiniz. Başlat, uygulamaları Başlat menüsündeki klasörlerine göre gruplar. Sabitlenenler üstte, diğerleri listede kalır. Geniş arama alanına doğrudan yazabilirsiniz. Sonuçlar alanın üzerinde açılır. İşlemci ve bellek göstergeleri yerleşiktir. Her ek monitörün çubuğunda kendi bildirim simgeleri gösterilebilir. Bir pencereyi sürüklerken farenin orta tuşuna basarsanız pencere sonraki monitöre taşınır.
 
+Ayrıca çubukta çalan parçayı gösteren [View Bar Spotify](plugins/view-bar-spotify/README.md) aracını da kurar (`viewbar` açar, `viewbar off` kapatır).
+
 ### rust-explorer
 
 Sekmeli dosya yöneticisini ve masaüstünü sağlar. Sol bölmede Geri Dönüşüm Kutusu, WSL ve OneDrive bulunur. Klasörleri Terminal’de veya VS Code’da açabilir, tüm klasörleri tek pencerede toplayabilir, telefonla bilgisayar arasında dosya kopyalayabilirsiniz. F11 tam ekranı açar. Ctrl+Y geri alınan işlemi yineler. Dosyalar arka planda Geri Dönüşüm Kutusu’na taşınır. `\\server` ile paylaşımları listeleyebilir, ağ klasörlerini sabitleyebilir masaüstü simge düzenlerini kaydedip geri yükleyebilir, sağ tuşla sürükleme menüsünü (Geri Dönüşüm Kutusu ve yürütülebilir dosyalar için onaylı) ve kilitli sürücülerde BitLocker kilit açma istemini kullanabilirsiniz.
@@ -276,17 +273,31 @@ Kaldırma işlemi değişikliklerden önce kaydedilen ayarları geri yükler. `p
 
 Çubuğun sol ucundaki dişli simgesi **Çubuk ayarları** penceresini açar. **Tema** sayfasında seçtiğiniz stil çubuğa, dosya yöneticisine (rust-explorer) ve arama penceresine (Alt+Boşluk) hemen uygulanır.
 
-| Stil | Görünüm |
-|---|---|
-| **Normal** | Windows 11 mavisi ve ekranın altında görev çubuğu |
-| **Terminal** | Siyah üzerine yeşil yazı, Consolas yazı tipi ve köşeli hatlar |
-| **Floating dock** | Ortada, uçları yuvarlatılmış bir çubuk. Pencereler büyütüldüğünde tüm ekranı kaplar. Çubuk kayarak gizlenir ve imleci alt kenara getirdiğinizde geri gelir. |
-| **Tiling** | Üstte ince çubuk, kehribar vurgular ve Normal stilindeki yuvarlatılmış köşeler. “Pencereleri döşe” açık pencereleri yan yana dizer. |
-| **White road** | Açık fildişi ve altın tonları. Çubuğun, panellerin ve rust-settings’in arka planında bazı kenarları altın çizgili, soluk üçgen desenleri bulunur. |
-| **Ruby** | Koyu lal ve parlak yakut tonları. Çubuk ve panellerin arkasında yukarıdan aşağıya hafif parlak, yumuşak bir renk geçişi vardır. |
-| **Windows 98** (BETA) | Klasik gri, lacivert vurgular, köşeli hatlar ve Tahoma yazı tipi. Çubuk ve Gezgin’de üç boyutlu kabartma kenarlar. |
-| **Windows 7** (BETA) | Aero benzeri cam efektli mavi ve beyaz yazı |
-| **Oxid** (BETA, [@bloodyhill](https://github.com/bloodyhill)) | GPU ile çizilen Liquid Glass efektli çubuk ve paneller. Cam efekti kapatılabilir. |
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/normal.webp" alt="Normal"><br><b>Normal</b><br><sub>Windows 11 mavisi ve ekranın altında görev çubuğu</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/terminal.webp" alt="Terminal"><br><b>Terminal</b><br><sub>Siyah üzerine yeşil yazı, Consolas yazı tipi ve köşeli hatlar</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/dock.webp" alt="Floating dock"><br><b>Floating dock</b><br><sub>Ortada, uçları yuvarlatılmış bir çubuk. Pencereler büyütüldüğünde tüm ekranı kaplar. Çubuk kayarak gizlenir ve imleci alt kenara getirdiğinizde geri gelir.</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/tiling.webp" alt="Tiling"><br><b>Tiling</b><br><sub>Üstte ince çubuk, kehribar vurgular ve Normal stilindeki yuvarlatılmış köşeler. “Pencereleri döşe” açık pencereleri yan yana dizer.</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/road.webp" alt="White road"><br><b>White road</b><br><sub>Açık fildişi ve altın tonları. Çubuğun, panellerin ve rust-settings’in arka planında bazı kenarları altın çizgili, soluk üçgen desenleri bulunur.</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/ruby.webp" alt="Ruby"><br><b>Ruby</b><br><sub>Koyu lal ve parlak yakut tonları. Çubuk ve panellerin arkasında yukarıdan aşağıya hafif parlak, yumuşak bir renk geçişi vardır.</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win98.webp" alt="Windows 98"><br><b>Windows 98</b> (BETA)<br><sub>Klasik gri, lacivert vurgular, köşeli hatlar ve Tahoma yazı tipi. Çubuk ve Gezgin’de üç boyutlu kabartma kenarlar.</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win7.webp" alt="Windows 7"><br><b>Windows 7</b><br><sub>Aero benzeri cam efektli mavi ve beyaz yazı</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win11-light.webp" alt="Windows 11 Light"><br><b>Windows 11 Light</b><br><sub>Windows 11’in açık gri tonları ve mavi vurgular</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win11-dark.webp" alt="Windows 11 Dark"><br><b>Windows 11 Dark</b><br><sub>Windows 11’in koyu gri tonları ve açık mavi vurgular</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/oxid.webp" alt="Oxid"><br><b>Oxid</b> (BETA, <a href="https://github.com/bloodyhill">@bloodyhill</a>)<br><sub>GPU ile çizilen Liquid Glass efektli çubuk ve paneller. Cam efekti kapatılabilir.</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/sakura.webp" alt="Sakura"><br><b>Sakura</b><br><sub>Pembeden lilaya yumuşak geçişli soluk pembe</sub></td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/lagoon.webp" alt="Lagün"><br><b>Lagün</b><br><sub>Yeşilden maviye geçişli koyu turkuaz</sub></td>
+</tr>
+</table>
 
 <details>
 <summary><b>Kayıtlı görünümler, tema dosyaları ve önizleme saydamlığı</b></summary>
@@ -402,13 +413,18 @@ flowchart LR
     rsshell["rs-shell"]
     search["rust-search"]
     launcher["rs-launcher"]
+    oxid["oxid-settings"]
+    spotify["view-bar-spotify"]
   end
 
   subgraph tools["Uygulamalar ve araçlar"]
     taskmgr["rtaskmgr-win32"]
     rsdu["rs-du"]
+    wiztree["wiztree"]
+    photoview["photoview"]
     wintools["wintools"]
     settings["rust-settings"]
+    wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
   end
 
@@ -419,12 +435,17 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> wiztree
+  installer --> photoview
 
   topbar --> reshell
   topbar --> rsdu
+  topbar --> oxid
+  topbar --> spotify
   explorer --> rsshell
   search --> launcher
   taskmgr --> rsdu
+  settings --> wallpaper
 ```
 
 Tüm bileşenler tek bir kurulum programına gömülür ve bağımlılık sırasına göre kurulur. Her eklenti değiştirdiği Windows ayarlarının önceki değerlerini kaydeder. Böylece kaldırma sırasında bu değerler geri yüklenebilir.
@@ -449,7 +470,7 @@ Proje tek bir Cargo çalışma alanında bulunur. Tek bir `Cargo.lock` vardır v
 
 ### Dil ekleme
 
-`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` ve `tf!(…)` metni geçerli dilde döndürür. Rusça ve İngilizce zorunludur. Diğer diller isteğe bağlıdır (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`). Çeviri eksikse İngilizce metin gösterilir. Diller `common/src/lib.rs` dosyasındaki `Lang` enum türünde tanımlanır.
+`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` ve `tf!(…)` metni geçerli dilde döndürür. Rusça ve İngilizce zorunludur. Diğer diller isteğe bağlıdır (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`). Çeviri eksikse İngilizce metin gösterilir. Diller `common/src/i18n.rs` dosyasındaki `Lang` enum türünde tanımlanır.
 
 ### Derleme
 
