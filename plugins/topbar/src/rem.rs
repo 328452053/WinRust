@@ -8,9 +8,12 @@ use std::sync::{LazyLock, Mutex, atomic::{AtomicBool, Ordering}};
 
 mod repeat;
 mod text;
+mod time;
 pub use repeat::{Every, repeating};
 use repeat::{day_rows, month_days, move_on, next_after, next_day, occurs};
 use text::{line, to_line};
+use time::clock;
+pub(crate) use time::{bad_time, without_time};
 
 type Day = (i32, i32, i32); // y, m, d
 type When = (i32, i32, i32, i32, i32); // y, m, d, hh, mm
@@ -73,24 +76,6 @@ fn change(f: impl FnOnce(&mut Vec<Rem>)) {
 fn save(v: &[Rem]) -> std::io::Result<()> {
     let s: String = v.iter().map(to_line).collect();
     winrust_common::style::write_atomic_bytes(&file(), s.as_bytes()) // never half a list
-}
-
-fn clock(first: &str) -> Option<(i32, i32)> {
-    first.split_once(':').and_then(|(h, m)| Some((h.parse::<i32>().ok()?, m.parse::<i32>().ok()?))).filter(|&(h, m)| (0..24).contains(&h) && (0..60).contains(&m))
-}
-
-/// Starts like a time that no clock shows, `25:00`: a slip, not a text for nine o'clock.
-pub(crate) fn bad_time(input: &str) -> bool {
-    let first = input.split_whitespace().next().unwrap_or_default();
-    let digits = |s: &str| (1..=2).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit());
-    clock(first).is_none() && first.split_once(':').is_some_and(|(h, m)| digits(h) && digits(m))
-}
-
-/// Only replace a prefix the reminder parser would read as a time.
-pub(crate) fn without_time(draft: &str) -> &str {
-    let s = draft.trim_start();
-    let (first, rest) = s.split_once(' ').unwrap_or((s, ""));
-    if clock(first).is_some() { rest.trim_start() } else { draft }
 }
 
 fn word() -> &'static str {
