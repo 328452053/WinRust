@@ -151,6 +151,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 InvalidateRect(hw, null(), 0);
             }
         }
+        WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
@@ -177,6 +178,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         wifi_pass_char(pass, nets, c, || pasted(hw, c, 256), |net, p, g| wifi_join(net, p, g));
                     });
                 });
+            } else if k == Kind::Menu && c == 13 {
+                menu_keys::menu_enter();
+                return 0;
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {
