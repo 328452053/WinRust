@@ -13,6 +13,7 @@ thread_local! {
 /// The window's title for a search with `n` hits; kept, so that the count follows when hits are deleted.
 pub(super) fn show_title(h: HWND, q: &str, n: usize, where_: &str, more: &str, live: bool) {
     unsafe { SetWindowTextW(h, w(&search_title(q, n, where_, more, live)).as_ptr()) };
+    unsafe { ui::status_dirty(h) }; // it counts the hits, too
     TITLE.set((where_.into(), more.into()));
 }
 
@@ -56,7 +57,6 @@ pub(crate) fn drop_hits(h: HWND, gone: HashSet<PathBuf>) {
         let mark = mark.and_then(|m| ST.with_borrow(|st| st.rows.iter().position(|r| r.name == m))).or(first);
         put(list, LVM_SETSELECTIONMARK, 0, mark.map_or(-1, |i| i as isize));
         InvalidateRect(list, ptr::null(), 1);
-        ui::status_dirty(h);
     }
     let (where_, more) = TITLE.with_borrow(|t| t.clone());
     show_title(h, &ui::search_query().unwrap_or_default(), n, &where_, &more, live);
