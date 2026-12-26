@@ -1,6 +1,7 @@
 use super::*;
-use super::capture::{Area, CACHE, bar_capture_area, take_look};
+use super::capture::{ASIDE, Area, AsideSet, CACHE, bar_capture_area, take_look};
 use super::fade::{Cache, fade_frame_with};
+use super::tilt_fill::{TILT, tilted};
 
 /// The dock's frame over new glass: shown once more as it was, then on its way, then the new frame.
 #[test]
@@ -165,6 +166,60 @@ fn closed_windows_leave_no_pictures() {
     assert_eq!(CACHE.with_borrow(|c| c.keys().copied().collect::<Vec<_>>()), [0x7773]);
     stop();
     assert!(CACHE.with_borrow(|c| c.is_empty()));
+}
+
+/// Multiple windows (docks and shelves) can be excluded from glass captures at once without losing earlier entries,
+/// and a surface never excludes itself.
+#[test]
+fn aside_set_tracks_multiple_windows_and_omits_capture_owner() {
+    let mut set = AsideSet::new();
+    assert!(!set.set(0, true), "null HWND is ignored");
+    assert!(!set.set(0, false));
+    assert_eq!(set.len(), 0);
+
+    assert!(set.set(0x1001, true));
+    assert!(set.set(0x1002, true));
+    assert!(set.set(0x1003, true));
+    assert!(!set.set(0x1002, true), "duplicate insert is a no-op");
+    assert_eq!(set.len(), 3);
+    assert!(set.contains(0x1001) && set.contains(0x1002) && set.contains(0x1003));
+
+    assert_eq!(set.for_capture(0x1001), [0x1002, 0x1003]);
+    assert_eq!(set.for_capture(0x1002), [0x1001, 0x1003]);
+    assert_eq!(set.for_capture(0x9999), [0x1001, 0x1002, 0x1003]);
+
+    assert!(set.set(0x1002, false));
+    assert!(!set.set(0x1002, false), "removing an absent entry returns false");
+    assert_eq!(set.for_capture(0x1001), [0x1003]);
+    assert!(set.set(0x1001, false));
+    assert!(set.set(0x1003, false));
+    assert_eq!(set.len(), 0);
+    assert!(set.for_capture(0x1001).is_empty());
+}
+
+/// Global `aside` / `forget` keeps multiple windows registered independently and cleans up on `forget`.
+#[test]
+fn forget_removes_window_from_aside_and_tilt_without_touching_others() {
+    let (a, b) = (0x8801usize as HWND, 0x8802usize as HWND);
+    aside(a, true);
+    aside(b, true);
+    unsafe {
+        tilt(a, 0.5);
+        tilt(b, 0.25);
+    }
+    assert!(tilted(a) && tilted(b));
+    assert_eq!(ASIDE.lock().unwrap().for_capture(a as isize).into_iter().filter(|&x| x == b as isize).count(), 1);
+    assert_eq!(ASIDE.lock().unwrap().for_capture(b as isize).into_iter().filter(|&x| x == a as isize).count(), 1);
+
+    forget(a);
+    assert!(!tilted(a) && tilted(b), "forgetting one dock leaves the other's tilt intact");
+    assert!(!ASIDE.lock().unwrap().contains(a as isize));
+    assert!(ASIDE.lock().unwrap().contains(b as isize));
+
+    forget(b);
+    assert!(!tilted(b));
+    assert!(!ASIDE.lock().unwrap().contains(b as isize));
+    assert!(TILT.with_borrow(|m| !m.contains_key(&(a as isize)) && !m.contains_key(&(b as isize))));
 }
 
 /// Needs a graphics adapter: `cargo test -p topbar --bin topbar gpu_ -- --ignored`

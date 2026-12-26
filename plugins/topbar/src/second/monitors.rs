@@ -163,12 +163,15 @@ pub(crate) unsafe fn sync() {
         for (w, m) in bars() {
             if crate::mac_dock() {
                 crate::mac_glass(w);
+                crate::liquid::aside(w, true);
             } else {
+                dock_anim::forget(w);
                 crate::liquid::release(w); // nothing to undo on a bar that had no glass
             }
             apply_opacity(w);
             let b = real_bar(m);
-            SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+            let (px, py) = if crate::mac_dock() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
+            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
             set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);
         }
@@ -202,15 +205,6 @@ fn stays(wanted: bool, shown: bool, gone: u64, delay: u64) -> bool {
     wanted || (shown && gone < delay)
 }
 
-#[cfg(test)]
-#[test]
-fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {
-    assert!(stays(true, false, 9000, 2000));
-    assert!(stays(false, true, 1999, 2000));
-    assert!(!stays(false, true, 2000, 2000));
-    assert!(!stays(false, false, 10, 2000)); // a fullscreen window took it away meanwhile
-}
-
 /// Hidden under a fullscreen window of its monitor, and with auto-hide once the pointer has been away for the hide delay.
 pub(crate) unsafe fn update(main: HWND) {
     let list = bars();
@@ -237,19 +231,20 @@ pub(crate) unsafe fn update(main: HWND) {
                 i18n::style::AutoHide::Off => false,
             };
             dock::watch(w, dock && hides);
-            let wanted = !hides || over || fly::open_on(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+            let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
+            let wanted = !hides || over || fly::open_on(hmon);
             let now = crate::now_ms();
             let last = KEPT.with_borrow_mut(|k| {
                 let at = k.entry(w as isize).or_insert(0);
                 if wanted { *at = now; }
                 *at
             });
-            let show = !covered.contains(&m) && stays(wanted, shown, now.saturating_sub(last), crate::fullscreen::hide_delay());
-            if show != shown {
+            let fs = covered.contains(&m);
+            let show = !fs && stays(wanted, shown, now.saturating_sub(last), crate::fullscreen::hide_delay());
+            if dock {
+                dock_anim::set_target(w, m, show, fs);
+            } else if show != shown {
                 if show {
-                    if crate::mac_dock() {
-                        dock::refresh(w); // what is under it now, not what was when it left
-                    }
                     SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 } else {
                     ShowWindow(w, SW_HIDE);
@@ -293,5 +288,18 @@ pub(crate) unsafe fn restore_work_areas() {
             set_work_area(rect(m));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {
+        assert!(stays(true, false, 9000, 2000));
+        assert!(stays(false, true, 1999, 2000));
+        assert!(!stays(false, true, 2000, 2000));
+        assert!(!stays(false, false, 10, 2000)); // a fullscreen window took it away meanwhile
+    }
 }
 

@@ -84,7 +84,8 @@ unsafe fn with_cells<R>(mon: isize, f: impl FnOnce(&[usize]) -> R) -> R {
 
 /// `with_cells` for the dock `hwnd`, at its monitor's scale.
 unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R {
-    at_monitor(hwnd, || with_cells(crate::mon_id(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)), f))
+    let mon = super::monitor_of(hwnd).unwrap_or_else(|| MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+    at_monitor(hwnd, || with_cells(crate::mon_id(mon), f))
 }
 
 /// A dock `w` wide and `h` high in the middle of the monitor's bottom edge, `gap` above it.
@@ -117,19 +118,23 @@ unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
     if !dc.is_null() && !bits.is_null() {
         std::slice::from_raw_parts_mut(bits, (w * h) as usize).fill(0);
         let _frame = liquid::frame(dc, bits, w, h);
+        liquid::home(super::dock_anim::home_pos(hwnd));
         liquid::base(hwnd, bits, w, h, mac::radius(h), liquid::Mat::Bar, true);
+        liquid::home(None);
         SetBkMode(dc, TRANSPARENT as i32);
         let fonts = bar_fonts();
         let of = SelectObject(dc, fonts[0]);
         content(dc, cr, fonts);
         liquid::present(hwnd, dc, bits, w, h);
         SelectObject(dc, of);
+        super::dock_anim::note_painted(hwnd);
     }
     EndPaint(hwnd, &ps);
 }
 
-/// Where the dock's window is now, shown or not.
+/// Where the dock's window stands at rest, shown or not.
 pub(super) unsafe fn stands(hwnd: HWND) -> [i32; 4] {
+    if let Some(r) = super::dock_anim::home_rect(hwnd) { return r; }
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
     [r.left, r.top, r.right, r.bottom]
@@ -162,8 +167,11 @@ pub(super) unsafe fn follow(hwnd: HWND) {
     KillTimer(hwnd, FOLLOW_TIMER);
     let Some((_, m)) = bars().into_iter().find(|b| b.0 == hwnd) else { return };
     let b = real_bar(m);
-    SetWindowPos(hwnd, null_mut(), b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOZORDER | SWP_NOACTIVATE);
-    InvalidateRect(hwnd, null(), 0);
+    at_monitor(hwnd, || {
+        let (px, py) = super::dock_anim::update_home(hwnd, b, m[3]);
+        SetWindowPos(hwnd, null_mut(), px, py, b[2] - b[0], b[3] - b[1], SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(hwnd, null(), 0);
+    });
 }
 
 /// The BTNS index or the element at `x`.
@@ -255,6 +263,7 @@ pub(super) unsafe fn press(hwnd: HWND, h: i32) {
 /// Forgets the dock `hwnd`, which closes.
 pub(super) unsafe fn forget(hwnd: HWND) {
     watch(hwnd, false);
+    super::dock_anim::forget(hwnd);
     STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize)));
     liquid::forget(hwnd);
 }
@@ -273,7 +282,7 @@ pub(crate) unsafe fn tick() {
     let age = AGE.get().wrapping_add(1);
     AGE.set(age);
     for (w, _) in bars() {
-        if IsWindowVisible(w) == 0 {
+        if IsWindowVisible(w) == 0 || super::dock_anim::is_sliding(w) {
             continue;
         }
         let now = mac::under(fg, w);

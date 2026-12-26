@@ -2,7 +2,7 @@
 
 use super::*;
 use super::capture::{Area, CACHE};
-use super::tilt_fill::TILT;
+use super::tilt_fill::tilted;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) struct Key {
@@ -141,7 +141,7 @@ unsafe fn fade_tick(pacer: HWND) {
 
 /// A step of the way of `hwnd`'s frame to its new glass: the two kept frames mixed and shown, nothing painted.
 unsafe fn fade_step(hwnd: HWND) {
-    let leans = TILT.with_borrow(|t| t.hwnd == hwnd as isize && t.k > 0.0);
+    let leans = tilted(hwnd);
     let mut wr: RECT = std::mem::zeroed();
     let valid = IsWindow(hwnd) != 0 && GetWindowRect(hwnd, &mut wr) != 0;
     let step = CACHE.with_borrow_mut(|c| {

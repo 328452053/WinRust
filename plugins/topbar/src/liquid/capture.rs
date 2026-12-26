@@ -45,6 +45,8 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
+    aside(hwnd, false);
+    super::tilt_fill::forget_tilt(hwnd);
     unsafe { stop_if_idle() };
 }
 
@@ -79,29 +81,78 @@ unsafe fn grab(r: Area) -> Vec<u32> {
     px
 }
 
-static ASIDE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+/// Set of windows excluded from backdrop glass captures (notches, docks) so multiple surfaces never bake
+/// into each other's glass.
+#[derive(Default)]
+pub(super) struct AsideSet(Vec<isize>);
 
-/// A window no glass sees behind itself (the dock's notch: the dock stands up over it, and would keep its icons as
-/// smudges in its glass).
-pub(crate) fn aside(hwnd: HWND) {
-    ASIDE.store(hwnd as isize, Relaxed);
+impl AsideSet {
+    pub(super) const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub(super) fn set(&mut self, id: isize, on: bool) -> bool {
+        if id == 0 {
+            return false;
+        }
+        if on {
+            if self.0.contains(&id) {
+                return false;
+            }
+            self.0.push(id);
+            true
+        } else {
+            let before = self.0.len();
+            self.0.retain(|&x| x != id);
+            self.0.len() != before
+        }
+    }
+
+    /// Excluded windows for a capture belonging to `owner` (never includes `owner` itself).
+    pub(super) fn for_capture(&self, owner: isize) -> Vec<isize> {
+        self.0.iter().copied().filter(|&id| id != 0 && id != owner).collect()
+    }
+
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn contains(&self, id: isize) -> bool {
+        self.0.contains(&id)
+    }
 }
 
-/// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the window set aside.
+pub(super) static ASIDE: Mutex<AsideSet> = Mutex::new(AsideSet::new());
+
+/// Adds or removes a window no glass sees behind itself (notches, docks: one dock or shelf must not smudge another's
+/// glass).
+pub(crate) fn aside(hwnd: HWND, on: bool) {
+    ASIDE.lock().unwrap_or_else(|e| e.into_inner()).set(hwnd as isize, on);
+}
+
+/// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the windows set aside.
 pub(super) unsafe fn grab_for(hwnd: HWND, shown: bool, r: Area) -> Vec<u32> {
     static ONE: Mutex<()> = Mutex::new(()); // two at once would put each other's windows back into the picture
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let aside = ASIDE.load(Relaxed) as HWND;
-    let out = !aside.is_null() && aside != hwnd && IsWindowVisible(aside) != 0;
-    if out {
-        SetWindowDisplayAffinity(aside, 0x11);
-        if !shown {
-            windows_sys::Win32::Graphics::Dwm::DwmFlush();
-        }
+    let excluded: Vec<HWND> = ASIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .for_capture(hwnd as isize)
+        .into_iter()
+        .map(|id| id as HWND)
+        .filter(|&w| !w.is_null() && IsWindowVisible(w) != 0)
+        .collect();
+    for &w in &excluded {
+        SetWindowDisplayAffinity(w, 0x11);
+    }
+    if !excluded.is_empty() && !shown {
+        windows_sys::Win32::Graphics::Dwm::DwmFlush();
     }
     let px = if shown { grab_behind(hwnd, r) } else { grab(r) };
-    if out {
-        SetWindowDisplayAffinity(aside, 0);
+    for &w in &excluded {
+        SetWindowDisplayAffinity(w, 0);
     }
     px
 }

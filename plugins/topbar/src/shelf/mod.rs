@@ -145,7 +145,7 @@ pub(crate) unsafe fn update() {
         if !hwnd.is_null() {
             KillTimer(hwnd, 1);
             KillTimer(hwnd, 2);
-            liquid::aside(null_mut());
+            liquid::aside(hwnd, false);
             // not merely hidden: a hidden window still gets WM_PAINT painted, and the flood starves the bar's timers
             ST.with_borrow_mut(|s| {
                 s.hwnd = null_mut();
@@ -168,7 +168,7 @@ pub(crate) unsafe fn update() {
             return;
         }
         ST.with_borrow_mut(|s| s.hwnd = h);
-        liquid::aside(h); // the dock's glass does not see it
+        liquid::aside(h, true); // the dock's glass does not see it
         h
     } else {
         hwnd

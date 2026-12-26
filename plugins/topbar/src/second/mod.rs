@@ -11,8 +11,10 @@ use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORIN
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 mod dock; // the Oxid dock on these monitors
+mod dock_anim;
 mod dock_mouse;
 pub(crate) use dock::{hides, icon_for, lent, tick};
+pub(crate) use dock_anim::is_sliding as dock_sliding;
 pub(crate) use dock_mouse::fly_pos;
 
 thread_local! {
@@ -234,6 +236,12 @@ pub(crate) unsafe fn bar_and_monitor(hwnd: HWND) -> Option<(RECT, [i32; 4])> {
     let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
     let mut r: RECT = zeroed();
     (GetWindowRect(hwnd, &mut r) != 0).then_some((r, m))
+}
+
+/// The monitor a secondary bar belongs to (from its stored monitor rect, even while sliding off-screen).
+pub(crate) unsafe fn monitor_of(hwnd: HWND) -> Option<HMONITOR> {
+    let m = bars().into_iter().find(|b| b.0 == hwnd)?.1;
+    Some(MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST))
 }
 
 /// The bar and the button the pointer is on.

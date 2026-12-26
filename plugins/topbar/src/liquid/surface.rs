@@ -249,17 +249,15 @@ pub(crate) unsafe fn present(hwnd: HWND, dc: HDC, bits: *mut u32, w: i32, h: i32
         return; // never handed to Windows: the panel stays unseen and clicks pass through where it would be
     }
     // the dock that lies down and stands up keeps its frame, to lean it without painting again
-    let lean = TILT.with_borrow_mut(|t| {
-        if t.hwnd != hwnd as isize {
-            return 0.0;
-        }
+    let lean = TILT.with_borrow_mut(|m| {
+        let Some(t) = m.get_mut(&(hwnd as isize)) else { return 0.0 };
         t.frame.clear();
         t.frame.extend_from_slice(frame);
         (t.w, t.h) = (w, h);
         t.k
     });
     // new glass that comes while the dock slides is simply there: no going over to it
-    let sliding = hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding();
+    let sliding = (hwnd as isize == crate::BAR.load(Relaxed) && crate::bar_sliding()) || crate::second::dock_sliding(hwnd);
     fade_frame(hwnd, frame, w, h, lean > 0.0 || sliding);
     if lean > 0.0 {
         show_tilted(hwnd);
