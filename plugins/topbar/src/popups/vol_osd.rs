@@ -2,10 +2,27 @@
 
 use super::*;
 
+/// Extended styles for the unowned `TIPWND` popup window (topmost, non-activating, hidden from Alt+Tab).
+pub(crate) const TIP_EX_STYLE: u32 = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+/// `SetWindowPos` flags for raising the OSD pill above borderless fullscreen windows without taking focus.
+pub(super) const OSD_SWP_FLAGS: u32 = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OsdKind {
     Volume,
     Brightness(i32),
+}
+
+pub(super) fn tip_ex_style_for_osd(ex: u32, osd: bool) -> u32 {
+    if osd { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }
+}
+
+pub(super) unsafe fn set_tip_transparent(tw: HWND, on: bool) {
+    let ex = GetWindowLongW(tw, GWL_EXSTYLE) as u32;
+    let next = tip_ex_style_for_osd(ex, on);
+    if next != ex {
+        SetWindowLongW(tw, GWL_EXSTYLE, next as i32);
+    }
 }
 
 pub(super) unsafe fn tip_font() -> HFONT {
@@ -74,6 +91,7 @@ pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
     TIP_BTNS.set(Vec::new());
     liquid::forget(tw);
     TIP_OSD.set(Some(kind));
+    set_tip_transparent(tw, true);
     let (w, h) = (sc(204), sc(52));
     if mac() {
         SetWindowRgn(tw, null_mut(), 1);
@@ -83,7 +101,8 @@ pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
     mac_glass(tw);
     let bar = BAR.load(Relaxed) as HWND;
     let at_bottom_bar = !vert() && !at_top();
-    let bar_visible = !bar.is_null()
+    let bar_visible = !FULLSCREEN.load(Relaxed)
+        && !bar.is_null()
         && IsWindowVisible(bar) != 0
         && (!mac_dock() || BAR_P.get() > 0.0)
         && bar_off() < bar_h();
@@ -99,13 +118,25 @@ pub(super) unsafe fn show_osd_pill(tw: HWND, kind: OsdKind) {
         sc(12),
         sc(48),
     );
-    SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(tw, HWND_TOPMOST, left + x, top + y, w, h, OSD_SWP_FLAGS);
     InvalidateRect(tw, null(), 0);
+}
+
+pub(crate) unsafe fn show_vol_osd(bar: HWND) -> bool {
+    VOL_OSD_PENDING.store(false, Relaxed);
+    let tw = TIPWND.get();
+    if tw.is_null() || osd_blocked(osd_suppressed(), crate::island::alerting()) {
+        return false;
+    }
+    KillTimer(bar, 2);
+    show_osd_pill(tw, OsdKind::Volume);
+    SetTimer(bar, 6, 1200, None);
+    true
 }
 
 pub(super) unsafe fn show_brightness_osd(bar: HWND, level: i32) -> bool {
     let tw = TIPWND.get();
-    if tw.is_null() || tip_suppressed() || crate::island::alerting() {
+    if tw.is_null() || osd_blocked(osd_suppressed(), crate::island::alerting()) {
         return false;
     }
     KillTimer(bar, 2);

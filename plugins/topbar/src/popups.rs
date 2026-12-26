@@ -39,10 +39,10 @@ pub(crate) use overflow::{choose_shown, fly_over, fly_px, fly_refresh, fly_toggl
 #[cfg(test)]
 pub(crate) use overflow::{dedup_tray_entries, fly_dimensions};
 pub(crate) use tip_wnd::tip_proc;
-pub(crate) use vol_osd::request_vol_osd;
-use vol_osd::{OsdKind, show_brightness_osd, show_osd_pill, tip_font};
+pub(crate) use vol_osd::{TIP_EX_STYLE, request_vol_osd, show_vol_osd};
+use vol_osd::{OsdKind, set_tip_transparent, show_brightness_osd, show_osd_pill, tip_font};
 #[cfg(test)]
-use vol_osd::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
+use vol_osd::{OSD_SWP_FLAGS, tip_ex_style_for_osd, vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
 
 /// Tooltip text of a bar element ("" = none).
 pub(super) unsafe fn tip_text(h: i32) -> String {
@@ -111,13 +111,47 @@ pub(crate) fn tip_resting_y(dock_up: bool, notch_top: Option<i32>, screen_h: i32
     (!dock_up).then(|| notch_top.unwrap_or(screen_h) - h - gap)
 }
 
-/// Fullscreen / presentation states where raising a desktop-band TOPMOST tooltip would knock an exclusive-fullscreen game out (#723).
+/// Whether a popup on `TIPWND` is suppressed by fullscreen state: hover tips and notices stay away over any
+/// fullscreen window, while explicit volume/brightness OSDs stay away only over exclusive D3D fullscreen or
+/// presentation mode (#723, #3008).
+pub(super) fn should_suppress_tip(is_osd: bool, any_fullscreen: bool, exclusive_fullscreen: bool) -> bool {
+    if is_osd { exclusive_fullscreen } else { any_fullscreen || exclusive_fullscreen }
+}
+
+/// Whether a volume/brightness OSD pill is blocked (exclusive fullscreen/presentation or Dynamic Island HUD active).
+pub(super) fn osd_blocked(exclusive_fullscreen: bool, island_alerting: bool) -> bool {
+    should_suppress_tip(true, false, exclusive_fullscreen) || island_alerting
+}
+
+/// Whether entering fullscreen should dismiss the currently shown `TIPWND` popup.
+pub(super) fn should_hide_tip_on_fullscreen(is_osd: bool, exclusive_fullscreen: bool) -> bool {
+    !is_osd || exclusive_fullscreen
+}
+
+/// Fullscreen / presentation states where raising a desktop-band TOPMOST tooltip would disturb a fullscreen app (#723).
 pub(super) unsafe fn tip_suppressed() -> bool {
-    if FULLSCREEN.load(Relaxed) {
-        return true;
+    let any_fs = FULLSCREEN.load(Relaxed) || {
+        let bar = BAR.load(Relaxed) as HWND;
+        (!bar.is_null() && fullscreen_now(bar)) || quns_fullscreen()
+    };
+    should_suppress_tip(false, any_fs, false)
+}
+
+/// Exclusive Direct3D fullscreen or presentation mode where even an explicit volume/brightness OSD must stay away (#723, #3008).
+pub(crate) unsafe fn osd_suppressed() -> bool {
+    should_suppress_tip(true, false, exclusive_fullscreen() || quns_exclusive_fullscreen())
+}
+
+pub(crate) fn tip_is_osd() -> bool {
+    TIP_OSD.get().is_some()
+}
+
+/// Dismisses hover tips when a fullscreen app activates while keeping an active OSD pill over borderless fullscreen (#3008).
+pub(crate) unsafe fn hide_tip_for_fullscreen(bar: HWND) {
+    let is_osd = tip_is_osd();
+    if should_hide_tip_on_fullscreen(is_osd, is_osd && osd_suppressed()) {
+        hide_tip(bar);
     }
-    let bar = BAR.load(Relaxed) as HWND;
-    (!bar.is_null() && fullscreen_now(bar)) || quns_fullscreen()
 }
 
 /// Shows `s` in a small rounded popup above the bar, centered on screen x `cx`. `buttons`: the screenshot
@@ -133,7 +167,8 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
         VOL_OSD_PENDING.store(false, Relaxed);
     }
     let tw = TIPWND.get();
-    if tw.is_null() || (anchor.is_none() && tip_suppressed()) || (anchor.is_some() && shot::notice_on()) {
+    let suppressed = if anchor.is_some() { shot::notice_on() } else if osd { osd_suppressed() } else { tip_suppressed() };
+    if tw.is_null() || suppressed {
         return false;
     }
     if buttons {
@@ -151,6 +186,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     }
     liquid::forget(tw);
     TIP_OSD.set(None);
+    set_tip_transparent(tw, false);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     thumb_drop();
     let (dc, f) = (GetDC(tw), tip_font());
@@ -183,6 +219,7 @@ unsafe fn show_notice_bar(tw: HWND, cx: i32) -> bool {
     if TIP_OSD.replace(None).is_some() {
         liquid::forget(tw); // an OSD pill was up: the notice would be drawn as one, and clicks would go through it
     }
+    set_tip_transparent(tw, false);
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
     let geo = notice_geo(dc);
@@ -252,15 +289,23 @@ pub(super) unsafe fn hide_tip(bar: HWND) {
     TIP_BTNS.set(Vec::new());
     thumb_drop();
     let tw = TIPWND.get();
-    if !tw.is_null() && IsWindowVisible(tw) != 0 {
-        liquid::forget(tw);
-        ShowWindow(tw, SW_HIDE);
+    if !tw.is_null() {
+        set_tip_transparent(tw, false);
+        if IsWindowVisible(tw) != 0 {
+            liquid::forget(tw);
+            ShowWindow(tw, SW_HIDE);
+        }
     }
 }
 
 #[cfg(test)]
 mod vol_osd_tests {
-    use super::{vol_osd_fill_width, vol_osd_glyph, vol_osd_pos};
+    use super::{
+        OSD_SWP_FLAGS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SWP_SHOWWINDOW, TIP_EX_STYLE,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, osd_blocked,
+        quns_is_exclusive_fullscreen, quns_is_fullscreen, should_hide_tip_on_fullscreen, should_suppress_tip,
+        tip_ex_style_for_osd, vol_osd_fill_width, vol_osd_glyph, vol_osd_pos,
+    };
 
     #[test]
     fn speaker_glyph_matches_level_and_mute() {
@@ -292,5 +337,59 @@ mod vol_osd_tests {
         assert_eq!(vol_osd_pos(1920, 1080, 204, 52, false, true, 0, 12, 48), (858, 980));
         assert_eq!(vol_osd_pos(1920, 1080, 204, 52, true, false, 1080, 12, 48), (858, 980));
         assert_eq!(vol_osd_pos(160, 100, 204, 52, false, false, 0, 12, 48), (0, 0));
+    }
+
+    #[test]
+    fn osd_shows_over_borderless_fullscreen_but_stays_away_from_exclusive_and_presentation() {
+        // Desktop (QUNS_ACCEPTS_NOTIFICATIONS = 5): both hover tips and OSD allowed
+        assert!(!should_suppress_tip(false, quns_is_fullscreen(5), quns_is_exclusive_fullscreen(5)));
+        assert!(!should_suppress_tip(true, quns_is_fullscreen(5), quns_is_exclusive_fullscreen(5)));
+
+        // Borderless windowed game (FULLSCREEN/QUNS_BUSY = 2): hover tips suppressed, OSD allowed (#3008)
+        assert!(should_suppress_tip(false, true, false));
+        assert!(!should_suppress_tip(true, true, false));
+        assert!(should_suppress_tip(false, quns_is_fullscreen(2), quns_is_exclusive_fullscreen(2)));
+        assert!(!should_suppress_tip(true, quns_is_fullscreen(2), quns_is_exclusive_fullscreen(2)));
+
+        // Exclusive Direct3D fullscreen (3) and presentation mode (4): both suppressed (#723)
+        for quns in [3, 4] {
+            assert!(should_suppress_tip(false, quns_is_fullscreen(quns), quns_is_exclusive_fullscreen(quns)));
+            assert!(should_suppress_tip(true, quns_is_fullscreen(quns), quns_is_exclusive_fullscreen(quns)));
+        }
+        assert!(should_suppress_tip(false, false, true));
+        assert!(should_suppress_tip(true, false, true));
+    }
+
+    #[test]
+    fn osd_blocked_by_exclusive_fullscreen_or_island_alert() {
+        assert!(!osd_blocked(false, false));
+        assert!(osd_blocked(true, false));
+        assert!(osd_blocked(false, true));
+        assert!(osd_blocked(true, true));
+    }
+
+    #[test]
+    fn fullscreen_transition_hides_hover_tips_and_exclusive_osds_only() {
+        assert!(should_hide_tip_on_fullscreen(false, false));
+        assert!(should_hide_tip_on_fullscreen(false, true));
+        assert!(!should_hide_tip_on_fullscreen(true, false)); // borderless game keeps active OSD pill
+        assert!(should_hide_tip_on_fullscreen(true, true));   // exclusive D3D game hides active OSD pill
+    }
+
+    #[test]
+    fn tip_window_style_and_swp_flags_raise_osd_without_activating() {
+        assert_eq!(TIP_EX_STYLE & WS_EX_TOPMOST, WS_EX_TOPMOST);
+        assert_eq!(TIP_EX_STYLE & WS_EX_NOACTIVATE, WS_EX_NOACTIVATE);
+        assert_eq!(TIP_EX_STYLE & WS_EX_TOOLWINDOW, WS_EX_TOOLWINDOW);
+        assert_eq!(TIP_EX_STYLE & WS_EX_TRANSPARENT, 0);
+
+        let osd_ex = tip_ex_style_for_osd(TIP_EX_STYLE, true);
+        assert_eq!(osd_ex, TIP_EX_STYLE | WS_EX_TRANSPARENT);
+        assert_eq!(tip_ex_style_for_osd(osd_ex, false), TIP_EX_STYLE);
+
+        assert_eq!(OSD_SWP_FLAGS & SWP_NOACTIVATE, SWP_NOACTIVATE);
+        assert_eq!(OSD_SWP_FLAGS & SWP_SHOWWINDOW, SWP_SHOWWINDOW);
+        assert_eq!(OSD_SWP_FLAGS & SWP_NOOWNERZORDER, SWP_NOOWNERZORDER);
+        assert_eq!(OSD_SWP_FLAGS & SWP_NOZORDER, 0); // must actually raise to HWND_TOPMOST
     }
 }

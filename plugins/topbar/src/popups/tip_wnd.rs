@@ -9,6 +9,7 @@ pub(crate) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
     if TIP_OSD.get().is_some() {
         match msg {
             WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
+            WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
             WM_ERASEBKGND => return 1,
             _ => {}
         }

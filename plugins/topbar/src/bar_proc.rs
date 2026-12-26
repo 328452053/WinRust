@@ -194,10 +194,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         VOLKEY => {
             if wp == 2 { toggle_mute() } else { add_volume(if wp == 0 { 4 } else { -4 }) }
-            KillTimer(hwnd, 2);
-            if show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
-                SetTimer(hwnd, 6, 1200, None);
-            }
+            popups::show_vol_osd(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_DROPFILES => on_drop(hwnd, wp as HDROP),

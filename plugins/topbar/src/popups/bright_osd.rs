@@ -129,7 +129,7 @@ pub(crate) fn poll_brightness_osd() {
 pub(crate) unsafe fn brightness_osd_read(bar: HWND, wp: WPARAM, lp: LPARAM) {
     let now = GetTickCount64();
     let enabled = enabled_now();
-    let suppress_ui = fly::is_open(fly::Kind::Quick) || tip_suppressed();
+    let suppress_ui = fly::is_open(fly::Kind::Quick) || osd_suppressed();
     let sample = decode_sample(wp, lp);
     if let Some(level) = WATCH.with_borrow_mut(|w| w.finish_poll(now, sample, enabled, suppress_ui)) {
         show_brightness_osd(bar, level);

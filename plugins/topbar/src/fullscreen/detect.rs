@@ -24,16 +24,6 @@ pub(crate) unsafe fn fullscreen_now(bar: HWND) -> bool {
     fullscreen_monitors(bar).iter().any(|&m| m == crate::barmon::rect())
 }
 
-pub(super) fn quns_is_fullscreen(state: i32) -> bool {
-    matches!(state, 2..=4) // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
-}
-
-/// True when Windows reports a fullscreen game, video, or presentation via `SHQueryUserNotificationState`.
-pub(crate) unsafe fn quns_fullscreen() -> bool {
-    let mut q = 0;
-    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && quns_is_fullscreen(q)
-}
-
 /// Working on another screen leaves a fullscreen game in place, but Alt+Esc can lower it without minimizing it.
 pub(crate) fn keeps_fullscreen(is_fg: bool, fg_is_desktop: bool, fg_on_its_monitor: bool, covered: bool) -> bool {
     is_fg || (!covered && (fg_is_desktop || !fg_on_its_monitor))

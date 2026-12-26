@@ -16,21 +16,21 @@ mod dock;
 mod exclusive;
 mod rules;
 
-pub(crate) use detect::{fullscreen_now, quns_fullscreen, fullscreen_monitors, bare, covers_monitor};
-pub(crate) use exclusive::exclusive_fullscreen;
+pub(crate) use detect::{fullscreen_now, fullscreen_monitors, bare, covers_monitor};
+pub(crate) use exclusive::{exclusive_fullscreen, quns_exclusive_fullscreen, quns_fullscreen};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;
 #[cfg(test)]
 pub(crate) use rules::{back_to_own_window, left_for_real};
 #[cfg(test)]
-use detect::quns_is_fullscreen;
+pub(crate) use exclusive::{quns_is_exclusive_fullscreen, quns_is_fullscreen};
 pub(crate) use dock::{tray_in_use, front_covers, fs_update, hide_delay, keep_in_place};
 #[cfg(test)]
 pub(crate) use dock::{in_the_way, hide_for_fullscreen};
 
 #[cfg(test)]
 mod quns_tests {
-    use super::quns_is_fullscreen;
+    use super::{quns_is_exclusive_fullscreen, quns_is_fullscreen};
 
     #[test]
     fn matches_fullscreen_and_presentation_states() {
@@ -41,5 +41,17 @@ mod quns_tests {
         assert!(!quns_is_fullscreen(5)); // QUNS_ACCEPTS_NOTIFICATIONS
         assert!(!quns_is_fullscreen(6)); // QUNS_QUIET_TIME
         assert!(!quns_is_fullscreen(7)); // QUNS_APP
+    }
+
+    #[test]
+    fn exclusive_quns_excludes_borderless_busy_and_desktop_states() {
+        assert!(!quns_is_exclusive_fullscreen(0)); // unknown
+        assert!(!quns_is_exclusive_fullscreen(1)); // QUNS_NOT_PRESENT
+        assert!(!quns_is_exclusive_fullscreen(2)); // QUNS_BUSY (borderless windowed game / video)
+        assert!(quns_is_exclusive_fullscreen(3));  // QUNS_RUNNING_D3D_FULL_SCREEN
+        assert!(quns_is_exclusive_fullscreen(4));  // QUNS_PRESENTATION_MODE
+        assert!(!quns_is_exclusive_fullscreen(5)); // QUNS_ACCEPTS_NOTIFICATIONS
+        assert!(!quns_is_exclusive_fullscreen(6)); // QUNS_QUIET_TIME
+        assert!(!quns_is_exclusive_fullscreen(7)); // QUNS_APP
     }
 }

@@ -1,9 +1,30 @@
-//! Whether a game owns a screen exclusively.
+//! Whether a game owns a screen exclusively, and Windows `SHQueryUserNotificationState` classification.
 
 #[link(name = "gdi32")]
 unsafe extern "system" {
     /// d3dkmthk.h: TRUE while any device owns a video present source exclusively. No arguments; any process may ask.
     fn D3DKMTCheckExclusiveOwnership() -> u8;
+}
+
+pub(crate) fn quns_is_fullscreen(state: i32) -> bool {
+    matches!(state, 2..=4) // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+}
+
+/// Exclusive Direct3D fullscreen or presentation mode only — borderless windowed games report `QUNS_BUSY` (2).
+pub(crate) fn quns_is_exclusive_fullscreen(state: i32) -> bool {
+    matches!(state, 3 | 4) // QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+}
+
+/// True when Windows reports a fullscreen game, video, or presentation via `SHQueryUserNotificationState`.
+pub(crate) unsafe fn quns_fullscreen() -> bool {
+    let mut q = 0;
+    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && quns_is_fullscreen(q)
+}
+
+/// True when Windows reports exclusive Direct3D fullscreen or presentation mode via `SHQueryUserNotificationState`.
+pub(crate) unsafe fn quns_exclusive_fullscreen() -> bool {
+    let mut q = 0;
+    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && quns_is_exclusive_fullscreen(q)
 }
 
 /// `quns`: Windows' notification state, if it gave one; `kernel`: the graphics kernel says a screen is owned.

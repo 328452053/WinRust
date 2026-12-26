@@ -54,7 +54,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 let (mut pt, mut tr): (POINT, RECT) = (zeroed(), zeroed());
                 GetCursorPos(&mut pt);
                 GetWindowRect(TIPWND.get(), &mut tr);
-                if pt.x >= tr.left && pt.x < tr.right && pt.y >= tr.top && pt.y < tr.bottom {
+                if !popups::tip_is_osd() && pt.x >= tr.left && pt.x < tr.right && pt.y >= tr.top && pt.y < tr.bottom {
                     SetTimer(hwnd, 6, 1000, None);
                 } else {
                     KillTimer(hwnd, 6);
