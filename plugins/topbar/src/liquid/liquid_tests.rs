@@ -1,5 +1,5 @@
 use super::*;
-use super::capture::{Area, CACHE, take_look};
+use super::capture::{Area, CACHE, bar_capture_area, take_look};
 use super::fade::{Cache, fade_frame_with};
 
 /// The dock's frame over new glass: shown once more as it was, then on its way, then the new frame.
@@ -51,6 +51,72 @@ fn a_frame_over_new_glass_is_blended_in() {
         assert!(CACHE.with_borrow(|c| c.get(&(hwnd as isize)).is_some_and(|e| e.fade.is_none() && e.was.is_empty())));
     }
     forget(hwnd);
+}
+
+/// The pacer window drives a live glass fade to completion via `winrust_common::frames::next`.
+#[test]
+fn vblank_pacer_completes_a_fade_and_stops() {
+    unsafe {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 4, 2, null_mut(), null_mut(), null_mut(), std::ptr::null());
+        assert!(!hwnd.is_null());
+        let (old, new) = (vec![0xFF20_2020u32; 8], vec![0xFF60_6060u32; 8]);
+        CACHE.with_borrow_mut(|c| {
+            let e = c.entry(hwnd as isize).or_default();
+            (e.live, e.shown, e.baked, e.last, e.was) = (true, true, new.clone(), old.clone(), old.clone());
+        });
+        let mut frame = new.clone();
+        assert!(fade_frame_with(hwnd, &mut frame, 4, 2, false, true));
+        // Backdate t0 so the first vblank tick finishes the fade instead of waiting 1000 ms.
+        CACHE.with_borrow_mut(|c| {
+            let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
+            f.t0 -= Duration::from_millis(1100);
+        });
+        let t0 = std::time::Instant::now();
+        let mut msg: MSG = std::mem::zeroed();
+        while t0.elapsed() < Duration::from_millis(500) {
+            while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+                DispatchMessageW(&msg);
+            }
+            if CACHE.with_borrow(|c| c.get(&(hwnd as isize)).is_some_and(|e| e.fade.is_none())) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let done = CACHE.with_borrow(|c| c.get(&(hwnd as isize)).is_some_and(|e| e.fade.is_none()));
+        forget(hwnd);
+        DestroyWindow(hwnd);
+        assert!(done, "pacer did not complete fade within 500 ms");
+    }
+}
+
+/// Main-bar capture expands only to its own monitor, including negative-coordinate monitors, and leaves other surfaces alone.
+#[test]
+fn main_bar_capture_is_scoped_to_its_own_monitor() {
+    let primary = [0, 0, 1920, 1080];
+    let need = Area { left: 572, top: 972, right: 1348, bottom: 1080 };
+    assert_eq!(bar_capture_area(need, true, primary), Area { left: 0, top: 972, right: 1920, bottom: 1080 });
+
+    // Secondary monitor to the left of primary (negative X coordinates)
+    let left_mon = [-1920, 0, 0, 1080];
+    let left_need = Area { left: -1348, top: 972, right: -572, bottom: 1080 };
+    assert_eq!(bar_capture_area(left_need, true, left_mon), Area { left: -1920, top: 972, right: 0, bottom: 1080 });
+
+    // Secondary monitor to the right of primary
+    let right_mon = [1920, 0, 4480, 1440];
+    let right_need = Area { left: 2600, top: 1332, right: 3800, bottom: 1440 };
+    assert_eq!(bar_capture_area(right_need, true, right_mon), Area { left: 1920, top: 1332, right: 4480, bottom: 1440 });
+
+    // Blur margin slightly crossing monitor edge stays covered without pulling in the whole adjacent monitor
+    let edge_need = Area { left: -18, top: 972, right: 1900, bottom: 1080 };
+    assert_eq!(bar_capture_area(edge_need, true, primary), Area { left: -18, top: 972, right: 1920, bottom: 1080 });
+
+    // Non-main-bar surfaces (flyouts, secondary docks, tooltips) keep their exact needed rectangle
+    assert_eq!(bar_capture_area(need, false, primary), need);
+    assert_eq!(bar_capture_area(left_need, false, left_mon), left_need);
+
+    // Degenerate monitor rectangle falls back to need
+    assert_eq!(bar_capture_area(need, true, [0, 0, 0, 0]), need);
 }
 
 /// The copy made on a thread: the old one stays until it is there, and the same picture makes no new glass.

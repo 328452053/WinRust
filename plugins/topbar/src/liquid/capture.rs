@@ -1,14 +1,23 @@
 //! Backdrop screen capture, surface cache tracking, tracing, and rounded-corner masking.
 
 use super::*;
-use super::fade::{Cache, FADE_TIMER};
+use super::fade::{Cache, stop_if_idle};
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) struct Area {
     pub(super) left: i32,
     pub(super) top: i32,
     pub(super) right: i32,
     pub(super) bottom: i32,
+}
+
+/// Backdrop capture rectangle for a surface: the main bar spans its own monitor horizontally (so width changes do not
+/// trigger a fresh `BitBlt`), never unrelated monitors on the virtual screen.
+pub(super) fn bar_capture_area(need: Area, is_main_bar: bool, monitor: [i32; 4]) -> Area {
+    if !is_main_bar || monitor[2] <= monitor[0] {
+        return need;
+    }
+    Area { left: need.left.min(monitor[0]), right: need.right.max(monitor[2]), ..need }
 }
 
 thread_local! {
@@ -36,11 +45,7 @@ pub(crate) fn home(at: Option<(i32, i32)>) {
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
-    unsafe {
-        if IsWindow(hwnd) != 0 {
-            KillTimer(hwnd, FADE_TIMER);
-        }
-    }
+    unsafe { stop_if_idle() };
 }
 
 unsafe fn grab(r: Area) -> Vec<u32> {

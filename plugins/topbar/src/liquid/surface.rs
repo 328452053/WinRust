@@ -1,7 +1,7 @@
 //! Glass surface baking (`base`), alpha finishing (`finish`), layered presentation (`present`), and PNG dump.
 
 use super::*;
-use super::capture::{Area, CACHE, HOME, cut, flat, grab_for, keep, look_again, take_look, trace};
+use super::capture::{Area, CACHE, HOME, bar_capture_area, cut, flat, grab_for, keep, look_again, take_look, trace};
 use super::fade::{Key, fade_frame};
 use super::gpu::{FAILS, Job, PAUSED, READY, STATE, TX};
 use super::tilt_fill::{TILT, show_tilted};
@@ -31,7 +31,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
     let (vr, vb) = (vx + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy + GetSystemMetrics(SM_CYVIRTUALSCREEN));
     let scene = Area { left: wr.left - m, top: wr.top - m, right: wr.left + w + m, bottom: wr.top + h + m };
     let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
-    let want = if id == crate::BAR.load(Relaxed) { Area { left: vx, right: vr, ..need } } else { need };
+    let want = bar_capture_area(need, id == crate::BAR.load(Relaxed), crate::barmon::rect());
     let use_gpu = gpu && ready();
     CACHE.with_borrow_mut(|c| {
         if !c.contains_key(&id) {

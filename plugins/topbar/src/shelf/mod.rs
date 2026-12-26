@@ -144,6 +144,7 @@ pub(crate) unsafe fn update() {
     if v <= 0.0 {
         if !hwnd.is_null() {
             KillTimer(hwnd, 1);
+            KillTimer(hwnd, 2);
             liquid::aside(null_mut());
             // not merely hidden: a hidden window still gets WM_PAINT painted, and the flood starves the bar's timers
             ST.with_borrow_mut(|s| {
@@ -214,7 +215,7 @@ pub(crate) unsafe fn update() {
                     let to = px.to_vec();
                     px.copy_from_slice(&old);
                     s.fade = Some((old, to, t));
-                    SetTimer(hwnd, 2, 30, None);
+                    winrust_common::frames::next(hwnd, 2);
                 }
             }
         });
@@ -268,8 +269,13 @@ unsafe fn fade_step() {
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: s.drawn.0, AlphaFormat: AC_SRC_ALPHA as u8 };
             UpdateLayeredWindow(s.hwnd, null_mut(), null(), &size, s.dc, &src, 0, &blend, ULW_ALPHA);
         }
-        if k >= 256 {
-            s.fade = None; KillTimer(s.hwnd, 2); // until then the timer goes on: a slow blend needs no more than its 30 ms steps, as the dock's
+        if k >= 256 || !s.shown || s.hwnd.is_null() {
+            s.fade = None;
+            if !s.hwnd.is_null() {
+                KillTimer(s.hwnd, 2);
+            }
+        } else {
+            winrust_common::frames::next(s.hwnd, 2);
         }
     });
 }
