@@ -31,6 +31,15 @@ mod tests {
     use super::devices::display_rows_for;
     use super::pages::{core_records, cpu_text, drive_used, topbar_installed};
 
+    /// A page that asks for its rows under another page's number stays empty when it is opened.
+    #[test]
+    fn every_page_asks_for_its_rows_once_and_in_order() {
+        let asked = std::cell::RefCell::new(vec![]);
+        pages::pages_for(|page| { asked.borrow_mut().push(page); false });
+        let asked = asked.into_inner();
+        assert!(asked.is_sorted_by(|a, b| a < b) && asked.last() == Some(&ABOUT_PAGE), "{asked:?}");
+    }
+
     #[test]
     fn cpu_text_shows_the_counts_that_are_known() {
         assert_eq!(cpu_text("Intel Core i7", 8, 16), "Intel Core i7 (ядер: 8, логических процессоров: 16)");

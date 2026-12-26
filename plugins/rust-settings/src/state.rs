@@ -63,7 +63,6 @@ pub(crate) const MENU_PAGE: usize = 11;
 pub(crate) const SECURITY_PAGE: usize = 12;
 pub(crate) const SHORTCUTS_PAGE: usize = 13;
 pub(crate) const WINRUST_UPDATE_PAGE: usize = 14;
-#[cfg(test)]
 pub(crate) const ABOUT_PAGE: usize = 15;
 
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
