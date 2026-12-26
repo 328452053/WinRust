@@ -133,7 +133,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         let net = *part == Part::Net;
                         let (glyph, text, dot) = if net {
                             match &snap.net {
-                                Some(n) => (if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("{}: {}", if n.wifi { "Wi-Fi" } else { "Ethernet" }, n.name), Some(if n.good { winrust_common::style::GOOD } else { winrust_common::style::WARN })),
+                                Some(n) => (if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("{}: {}", if n.wifi { "Wi-Fi" } else { "Ethernet" }, n.name), Some(if n.good { winrust_common::style::GOOD } else { sidebar::warn(t) })),
                                 None => ("\u{E774}", t!("Не подключено", "Not connected", ja: "未接続", pt: "Não conectado", zh: "未连接", cs: "Nepřipojeno", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", ko: "연결 안 됨", uk: "Не підключено").into(), Some(t.off)),
                             }
                         } else {
@@ -179,7 +179,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         };
                         let color = match ok {
                             Some(true) => sidebar::good(t),
-                            Some(false) => winrust_common::style::WARN,
+                            Some(false) => sidebar::warn(t),
                             None => icon(page),
                         };
                         ink.icon(18.0, ICONS[page].0, RECT { right: r.left + p(38), ..r }, color, DT_CENTER);

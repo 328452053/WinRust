@@ -149,7 +149,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let dc = match (ad.up, ad.internet) {
                         (false, _) => t.off,
                         (_, Some(true)) => winrust_common::style::GOOD,
-                        (_, Some(false)) => winrust_common::style::WARN,
+                        (_, Some(false)) => sidebar::warn(&t),
                         _ => t.accent,
                     };
                     shape(mem, RECT { left: dx, top: cy - dot / 2, right: dx + dot, bottom: cy - dot / 2 + dot }, dc, rd(dot));
@@ -194,7 +194,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     let lr = RECT { right: if hint.is_some() { (inner.right - p(28) - vw).max(inner.left + lw) } else { inner.left + lw }, ..inner };
                     row_label(ink, label, hint, r, lr, if armed { winrust_common::style::BAD } else { t.fg }, t.dim, &p);
                     let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
-                    let color = if armed { winrust_common::style::BAD } else if default == Some(true) { winrust_common::style::GOOD } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
+                    let color = if armed { winrust_common::style::BAD } else if default == Some(true) { sidebar::good(&t) } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
                     ink.body(14.5, &value, RECT { left: inner.left + lw + p(16), right: inner.right - p(22), ..inner }, color, DT_RIGHT);
                     // a finished default shows a check; a row that still needs setup keeps the arrow
                     let (glyph, icon_ink) = match default {

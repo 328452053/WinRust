@@ -256,7 +256,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
                 overview::Badge::Good(s) => ink.body(12.0, s, r, good(t), DT_CENTER),
                 overview::Badge::Plain(s) => ink.body(12.0, s, r, mix(t.dim, t.fg, 0.5), DT_CENTER),
                 overview::Badge::Ok => ink.icon(14.0, "\u{E73E}", r, good(t), DT_CENTER),
-                overview::Badge::Warn => ink.icon(14.0, "\u{E7BA}", r, winrust_common::style::WARN, DT_CENTER),
+                overview::Badge::Warn => ink.icon(14.0, "\u{E7BA}", r, warn(t), DT_CENTER),
             }
         }
         if list.is_empty() {
@@ -270,6 +270,11 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
 /// The green of "all is well" as text: darker on a light background.
 pub(super) fn good(t: &Theme) -> u32 {
     if t.light { rgb(20, 128, 54) } else { mix(winrust_common::style::GOOD, rgb(255, 255, 255), 0.25) }
+}
+
+/// The yellow of "look at this", on a light background the amber that shows there.
+pub(super) fn warn(t: &Theme) -> u32 {
+    if t.light { rgb(176, 104, 0) } else { winrust_common::style::WARN }
 }
 
 #[cfg(test)]
