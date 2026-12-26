@@ -61,8 +61,8 @@ pub(super) fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'st
         return pool
             .iter()
             .enumerate()
-            .filter(|(i, e)| e.name.contains(&q) || e.kw.contains(&q) ||
-                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(&q) || kw.contains(&q))))
+            .filter(|(i, e)| q.split_whitespace().all(|word| e.name.contains(word) || e.kw.contains(word) ||
+                (tw && labels_tw(sym_mode).get(*i).is_some_and(|(_, name, kw)| name.contains(word) || kw.contains(word)))))
             .map(|(_, e)| e.ch)
             .collect();
     }

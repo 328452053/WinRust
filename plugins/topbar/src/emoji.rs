@@ -304,6 +304,15 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_a_search_match_in_any_order() {
+        for q in ["red heart", "heart red", "  Red   HEART "] {
+            assert_eq!(filter_items(false, 1, q, &[]), vec!["❤\u{FE0F}"], "{q}");
+        }
+        assert!(filter_items(false, 1, "heart eyes", &[]).contains(&"😍"));
+        assert!(filter_items(false, 1, "heart pizza", &[]).is_empty());
+    }
+
+    #[test]
     fn traditional_chinese_labels_match_and_keep_english_search() {
         for (items, labels) in [(EMOJIS, EMOJIS_TW), (SYMBOLS, SYMBOLS_TW)] {
             assert_eq!(items.len(), labels.len());
