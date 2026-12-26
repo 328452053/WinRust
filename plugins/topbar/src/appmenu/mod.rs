@@ -85,15 +85,15 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     // the app's own jump list, as on the Windows taskbar: its categories ("Recently closed"), then its tasks ("New
     // incognito window" in Brave or Chrome)
     let jexe = if !exe.is_empty() { exe.clone() } else if !lnk.is_empty() && manager.is_none() { lnk_target(&wide(&lnk)) } else { String::new() };
-    let mut jumps: Vec<(String, String)> = Vec::new();
+    let mut jumps: Vec<_> = Vec::new();
     if !jexe.is_empty() {
         for g in jump::for_exe(&jexe) {
             let caption = g.name.clone().unwrap_or_else(|| t!("Задачи", "Tasks", ar: "المهام", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання").to_string());
             let head = fly::MItem::head(caption);
             items.push((if items.is_empty() { head } else { head.sep() }, A::Caption));
             for it in g.items.into_iter().take(if g.name.is_some() { 5 } else { 8 }) {
-                items.push((fly::MItem { icon: it.icon, ..fly::MItem::new(it.title) }, A::Jump(jumps.len())));
-                jumps.push((it.target, it.args));
+                items.push((fly::MItem { icon: it.icon.0 as HICON, ..fly::MItem::new(it.title) }, A::Jump(jumps.len())));
+                jumps.push((it.target, it.args, it.icon)); // keep the icon alive while the menu draws it
             }
         }
     }
@@ -215,7 +215,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
             Some(A::Color) => if let Some(c) = settings::ask_color(hwnd, mark_colors(|m| m.get(&exe).copied()).unwrap_or(pal().accent)) { set_mark_color(&exe, Some(c)) },
             Some(A::NoColor) => set_mark_color(&exe, None),
             Some(A::Jump(j)) => {
-                if let Some((target, args)) = jumps.get(j) {
+                if let Some((target, args, _)) = jumps.get(j) {
                     AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the window it opens may come to the front
                     if args.trim().is_empty() {
                         open(&wide(target));
