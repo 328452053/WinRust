@@ -10,10 +10,11 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 mod arrange;
 mod config;
+mod refresh;
 
 pub use arrange::{Mon, layout, move_monitor, snap};
 pub use config::{Topo, connected, handle, hdr, internal, preferred, scale, scales, set_hdr, set_scale_index, set_topology_to, topology};
-use config::{friendly_name, selected_path, set_scale_rel, set_topology};
+use config::{friendly_name, refresh_rate_for, selected_path, set_scale_rel, set_topology};
 
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,15 +120,28 @@ fn current_dm() -> Option<DEVMODEW> {
 }
 
 pub fn current() -> Option<Mode> {
-    current_dm().map(|d| mode_of(&d))
+    let sel = selected();
+    let dev = sel.filter(|s| !s.1).map(|s| s.0);
+    let mut d = blank();
+    if unsafe { EnumDisplaySettingsW(dev_ptr(&dev), ENUM_CURRENT_SETTINGS, &mut d) } == 0 {
+        return None;
+    }
+    let mut m = mode_of(&d);
+    if let Some((name, _)) = sel
+        && let Some(rate) = refresh_rate_for(&name)
+        && refresh::needs_override(m.hz, rate)
+    {
+        let avail = rates(&modes_for(&dev), m.w, m.h);
+        m.hz = refresh::resolve_refresh_hz(m.hz, Some(rate), &avail);
+    }
+    Some(m)
 }
 
-/// Every 32-bit mode the display reports, once each.
-pub fn modes() -> Vec<Mode> {
-    let (mut out, name) = (vec![], dev());
+fn modes_for(name: &Option<Name>) -> Vec<Mode> {
+    let mut out = vec![];
     for i in 0.. {
         let mut d = blank();
-        if unsafe { EnumDisplaySettingsW(dev_ptr(&name), i, &mut d) } == 0 {
+        if unsafe { EnumDisplaySettingsW(dev_ptr(name), i, &mut d) } == 0 {
             break;
         }
         let m = mode_of(&d);
@@ -136,6 +150,11 @@ pub fn modes() -> Vec<Mode> {
         }
     }
     out
+}
+
+/// Every 32-bit mode the display reports, once each.
+pub fn modes() -> Vec<Mode> {
+    modes_for(&dev())
 }
 
 /// The wanted rate when the resolution has it, else its highest.
@@ -308,5 +327,32 @@ mod tests {
     fn refresh_rates_of_the_current_resolution() {
         assert_eq!(rates_at(&ALL, m(1920, 1080, 60)), vec![60, 144]);
         assert_eq!(rates_at(&ALL, m(1280, 720, 60)), vec![60]);
+    }
+
+    #[test]
+    fn with_res_preserves_reconciled_vrr_refresh_rate() {
+        let modes = [
+            m(2560, 1440, 60),
+            m(2560, 1440, 120),
+            m(2560, 1440, 165),
+            m(1920, 1080, 60),
+            m(1920, 1080, 120),
+            m(1920, 1080, 165),
+        ];
+        let avail = rates(&modes, 2560, 1440);
+        let cur = Mode { w: 2560, h: 1440, hz: refresh::resolve_refresh_hz(60, Some((120_000, 1_000)), &avail) };
+        assert_eq!(cur, m(2560, 1440, 120));
+        assert_eq!(with_res(&modes, cur, 1920, 1080), m(1920, 1080, 120));
+    }
+
+    #[test]
+    fn live_display_current_and_displayconfig_refresh_smoke() {
+        let Some((name, _)) = selected() else { return };
+        if let Some(m) = current() {
+            assert!(m.w > 0 && m.h > 0 && m.hz > 1, "unexpected current mode: {m:?}");
+        }
+        if let Some((num, den)) = refresh_rate_for(&name) {
+            assert!(refresh::valid_rational(num, den), "invalid DisplayConfig rational: {num}/{den}");
+        }
     }
 }
