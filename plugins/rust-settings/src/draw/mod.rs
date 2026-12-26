@@ -9,21 +9,23 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
     ch(0) | ch(8) << 8 | ch(16) << 16
 }
 
-pub(super) fn theme() -> Theme {
-    use winrust_common::style as st;
-    let (p, s) = (st::pal(), st::style());
-    let (glass, light, white) = (glass::aurora_style(), s.light(), rgb(255, 255, 255));
+pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom_bg: Option<u32>, aurora_on: bool, card: u32) -> Theme {
+    let (glass, light, white) = (glass::use_aurora(s, aurora_on), s.light(), rgb(255, 255, 255));
     if !glass {
-        let up = |t: f32| mix(p.bg, p.text, t);
-        let card = st::card();
-        return Theme { bg: p.bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
+        let bg = glass::solid_base_color(p.bg, custom_bg);
+        let up = |t: f32| mix(bg, p.text, t);
+        return Theme { bg, card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: s.square(), glass, light };
     }
     // the slate of the glass, unless the user picked a background; the solid colours stand in where nothing shines through
-    let own = st::custom_colors().is_some_and(|c| c[0] != u32::MAX);
-    let bg = if own { p.bg } else if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) };
+    let bg = glass::solid_base_color(if light { rgb(220, 228, 242) } else { rgb(34, 40, 58) }, custom_bg);
     let card = mix(bg, white, if light { 0.72 } else { 0.10 });
     let accent = if light { p.accent } else { mix(p.accent, white, 0.42) };
     Theme { bg, card, sep: mix(card, p.text, 0.14), hover: mix(card, p.text, 0.08), accent, fg: p.text, dim: mix(bg, p.text, 0.66), off: mix(card, p.text, 0.22), square: s.square(), glass, light }
+}
+
+pub(super) fn theme() -> Theme {
+    use winrust_common::style as st;
+    theme_for(st::pal(), st::style(), st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -202,5 +204,32 @@ mod tests {
                 assert!(l < tl && tl < tr && tr < r);
             }
         }
+    }
+
+    #[test]
+    fn theme_switches_between_aurora_and_solid_background() {
+        use winrust_common::style::{ALL, PALS, Style};
+        let pal = |s: Style| &PALS[ALL.iter().position(|&v| v == s).unwrap()];
+        let norm = pal(Style::Normal);
+        let card_dark = mix(norm.bg, norm.text, 0.06);
+
+        let aurora = theme_for(norm, Style::Normal, None, true, card_dark);
+        assert!(aurora.glass);
+        assert_eq!(aurora.bg, rgb(34, 40, 58));
+
+        let solid = theme_for(norm, Style::Normal, None, false, card_dark);
+        assert!(!solid.glass);
+        assert_eq!(solid.bg, rgb(22, 22, 24));
+        assert_eq!(solid.card, card_dark);
+
+        let custom = rgb(16, 32, 48);
+        let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom, norm.text, 0.06));
+        assert!(!solid_custom.glass);
+        assert_eq!(solid_custom.bg, custom);
+
+        let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
+        assert!(!light.glass && light.light);
+        assert_eq!(light.bg, rgb(243, 243, 243));
+        assert_eq!(light.card, rgb(255, 255, 255));
     }
 }

@@ -164,6 +164,13 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             }
         }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
+        Op::Aurora => {
+            if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
+                note(e.to_string());
+            } else {
+                unsafe { frame(_hwnd) };
+            }
+        }
         _ => {}
     }
 }

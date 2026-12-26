@@ -28,6 +28,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
+            glass::reload_aurora();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             sync_ui_font_row(hwnd);
