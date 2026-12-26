@@ -103,9 +103,9 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
     } else if p.is_absolute() && !remote(&p) && p.is_file() && zipx::split_zip(&p).is_none() {
         unsafe { activate(h, p, false) }; // a file's path opens the file, as in Explorer
     // a full path is no command: `go` reads it on a worker, asking here would freeze the window on a mapped drive that is offline
-    } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() || p.is_dir() || !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) {
+    } else if p.is_absolute() || this_pc(&p) || is_bin(&p) || sh::is_portable(&p) || zipx::split_zip(&p).is_some() {
         go(h, p);
-    }
+    } else if !run_address_cmd(h, &p.to_string_lossy(), &cur_dir()) { go(h, typed::missing(p, &cur_dir())); }
 }
 
 pub(super) fn put(h: HWND, msg: u32, wp: usize, lp: isize) -> isize { unsafe { SendMessageW(h, msg, wp, lp) } }
@@ -279,6 +279,7 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
 
 mod closed;
 mod tabs;
+mod typed; pub(super) use typed::typed_path;
 mod view;
 pub(super) use closed::{Closed, tab_open_front, tab_put_back, tab_reopen};
 pub(super) use tabs::{parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_move, tab_new, tab_open, tab_select, tab_show};

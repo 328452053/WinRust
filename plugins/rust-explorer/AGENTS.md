@@ -31,7 +31,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
 | `menu/` | WinRust menu drawing on top of native, keyboard-accessible popup menus. |
 | `menus/` | the context menus and "open terminal here". |
-| `navigate/` | going to folders, the address bar, tabs and drive names. |
+| `navigate/` | going to folders, the address bar, tabs and drive names; `typed.rs` makes a full path of what is typed there (`..`, `Sub`, `shell:startup`). |
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
 | `ownstyle.rs` | the file manager's own theme (#1426, "Theme" in the View menu): as the bar, as Windows' app mode, or a fixed style. |
