@@ -17,6 +17,9 @@ fn read() -> String {
     appdata_dir().and_then(|d| std::fs::read_to_string(d.join(FILE)).ok()).unwrap_or_default()
 }
 
+/// The number of the switch in `toggle_flag`, behind those of Start's power buttons.
+pub(super) const FLAG: u8 = 97;
+
 fn state() -> Option<bool> {
     Some(is_on(&read()))
 }
@@ -30,12 +33,18 @@ pub(super) fn toggle() {
 
 pub(crate) fn row() -> Row {
     let label = t!("Тайлинг: раскладывать окна самому", "Tile windows automatically", ja: "ウィンドウを自動で並べる", pt: "Organizar janelas automaticamente", zh: "自动平铺窗口", es: "Organizar ventanas automáticamente", de: "Fenster automatisch kacheln", fr: "Disposer les fenêtres automatiquement", tr: "Pencereleri otomatik döşe", tw: "自動並排視窗", ko: "창 자동 타일링", uk: "Тайлінг: розкладати вікна самому");
-    Row::Switch(label.into(), state, Op::BarFlag(90))
+    Row::Switch(label.into(), state, Op::BarFlag(FLAG))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_other_switch_has_its_number() {
+        assert!(!(super::super::START_POWER_FLAG_BASE..=96).contains(&FLAG));
+        assert!(super::super::FLAGS.iter().all(|f| f.0 != FLAG as usize) && super::super::flag_state(FLAG).is_none());
+    }
 
     #[test]
     fn off_without_a_file_and_only_the_first_word_changes() {
