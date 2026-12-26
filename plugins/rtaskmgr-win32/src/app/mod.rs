@@ -209,6 +209,7 @@ pub struct App {
     pub tray: nwg::TrayNotification,
     #[allow(dead_code)] // the tray and the window keep using these handles: they must outlive them
     pub tray_icon: nwg::Icon,
+    pub tray_meter: RefCell<crate::tray_icon::TrayCpuMeter>,
     #[allow(dead_code)]
     pub icon_big: nwg::Icon,
     pub data: RefCell<Data>,

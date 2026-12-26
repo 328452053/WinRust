@@ -230,7 +230,20 @@ impl App {
         self.ticked(notes);
     }
 
+    pub fn update_tray_meter(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.update(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
+    pub fn restore_tray_icon(&self) {
+        let Ok(cpu) = self.data.try_borrow().map(|d| d.cpu_total) else { return };
+        let Ok(mut meter) = self.tray_meter.try_borrow_mut() else { return };
+        meter.restore(&self.tray, self.tray_icon.handle as _, cpu);
+    }
+
     fn ticked(&self, mut notes: Vec<String>) {
+        self.update_tray_meter();
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»
         notes.extend(crate::restart::take_failed());
         if !notes.is_empty() {

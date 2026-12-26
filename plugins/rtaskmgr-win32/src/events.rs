@@ -26,6 +26,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
     let style_msg = winrust_common::style::msg();
+    let taskbar_msg = crate::tray_icon::taskbar_created_message();
     if crate::sys::is_admin() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilterEx, MSGFLT_ALLOW};
         if activate_msg != 0 {
@@ -36,6 +37,9 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         if style_msg != 0 {
             // Unelevated rust-settings / topbar broadcast WinRustStyleChanged; UIPI drops it otherwise (#2886).
             unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), style_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
+        }
+        if taskbar_msg != 0 {
+            unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), taskbar_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
         }
     }
 
@@ -54,6 +58,11 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             m if style_msg != 0 && m == style_msg => {
                 winrust_common::style::reload();
                 a.apply_theme();
+                a.update_tray_meter();
+                None
+            }
+            m if taskbar_msg != 0 && m == taskbar_msg => {
+                a.restore_tray_icon();
                 None
             }
             WM_ERASEBKGND => Some(1),
@@ -64,6 +73,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             },
             WM_DISPLAYCHANGE => {
                 single::ensure_on_screen(hwnd);
+                a.update_tray_meter();
                 None
             }
             WM_SIZE => {

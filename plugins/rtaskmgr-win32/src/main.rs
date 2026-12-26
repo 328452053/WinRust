@@ -18,6 +18,7 @@ mod startup;
 mod store;
 mod suspect;
 mod sys;
+mod tray_icon;
 mod typeahead;
 mod ui;
 
@@ -238,6 +239,7 @@ fn main() {
         timer,
         tray,
         tray_icon,
+        tray_meter: RefCell::new(tray_icon::TrayCpuMeter::new()),
         icon_big,
         data: RefCell::new(Data::new(cfg.clone())),
         ui: RefCell::new(ui),
@@ -254,6 +256,7 @@ fn main() {
         startup_read: std::sync::mpsc::channel(),
     });
     app.apply_theme();
+    app.update_tray_meter();
     match page {
         Page::Startup => app.load_startup(),
         Page::History => app.data.borrow_mut().load_history(),
