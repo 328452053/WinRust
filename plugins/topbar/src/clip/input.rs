@@ -56,6 +56,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         let palette = ink::palette(s)?;
         let index = palette.hit(pt)?;
         s.ink.choose(index);
+        s.ink.save();
         Some(())
     });
     if ink_hit.is_some() {

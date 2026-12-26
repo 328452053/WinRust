@@ -6,6 +6,7 @@ const COLORS: [u32; 8] = [
     rgb(22, 126, 247), rgb(164, 83, 234), rgb(25, 25, 25), rgb(255, 255, 255),
 ];
 const WIDTHS: [f32; 3] = [1.5, 2.5, 5.0];
+const FILE: &str = "topbar-snip-ink.txt";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Ink {
@@ -23,6 +24,27 @@ impl Ink {
     pub(super) fn choose(&mut self, index: usize) {
         if let Some(&color) = COLORS.get(index) { self.color = color; }
         else { self.width = WIDTHS[index - COLORS.len()]; }
+    }
+
+    /// The palette's indexes of the color and the width, as `choose` takes them.
+    fn encode(self) -> String {
+        let index = |found: Option<usize>| found.unwrap_or(0);
+        format!("{} {}", index(COLORS.iter().position(|c| *c == self.color)), COLORS.len() + index(WIDTHS.iter().position(|w| *w == self.width)))
+    }
+
+    fn decode(text: &str) -> Self {
+        let mut ink = Self::default();
+        for index in text.split_whitespace().filter_map(|n| n.parse().ok()).filter(|i| *i < COLORS.len() + WIDTHS.len()) { ink.choose(index); }
+        ink
+    }
+
+    /// The ink of the last screenshot.
+    pub(super) fn load() -> Self {
+        Self::decode(&std::fs::read_to_string(crate::appdata_file(FILE)).unwrap_or_default())
+    }
+
+    pub(super) fn save(self) {
+        let _ = winrust_common::style::write_atomic_bytes(&crate::appdata_file(FILE), self.encode().as_bytes());
     }
 }
 
@@ -112,4 +134,18 @@ fn palette_keeps_previous_ink_and_maps_both_placements() {
         assert_eq!(bar.hit((bar.bar.right - 1, bar.bar.top)), Some(10));
         assert_eq!(bar.hit((bar.bar.right, bar.bar.top)), None);
     }
+}
+
+#[test]
+fn every_choice_comes_back_from_the_file() {
+    for color in 0..COLORS.len() {
+        for width in COLORS.len()..COLORS.len() + WIDTHS.len() {
+            let mut ink = Ink::default();
+            ink.choose(color);
+            ink.choose(width);
+            assert_eq!(Ink::decode(&ink.encode()), ink);
+        }
+    }
+    for text in ["", "99 -1", "blue wide"] { assert_eq!(Ink::decode(text), Ink::default()); }
+    assert_eq!(Ink::decode("4"), Ink { color: COLORS[4], ..Ink::default() });
 }
