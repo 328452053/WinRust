@@ -119,14 +119,14 @@ pub(super) fn icons(hwnd: HWND) -> Vec<usize> {
     TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
 }
 
-/// This bar's right group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
+/// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
 pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let tray = crate::opt(crate::Opt::SecondNoTray) == 0;
     let shown = if tray { icons(hwnd) } else { Vec::new() };
     let clock = crate::opt(crate::Opt::SecondNoClock) == 0;
-    let width = if clock { clock_w() } else { 0 };
+    let clock_len = if !clock { 0 } else if vert() { vertical::clock_h() } else { clock_w() };
     let widgets = if crate::opt(crate::Opt::SecondNoWidgets) == 0 { crate::widgets::width() } else { 0 };
-    (Side::new(tray, clock, shown.len(), width, sc(TRAY_W)).with_widgets(widgets), shown)
+    (Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_widgets(widgets), shown)
 }
 
 /// Tray icon `slot` of `side`, `size` px square, on a bar whose client area is `client`.
@@ -144,11 +144,11 @@ pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
             let (side, shown) = right(window); // a hidden tray shows no icon: no rectangle to light up or click
             let slot = shown.iter().position(|&i| i == index)?;
             let mut client = RECT::default();
+            let size = sc(crate::tray::tray_px());
             (GetClientRect(window, &mut client) != 0)
-                .then_some((window, tray_icon_bounds(client, &side, slot, sc(crate::tray::tray_px()))))
+                .then_some((window, if vert() { vertical::tray_icon_bounds(client, &side, slot, size) } else { tray_icon_bounds(client, &side, slot, size) }))
         })
     }).collect()
-
 }
 
 pub(super) unsafe fn choose(hwnd: HWND) {
@@ -159,7 +159,7 @@ pub(super) unsafe fn choose(hwnd: HWND) {
     let head = (null_mut(), "\u{E7F4}", t!("Значки на этом мониторе", "Icons on this monitor", ja: "このモニターのアイコン", pt: "Ícones neste monitor", zh: "此显示器上的图标", es: "Iconos en este monitor", de: "Symbole auf diesem Monitor", fr: "Icônes sur cet écran", tr: "Bu ekrandaki simgeler", tw: "此顯示器上的圖示", uk: "Значки на цьому моніторі").to_string(), t!("Нажмите, чтобы показать или убрать", "Click to show or hide", ja: "クリックで表示 / 非表示", pt: "Clique para mostrar ou ocultar", zh: "点击显示或隐藏", es: "Haz clic para mostrar u ocultar", de: "Klicken zum Ein- oder Ausblenden", fr: "Cliquez pour afficher ou masquer", tr: "Göstermek veya gizlemek için tıklayın", tw: "按一下以顯示或隱藏", uk: "Натисніть, щоб показати або сховати").to_string());
     let mut b: RECT = zeroed();
     GetWindowRect(hwnd, &mut b);
-    fly::menu((b.left + b.right) / 2, Some(head), items, move |i| {
+    fly::menu(if vert() { (b.top + b.bottom) / 2 } else { (b.left + b.right) / 2 }, Some(head), items, move |i| {
         if let Some((key, _)) = all.get(i) {
             let new = flipped(&kept_file(), monitor, key);
             let _ = std::fs::write(tray_file(), &new);
@@ -234,7 +234,7 @@ pub(super) unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i
         return Vec::new();
     }
     let gap = sc(BTN_GAP);
-    if !crate::uncombine() && !crate::win7() {
+    if vert() || (!crate::uncombine() && !crate::win7()) {
         return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
     }
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
@@ -271,18 +271,20 @@ pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], li
 }
 
 /// CLOCK, CHEV, TAPP + the icon's place on this bar, a button index (0 = Start) or NONE.
-pub(super) unsafe fn hit(w: HWND, x: i32) -> i32 {
+/// `pos` is client x on horizontal bars and client y on vertical bars.
+pub(super) unsafe fn hit(w: HWND, pos: i32) -> i32 {
     if crate::mac_dock() {
-        return dock::hit(w, x);
+        return dock::hit(w, pos);
     }
     let mut r: RECT = zeroed();
     GetClientRect(w, &mut r);
+    let axis = if vert() { r.bottom } else { r.right };
     let (side, _) = right(w);
-    if let Some(h) = side.hit(r.right, x) {
+    if let Some(h) = side.hit(axis, pos) {
         return h;
     }
     let list = shown(w);
-    classify(&side, r.right, x, &slots(r.right, &list, side.width()), &list)
+    classify(&side, axis, pos, &slots(axis, &list, side.width()), &list)
 }
 
 /// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).
@@ -291,7 +293,7 @@ pub(crate) unsafe fn button_at_cursor(hwnd: HWND) -> i32 {
         let mut p = POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         ScreenToClient(hwnd, &mut p);
-        hit(hwnd, p.x)
+        hit(hwnd, if vert() { p.y } else { p.x })
     })
 }
 

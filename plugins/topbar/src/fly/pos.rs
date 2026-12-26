@@ -88,7 +88,7 @@ pub(super) fn win7_max_scroll() -> i32 {
 
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
-        unsafe { at_bar(bar, |b| place_at_bar(k, b, top)) };
+        unsafe { at_bar(bar, |b| place_at_bar(k, bar, b, top)) };
     }
 }
 
@@ -115,9 +115,10 @@ pub(super) unsafe fn tile_menu(head: Option<(HICON, &'static str, String, String
         Some(bar) => _ = crate::second::at_monitor(bar, || GetCursorPos(&mut pt)),
         None => _ = GetCursorPos(&mut pt),
     }
-    menu(if vert() { pt.y } else { pt.x }, head, items, pick);
+    let anchor = if vert() { pt.y } else { pt.x };
+    menu(anchor, head, items, pick);
     if let Some(bar) = bar {
-        move_menu(pt.x, bar, crate::at_top());
+        move_menu(anchor, bar, crate::at_top());
     }
 }
 
@@ -180,6 +181,7 @@ unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
 
 /// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock and a bar with
 /// its buttons at the left begin with Start (`start_left`): its panel opens over the button, not in the middle.
+#[cfg(test)]
 pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left: bool, margin: i32) -> i32 {
     match k {
         Kind::Start if start_left => left,
@@ -188,21 +190,20 @@ pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left:
     }
 }
 
-unsafe fn place_at_bar(k: Kind, bar: RECT, top: bool) {
+unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let known = GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0;
+    let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
+        .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
+    let edge = crate::second::current_edge();
+    let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
-    BAR_ROOM.set(if !known { 0 } else if top { mi.rcMonitor.bottom - bar.bottom - sc(16) } else { bar.top - mi.rcMonitor.top - sc(16) }.max(1));
+    BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
-    let x = over_bar_x(k, (bar.left, bar.right), w, start_left, sc(8));
-    // a dock can be narrower than the panel
-    let x = if known { x.min(mi.rcMonitor.right - w - sc(8)).max(mi.rcMonitor.left + sc(8)) } else { x };
-    let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h };
-    // a shorter monitor than the main one: keep the top (Start's search field) on it, the bar may cover the bottom (#474)
-    let y = if known { y.max(mi.rcMonitor.top + sc(8)) } else { y };
+    let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
+    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(x, y, w, h);
@@ -232,13 +233,9 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let (lo, hi, mtop) = if GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-        (mi.rcMonitor.left, mi.rcMonitor.right, mi.rcMonitor.top)
-    } else {
-        (bar.left, bar.right, bar.top)
-    };
-    let x = (cx - w / 2).min(hi - w - sc(8)).max(lo + sc(8));
-    let y = if top { bar.bottom + sc(8) } else { bar.top - sc(8) - h }.max(mtop + sc(8));
+    let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
+        .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(x, y, w, h);

@@ -9,8 +9,9 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
     match bar {
         Some(bar) => {
             crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
-            open(at.x);
-            move_menu(at.x, bar, at_top());
+            let anchor = if vert() { at.y } else { at.x };
+            open(anchor);
+            move_menu(anchor, bar, at_top());
         }
         None => {
             ClientToScreen(hw, &mut at);

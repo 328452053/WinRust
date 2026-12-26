@@ -14,19 +14,20 @@ pub(super) unsafe fn real_bar(m: [i32; 4]) -> [i32; 4] {
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let known = GetMonitorInfoW(mon, &mut mi) != 0;
     let scale = SCALE.replace(dx as f32 / 96.0);
-    let h = height();
+    let size = bar_h();
     let dock = (known && crate::mac_dock()).then(|| {
         let r = mi.rcMonitor;
         dock::place_of([r.left, r.top, r.right, r.bottom], crate::mon_id(mon))
     });
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);
+    let edge = current_edge();
     if known {
         let r = mi.rcMonitor;
         let m = [r.left, r.top, r.right, r.bottom];
-        dock.unwrap_or_else(|| bar_rect(m, h, at_top()))
+        dock.unwrap_or_else(|| bar_rect_edge(m, size, edge))
     } else {
-        bar_rect(m, height(), at_top())
+        bar_rect_edge(m, bar_h(), edge)
     }
 }
 
@@ -90,41 +91,37 @@ pub(super) unsafe fn monitors() -> Vec<Monitor> {
     })
 }
 
-/// The strip of the monitor `m` its bar `b` reserves: down (or up) to the screen's edge, the gap under a dock too.
-fn strip(m: [i32; 4], b: [i32; 4]) -> i32 {
+/// The strip of the monitor `m` its bar `b` reserves on `edge`, the gap under a dock too.
+fn strip(m: [i32; 4], b: [i32; 4], edge: workarea::Edge) -> i32 {
     if i18n::style::autohide() || (crate::mac_dock() && i18n::style::glass_cfg().fill) {
         0
-    } else if at_top() {
-        b[3] - m[1]
     } else {
-        m[3] - b[1]
+        workarea::strip_on_edge(m, b, edge)
     }
-}
-
-pub(super) fn height() -> i32 {
-    if vert() { sc(BAR_H) } else { bar_h() }
 }
 
 /// True when the bar has to place itself again: some other monitor's work area is not what its bar reserves (#601).
 /// `primary` is the primary monitor's (reserved, current) work area, `None` when it could not be read.
 pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     per_monitor(|| {
+        let edge = current_edge();
         let bar_list = if enabled() { with_bar() } else { Vec::new() };
         let barred: Vec<[i32; 4]> = bar_list.iter().map(|&(m, _)| m).collect();
         let mut others: Vec<([i32; 4], [i32; 4], i32)> = bar_list
             .into_iter()
-            .map(|(m, w)| (m, w, strip(m, real_bar(m))))
+            .map(|(m, w)| (m, w, strip(m, real_bar(m), edge)))
             .collect();
         for (m, w) in free_work_areas(&barred) {
             others.push((m, w, 0)); // whole monitor: nothing reserves a strip there
         }
-        workarea::drifted(primary, &others, at_top())
+        workarea::drifted_edge(primary, &others, edge)
     })
 }
 
 /// Repair lost strips without changing z-order or repainting bars on unaffected monitors.
 pub(crate) unsafe fn repair_work_areas() {
     per_monitor(|| {
+        let edge = current_edge();
         let list = if enabled() { with_bar() } else { Vec::new() };
         let barred: Vec<_> = list.iter().map(|b| b.0).collect();
         if bars().iter().map(|b| b.1).ne(barred.iter().copied()) {
@@ -133,7 +130,7 @@ pub(crate) unsafe fn repair_work_areas() {
         }
         for (m, current) in list {
             let b = real_bar(m);
-            let want = work(m, strip(m, b), at_top());
+            let want = work_edge(m, strip(m, b, edge), edge);
             if current != want { set_work_area(rect(want)); }
         }
         for (m, current) in free_work_areas(&barred) {
@@ -162,6 +159,7 @@ pub(crate) unsafe fn sync() {
                 crate::drop_target::install(w);
             }
         }
+        let edge = current_edge();
         for (w, m) in bars() {
             if crate::mac_dock() {
                 crate::mac_glass(w);
@@ -171,7 +169,7 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w);
             let b = real_bar(m);
             SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
-            set_work_area(rect(work(m, strip(m, b), at_top())));
+            set_work_area(rect(work_edge(m, strip(m, b, edge), edge)));
             InvalidateRect(w, null(), 0);
         }
         // Monitors without a WinRust bar and without a visible Explorer taskbar (the primary with the main bar on another
@@ -189,8 +187,9 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
         if i18n::style::autohide() || !bars().iter().any(|b| b.1 == m) {
             return None;
         }
+        let edge = current_edge();
         let b = real_bar(m);
-        Some(work(m, strip(m, b), at_top()))
+        Some(work_edge(m, strip(m, b, edge), edge))
     })
 }
 
@@ -222,15 +221,15 @@ pub(crate) unsafe fn update(main: HWND) {
         let covered = fullscreen_monitors(main);
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
+        let edge = current_edge();
         for (w, m) in list {
             let shown = IsWindowVisible(w) != 0;
             let dock = crate::mac_dock();
             let b = if dock { dock::stands(w) } else { real_bar(m) };
-            let edge = if at_top() { pt.y <= m[1] } else { pt.y >= m[3] - 1 };
             let over = if dock {
                 dock::over(m, b, (pt.x, pt.y), shown) || (shown && crate::fullscreen::tray_in_use())
             } else {
-                pt.x >= b[0] && pt.x < b[2] && (edge || (shown && pt.y >= b[1] && pt.y < b[3]))
+                workarea::over_edge(m, b, (pt.x, pt.y), shown, edge)
             };
             let hides = match i18n::style::autohide_mode() {
                 i18n::style::AutoHide::Always => true,

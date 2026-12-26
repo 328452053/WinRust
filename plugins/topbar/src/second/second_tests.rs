@@ -390,3 +390,103 @@ fn widgets_sit_left_of_the_tray_and_are_no_button() {
     }
     assert_eq!(Side::new(false, false, 0, 96, 28).with_widgets(-5).width(), 0);
 }
+
+#[test]
+fn vertical_bar_column_layout_and_hit_testing() {
+    const H: i32 = 1080;
+    const CLOCK_H: i32 = 50;
+    const CELL: i32 = 28;
+    let list = [0usize, 1, 2, 3, 4];
+
+    // Both tray (2 icons + chevron) and clock visible at the bottom of the vertical bar
+    let side = Side::new(true, true, 2, CLOCK_H, CELL);
+    assert_eq!(side.width(), CLOCK_H + 3 * CELL);
+    // Top-aligned (align_left = true) vs centered buttons along y
+    let top_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), true);
+    assert_eq!(top_slots[0], (2, 36));
+    assert_eq!(top_slots[1], (40, 36));
+    let mid_slots = row_slots(H, list.len(), 2, 16, 36, side.width(), false);
+    assert!(mid_slots[0].0 > top_slots[0].0);
+    for (&(sy, sh), &id) in mid_slots.iter().zip(&list) {
+        assert!(sy >= 2 && sy + sh <= H - side.width() - 2);
+        assert_eq!(classify(&side, H, sy + sh / 2, &mid_slots, &list), id as i32);
+    }
+    // Hit testing along y for chevron, tray icons, and bottom clock
+    assert_eq!(classify(&side, H, side.tray_x(H, 0), &mid_slots, &list), CHEV);
+    assert_eq!(classify(&side, H, side.tray_x(H, 1) + 10, &mid_slots, &list), TAPP);
+    assert_eq!(classify(&side, H, side.tray_x(H, 2) + 10, &mid_slots, &list), TAPP + 1);
+    assert_eq!(classify(&side, H, H - CLOCK_H, &mid_slots, &list), CLOCK);
+    assert_eq!(classify(&side, H, H - 1, &mid_slots, &list), CLOCK);
+
+    // Tray hidden, clock shown: no chevron or tray hits
+    let clock_only = Side::new(false, true, 2, CLOCK_H, CELL);
+    assert_eq!(clock_only.width(), CLOCK_H);
+    assert_eq!(classify(&clock_only, H, H - CLOCK_H - 1, &mid_slots, &list), NONE);
+    assert_eq!(classify(&clock_only, H, H - 10, &mid_slots, &list), CLOCK);
+
+    // Tray shown, clock hidden: tray meets bottom edge, no CLOCK hit
+    let tray_only = Side::new(true, false, 2, CLOCK_H, CELL);
+    assert_eq!(tray_only.width(), 3 * CELL);
+    assert_eq!(classify(&tray_only, H, H - 1, &mid_slots, &list), TAPP + 1);
+    assert_eq!(classify(&tray_only, H, H - 2 * CELL, &mid_slots, &list), TAPP);
+    assert_eq!(classify(&tray_only, H, H - 3 * CELL, &mid_slots, &list), CHEV);
+    assert!((0..H).all(|y| classify(&tray_only, H, y, &mid_slots, &list) != CLOCK));
+
+    // Both hidden: buttons get full height and crowded list shrinks smoothly
+    let bare = Side::new(false, false, 2, CLOCK_H, CELL);
+    assert_eq!(bare.width(), 0);
+    let crowded = row_slots(H, 50, 2, 16, 36, bare.width(), false);
+    assert!(crowded[0].1 < 36 && crowded[0].1 >= 16);
+    assert!(crowded[0].0 >= 2 && crowded[49].0 + crowded[49].1 <= H - 2);
+}
+
+#[test]
+fn vertical_tray_icon_bounds_center_horizontally_and_stack_along_y() {
+    let client = RECT { left: 0, top: 0, right: 60, bottom: 1080 };
+    let side = Side::new(true, true, 2, 50, 28);
+    for k in 0..2 {
+        let r = vertical::tray_icon_bounds(client, &side, k, 16);
+        assert_eq!((r.left, r.right), (22, 38)); // centered inside 60 px wide bar
+        assert_eq!(r.top, side.tray_x(1080, k + 1) + 6);
+        assert_eq!(r.bottom, r.top + 16);
+        assert_eq!(side.hit(1080, (r.top + r.bottom) / 2), Some(TAPP + k as i32));
+    }
+}
+
+#[test]
+fn flyouts_menus_and_previews_open_beside_left_and_right_secondary_bars() {
+    use workarea::{Edge, bar_rect_edge};
+    let mon = [1920, 0, 3840, 1080];
+    let left_bar = bar_rect_edge(mon, 60, Edge::Left);   // [1920, 0, 1980, 1080]
+    let right_bar = bar_rect_edge(mon, 60, Edge::Right); // [3780, 0, 3840, 1080]
+
+    // Vertical bars get full monitor height minus padding for Start/panel room
+    assert_eq!(panel_room(mon, left_bar, 16, Edge::Left), 1064);
+    assert_eq!(panel_room(mon, right_bar, 16, Edge::Right), 1064);
+
+    // Start opens to the right of a Left bar, aligned with Start's y (clamped to monitor)
+    assert_eq!(panel_pos(true, Some(mon), left_bar, 640, 520, false, Some(200), 8, Edge::Left), (1988, 200));
+    // Start near the bottom clamps inside the monitor
+    assert_eq!(panel_pos(true, Some(mon), left_bar, 640, 520, false, Some(900), 8, Edge::Left), (1988, 552));
+    // Start opens to the left of a Right bar
+    assert_eq!(panel_pos(true, Some(mon), right_bar, 640, 520, false, Some(200), 8, Edge::Right), (3132, 200));
+
+    // Calendar / tray chooser opens beside the bar at the bottom
+    assert_eq!(panel_pos(false, Some(mon), left_bar, 330, 420, false, None, 8, Edge::Left), (1988, 652));
+    assert_eq!(panel_pos(false, Some(mon), right_bar, 330, 420, false, None, 8, Edge::Right), (3442, 652));
+
+    // Context menu / tray overflow opens beside Left/Right bar centered vertically on anchor y, clamped
+    assert_eq!(menu_pos(500, Some(mon), left_bar, 200, 160, 8, Edge::Left), (1988, 420));
+    assert_eq!(menu_pos(1060, Some(mon), left_bar, 200, 160, 8, Edge::Left), (1988, 912));
+    assert_eq!(menu_pos(20, Some(mon), right_bar, 200, 160, 8, Edge::Right), (3572, 8));
+
+    // Hover preview opens beside Left/Right bar centered vertically on button y, clamped
+    assert_eq!(preview_pos(mon, left_bar, 300, 180, 400, 6, 4, Edge::Left), (1986, 310));
+    assert_eq!(preview_pos(mon, right_bar, 300, 180, 400, 6, 4, Edge::Right), (3474, 310));
+    assert_eq!(preview_pos(mon, right_bar, 300, 180, 1050, 6, 4, Edge::Right), (3474, 896));
+
+    // Narrow monitor clamping: panel never clips past the opposite edge of the monitor
+    let narrow = [1920, 0, 2320, 1080]; // 400 px wide
+    let narrow_left = bar_rect_edge(narrow, 60, Edge::Left);
+    assert_eq!(panel_pos(false, Some(narrow), narrow_left, 360, 400, false, None, 8, Edge::Left), (1952, 672));
+}

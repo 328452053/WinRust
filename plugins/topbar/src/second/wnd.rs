@@ -76,7 +76,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
     }
 }
 
-/// Screen x of the middle of button `i` on this bar, when the bar shows it.
+/// Screen x (horizontal) or screen y (vertical) of the middle of button `i` on this bar, when the bar shows it.
 unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let (mut r, mut b): (RECT, RECT) = (zeroed(), zeroed());
     if GetClientRect(hwnd, &mut r) == 0 || GetWindowRect(hwnd, &mut b) == 0 {
@@ -84,21 +84,24 @@ unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     }
     let list = shown(hwnd);
     let slot = list.iter().position(|&x| x as i32 == i)?;
-    let (sx, sw) = *slots(r.right, &list, right(hwnd).0.width()).get(slot)?;
-    Some(b.left + sx + sw / 2)
+    let axis = if vert() { r.bottom } else { r.right };
+    let (s0, slen) = *slots(axis, &list, right(hwnd).0.width()).get(slot)?;
+    Some(if vert() { b.top } else { b.left } + s0 + slen / 2)
 }
 
-/// Right click on this bar: the primary bar's menus, opened over this bar at the click. What the click hit is looked up in
-/// this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
-unsafe fn right_click(hwnd: HWND, x: i32) {
+/// Right click on this bar: the primary bar's menus, opened next to this bar at the click. What the click hit is looked
+/// up in this bar's real pixels; the menu is made by the rest of the bar and then moved here (`fly::move_menu`).
+unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
     let (h, cx) = at_monitor(hwnd, || {
-        let h = hit(hwnd, x);
+        let v = vert();
+        let h = hit(hwnd, if v { y } else { x });
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
+        let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => b.right - clock_w() / 2,
-            0.. => button_cx(hwnd, h).unwrap_or(b.left + x),
-            _ => b.left + x,
+            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            0.. => button_cx(hwnd, h).unwrap_or(fallback),
+            _ => fallback,
         };
         (h, cx)
     });
@@ -115,15 +118,15 @@ unsafe fn right_click(hwnd: HWND, x: i32) {
 }
 
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let x = (lp & 0xffff) as i16 as i32;
+    let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
     if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
-    // the pointer's x is in this bar's real pixels: the buttons are looked up at its monitor's own scale
-    let over = || at_monitor(hwnd, || hit(hwnd, x));
+    // the pointer's position along the bar is in this bar's real pixels: the buttons are looked up at its monitor's own scale
+    let over = || at_monitor(hwnd, || hit(hwnd, if vert() { y } else { x }));
     match msg {
         WM_PAINT => at_monitor(hwnd, || paint(hwnd)),
         WM_DROPFILES => {
@@ -135,7 +138,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let (h, inside) = at_monitor(hwnd, || {
                 let mut r: RECT = zeroed();
                 GetClientRect(hwnd, &mut r);
-                (hit(hwnd, pt.x), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
+                (hit(hwnd, if vert() { pt.y } else { pt.x }), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
             });
             // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
             let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
@@ -184,16 +187,17 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     GetClientRect(hwnd, &mut cr);
                     let (side, shown) = right(hwnd);
                     if matches!(now.1, CLOCK | CHEV) {
-                        let cell = if now.1 == CLOCK {
-                            RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr }
-                        } else {
-                            let left = side.tray_x(cr.right, 0);
-                            RECT { left, right: left + side.cell, ..cr }
+                        let cell = match (now.1, vert()) {
+                            (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
+                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
+                            (_, true) => { let top = side.tray_x(cr.bottom, 0); RECT { top, bottom: top + side.cell, ..cr } }
+                            (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };
                         tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
                     } else {
                         let slot = (now.1 - TAPP) as usize;
-                        let cell = tray_icon_bounds(cr, &side, slot, sc(tray::tray_px()));
+                        let size = sc(tray::tray_px());
+                        let cell = if vert() { vertical::tray_icon_bounds(cr, &side, slot, size) } else { tray_icon_bounds(cr, &side, slot, size) };
                         tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
                     }
                 }); }
@@ -224,7 +228,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_RBUTTONDOWN => {
             clear_toggle();
-            right_click(hwnd, x);
+            right_click(hwnd, x, y);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_DPICHANGED => {
