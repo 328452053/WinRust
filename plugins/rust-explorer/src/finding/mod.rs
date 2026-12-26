@@ -11,7 +11,7 @@ mod sizes;
 
 use super::*;
 use gone::{drop_waiting, show_title};
-pub(crate) use gone::{after_job, drop_hits};
+pub(crate) use gone::{after_job, drop_hits, relist_hits};
 use local::{local_search_note, walk_local_search};
 #[cfg(test)]
 use local::{Listed, scan_dir, wide_path};
