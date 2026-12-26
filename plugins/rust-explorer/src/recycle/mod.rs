@@ -3,6 +3,7 @@
 //! manager: a painted header (bin icon, title, summary, search box, pill buttons) over a list whose rows are drawn by hand.
 #![allow(unsafe_op_in_unsafe_fn)] // Win32 calls throughout, as in main.rs
 
+mod follow;
 mod paint;
 mod ui;
 mod window;
@@ -37,6 +38,7 @@ thread_local! {
     pub(super) static ITEMS: RefCell<Vec<Item>> = const { RefCell::new(Vec::new()) }; // what the search leaves: the list's rows
     pub(super) static GEN: Cell<u64> = const { Cell::new(0) }; // reload counter: a scan older than the last reload is dropped
     pub(super) static LOADING: Cell<bool> = const { Cell::new(false) }; // a scan is under way: show progress, grey the buttons
+    pub(super) static MISSED: Cell<bool> = const { Cell::new(false) }; // the bin changed during that scan
     pub(super) static QUERY: RefCell<String> = const { RefCell::new(String::new()) };
     pub(super) static EDIT: Cell<HWND> = const { Cell::new(ptr::null_mut()) };
     pub(super) static EDIT_BRUSH: Cell<isize> = const { Cell::new(0) };

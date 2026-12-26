@@ -17,14 +17,14 @@ thread_local! {
     pub(super) static DESK_ICON_MAP: std::cell::RefCell<std::collections::HashMap<i32, i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-type BinStamp = Vec<(String, Option<std::time::SystemTime>)>;
+pub(super) type BinStamp = Vec<(String, Option<std::time::SystemTime>)>;
 
 fn bin_query_needed(last: Option<&BinStamp>, now: &BinStamp, known: bool) -> bool {
     !known || last.map(Vec::as_slice) != Some(now.as_slice())
 }
 
 /// Write times of each local drive's user `$Recycle.Bin\<sid>` folder; no handle is kept open (safe for eject).
-fn bin_stamp(sid: &str) -> BinStamp {
+pub(super) fn bin_stamp(sid: &str) -> BinStamp {
     recycle::drives()
         .into_iter()
         .map(|root| {
