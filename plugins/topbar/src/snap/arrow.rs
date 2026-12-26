@@ -156,6 +156,13 @@ unsafe fn remember_rect(w: HWND, r: RECT) {
     });
 }
 
+/// The mouse can pull the window off again: it then gets the size from before the first snap back.
+unsafe fn tell_drag(w: HWND) {
+    if let Some(r) = BEFORE_SNAP.with_borrow(|v| v.iter().find(|&&(x, _)| x == w).map(|&(_, r)| r)) {
+        unsnap::snapped(w, r);
+    }
+}
+
 /// Win+Left/Right/Up/Down (`key` 0..3), with Shift: Left/Right move the window to the next monitor.
 /// Only the window in front, and only one that has a button on a bar.
 pub(crate) unsafe fn win_arrow(key: usize, shift: bool) {
@@ -197,10 +204,12 @@ unsafe fn arrow(key: usize, shift: bool) {
                 remember(w); // a window moved by hand since an earlier snap: its place now is the way back
             }
             place_frame(w, slot_rect(s, work));
+            tell_drag(w);
         }
         Step::SnapNext(s) if sizable => {
             if let Some((next, next_mon)) = neighbour(work, &works, key).map(|i| all[i]) {
                 place_frame(w, slot_rect(slot_for_monitor(s, is_portrait(next_mon)), next));
+                tell_drag(w);
             }
         }
         Step::Maximize if style & WS_MAXIMIZEBOX != 0 => {

@@ -44,6 +44,15 @@ pub(super) unsafe fn remember(w: HWND, to: RECT) {
     });
 }
 
+/// `w` was snapped with the keys; it was as large as `before`.
+pub(super) unsafe fn snapped(w: HWND, before: RECT) {
+    let given = size(outer(w));
+    SNAPPED.with_borrow_mut(|v| {
+        v.retain(|s| s.0 != w as isize && IsWindow(s.0 as HWND) != 0);
+        v.push((w as isize, size(before), given));
+    });
+}
+
 fn near(a: (i32, i32), b: (i32, i32)) -> bool {
     (a.0 - b.0).abs() <= 16 && (a.1 - b.1).abs() <= 16
 }
@@ -71,5 +80,16 @@ mod tests {
         assert_eq!(under_pointer(500, 0, 1000, 600), 200);
         assert_eq!(under_pointer(1100, 100, 1000, 500), 600);
         assert!(near((960, 1040), (966, 1033)) && !near((960, 1040), (800, 1040)));
+    }
+
+    #[test]
+    fn a_window_snapped_with_the_keys_and_then_with_the_mouse_keeps_its_first_size() {
+        unsafe {
+            let w = CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_POPUP, 0, 0, 960, 1040, null_mut(), null_mut(), null_mut(), null());
+            snapped(w, RECT { left: 100, top: 100, right: 800, bottom: 600 });
+            remember(w, RECT { left: 960, top: 0, right: 1920, bottom: 1040 });
+            assert_eq!(SNAPPED.with_borrow(|v| v.iter().map(|s| s.1).collect::<Vec<_>>()), [(700, 500)]);
+            DestroyWindow(w);
+        }
     }
 }
