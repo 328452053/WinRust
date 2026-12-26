@@ -85,11 +85,16 @@ pub fn destructible(mount: &str, system: &str, exe: &str) -> Option<char> {
     (!on(system) && !on(exe)).then(|| m.as_bytes()[0] as char)
 }
 
-pub(super) fn target(h: HWND) -> Option<(Volume, char)> {
-    let v = current(h)?;
+/// The letter of `v` when it may be formatted, deleted or resized.
+pub(super) fn erasable(v: &Volume) -> Option<char> {
     let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    match destructible(&v.mount, &system, &exe) {
+    destructible(&v.mount, &system, &exe)
+}
+
+pub(super) fn target(h: HWND) -> Option<(Volume, char)> {
+    let v = current(h)?;
+    match erasable(&v) {
         Some(c) => Some((v, c)),
         None => {
             info(h, t!("Здесь можно менять только тома с буквой, кроме системного", "Only lettered volumes other than the system one can be changed here", tw: "此處僅能變更系統磁碟區以外、具有磁碟機代號的磁碟區", uk: "Тут можна змінювати лише томи з літерою, окрім системного", es: "Solo se pueden cambiar aquí volúmenes con letra distintos del del sistema", fr: "Seuls les volumes avec une lettre, sauf celui du système, peuvent être modifiés ici", de: "Hier lassen sich nur Volumes mit Buchstaben ändern, das Systemvolume nicht", tr: "Burada yalnızca harfi olan ve sistem birimi olmayan birimler değiştirilebilir"));

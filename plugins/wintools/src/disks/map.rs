@@ -236,10 +236,10 @@ pub(super) fn follow() {
     scroll(h, if hidden { top } else { TOP.get() });
 }
 
-/// Selects the row of the box under the pointer; a double click opens its volume, as in the list.
-fn click(h: HWND, at: (i32, i32), twice: bool) {
+/// Selects the row of the box under the pointer; a double click opens its volume, as in the list. false = no box there.
+fn click(h: HWND, at: (i32, i32), twice: bool) -> bool {
     let (cx, _) = client(h);
-    let Some(row) = DISKS.with_borrow(|v| boxes(v, cx).into_iter().find(|b| draw::inside(&b.0, at)).map(|b| row_of(&v[b.1], b.2))) else { return };
+    let Some(row) = DISKS.with_borrow(|v| boxes(v, cx).into_iter().find(|b| draw::inside(&b.0, at)).map(|b| row_of(&v[b.1], b.2))) else { return false };
     let mut it: LVITEMW = unsafe { std::mem::zeroed() };
     (it.state, it.stateMask) = (LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     send(list_h(), LVM_SETITEMSTATE, row, &it as *const _ as isize);
@@ -248,6 +248,7 @@ fn click(h: HWND, at: (i32, i32), twice: bool) {
     if twice && ROWS.with_borrow(|r| r.get(row).is_some_and(Option::is_some)) {
         open(unsafe { GetParent(h) });
     }
+    true
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -256,7 +257,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_PAINT => paint(h),
         WM_ERASEBKGND => return 1,
         WM_SIZE => scroll(h, TOP.get()),
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => click(h, draw::point(lp), msg == WM_LBUTTONDBLCLK),
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => _ = click(h, draw::point(lp), msg == WM_LBUTTONDBLCLK),
+        WM_CONTEXTMENU => {
+            let (x, y) = draw::point(lp);
+            let mut pt = POINT { x, y };
+            unsafe { ScreenToClient(h, &mut pt) };
+            if click(h, (pt.x, pt.y), false) {
+                return unsafe { DefWindowProcW(h, msg, wp, lp) }; // on to the window, which has the menu
+            }
+        }
         WM_MOUSEWHEEL => scroll(h, TOP.get() - (wp >> 16) as i16 as i32 * line / WHEEL_DELTA as i32),
         WM_VSCROLL => {
             let mut s: SCROLLINFO = unsafe { std::mem::zeroed() };

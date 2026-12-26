@@ -14,6 +14,7 @@ use windows_sys::Win32::{
 use winrust_common::{t, tf};
 
 mod map;
+mod menu;
 mod ops;
 
 use ops::{create, delete, format_volume, letter, open, rename, resize};
@@ -214,6 +215,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 _ => {}
             }
         }
+        WM_CONTEXTMENU if [list_h(), map::map_h()].contains(&(wp as HWND)) => menu::open(h, lp),
         WM_COMMAND => match wp & 0xffff {
             1 => open(h),
             2 => rename(h),
