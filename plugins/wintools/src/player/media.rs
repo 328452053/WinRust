@@ -199,7 +199,26 @@ fn keep_awake(on: bool) {
     }
 }
 
+/// The pointer at `now`: how many ticks it has rested there.
+pub(super) fn rested((at, ticks): ((i32, i32), u32), now: (i32, i32)) -> ((i32, i32), u32) {
+    (now, if at == now { ticks.saturating_add(1) } else { 0 })
+}
+
+/// In full screen a pointer that rests for 3 s goes away; the next move brings it back (`WM_SETCURSOR`).
+fn hide_resting_pointer(h: HWND) {
+    let mut pt = POINT { x: 0, y: 0 };
+    unsafe {
+        GetCursorPos(&mut pt);
+        let rest = rested(REST.get(), (pt.x, pt.y));
+        REST.set(rest);
+        if FULL.get().is_some() && rest.1 >= 12 && [h, SCREEN_HWND.get() as HWND].contains(&WindowFromPoint(pt)) {
+            SetCursor(std::ptr::null_mut());
+        }
+    }
+}
+
 pub(super) fn tick(h: HWND) {
+    hide_resting_pointer(h);
     let Some(p) = player() else { return keep_awake(false) };
     let (pos, len) = position_and_duration(&p);
     let seek_drag = UI.with_borrow(|u| u.drag == Some(Part::Seek));

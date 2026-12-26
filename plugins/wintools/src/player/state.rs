@@ -100,6 +100,7 @@ thread_local! {
     pub(super) static PLAYING: Cell<bool> = const { Cell::new(false) };
     pub(super) static SHOWN: Cell<Option<Shown>> = const { Cell::new(None) }; // what the last full repaint of the main window showed
     pub(super) static PENDING: Cell<u32> = const { Cell::new(0) }; // timer ticks left in which the play button keeps the state its click asked for
+    pub(super) static REST: Cell<((i32, i32), u32)> = const { Cell::new(((0, 0), 0)) }; // where the pointer is and for how many timer ticks
     pub(super) static AWAKE: Cell<bool> = const { Cell::new(false) }; // the screen is kept on for a film
     pub(super) static VOL: Cell<f32> = const { Cell::new(START_VOLUME) };
     static BEFORE_MUTE: Cell<f32> = const { Cell::new(START_VOLUME) }; // what a second mute comes back to

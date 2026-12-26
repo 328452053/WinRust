@@ -122,6 +122,16 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_rests_until_it_moves() {
+        use super::media::rested;
+
+        let once = rested(((5, 5), 0), (5, 5));
+        assert_eq!(once, ((5, 5), 1));
+        assert_eq!(rested(once, (5, 5)), ((5, 5), 2));
+        assert_eq!(rested(once, (6, 5)), ((6, 5), 0));
+    }
+
+    #[test]
     fn playlist_wraps_and_skips_other_files() {
         let f = |n: &str| PathBuf::from(n);
         let all = vec![f("b.MP3"), f("a.mp4"), f("c.txt")];
