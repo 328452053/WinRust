@@ -3,6 +3,7 @@
 use crate::*;
 
 pub(crate) fn list_view(list: HWND, drives: bool) {
+    unsafe { ui::margin_dirty(list) };
     let icons = if viewmode::small() && !drives { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
