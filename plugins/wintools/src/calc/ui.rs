@@ -54,7 +54,7 @@ pub(super) fn store(v: Num) {
 }
 
 pub(super) fn equals(h: HWND) {
-    let s = text(item(FIELD));
+    let s = closed(text(item(FIELD)));
     if s.is_empty() {
         return;
     }
@@ -69,6 +69,12 @@ pub(super) fn equals(h: HWND) {
         }
         None => info(h, t!("Не получается посчитать", "Cannot calculate that", ar: "تعذّر حساب ذلك", tw: "無法計算此算式", uk: "Не вдається обчислити", es: "No se puede calcular eso", fr: "Calcul impossible", de: "Das lässt sich nicht berechnen", tr: "Bu hesaplanamıyor")),
     }
+}
+
+/// `s` with the brackets that were left open closed, as the history shows it.
+pub(super) fn closed(s: String) -> String {
+    let open = s.matches('(').count().saturating_sub(s.matches(')').count());
+    s + &")".repeat(open)
 }
 
 pub(super) fn show_converted(category: usize, v: Option<Num>, from: usize, to: usize) -> String {

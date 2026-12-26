@@ -26,7 +26,7 @@ fn after_result(r: &str, s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{eval::{calc_with, clean, convert, eval, show}, keys::{memory_step, negated, with_hex_digit}, num::Num, ui::show_converted};
+    use super::{eval::{calc_with, clean, convert, eval, show}, keys::{memory_step, negated, with_hex_digit}, num::Num, ui::{closed, show_converted}};
 
     #[test]
     fn the_sign_key_keeps_brackets_paired() {
@@ -120,12 +120,23 @@ mod tests {
     }
 
     #[test]
+    fn a_sum_can_be_typed_without_the_last_brackets_and_times_signs() {
+        for (s, v) in [("sqrt(9", "3"), ("2*(3+(4-1", "12"), ("2(3+4)", "14"), ("(1+2)(3+4)", "21"), ("2^3(4)", "32"), ("2(3)^2", "18"), ("3sqrt(16)", "12"), ("2√16", "8"),
+            ("6/2(3)", "9"), ("5!(2)", "240"), ("50%(200)", "100"), ("0xf(2)", "30"), ("6 xor 3", "5"), ("7 mod 4", "3"), ("5 and 3", "1"), ("2abs(-3)", "6"), ("-2(3)", "-6")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
+        assert_eq!(eval("2π"), eval("2*pi"));
+        assert_eq!((eval("2pi"), eval("3e"), eval("2exp(1)")), (eval("2*pi"), eval("3*e"), eval("2*e")));
+        assert_eq!((closed("sqrt((9".into()), closed("(1)".into()), closed("1)".into())), ("sqrt((9))".into(), "(1)".into(), "1)".into()));
+    }
+
+    #[test]
     fn evaluates_with_precedence() {
         for (s, v) in [("1+2*3", "7"), ("0,1+0,2", "0.3"), ("-2^2", "-4"), ("2^3^2", "512"), ("sqrt(16)/2", "2"), ("50%*200", "100"), ("(1+2)×3", "9"),
             ("sin(180)", "0"), ("cos(60)", "0.5"), ("log(1000)", "3"), ("5!", "120"), ("0xff and 0x0f", "15"), ("1<<4|1", "17"), ("6 xor 3", "5"), ("7 mod 4", "3"), ("~0", "-1")] {
             assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
         }
-        for s in ["", "1/0", "1+", "(1", "abc", "tan(90)", "1.5 and 1", "1<<99", "200!", &"(".repeat(10_000), &"√".repeat(999)] {
+        for s in ["", "1/0", "1+", "(", "1)", "(1)2", "2 3(", "abc", "tan(90)", "1.5 and 1", "1<<99", "200!", &"(".repeat(10_000), &"√".repeat(999)] {
             assert_eq!(eval(s), None, "{s}");
         }
         let big = eval("2^70").unwrap();

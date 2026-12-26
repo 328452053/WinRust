@@ -22,6 +22,10 @@ pub(super) fn calc_with(s: &str, decimal_comma: bool) -> Option<Num> {
     (p.i == p.s.len() && v.v.is_finite()).then_some(v)
 }
 
+fn factor_follows(rest: &[char]) -> bool { // 2(3+4), 2π, 3sqrt(16): no sign is needed before a bracket, a constant or a function
+    matches!(rest.first(), Some('(' | '√' | 'π' | 'e')) || FUNCS.iter().chain(&["pi"]).any(|w| w.chars().eq(rest.iter().take(w.len()).copied()))
+}
+
 pub(super) fn int(v: f64) -> Option<i64> {
     (v.fract() == 0.0 && v.abs() < 9e15).then_some(v as i64)
 }
@@ -100,6 +104,8 @@ impl Parser {
                 v = v.div(self.unary()?);
             } else if self.eat("mod") {
                 v = v.rem(self.unary()?);
+            } else if factor_follows(&self.s[self.i..]) {
+                v = v.mul(self.power()?);
             } else {
                 return Some(v);
             }
@@ -183,7 +189,7 @@ impl Parser {
         }
         if self.eat("(") {
             let v = self.or()?;
-            return self.eat(")").then_some(v);
+            return (self.eat(")") || self.i == self.s.len()).then_some(v); // the last brackets may be left open: sqrt(9
         }
         for (prefix, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
             if self.eat(prefix) {
