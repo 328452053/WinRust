@@ -15,6 +15,84 @@ fn touchpad_search_tap_is_win_ctrl_shift_only() {
 }
 
 #[test]
+fn match_touchpad_gesture_classifies_injected_chords_and_guards() {
+    use super::{VK_F22, VK_LEFT, VK_RIGHT, VK_TAB};
+    use super::hook_match::{TouchpadGesture, match_touchpad_gesture};
+    use super::sc::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+
+    // 3/4-finger tap: Win+Ctrl+Shift+F22 -> Search regardless of Explorer state
+    let search_mods = MOD_WIN | MOD_CONTROL | MOD_SHIFT;
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, true, false), Some(TouchpadGesture::Search));
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, false, false), Some(TouchpadGesture::Search));
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods | MOD_ALT, false, false, false), None);
+
+    // 3/4-finger swipe down: Win+D -> ShowDesktop (both with and without Explorer; extra mods excluded)
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, true, false), Some(TouchpadGesture::ShowDesktop));
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN, false, false, false), Some(TouchpadGesture::ShowDesktop));
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, MOD_WIN | MOD_ALT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(b'D' as u32, 0, false, false, false), None);
+
+    // 3/4-finger swipe up: Win+Tab -> TaskView only when Explorer is absent
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, false, false), Some(TouchpadGesture::TaskView));
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN, false, true, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_SHIFT, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_TAB as u32, MOD_ALT, false, false, false), None);
+
+    // 4-finger swipe left/right (virtual desktops) stays untouched
+    assert_eq!(match_touchpad_gesture(VK_LEFT as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
+    assert_eq!(match_touchpad_gesture(VK_RIGHT as u32, MOD_WIN | MOD_CONTROL, false, false, false), None);
+
+    // Remote desktop / VM foreground and own SendInput probe never hijack gestures
+    for (vk, mods) in [(VK_F22 as u32, search_mods), (b'D' as u32, MOD_WIN), (VK_TAB as u32, MOD_WIN)] {
+        assert_eq!(match_touchpad_gesture(vk, mods, true, false, false), None);
+        assert_eq!(match_touchpad_gesture(vk, mods, false, false, true), None);
+    }
+}
+
+#[test]
+fn injected_gesture_step_suppresses_repeats_and_handles_out_of_order_releases() {
+    use super::VK_TAB;
+    use super::hook_match::{InjectedAction, TouchpadGesture, match_touchpad_gesture, step_injected_gesture};
+    use super::sc::MOD_WIN;
+    use std::sync::atomic::AtomicU32;
+
+    let swallowed = AtomicU32::new(0);
+    let mask_win = AtomicBool::new(false);
+    let step = |vk: u32, down: bool, mods: u32, explorer_up: bool| {
+        let g = match_touchpad_gesture(vk, mods, false, explorer_up, false);
+        step_injected_gesture(&swallowed, &mask_win, vk, down, g)
+    };
+
+    // Normal swipe down with auto-repeat: triggers once, swallows repeat and key-up, masks Win release
+    assert_eq!(step(VK_LWIN as u32, true, 0, true), InjectedAction::Pass);
+    assert_eq!(step(b'D' as u32, true, MOD_WIN, true), InjectedAction::Trigger(TouchpadGesture::ShowDesktop));
+    assert_eq!(step(b'D' as u32, true, MOD_WIN, true), InjectedAction::Swallow);
+    assert_eq!(step(b'D' as u32, false, MOD_WIN, true), InjectedAction::Swallow);
+    assert_eq!(step(VK_LWIN as u32, false, 0, true), InjectedAction::MaskWinRelease);
+    // Synthetic Win release from masked_release passes through without looping
+    assert_eq!(step(VK_LWIN as u32, false, 0, true), InjectedAction::Pass);
+
+    // Out-of-order release: Win up arrives before D up, yet D up is still swallowed
+    assert_eq!(step(VK_LWIN as u32, true, 0, false), InjectedAction::Pass);
+    assert_eq!(step(b'D' as u32, true, MOD_WIN, false), InjectedAction::Trigger(TouchpadGesture::ShowDesktop));
+    assert_eq!(step(VK_LWIN as u32, false, 0, false), InjectedAction::MaskWinRelease);
+    assert_eq!(step(b'D' as u32, false, 0, false), InjectedAction::Swallow);
+    assert_eq!(step(b'D' as u32, false, 0, false), InjectedAction::Pass);
+
+    // Lost key-up followed by a new swipe: Win down resets stale swallowed key so the next swipe fires
+    assert_eq!(step(VK_LWIN as u32, true, 0, false), InjectedAction::Pass);
+    assert_eq!(step(VK_TAB as u32, true, MOD_WIN, false), InjectedAction::Trigger(TouchpadGesture::TaskView));
+    assert_eq!(step(VK_LWIN as u32, true, 0, false), InjectedAction::Pass);
+    assert_eq!(step(VK_TAB as u32, true, MOD_WIN, false), InjectedAction::Trigger(TouchpadGesture::TaskView));
+    assert_eq!(step(VK_TAB as u32, false, MOD_WIN, false), InjectedAction::Swallow);
+    assert_eq!(step(VK_LWIN as u32, false, 0, false), InjectedAction::MaskWinRelease);
+}
+
+#[test]
 fn send_synth_is_nonblocking_and_respects_blocked_and_unavailable_states() {
     use super::synth::{SynthKey, send_synth};
     let (tx, rx) = std::sync::mpsc::sync_channel(2);

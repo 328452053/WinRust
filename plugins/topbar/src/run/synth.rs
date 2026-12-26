@@ -127,6 +127,31 @@ pub(super) unsafe fn suppress_start() {
     note_suppress(queued);
 }
 
+/// Runs an injected Precision Touchpad gesture and suppresses Start on the accompanying Win release.
+pub(super) unsafe fn dispatch_touchpad_gesture(g: super::hook_match::TouchpadGesture) {
+    WIN_ALONE.store(false, Relaxed);
+    note_suppress(queue_mask(0));
+    match g {
+        super::hook_match::TouchpadGesture::Search => {
+            let h = launcher_hwnd();
+            if h.is_null() { PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0); } else { show_launcher(h, LAUNCHER_SEARCH); }
+        }
+        super::hook_match::TouchpadGesture::ShowDesktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
+        super::hook_match::TouchpadGesture::TaskView => { PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0); }
+    }
+}
+
+/// Replaces an injected Win release after a swallowed touchpad chord with `[0xE8, Win-up]` so a batched
+/// `SendInput` gesture cannot beat `queue_mask(0)` and pop open Windows' stock Start menu.
+pub(super) unsafe fn mask_injected_win_release(vk: u32) -> bool {
+    WIN_DOWN.store(win_down_after(WIN_DOWN.load(Relaxed), vk, false), Relaxed);
+    if queue_release(vk as u16, true) {
+        return true;
+    }
+    note_suppress(false);
+    false
+}
+
 /// The Win keys Windows still holds down although their release already went by.
 pub(super) fn stuck_win(seen: u8, system: u8) -> u8 {
     system & !seen

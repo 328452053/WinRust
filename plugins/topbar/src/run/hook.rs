@@ -2,9 +2,9 @@
 
 use super::*;
 use super::desktops::lock_pressed;
-use super::hook_match::{held_after, touchpad_search_tap};
+use super::hook_match::{InjectedAction, held_after, match_touchpad_gesture, step_injected_gesture};
 use super::hook_shortcuts::handle_shortcuts;
-use super::synth::{note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
+use super::synth::{dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_mask, queue_release, remote_win, should_probe_win, stuck_win, win_down_after};
 
 /// Win key on its own opens our Start. Runs on its own thread so a busy bar can never stall the system keyboard.
 pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -52,21 +52,18 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return 1;
             }
         }
-        // A three-finger touchpad tap set to "Search" (the default) is injected by Windows as Win+Ctrl+Shift+F22. Our hook skips
-        // injected keys below, so it opened Windows' own search and shell flyout over the bar. It opens ours instead: the search
-        // card as Win+S does when rust-search runs, else our Start and its search. The F22 is swallowed and an E8 marks Win as
-        // used, so Win's release opens no Start of its own.
-        if k.vkCode == VK_F22 as u32 && k.flags & LLKHF_INJECTED != 0 && touchpad_search_tap(held_mods(k)) {
-            if down0 {
-                queue_mask(0);
-                let h = launcher_hwnd();
-                if h.is_null() {
-                    PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
-                } else {
-                    show_launcher(h, LAUNCHER_SEARCH);
-                }
+        // Precision Touchpad gestures arrive as injected Win chords (tap -> Win+Ctrl+Shift+F22, swipe down -> Win+D,
+        // swipe up -> Win+Tab). Injected keys are skipped below, so handle them here and mask Win's release with 0xE8.
+        if k.flags & LLKHF_INJECTED != 0 {
+            static SWALLOWED: AtomicU32 = AtomicU32::new(0);
+            static MASK_WIN: AtomicBool = AtomicBool::new(false);
+            let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed), k.dwExtraInfo == PROBE_TAG);
+            match step_injected_gesture(&SWALLOWED, &MASK_WIN, k.vkCode, down0, g) {
+                InjectedAction::Trigger(g) => { dispatch_touchpad_gesture(g); return 1; }
+                InjectedAction::Swallow => return 1,
+                InjectedAction::MaskWinRelease if mask_injected_win_release(k.vkCode) => return 1,
+                InjectedAction::MaskWinRelease | InjectedAction::Pass => {}
             }
-            return 1;
         }
         // Ignore our own SendInput capability probe so it never clears WIN_ALONE.
         if k.vkCode == 0xE8 && k.dwExtraInfo == PROBE_TAG {
