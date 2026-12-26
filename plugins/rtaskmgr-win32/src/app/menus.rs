@@ -215,26 +215,9 @@ fn build_menu(items: &[MI], acts: &mut Vec<Act>) -> HMENU {
     }
 }
 
-/// Тёмные/светлые системные меню (недокументированные функции uxtheme: 135 — SetPreferredAppMode, 136 — FlushMenuThemes).
+/// Тёмные/светлые системные меню (недокументированные функции uxtheme: 135 — AllowDarkModeForApp / SetPreferredAppMode, 136 — FlushMenuThemes).
 pub fn set_menu_theme(dark: bool) {
-    use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
-    unsafe {
-        let lib = LoadLibraryW(wide("uxtheme.dll").as_ptr());
-        if lib.is_null() {
-            return;
-        }
-        let set = GetProcAddress(lib, 135 as *const i8);
-        let flush = GetProcAddress(lib, 136 as *const i8);
-        if !set.is_null() {
-            let f: extern "system" fn(i32) -> i32 = std::mem::transmute(set);
-            f(if dark { 2 } else { 3 }); // ForceDark / ForceLight
-        }
-        if !flush.is_null() {
-            let f: extern "system" fn() = std::mem::transmute(flush);
-            f();
-        }
-        FreeLibrary(lib);
-    }
+    winrust_common::style::set_menu_theme(!dark);
 }
 
 

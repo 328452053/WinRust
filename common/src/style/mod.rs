@@ -41,7 +41,7 @@ pub use glass::{
     nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
     welcome_due_of, welcome_file, welcome_seen,
 };
-pub use menus::{high_contrast, menus};
+pub use menus::{high_contrast, menus, set_menu_theme, uxtheme_mode};
 pub use own::{OwnStyle, set_own_style};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, mix, on_accent, pal,

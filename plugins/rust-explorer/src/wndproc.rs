@@ -24,6 +24,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
             if style_changed { ownstyle::load(); winrust_common::style::reload(); }
             if desk() {
+                ui::dark_mode();
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
                 if !list.is_null() {
