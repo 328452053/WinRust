@@ -126,8 +126,9 @@ impl App {
             }
             Act::ToggleCol(i) => return self.toggle_col(i),
             Act::ResetCols => return self.reset_cols(),
-            Act::CopyPerf => {
-                let text = self.perf_text();
+            Act::CopyPerf | Act::CopyRow => {
+                let text = if act == Act::CopyRow { self.row_text() } else { self.perf_text() };
+                if text.is_empty() { return; }
                 nwg::Clipboard::set_data_text(&self.win, &text);
                 return self.toast(t!("Скопировано", "Copied", ar: "نُسخ", ja: "コピーしました", pt: "Copiado", zh: "已复制", es: "Copiado", de: "Kopiert", fr: "Copié", tr: "Kopyalandı", tw: "已複製", uk: "Скопійовано"));
             }
@@ -182,6 +183,17 @@ impl App {
         nwg::modal_message(&self.win, &p) == nwg::MessageChoice::Yes
     }
 
+    /// The columns of a page as they are on the screen.
+    fn shown_cols(&self, page: Page) -> Vec<usize> {
+        order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(page as usize)), columns(page).len()))
+    }
+
+    /// The selected row as it is on the screen, one tab between two columns.
+    fn row_text(&self) -> String {
+        let page = self.ui.borrow().page;
+        self.selected_row().map(|r| joined(&r.cells, &self.shown_cols(page))).unwrap_or_default()
+    }
+
     pub(super) fn export(&self) {
         let ui = self.ui.borrow();
         if !ui.has_table() {
@@ -190,9 +202,8 @@ impl App {
         }
         let esc = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
         let mut out = String::from("\u{feff}");
-        // the columns as they are on the screen
         let titles = columns(ui.page);
-        let cols = order::shown(&order::whole(self.data.borrow().cfg.cols.get(&(ui.page as usize)), titles.len()));
+        let cols = self.shown_cols(ui.page);
         out += &cols.iter().map(|&i| esc(titles[i].title)).collect::<Vec<_>>().join(";");
         for r in ui.rows.iter().filter(|r| !r.header) {
             out += "\r\n";
@@ -234,3 +245,6 @@ fn save_csv_as(owner: windows_sys::Win32::Foundation::HWND, dir: &str, name: &st
     Some(std::ffi::OsString::from_wide(&file[..n]).into())
 }
 
+pub(super) fn joined(cells: &[String], cols: &[usize]) -> String {
+    cols.iter().map(|&i| cells.get(i).map_or("", String::as_str)).collect::<Vec<_>>().join("\t")
+}

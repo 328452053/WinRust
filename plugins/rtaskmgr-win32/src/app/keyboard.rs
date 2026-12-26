@@ -19,6 +19,9 @@ impl App {
         if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().page == Page::Performance {
             return self.do_act(Act::CopyPerf);
         }
+        if mods == MOD_CONTROL && vk == 'C' as u32 && self.ui.borrow().sel.is_some() {
+            return self.do_act(Act::CopyRow);
+        }
         if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
             unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
             return;
