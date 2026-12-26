@@ -9,11 +9,14 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/labeler.yml'
       - '.github/workflows/ai-moderator.yml'
-      - '.github/workflows/comment-guard.yml'
+      - '.github/moderation/**'
+      - '.github/workflows/comment-moderation.yml'
       - '.github/workflows/issue-claim.yml'
       - '.github/workflows/labeler.yml'
+      - '.github/workflows/moderation-tests.yml'
       - '.github/workflows/no-claude-credit.yml'
       - '.github/workflows/store-manifest.yml'
+      - 'tests/moderation/**'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -21,11 +24,14 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/labeler.yml'
       - '.github/workflows/ai-moderator.yml'
-      - '.github/workflows/comment-guard.yml'
+      - '.github/moderation/**'
+      - '.github/workflows/comment-moderation.yml'
       - '.github/workflows/issue-claim.yml'
       - '.github/workflows/labeler.yml'
+      - '.github/workflows/moderation-tests.yml'
       - '.github/workflows/no-claude-credit.yml'
       - '.github/workflows/store-manifest.yml'
+      - 'tests/moderation/**'
   workflow_dispatch:
 
 concurrency:
