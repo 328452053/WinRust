@@ -20,7 +20,7 @@ pub(in crate::fly) fn clear_windows_recent() {
 }
 
 fn note_windows_recent(path: &str) {
-    if crate::mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off {
+    if crate::start_mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off {
         return;
     }
     WINDOWS_RECENT.with_borrow_mut(|recent| push_windows_recent(recent, path));
@@ -35,7 +35,7 @@ pub(super) fn push_windows_recent(recent: &mut Vec<String>, path: &str) {
 
 /// Do not remember document/folder shortcuts when the optional unfiltered Start list is enabled.
 pub(in crate::fly) unsafe fn note_windows_recent_launch(app: &AppEntry) {
-    if crate::mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off || app.loose || !windows_recent_candidate(app) {
+    if crate::start_mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off || app.loose || !windows_recent_candidate(app) {
         return;
     }
     if !app.is_store && app.path_str.to_ascii_lowercase().ends_with(".lnk") {
@@ -85,10 +85,10 @@ fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
 
 pub(in crate::fly) fn filtered() -> Vec<usize> {
     let (mut all, mut seg) = filtered_all();
-    if !crate::mac() {
+    if !crate::start_mac() {
         (all, seg) = windows_recent(all);
     }
-    if !(crate::mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
+    if !(crate::start_mac() && i18n::style::glass_cfg().favorites) || !QUERY.with_borrow(|q| q.is_empty()) {
         SEG.set(seg);
         return all;
     }
@@ -106,8 +106,9 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
 /// The list as WinRust shows it: what matches the typed text, or the pinned apps and then the rest.
 fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
-    let recent = if crate::mac() { cfg.recent as usize } else { 0 };
-    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 8 | (recent as u64) << 1 | cfg.favorites as u64);
+    let start_mac = crate::start_mac();
+    let recent = if start_mac { cfg.recent as usize } else { 0 };
+    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64);
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
@@ -118,7 +119,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
     let mut apps = lock_apps();
     let res: Vec<usize> = if q.is_empty() {
         // Windows Start renders pinned apps in its dedicated Pinned grid above All; macOS/Oxid Start keeps them at the top of the list.
-        let v: Vec<usize> = if crate::mac() {
+        let v: Vec<usize> = if start_mac {
             lock_pins()
                 .all_paths()
                 .into_iter()

@@ -127,7 +127,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
         }
         Kind::Tools => crate::tools_keys().iter().enumerate().map(|(i, &key)| (win7::tool_rect(i), Act::Tool(key))).collect(),
         Kind::Start => {
-            let mut v = if style() == i18n::style::Style::Win7 {
+            let mut v = if crate::start_win7() {
                 // Win7 two-column Start: left column rows, search box, right column links, shut-down split button.
                 let sy = SCROLL_Y.get();
                 let mut nodes_v = Vec::new();
@@ -216,7 +216,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
                 nodes_v
             };
-            if style() != i18n::style::Style::Win7 {
+            if !crate::start_win7() {
                 if store_on() {
                     v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
@@ -252,7 +252,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 }
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
-            if style() == i18n::style::Style::Win7 && QUERY.with_borrow(|q| q.is_empty()) {
+            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
                 if let Some((og, _, members)) = open_group_snapshot() {
                     let vis_rows = group_visible_rows(h, members.len());
                     let card = group_card_rect(w, h, members.len());

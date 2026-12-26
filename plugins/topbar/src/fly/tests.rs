@@ -341,13 +341,23 @@ mod tile_tests {
     }
 
     #[test]
+    fn fly_glass_is_disabled_for_win7_start_only() {
+        assert!(!fly_glass_of(false, Kind::Start, false));
+        assert!(!fly_glass_of(false, Kind::Start, true));
+        assert!(fly_glass_of(true, Kind::Start, false));
+        assert!(!fly_glass_of(true, Kind::Start, true));
+        assert!(fly_glass_of(true, Kind::Quick, true));
+        assert!(fly_glass_of(true, Kind::Cal, true));
+    }
+
+    #[test]
     fn each_start_power_icon_offers_cancel_and_returns_to_the_row() {
         use super::{Act, CONFIRM, power_order, rects, run_act};
         if crate::mac() {
             return; // that style arms the button instead of asking
         }
-        if crate::win7() {
-            return; // the Win7 style keeps power actions behind its power menu
+        if crate::start_win7() {
+            return; // the two-column Win7 Start layout keeps power actions behind its power menu
         }
         let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _guard = HideStartPowerGuard::set(0);

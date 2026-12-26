@@ -7,7 +7,7 @@ use super::layout::{recent_horizontal, visible_pin_count};
 
 pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
     // Win7: single-column linear list — Down/Up/Left/Right all move by one row.
-    if style() == i18n::style::Style::Win7 {
+    if crate::start_win7() {
         let (_, total) = win7_rows();
         if total == 0 {
             return false;
@@ -135,7 +135,7 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
 
 pub(in crate::fly) unsafe fn activate_start_sel(w: i32) -> bool {
     // Win7: sel is a row index (0..N in the left-column linear list).
-    if style() == i18n::style::Style::Win7 {
+    if crate::start_win7() {
         let (pin_n, total) = win7_rows();
         if total == 0 {
             return false;

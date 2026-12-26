@@ -254,12 +254,8 @@ pub(crate) fn row_reset_rect(right_x: i32, top: i32, bot: i32) -> [i32; 4] {
 
 pub(crate) fn hit_test(a: &App, cw_log: i32, ch_log: i32, lx: i32, ly: i32) -> Option<Hit> {
     let inside = |r: [i32; 4]| lx >= r[0] && lx <= r[2] && ly >= r[1] && ly <= r[3];
-    if inside(search_rect()) {
-        return Some(Hit::Search);
-    }
-    if inside(show_all_rect(ch_log)) {
-        return Some(Hit::ShowAll);
-    }
+    if inside(search_rect()) { return Some(Hit::Search); }
+    if inside(show_all_rect(ch_log)) { return Some(Hit::ShowAll); }
     let tools = sidebar_tools(&a.installed, a.show_all);
     for idx in 0..=tools.len() {
         if inside(nav_rect(idx)) {

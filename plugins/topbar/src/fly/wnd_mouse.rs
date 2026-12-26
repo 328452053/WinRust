@@ -87,7 +87,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     TILE_GRAB.set(Some((i, (x, y), (x, y))));
                     SetCapture(hw);
                 } else if let Act::PinItem(idx) = a {
-                    if style() == i18n::style::Style::Win7 {
+                    if crate::start_win7() {
                         run_act(a, rc, x);
                     } else {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
@@ -134,11 +134,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                         app_menu_path(hw, &path, x, y);
                     }
                 }
-                (Kind::Start, Some((_, Act::Power(1)))) if style() != i18n::style::Style::Win7 => {
+                (Kind::Start, Some((_, Act::Power(1)))) if !crate::start_win7() => {
                     power_menu_at(hw, POINT { x, y }, |x| crate::sleep_menu(x));
                     return 0;
                 }
-                (Kind::Start, Some((_, Act::Power(2)))) if style() != i18n::style::Style::Win7 => {
+                (Kind::Start, Some((_, Act::Power(2)))) if !crate::start_win7() => {
                     power_menu_at(hw, POINT { x, y }, |x| crate::restart_menu(x));
                     return 0;
                 }
@@ -210,7 +210,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
             let step = crate::sc(28).max(1);
-            if crate::mac() {
+            if crate::start_mac() {
                 if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
                     if steps != 0 {
                         let st = if grid() { GRID_COLS } else { 2 };
@@ -225,7 +225,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                     return 0;
                 }
-            } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+            } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
                 if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                     if dy != 0 {
                         let max_y = win7_max_scroll();

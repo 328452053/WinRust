@@ -76,7 +76,8 @@ pub(super) fn opening_opacity(now: u64) -> f32 {
 pub(super) unsafe fn anim_step(hw: HWND) {
     let now = now_ms();
     let (g, gt0, gpos) = GHOST.get();
-    if crate::mac() {
+    let glass = (hw == FH.get() && FLY.get().is_some_and(fly_glass)) || (GetWindowLongPtrW(hw, GWL_EXSTYLE) & WS_EX_LAYERED as isize) == 0;
+    if glass {
         if hw == g {
             kill_ghost();
         } else {
@@ -153,7 +154,7 @@ pub(crate) fn move_over_pill(x: i32) {
             let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
             let y = FIN.get().1;
             FIN.set((x, y));
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if fly_glass(Kind::Start) || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
@@ -221,7 +222,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
 /// parallel with that scan, but always finish loading before its first paint.
 pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
     if catalog.is_none() { load_apps(); }
-    if crate::mac() {
+    if crate::start_mac() {
         // Glass sizes the window by its favorites, which need the catalog.
         if let Some(job) = catalog.take() { job.join().unwrap(); }
     }

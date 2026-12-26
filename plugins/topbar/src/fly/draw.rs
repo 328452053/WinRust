@@ -112,7 +112,8 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
-    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick) || style().glass();
+    let glass = fly_glass(k);
+    let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick) || glass;
     let mut canvas = CANVAS.take();
     if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
         EndPaint(hw, &ps);
@@ -120,22 +121,22 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     }
     let (dc, bits) = (canvas.dc, canvas.bits);
     let clean = SaveDC(dc); // a painter may leave a clip or colours behind
-    if k == Kind::Start && !style().glass() {
+    if k == Kind::Start && !glass {
         // only what is out of date is drawn: under a moving pointer, a few rows (glass is presented as a whole)
         IntersectClipRect(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom);
     }
     PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
     // rounded shapes go straight into the pixels: GDI+ took most of a frame for the tiles of the quick panel, which
     // clips nothing (the direct fill knows no clip region)
-    let _frame = (style().glass() || k == Kind::Quick).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
+    let _frame = (glass || k == Kind::Quick).then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
-    if style().glass() {
+    if glass {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
     } else {
         fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, sc(16));
         fill(dc, inset(cr, 1), pal().bg, sc(16));
     }
-    if !style().glass() {
+    if !glass {
         winrust_common::style::backdrop(dc, inset(cr, 1), sc(100) as f32 / 100.0); // the style's pattern; glass has its own surface
     }
     drop(_pb);
@@ -166,14 +167,14 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         Kind::Bt => paint_bt(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
-        Kind::Start if style() == i18n::style::Style::Win7 => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
-        Kind::Start if crate::mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
+        Kind::Start if crate::start_win7() => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
+        Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
     drop(_pc);
-    if style().glass() {
+    if glass {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);
     } else {
         BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);

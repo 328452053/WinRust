@@ -116,9 +116,9 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             start_group_rename(FH.get(), rect, x);
         }
         Act::PinItem(idx) => {
-            // In Win7 style Start, a pin item is a left-column row: open its app, or open its group card for a group.
-            // Non-Win7 styles activate pins on mouse-up via activate_pin_item in finish_pin_drag.
-            if style() == i18n::style::Style::Win7 {
+            // In Win7 two-column Start, a pin item is a left-column row: open its app, or open its group card for a group.
+            // Other Start layouts activate pins on mouse-up via activate_pin_item in finish_pin_drag.
+            if crate::start_win7() {
                 let item = lock_pins().items.get(idx).cloned();
                 match item {
                     Some(crate::start_pins::StartItem::App(path)) => {
@@ -135,8 +135,8 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         }
         Act::PinGroupMember(_) => {}
         Act::PowerMenu => {
-            // Win7 Start's shut-down arrow: open or close the power menu above the button.
-            if style() == i18n::style::Style::Win7 {
+            // Two-column Win7 Start's shut-down arrow: open or close the power menu above the button.
+            if crate::start_win7() {
                 let (w, h) = size(Kind::Start);
                 let open = !POWER_MENU.get() && win7::power_menu_rows(w, h, power_order().len()) > 0;
                 POWER_MENU.set(open);
@@ -153,7 +153,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         }
         // lock, sleep, hibernate, restart and shut down ask first (two buttons in place of the icons); nothing happens
         // before the red one is pressed
-        Act::Power(p) if !crate::mac() => {
+        Act::Power(p) if !crate::start_mac() => {
             POWER_MENU.set(false);
             CONFIRM.set(p as i32);
             OVER.set(None); // the question's buttons now sit where the icons were: no stale hover (and name hint) of the icon

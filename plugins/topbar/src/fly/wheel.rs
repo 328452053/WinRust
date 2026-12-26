@@ -78,7 +78,7 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
     if delta == 0 {
         return;
     }
-    if crate::mac() {
+    if crate::start_mac() {
         let steps = start_wheel_steps(delta);
         if steps == 0 {
             return;
@@ -90,7 +90,7 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
             SCROLL.set(next);
             InvalidateRect(hw, null(), 0);
         }
-    } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+    } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
         let px = start_wheel_px(delta);
         if px == 0 {
             return;

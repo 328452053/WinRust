@@ -209,7 +209,7 @@ pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
 }
 
 pub(in crate::fly) fn clamp_start_scroll(w: i32) {
-    if style() == i18n::style::Style::Win7 {
+    if crate::start_win7() {
         let (_, total) = win7_rows();
         SCROLL_Y.set(SCROLL_Y.get().clamp(0, win7_max_scroll()));
         SEL.set(SEL.get().min(total.saturating_sub(1)));

@@ -63,7 +63,7 @@ pub(super) unsafe fn launch(i: usize) -> bool {
         *open = if *open == g { String::new() } else { g.to_string() };
         drop(open);
         OPEN_GROUP_GEN.set(OPEN_GROUP_GEN.get().wrapping_add(1));
-        if !crate::mac() {
+        if !crate::start_mac() {
             clamp_start_scroll(size(Kind::Start).0);
         }
         InvalidateRect(FH.get(), null(), 0);

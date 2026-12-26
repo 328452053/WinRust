@@ -293,9 +293,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
 }
 
 /// Skips Windows key auto-repeat (bit 30 of `lParam`) for full-bitmap rotations, keeping repeat for navigation and zoom.
-pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool {
-    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_)))
-}
+pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool { !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_))) }
 
 #[cfg(test)]
 mod tests {

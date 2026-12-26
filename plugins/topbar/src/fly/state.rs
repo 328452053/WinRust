@@ -161,7 +161,7 @@ pub use winrust_common::power::sleep_now;
 
 /// Start's restart and shut down buttons finish a waiting Windows update on the way (the macOS style).
 pub(super) fn update_at_power() -> bool {
-    crate::mac() && crate::mac::update_waits()
+    crate::start_mac() && crate::mac::update_waits()
 }
 
 #[derive(Clone, Copy)]

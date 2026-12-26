@@ -53,7 +53,7 @@ pub(super) const CTX_ROW: i32 = 34;
 
 /// Start's foot shows the question that follows a power button instead of the buttons (the macOS style arms them instead).
 pub(super) fn asks_power() -> bool {
-    CONFIRM.get() >= 0 && !crate::mac()
+    CONFIRM.get() >= 0 && !crate::start_mac()
 }
 
 /// The buttons at the right end of Start's foot. Apart from `rects`, which locks the app list: the foot is drawn with that
@@ -206,17 +206,18 @@ unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
     FIN.set((x, y));
     FIN_TOP.set(top);
-    settle(x, y, w, h);
+    settle(k, x, y, w, h);
 }
 
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
-unsafe fn settle(x: i32, y: i32, w: i32, h: i32) {
+unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
-    let glass = crate::mac(); // no slide-in, and the glass has its own corners
+    let glass = fly_glass(k); // no slide-in, and the glass has its own corners
     let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
     SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
+        let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)) };
+        SetWindowRgn(hw, rgn, 1);
     }
     InvalidateRect(hw, null(), 0);
 }
@@ -238,7 +239,7 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
     FIN.set((x, y));
     FIN_TOP.set(top);
-    settle(x, y, w, h);
+    settle(Kind::Menu, x, y, w, h);
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -250,9 +251,10 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let glass = fly_glass(k);
+    let offset = if glass || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-    if !crate::mac() {
+    if !glass {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
     }
 }

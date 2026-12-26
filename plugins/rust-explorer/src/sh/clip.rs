@@ -19,7 +19,7 @@ pub fn start_thumbs(main: isize) {
                     if !make { THUMBS.push(Ask { era, row, path, make: true }); }
                     continue;
                 };
-                let padded = pad(bmp.0, t);
+                let padded = pad(bmp.0, t, 0);
                 windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                 if padded.is_null() { continue; }
                 if let Err((_, _, bmp)) = crate::wm::THUMB.post(main, (era, row, padded as isize)) {
@@ -58,32 +58,10 @@ pub fn image(path: &PathBuf, size: i32) -> Option<isize> {
     }
 }
 
-/// Centers `src` (any size up to `t`, 32-bit with alpha) on a transparent t x t bitmap: ImageList_Add needs exact sizes.
-unsafe fn pad(src: *mut c_void, t: i32) -> *mut c_void {
+/// Centers `src` (any size up to `t`, 32-bit with alpha) on a transparent t x (t + top) bitmap: ImageList_Add needs exact sizes.
+unsafe fn pad(src: *mut c_void, t: i32, top: i32) -> *mut c_void {
     use windows_sys::Win32::Graphics::Gdi::*;
     unsafe {
-        let mut bm: BITMAP = std::mem::zeroed();
-        GetObjectW(src as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
-        let mut bi: BITMAPINFO = std::mem::zeroed();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: t, biHeight: -t, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-        let mut bits = std::ptr::null_mut();
-        let dst = CreateDIBSection(std::ptr::null_mut(), &bi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
-        if dst.is_null() { return std::ptr::null_mut(); }
-        let (dc, sdc) = (CreateCompatibleDC(std::ptr::null_mut()), CreateCompatibleDC(std::ptr::null_mut()));
-        let (o1, o2) = (SelectObject(dc, dst), SelectObject(sdc, src as _));
-        BitBlt(dc, (t - bm.bmWidth) / 2, (t - bm.bmHeight) / 2, bm.bmWidth, bm.bmHeight, sdc, 0, 0, SRCCOPY);
-        SelectObject(dc, o1); SelectObject(sdc, o2);
-        DeleteDC(dc); DeleteDC(sdc);
-        dst
-    }
-}
-
-/// Like `pad`, but for the grouped icon view: places the thumb() square `src` at the bottom of a thumb() x
-/// (thumb() + top) bitmap, leaving `top` transparent pixels above it for the taller date heading.
-pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
-    use windows_sys::Win32::Graphics::Gdi::*;
-    unsafe {
-        let (t, top) = (crate::thumb(), crate::ui::sc(crate::GROUP_HEAD_PAD));
         let mut bm: BITMAP = std::mem::zeroed();
         GetObjectW(src as _, size_of::<BITMAP>() as i32, &mut bm as *mut _ as _);
         let mut bi: BITMAPINFO = std::mem::zeroed();
@@ -98,6 +76,11 @@ pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
         DeleteDC(dc); DeleteDC(sdc);
         dst
     }
+}
+
+/// Like `pad`, but for the grouped icon view: leaves `top` transparent pixels above `src` for the date heading.
+pub unsafe fn pad_group(src: *mut c_void) -> *mut c_void {
+    unsafe { pad(src, crate::thumb(), crate::ui::sc(crate::GROUP_HEAD_PAD)) }
 }
 
 /// Puts `paths` on the system clipboard like Explorer: the shell's own data object plus the "Preferred DropEffect"
