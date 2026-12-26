@@ -51,7 +51,7 @@ pub(super) unsafe fn button(dc: HDC, r: RECT, label: &str, primary: bool, is_hot
         winrust_common::style::mix(p.bg, p.text, 0.08)
     };
     ui::fill(dc, r, bg, ui::sc(16));
-    let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
+    let fg = if primary { winrust_common::style::on_accent() } else { p.text };
     ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
 }
 

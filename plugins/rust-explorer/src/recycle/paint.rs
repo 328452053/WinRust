@@ -167,7 +167,7 @@ pub(super) unsafe fn paint(h: HWND) {
         let (en, hot) = (enabled(id), HOT.get() == id);
         let (bg, fg) = match id {
             _ if !en => (mix(pal.bg, pal.text, 0.04), crate::ui::off()),
-            RESTORE => (if hot { mix(pal.accent, 0xFF_FFFF, 0.12) } else { pal.accent }, 0xFF_FFFF),
+            RESTORE => (if hot { mix(pal.accent, 0xFF_FFFF, 0.12) } else { pal.accent }, winrust_common::style::on_accent()),
             _ => (mix(pal.bg, pal.text, if hot { 0.13 } else { 0.08 }), pal.text),
         };
         crate::ui::fill(dc, r, bg, crate::ui::sc(10));

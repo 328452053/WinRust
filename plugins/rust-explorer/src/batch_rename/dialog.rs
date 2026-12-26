@@ -75,7 +75,7 @@ unsafe fn on_paint(hw: HWND) {
 }
 
 unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
-    use winrust_common::style::{mix, rgb};
+    use winrust_common::style::{mix, on_accent};
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let l = lay(rc.right, rc.bottom, d.replace);
@@ -123,7 +123,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
     SelectObject(dc, d.fonts[1] as _);
     ui::fill(dc, l.cancel, mix(p.bg, p.text, if d.hot == Hot::Cancel { 0.14 } else { 0.08 }), ui::sc(16));
     ui::text(dc, t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", ko: "취소", uk: "Скасувати"), l.cancel, p.text, DT_CENTER);
-    let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), rgb(255, 255, 255)) };
+    let (bg, fg) = if !d.ready() { (mix(p.bg, p.text, 0.05), p.dim) } else { (mix(p.accent, p.text, if d.hot == Hot::Rename { 0.15 } else { 0.0 }), on_accent()) };
     ui::fill(dc, l.rename, bg, ui::sc(16));
     ui::text(dc, rename_label(), l.rename, fg, DT_CENTER);
     SelectObject(dc, old);

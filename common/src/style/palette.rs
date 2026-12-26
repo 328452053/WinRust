@@ -167,7 +167,13 @@ pub fn card() -> u32 {
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) { rgb(255, 255, 255) } else { pal().bg }
+    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+}
+
+/// Too dark for dark text on it: only an accent the user picked is.
+fn dark(accent: u32) -> bool {
+    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
+    r * 299 + g * 587 + b * 114 < 90_000
 }
 
 /// `a` moved toward `b` by `t` (0..1), per channel.
@@ -183,4 +189,18 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 /// Does nothing in the other styles. Needs GDI+ started (GdiplusStartup) by the program.
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_picked_accent_is_too_dark_for_dark_text() {
+        for (style, p) in ALL.iter().zip(&PALS).filter(|(s, _)| !s.light()) {
+            assert!(!dark(p.accent), "{}", style.name());
+        }
+        assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
+        assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
+    }
 }
