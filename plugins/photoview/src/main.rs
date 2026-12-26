@@ -6,7 +6,9 @@
 // Moving the mouse shows buttons for previous, rotate and next. A right click opens a menu; Ctrl+C copies the picture.
 // Files use Rust Explorer's natural filename key. Only the shown picture is decoded (no neighbour preloading).
 // Shown smaller than it is, the picture is scaled by WIC's high-quality filter, once per picture and size.
+// An animated GIF plays, over and over.
 mod album;
+mod anim;
 mod buttons;
 mod cache;
 mod decode;
@@ -47,6 +49,7 @@ pub(crate) struct App {
     pub(crate) idx: usize,
     pub(crate) img: Option<Arc<decode::Img>>,
     pub(crate) note: String,
+    pub(crate) turns: u8, // quarter turns to the right since it was opened, for the next frames of an animation
     pub(crate) zoom: Option<f64>, // None = fit
     pub(crate) off: (f64, f64),
     pub(crate) drag: Option<(i32, i32)>,
@@ -124,6 +127,7 @@ pub(crate) fn start_decode(hwnd: HWND) {
         decode::com_init();
         let r = decode::decode(&path.to_string_lossy(), BG).map_err(|e| e.message());
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
+        anim::play(h, g, &path, BG);
     });
 }
 

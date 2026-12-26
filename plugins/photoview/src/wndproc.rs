@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    buttons, cache, decode, frame, full, go, menu, open, title, view, wide, zoom_by,
+    anim, buttons, cache, decode, frame, full, go, menu, open, title, view, wide, zoom_by,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{
@@ -56,6 +56,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
             APP.with_borrow_mut(|a| {
                 if let Some(i) = a.img.as_ref() {
                     a.img = Some(Arc::new(decode::turned(i, cw)));
+                    a.turns = (a.turns + if cw { 1 } else { 3 }) % 4;
                     a.img_gen = a.img_gen.wrapping_add(1);
                     (a.zoom, a.off) = (None, (0.0, 0.0));
                     a.small.clear();
@@ -75,7 +76,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             winrust_common::icons::apply(hwnd, 1);
             return 0;
         }
-        if let Some(r) = buttons::message(hwnd, msg, wp, lp) {
+        if let Some(r) = buttons::message(hwnd, msg, wp, lp).or_else(|| anim::message(hwnd, msg, lp)) {
             return r;
         }
         let client = || {
@@ -205,13 +206,11 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 0
             }
-            WM_LBUTTONUP => {
-                ReleaseCapture();
-                APP.with_borrow_mut(|a| a.drag = None);
-                0
-            }
-            // the mouse went to another window in the middle of a drag (Alt+Tab, a message)
-            WM_CAPTURECHANGED => {
+            // the button, or the mouse going to another window in the middle of a drag (Alt+Tab, a message)
+            WM_LBUTTONUP | WM_CAPTURECHANGED => {
+                if msg == WM_LBUTTONUP {
+                    ReleaseCapture();
+                }
                 APP.with_borrow_mut(|a| a.drag = None);
                 0
             }

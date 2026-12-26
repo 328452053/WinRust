@@ -1,6 +1,6 @@
 use crate::{
     APP, App, BG, FULL_SCALE_MAX_PIXELS, HQ_DELAY_MS, SCALE_GEN, TIMER_HQ, WM_SCALED,
-    buttons, cache, decode, view, wide,
+    anim::MOVING, buttons, cache, decode, view, wide,
 };
 use std::{
     ptr::null_mut,
@@ -204,7 +204,8 @@ pub(crate) unsafe fn blit_dib(mem: HDC, sw: i32, sh: i32, px: &[u8], dst_x: i32,
     unsafe {
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-        SetStretchBltMode(mem, COLORONCOLOR as _);
+        // an animation has no smooth copy that comes a moment later
+        SetStretchBltMode(mem, if MOVING.load(Relaxed) && dst_w < src_w { HALFTONE } else { COLORONCOLOR } as _);
         SetBrushOrgEx(mem, 0, 0, null_mut());
         StretchDIBits(mem, dst_x, dst_y, dst_w, dst_h, src_x, src_y_gdi, src_w, src_h, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
     }
@@ -253,7 +254,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                     } else {
                         blit_dib(mem, i.w, i.h, &i.bgra, r.dst_x, r.dst_y, r.dst_w, r.dst_h, r.src_x, r.gdi_src_y(i.h), r.src_w, r.src_h);
                     }
-                    if a.pending_scale != Some(key) {
+                    if a.pending_scale != Some(key) && !MOVING.load(Relaxed) {
                         if a.immediate_hq {
                             a.immediate_hq = false;
                             a.pending_scale = Some(key);

@@ -11,7 +11,7 @@ pub struct Img {
     pub bgra: Vec<u8>,
 }
 
-const MAX_PIXELS: u64 = 250_000_000; // 1 GB of pixels, past any camera; also keeps w * 4 and i32 sizes from overflowing
+pub(crate) const MAX_PIXELS: u64 = 250_000_000; // 1 GB of pixels, past any camera; also keeps w * 4 and i32 sizes from overflowing
 
 /// Call once on every thread that decodes.
 pub fn com_init() {
@@ -90,7 +90,7 @@ pub fn decode(path: &str, bg: [u8; 3]) -> Result<Img> {
 
 /// Premultiplied BGRA made opaque over `bg`: colour + bg * (1 - alpha). Returns how many pixels needed blending.
 /// An opaque pixel (every JPEG, most photos) is already its own result and is skipped.
-fn composite_over(bgra: &mut [u8], bg: [u8; 3]) -> usize {
+pub(crate) fn composite_over(bgra: &mut [u8], bg: [u8; 3]) -> usize {
     let mut blended = 0;
     for p in bgra.as_chunks_mut::<4>().0 {
         if p[3] == 255 {
