@@ -140,7 +140,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 && GetAsyncKeyState(VK_RWIN as i32) >= 0
                 && GetAsyncKeyState(VK_CONTROL as i32) >= 0
                 && GetAsyncKeyState(VK_MENU as i32) >= 0
-                && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_RETURN | VK_DELETE | VK_ESCAPE)
+                && matches!(k.vkCode as u16, VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE | VK_ESCAPE)
             {
                 crate::hist::forward_key(k.vkCode as u16);
                 return 1;

@@ -41,6 +41,13 @@ unsafe fn on_key(hw: HWND, vk: u16) {
                 InvalidateRect(hw, null(), 0);
             }
         }
+        VK_HOME | VK_END | VK_PRIOR | VK_NEXT if len > 0 => {
+            let Some(sel) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) else { return };
+            let to = HIST.with_borrow(|v| jump(&card_spans(v), content_and_panel_h(v).1 - HEAD_H, sel, vk));
+            PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.sel = to });
+            ensure_visible(to);
+            InvalidateRect(hw, null(), 0);
+        }
         VK_RETURN if len > 0 => {
             if let Some(s) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) {
                 paste_index(s);

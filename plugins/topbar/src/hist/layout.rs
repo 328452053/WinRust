@@ -97,6 +97,18 @@ pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
         .collect()
 }
 
+/// The card Home, End, PageUp or PageDown goes to from `sel` in a view `view_h` tall; a page is at least one card.
+pub(super) fn jump(spans: &[(i32, i32)], view_h: i32, sel: usize, vk: u16) -> usize {
+    let last = spans.len().saturating_sub(1);
+    let Some(&(top, bottom)) = spans.get(sel) else { return last };
+    match vk {
+        VK_HOME => 0,
+        VK_END => last,
+        VK_PRIOR => spans.partition_point(|s| s.0 < bottom - view_h).min(sel.saturating_sub(1)),
+        _ => spans.partition_point(|s| s.1 <= top + view_h).saturating_sub(1).max(sel + 1).min(last),
+    }
+}
+
 pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, RECT, RECT) {
     let t = HEAD_H + top - scroll;
     let b = HEAD_H + bottom - scroll;
