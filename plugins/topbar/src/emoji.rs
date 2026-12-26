@@ -16,6 +16,7 @@ use emoji_tw::{EMOJIS_TW, SYMBOLS_TW};
 
 mod input;
 mod keys;
+mod recent;
 mod state;
 mod symbols;
 use state::*;
